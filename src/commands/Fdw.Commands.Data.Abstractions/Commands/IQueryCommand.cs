@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Fdw.Data.Abstractions;
+using Fdw.Schema;
 
 namespace Fdw.Commands.Data.Abstractions;
 
@@ -69,28 +70,11 @@ public interface IQueryCommand : IDataCommand
     bool ClaimsRows { get; }
 
     /// <summary>
-    /// Gets whether a query that names no columns also returns the container's Metadata columns (who
-    /// created or changed a row and when, its tenant). Off by default: a read returns the detail (FDW-988).
+    /// Gets the datum types a query that names no columns returns, and no others; empty when not stated. Stated with
+    /// <see cref="LeftOutDatumTypes"/>, or with a datum type that is not a <c>DatumTypes</c> member, the data gateway refuses the read.
     /// </summary>
-    bool IncludeMetadata { get; }
+    IReadOnlyList<IDatumType> ReturnedDatumTypes { get; }
 
-    /// <summary>
-    /// Gets whether a query that names no columns also returns the container's Descriptive columns.
-    /// Off by default (FDW-988).
-    /// </summary>
-    bool IncludeDescriptions { get; }
-
-    /// <summary>
-    /// Gets whether a query that names no columns also returns the container's DbKey columns (RowId and
-    /// the <c>*RowId</c> columns). Only server-side reads set it -- a configuration read that joins or
-    /// re-versions a row needs its physical key; no response ever shows one (FDW-988).
-    /// </summary>
-    bool IncludeKeys { get; }
-
-    /// <summary>
-    /// Gets whether a query that names no columns also returns the container's Privileged columns (the tenant). Asking for metadata never
-    /// returns them. The data gateway admits a query that states it only for a caller that holds the permission its PrivilegedReadPermission
-    /// option names, and refuses it otherwise (FDW-8718).
-    /// </summary>
-    bool IncludePrivileged { get; }
+    /// <summary>Gets the datum types left out of the default set; empty when not stated.</summary>
+    IReadOnlyList<IDatumType> LeftOutDatumTypes { get; }
 }

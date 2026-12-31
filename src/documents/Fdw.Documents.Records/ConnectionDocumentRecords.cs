@@ -21,14 +21,20 @@ internal sealed class ConnectionDocumentRecords : IDocumentRecords
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IDocumentRecord>> Get(Guid organizationId, Guid id, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IDocumentRecord>> Get(Guid organizationId, Guid id, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new GetDocumentRecordCommand(organizationId, id), cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<IDocumentRecord>>> List(Guid organizationId, string documentType, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<IDocumentRecord>>> List(Guid organizationId, string documentType, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new ListDocumentRecordsCommand(organizationId, documentType), cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<long>> Save(Guid organizationId, IDocumentRecord document, long expectedRevision, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<long>> Save(Guid organizationId, IDocumentRecord document, long expectedRevision, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new SaveDocumentRecordCommand(organizationId, document, expectedRevision), cancellationToken);
 }

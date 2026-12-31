@@ -58,15 +58,19 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
     /// Existence and duplicate-container checks are delegated to the provider's AddContainer method.
     /// Always returns false so the CrudCreateEndpointBase lifecycle proceeds to Create.
     /// </summary>
-    protected override Task<IGenericResult<bool>> CheckExists(AddDataStoreContainerRequest request, CancellationToken ct)
-        => Task.FromResult(GenericResult<bool>.Success(false));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<bool>> CheckExists(AddDataStoreContainerRequest request, CancellationToken ct)
+        => Task.FromResult(Result<bool>.Succeeded(false));
 
     /// <summary>Delegates persistence to IDataStoreConfigurationProvider.AddContainer, which enforces
     /// store-exists, path-exists, and no-duplicate-name invariants before writing.</summary>
-    protected override async Task<IGenericResult<DataStoreContainerResponse>> Create(AddDataStoreContainerRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataStoreContainerResponse>> Create(AddDataStoreContainerRequest request, CancellationToken ct)
     {
         var invalid = RefuseInvalid(request);
-        if (invalid.IsFailure) return invalid.ToNewResult<DataStoreContainerResponse>();
+        if (!invalid.IsSuccess) return invalid.PassUp<DataStoreContainerResponse>();
 
         var container = ContainerOf(request);
 
@@ -74,42 +78,40 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
         // store carrying it. The store-exists and path-exists invariants the old AddContainer
         // enforced are stated here, where the rows they are about are in hand.
         var storeResult = await WritableStore(request.Name, ct).ConfigureAwait(false);
-        if (storeResult.IsFailure)
-            return storeResult.ToNewResult<DataStoreContainerResponse>();
+        if (!storeResult.HasSucceeded(out var storeResultValue))
+            return storeResult.PassUp<DataStoreContainerResponse>();
 
-        var store = storeResult.Value!;
+        var store = storeResultValue!;
         var path = store.Paths.FirstOrDefault(
             p => string.Equals(p.Name, request.PathName, StringComparison.OrdinalIgnoreCase));
         if (path is null)
-            return GenericResult<DataStoreContainerResponse>.Failure(
-                DataStoreEndpointLog.PathNotFoundInDataStore(Logger, request.PathName, request.Name));
+            return Failure.From(DataStoreEndpointLog<CrudCreateEndpointBase<AddDataStoreContainerRequest, DataStoreContainerResponse>>.PathNotFoundInDataStore(Logger, request.PathName, request.Name));
 
         if (path.Containers.Any(c => string.Equals(c.Name, container.Name, StringComparison.OrdinalIgnoreCase)))
-            return GenericResult<DataStoreContainerResponse>.Failure(
-                DataStoreEndpointLog.ContainerAlreadyExists(Logger, container.Name, request.PathName, request.Name));
+            return Failure.From(DataStoreEndpointLog<CrudCreateEndpointBase<AddDataStoreContainerRequest, DataStoreContainerResponse>>.ContainerAlreadyExists(Logger, container.Name, request.PathName, request.Name));
 
         // An absolute address in the container's name or write endpoint would replace the connection's own address (FDW-9244).
         var addressed = await StatedAddressGate.Admit(
             _connectionProvider, store.ConnectionId, store.Name, [request.ContainerName, request.WriteEndpoint], Resolve<IOutboundAddressPolicy>, Logger, ct).ConfigureAwait(false);
-        if (addressed.IsFailure)
-            return addressed.ToNewResult<DataStoreContainerResponse>();
+        if (addressed.IsFailure || addressed.IsCancelled)
+            return addressed.PassUp<DataStoreContainerResponse>();
 
-        if (DataStoreContainerBuilder.IdRefusal(container.Name, container.Id, Logger) is { } unidentified)
-            return unidentified.ToNewResult<DataStoreContainerResponse>();
+        if (DataStoreContainerBuilder.IdRefusal(container.Name, container.Id, Logger) is { IsSuccess: false } unidentified)
+            return unidentified.PassUp<DataStoreContainerResponse>();
 
         var named = DataStoreContainerBuilder.NameRefusal(
             container.Name, container.Format, DataStoreTypes.ByName(store.Implementation).AddressesContainersAsFiles, Logger);
-        if (named is not null)
-            return named.ToNewResult<DataStoreContainerResponse>();
+        if (!named.IsSuccess)
+            return named.PassUp<DataStoreContainerResponse>();
 
         var keysResult = BuildKeys(request, container, store);
-        if (keysResult.IsFailure)
-            return keysResult.ToNewResult<DataStoreContainerResponse>();
-        container.Keys = keysResult.Value!;
+        if (!keysResult.HasSucceeded(out var keys))
+            return keysResult.PassUp<DataStoreContainerResponse>();
+        container.Keys = keys!;
 
         var paged = await ApplyPaging(request, container, store, ct).ConfigureAwait(false);
-        if (paged.IsFailure)
-            return paged.ToNewResult<DataStoreContainerResponse>();
+        if (!paged.IsSuccess)
+            return paged.PassUp<DataStoreContainerResponse>();
 
         // Asked before the write, so a container is never made and then answered as a failure: it has no owner of its own yet, and what the caller
         // may do about it is decided at the scope its path gives it.
@@ -117,32 +119,34 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
         var shown = await DataStoreItemOwnerReads.Show(
             Resolve<IDataStoreItemOwnership>(),
             [DataStoreItemOwnerReads.Container(store.Id, store.Name, path.Id, path.Name, container.Id, container.Name, response)], ct).ConfigureAwait(false);
-        if (shown.IsFailure)
-            return shown.ToNewResult<DataStoreContainerResponse>();
+        if (!shown.IsSuccess)
+            return shown.PassUp<DataStoreContainerResponse>();
 
         path.Containers.Add(container);
 
         var addResult = await Resolve<IDataStoreWrites>()
             .UpdateStore(store, ct)
             .ConfigureAwait(false);
-        if (addResult.IsFailure)
-            return addResult.ToNewResult<DataStoreContainerResponse>();
+        if (!addResult.IsSuccess)
+            return addResult.PassUp<DataStoreContainerResponse>();
 
-        DataStoreEndpointLog.ContainerAdded(Logger, request.ContainerName, request.PathName, request.Name);
+        DataStoreEndpointLog<CrudCreateEndpointBase<AddDataStoreContainerRequest, DataStoreContainerResponse>>.ContainerAdded(Logger, request.ContainerName, request.PathName, request.Name);
 
-        return GenericResult<DataStoreContainerResponse>.Success(response);
+        return Result<DataStoreContainerResponse>.Succeeded(response);
     }
 
     // The store a container is added to, once the caller's tenant has been asked: before anything is said about the store, so a refusal that names its paths, its type or
     // its connection cannot tell a caller what a store it may not change is made of (FDW-5562).
-    private async Task<IGenericResult<IDataStoreImplementationConfiguration>> WritableStore(string name, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IDataStoreImplementationConfiguration>> WritableStore(string name, CancellationToken ct)
     {
         var found = await PermittedDataStore.Find(_dataStoreProvider, name, ct).ConfigureAwait(false);
-        if (found.IsFailure) return found.ToNewResult<IDataStoreImplementationConfiguration>();
+        if (!found.HasSucceeded(out var foundValue)) return found.PassUp<IDataStoreImplementationConfiguration>();
 
-        return found.Value is { } store
-            ? GenericResult<IDataStoreImplementationConfiguration>.Success(store)
-            : GenericResult<IDataStoreImplementationConfiguration>.Failure(DataStoreEndpointLog.DataStoreNotFound(Logger, name));
+        return foundValue is { } store
+            ? Result<IDataStoreImplementationConfiguration>.Succeeded(store)
+            : Failure.From(DataStoreEndpointLog<CrudCreateEndpointBase<AddDataStoreContainerRequest, DataStoreContainerResponse>>.DataStoreNotFound(Logger, name));
     }
 
     // The container a request describes, before it is checked against its store: every setting the request states, and its fields.
@@ -185,7 +189,9 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
     /// Gives the container the paging the request states for it (FDW-5562), after checking it against the connection of its data store: a container that states
     /// none takes its connection's.
     /// </summary>
-    private async Task<IGenericResult> ApplyPaging(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> ApplyPaging(
         AddDataStoreContainerRequest request, DataContainerConfiguration container, IDataStoreImplementationConfiguration store, CancellationToken ct)
     {
         var style = ContainerPagingBuilder.StyleOf(request.PagingStyle);
@@ -194,37 +200,42 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
         {
             // Paging is judged against the store's connection, so an abstract store, which has none, is refused by name (FDW-8723).
             var connectionId = DataStoreConnection.Of(store.Name, store.ConnectionId, store.Implementation, Logger);
-            if (connectionId.IsFailure) return connectionId;
+            if (!connectionId.HasSucceeded(out var connectionIdValue)) return connectionId.PassUp();
 
-            var connection = await _connectionProvider.Get(connectionId.Value, ct).ConfigureAwait(false);
-            if (connection.IsFailure) return connection;
-            if (connection.Value is null)
-                return GenericResult.Failure(DataStoreEndpointLog.ConnectionNameUnresolved(Logger, connectionId.Value, store.Name));
+            var connection = await _connectionProvider.Get(connectionIdValue, ct).ConfigureAwait(false);
+            if (!connection.HasSucceeded(out var connectionValue))
+                return connection.Caused(DataStoreEndpointLog<CrudCreateEndpointBase<AddDataStoreContainerRequest, DataStoreContainerResponse>>.ConnectionNameUnresolved(Logger, connectionIdValue, store.Name)).WithoutValue();
 
-            var refusal = ContainerPagingBuilder.Refusal(DataStoreTypes.ByName(store.Implementation), connection.Value, container.Name, style, settings, Logger);
-            if (refusal is not null)
+            if (connectionValue is null)
+                return Failure.From(DataStoreEndpointLog<CrudCreateEndpointBase<AddDataStoreContainerRequest, DataStoreContainerResponse>>.ConnectionNameUnresolved(Logger, store.ConnectionId, store.Name));
+
+            var refusal = ContainerPagingBuilder.Refusal(DataStoreTypes.ByName(store.Implementation), connectionValue, container.Name, style, settings, Logger);
+            if (!refusal.IsSuccess)
                 return refusal;
         }
 
         ContainerPagingBuilder.Apply(container, style, settings);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Refuses a request whose classifications, datum types, data types or file options are not ones the system holds.</summary>
-    private IGenericResult RefuseInvalid(AddDataStoreContainerRequest request)
+    [ReturnsResultCodes(20003, 21002, 21004)]
+    [ReturnsResultCodeRange(21019, 21021)]
+    [ReturnsResultCodeRange(21023, 21025)]
+    private Result RefuseInvalid(AddDataStoreContainerRequest request)
     {
         var classified = DataClassificationValidator.Validate(request.Fields.Select(f => f.ClassificationId).Prepend(request.ClassificationId), Logger);
-        if (classified.IsFailure) return classified;
+        if (!classified.IsSuccess) return classified;
 
         var typed = DatumTypeValidator.Validate(request.Fields.Select(f => f.DatumTypeId), Logger);
-        if (typed.IsFailure) return typed;
+        if (!typed.IsSuccess) return typed;
 
         var dataTyped = DataTypeValidator.Validate(request.Fields.Select(f => f.FrameworkDataType), Logger);
-        if (dataTyped.IsFailure) return dataTyped;
+        if (!dataTyped.IsSuccess) return dataTyped;
 
         var refusal = DataStoreContainerBuilder.FileOptionsRefusal(
             request.ContainerName, request.Format, request.HasHeader, request.Separator, request.SheetName, Logger);
-        if (refusal is not null) return refusal;
+        if (!refusal.IsSuccess) return refusal;
 
         var choiceRefusal = DataStoreContainerBuilder.FormatChoicesRefusal(request.ContainerName, request.Format, new KeyValuePair<string, object?>[]
             {
@@ -242,13 +253,13 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
                 new(nameof(request.WriteByteOrderMark), request.WriteByteOrderMark),
                 new(nameof(request.NeutralizeFormulas), request.NeutralizeFormulas),
             }, Logger);
-        if (choiceRefusal is not null) return choiceRefusal;
+        if (!choiceRefusal.IsSuccess) return choiceRefusal;
 
         var target = DataStoreContainerWriteTarget.Refusal(
             request.ContainerName, request.WriteEndpoint, request.WriteMethod, request.WriteContentType, Logger);
-        if (target is not null) return target;
+        if (!target.IsSuccess) return target;
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Builds the container's field rows from the request, pre-assigning each an Id.</summary>
@@ -321,7 +332,10 @@ public abstract class AddDataStoreContainerEndpointBase : CrudCreateEndpointBase
     /// A key field is cited by name because the caller cannot know a field's Id before this same request creates it. A key carries the id the caller chose, and a Foreign
     /// key cites the key it references by that id and by nothing else (FDW-9984).
     /// </remarks>
-    protected internal IGenericResult<List<DataContainerKeyConfiguration>> BuildKeys(
+    [ReturnsResultCodeRange(21001, 21002)]
+    [ReturnsResultCodes(21472, 91010)]
+    [ReturnsResultCodeRange(31005, 31007)]
+    protected internal Result<List<DataContainerKeyConfiguration>> BuildKeys(
         AddDataStoreContainerRequest request, DataContainerConfiguration container, IDataStoreImplementationConfiguration store)
     {
         return DataStoreContainerBuilder.Keys(

@@ -24,23 +24,22 @@ public sealed class TenantScopedPolicy : PathAuthorizationPolicyBase
     public TenantScopedPolicy() : base("TenantScoped") { }
 
     /// <inheritdoc />
-    public override IGenericResult<IPathAuthorizationDecision> Evaluate(string canonicalAddress, IRequestContext context)
+    [ReturnsResultCodes]
+    public override Result<IPathAuthorizationDecision> Evaluate(string canonicalAddress, IRequestContext context)
     {
         if (context.IsPlatformAdmin)
-            return GenericResult<IPathAuthorizationDecision>.Success(PathAuthorizationDecision.Allow(Name));
+            return Result<IPathAuthorizationDecision>.Succeeded(PathAuthorizationDecision.Allow(Name));
 
         // A caller acting in no tenant has no tenant segment to match. It used to be matched as
         // Guid.Empty's text, which no address contains -- the same deny, but for a reason nothing
         // said out loud.
         if (context.TenantId is not { } tenantId)
-            return GenericResult<IPathAuthorizationDecision>.Success(
-                PathAuthorizationDecision.Deny(Name, "The caller is not acting in a tenant."));
+            return Result<IPathAuthorizationDecision>.Succeeded(PathAuthorizationDecision.Deny(Name, "The caller is not acting in a tenant."));
 
         var tenantSegment = tenantId.ToString("D", System.Globalization.CultureInfo.InvariantCulture);
         if (canonicalAddress.IndexOf(tenantSegment, StringComparison.OrdinalIgnoreCase) >= 0)
-            return GenericResult<IPathAuthorizationDecision>.Success(PathAuthorizationDecision.Allow(Name));
+            return Result<IPathAuthorizationDecision>.Succeeded(PathAuthorizationDecision.Allow(Name));
 
-        return GenericResult<IPathAuthorizationDecision>.Success(
-            PathAuthorizationDecision.Deny(Name, $"Address does not contain tenant segment '{tenantSegment}'."));
+        return Result<IPathAuthorizationDecision>.Succeeded(PathAuthorizationDecision.Deny(Name, $"Address does not contain tenant segment '{tenantSegment}'."));
     }
 }

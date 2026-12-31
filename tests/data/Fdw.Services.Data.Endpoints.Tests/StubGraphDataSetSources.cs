@@ -29,13 +29,13 @@ internal sealed class StubGraphDataSetSources : IGraphDataSetSources
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>> DataSets(
+    public Task<Result<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>> DataSets(
         IReadOnlyCollection<string> names, CancellationToken cancellationToken = default)
     {
         var answer = names.ToDictionary(
             name => name, name => _dataSets.TryGetValue(name, out var facts) ? facts : new GraphDataSetSourceFacts(false, false, []), StringComparer.OrdinalIgnoreCase);
-        return Task.FromResult<IGenericResult<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>>(
-            GenericResult<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>.Success(answer));
+        return Task.FromResult<Result<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>>(
+            Result<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>.Succeeded(answer));
     }
 
     /// <summary>Gives a data set that exists the fields it stores.</summary>
@@ -50,11 +50,10 @@ internal sealed class StubGraphDataSetSources : IGraphDataSetSources
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>> Fields(
+    public Task<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>> Fields(
         IReadOnlyCollection<string> names, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>>(
-            GenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>.Success(
-                names.Where(_fields.ContainsKey).ToDictionary(name => name, name => _fields[name], StringComparer.OrdinalIgnoreCase)));
+        Task.FromResult<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>>(
+            Result<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>.Succeeded(names.Where(_fields.ContainsKey).ToDictionary(name => name, name => _fields[name], StringComparer.OrdinalIgnoreCase)));
 
     /// <summary>Adds a data store that holds a container in a path.</summary>
     /// <param name="dataStore">The data store.</param>
@@ -69,11 +68,10 @@ internal sealed class StubGraphDataSetSources : IGraphDataSetSources
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>> Containers(
+    public Task<Result<IReadOnlyDictionary<string, IReadOnlyList<string>>>> Containers(
         string dataStore, IReadOnlyCollection<string> names, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>>(
-            GenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>.Success(
-                names.Where(_containers.ContainsKey).ToDictionary(name => name, name => _containers[name], StringComparer.OrdinalIgnoreCase)));
+        Task.FromResult<Result<IReadOnlyDictionary<string, IReadOnlyList<string>>>>(
+            Result<IReadOnlyDictionary<string, IReadOnlyList<string>>>.Succeeded(names.Where(_containers.ContainsKey).ToDictionary(name => name, name => _containers[name], StringComparer.OrdinalIgnoreCase)));
 
     /// <summary>Gives a container of a data store the fields it stores.</summary>
     /// <param name="dataStore">The data store.</param>
@@ -89,16 +87,15 @@ internal sealed class StubGraphDataSetSources : IGraphDataSetSources
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<GraphDataSetFieldFact>>> ContainerFields(
+    public Task<Result<IReadOnlyList<GraphDataSetFieldFact>>> ContainerFields(
         string component, string dataStore, string? path, string container, ILogger logger, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IGenericResult<IReadOnlyList<GraphDataSetFieldFact>>>(
+        Task.FromResult<Result<IReadOnlyList<GraphDataSetFieldFact>>>(
             _containerFields.TryGetValue($"{dataStore}/{container}", out var fields)
-                ? GenericResult<IReadOnlyList<GraphDataSetFieldFact>>.Success(fields)
-                : GenericResult<IReadOnlyList<GraphDataSetFieldFact>>.Failure(
-                DataServiceResultCodes.ByName("ContainerFieldsNotFound"), logger, ResultDetails.Create("component", component, "dataStore", dataStore, "container", container)));
+                ? Result<IReadOnlyList<GraphDataSetFieldFact>>.Succeeded(fields)
+                : Failure.From(DataServiceResultCodes.ByName("ContainerFieldsNotFound"), logger, ResultDetails.Create("component", component, "dataStore", dataStore, "container", container)));
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlySet<string>>> DataStores(IReadOnlyCollection<string> names, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IGenericResult<IReadOnlySet<string>>>(
-            GenericResult<IReadOnlySet<string>>.Success(new HashSet<string>(names.Where(_stores.Contains), StringComparer.OrdinalIgnoreCase)));
+    public Task<Result<IReadOnlySet<string>>> DataStores(IReadOnlyCollection<string> names, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Result<IReadOnlySet<string>>>(
+            Result<IReadOnlySet<string>>.Succeeded(new HashSet<string>(names.Where(_stores.Contains), StringComparer.OrdinalIgnoreCase)));
 }

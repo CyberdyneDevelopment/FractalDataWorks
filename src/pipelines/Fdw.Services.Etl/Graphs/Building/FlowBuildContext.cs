@@ -63,10 +63,10 @@ public sealed class FlowBuildContext
         DateTimeOffset startedAt,
         IReadOnlyDictionary<string, object?> parameters,
         IReadOnlyList<PipelineLinkConfiguration> links,
-        ILogger logger,
+        ILogger<FlowBuildContext> logger,
         TimeSpan commitReportInterval,
         int unmatchedKeySample,
-        IGenericResult<bool> joinIgnoresCase,
+        Result<bool> joinIgnoresCase,
         FlowBuildContributions contributions,
         IEtlGateway? etlGateway = null,
         IRuleNotifier? notifier = null,
@@ -129,6 +129,7 @@ public sealed class FlowBuildContext
         CommitReportInterval = shared.CommitReportInterval;
         UnmatchedKeySample = shared.UnmatchedKeySample;
         JoinIgnoresCase = shared.JoinIgnoresCase;
+        TenantId = shared.TenantId;
     }
 
     /// <summary>
@@ -165,6 +166,9 @@ public sealed class FlowBuildContext
     /// <summary>Gets the pipeline's durable id.</summary>
     public Guid PipelineId { get; }
 
+    /// <summary>Gets the tenant the run belongs to, which says whose notification rules it carries out; null for a run that states none.</summary>
+    public Guid? TenantId { get; init; }
+
     /// <summary>Gets what sends a notification through a rule, or <see langword="null"/> when the host has none.</summary>
     public IRuleNotifier? Notifier { get; }
 
@@ -190,7 +194,7 @@ public sealed class FlowBuildContext
     /// Gets the answer to whether a merge join or lookup of this run matches key text that differs only in case: the server's choice, or the
     /// failure to read it, which stops either of them from building (FDW-8053).
     /// </summary>
-    public IGenericResult<bool> JoinIgnoresCase { get; }
+    public Result<bool> JoinIgnoresCase { get; }
 
     /// <summary>Gets the chains of named transformations the mappings on the graph's component inputs run, by mapping id; none when no mapping states one.</summary>
     public IReadOnlyDictionary<Guid, IReadOnlyList<IFieldMappingTransformation>> FieldChains { get; }
@@ -217,7 +221,7 @@ public sealed class FlowBuildContext
     public IReadOnlyDictionary<string, object?> Parameters { get; }
 
     /// <summary>Gets the logger a refusal is written to.</summary>
-    public ILogger Logger { get; }
+    public ILogger<FlowBuildContext> Logger { get; }
 
     /// <summary>Gets what claims a step that acts outside the run before it acts (FDW-6139); null for a host that registers none, which then refuses to build such a step.</summary>
     public Fdw.Services.Etl.Abstractions.Execution.IPipelineStepClaims? StepClaims { get; init; }
@@ -258,29 +262,35 @@ public sealed class FlowBuildContext
     /// <param name="component">The stored component.</param>
     /// <param name="needs">The contribution types its kind's builder needs.</param>
     /// <returns>Success when every one is registered; otherwise a failure with one message for each that is not.</returns>
-    public IGenericResult NeedsMet(PipelineComponentConfiguration component, IReadOnlyList<Type> needs)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result NeedsMet(PipelineComponentConfiguration component, IReadOnlyList<Type> needs)
     {
         var unmet = Contributions.Unmet(needs);
         return unmet.Count == 0
-            ? GenericResult.Success()
-            : GenericResult.Failure(unmet.Select(need => GraphLog.ComponentServiceMissing(Logger, component.Name, component.ComponentType, need.ToString())));
+            ? Result.Succeeded()
+            : Failure.From(unmet.Select(need => GraphLog<FlowBuildContext>.ComponentServiceMissing(Logger, component.Name, component.ComponentType, need.ToString())));
     }
 
     /// <summary>Gives a builder the contribution of a type the host registered (FDW-6132).</summary>
     /// <typeparam name="T">The contribution type, one the builder names in its needs.</typeparam>
     /// <param name="component">The stored component being built, named when the contribution is missing.</param>
     /// <returns>The contribution, or the failure that names the component, its kind and the contribution.</returns>
-    public IGenericResult<T> Contribution<T>(PipelineComponentConfiguration component)
+    [ReturnsResultCodes(60355)]
+    public Result<T> Contribution<T>(PipelineComponentConfiguration component)
         where T : class, IFlowBuildContribution =>
         Contributions.Find<T>() is { } found
-            ? GenericResult<T>.Success(found)
-            : GenericResult<T>.Failure(GraphLog.ComponentServiceMissing(Logger, component.Name, component.ComponentType, typeof(T).ToString()));
+            ? Result<T>.Succeeded(found)
+            : Failure.From(GraphLog<FlowBuildContext>.ComponentServiceMissing(Logger, component.Name, component.ComponentType, typeof(T).ToString()));
 
     /// <summary>Gives a builder the value of a setting its component type declares that no column of the component holds (FDW-6133).</summary>
     /// <param name="component">The stored component being built.</param>
     /// <param name="name">The setting's name, as the component type declares it.</param>
     /// <returns>The value, read when the step runs from <see cref="ComponentSettingValue.Read"/>, or the refusal that says why there is none.</returns>
-    public IGenericResult<ComponentSettingValue> Setting(PipelineComponentConfiguration component, string name) =>
+    [ReturnsResultCodes(20370, 30371)]
+    [ReturnsResultCodeRange(60370, 60372)]
+    public Result<ComponentSettingValue> Setting(PipelineComponentConfiguration component, string name) =>
         ComponentSettings.Declared(component, ComponentTypes.ByName(component.ComponentType), name, Logger);
 
     /// <summary>Records a destination the run will ask how many rows it loaded.</summary>

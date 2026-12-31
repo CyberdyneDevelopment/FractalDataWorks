@@ -22,8 +22,7 @@ public class AlreadyExistsStatusTests
     [Fact]
     public void A_duplicate_container_answers_409_not_404()
     {
-        var result = GenericResult.Failure(
-            DataStoreEndpointLog.ContainerAlreadyExists(NullLogger.Instance, "all_day", "earthquakes", "UsgsFeed"));
+        var result = Failure.From(DataStoreEndpointLog<AlreadyExistsStatusTests>.ContainerAlreadyExists(NullLogger<AlreadyExistsStatusTests>.Instance, "all_day", "earthquakes", "UsgsFeed"));
 
         var (status, _) = ResultHttpStatusMapper.Map(result, new DefaultHttpContext());
 
@@ -33,8 +32,8 @@ public class AlreadyExistsStatusTests
     [Fact]
     public void Every_already_exists_log_in_this_package_is_in_the_conflict_band()
     {
-        var misbanded = typeof(DataStoreEndpointLog).Assembly.GetTypes()
-            .Where(type => type.IsAbstract && type.IsSealed && type.Name.EndsWith("Log", StringComparison.Ordinal))
+        var misbanded = typeof(DataStoreEndpointLog<>).Assembly.GetTypes()
+            .Where(type => type.IsAbstract && type.IsSealed && type.Name.EndsWith("Log`1", StringComparison.Ordinal))
             .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static)
                 .Where(method => method.Name.Contains("AlreadyExists", StringComparison.Ordinal))
                 .Select(method => (Name: $"{type.Name}.{method.Name}", Attribute: method.GetCustomAttribute<MessageLoggingAttribute>())))

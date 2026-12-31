@@ -22,23 +22,28 @@ public sealed class ContainerSourcePushdownPart : PushdownPartBase
     }
 
     /// <inheritdoc />
-    public override async Task<PushdownAttempt> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<PushdownAttempt>> Resolve(
         PushdownScope scope, PipelineComponentConfiguration component, bool top, CancellationToken cancellationToken = default)
     {
         var settings = PushdownChecks.Plain(scope, component) is { Length: > 0 } plain ? plain : PushdownChecks.Source(component);
         if (settings.Length > 0 || component.DataStoreName is not { } dataStore || component.ContainerName is not { } containerName)
-            return PushdownAttempt.Stays(settings);
+            return Result<PushdownAttempt>.Succeeded(PushdownAttempt.Stays(settings));
 
         var target = new DataStoreTarget(dataStore, component.PathName, containerName);
         var described = await scope.Describe(target, cancellationToken).ConfigureAwait(false);
-        if (described.IsFailure)
-            return PushdownAttempt.Stays($"its container is not described for pushing: {described.FailureReason().Message}");
+        if (described.IsCancelled)
+            return described.PassUp<PushdownAttempt>();
 
-        if (described.Value is not { } container)
-            return PushdownAttempt.Stays("the gateway answered its container with no description");
+        if (!described.HasSucceeded(out var describedValue))
+            return Result<PushdownAttempt>.Succeeded(PushdownAttempt.Stays("its container is not described for pushing", described.PassUp()));
+
+        if (describedValue is not { } container)
+            return Result<PushdownAttempt>.Succeeded(PushdownAttempt.Stays("the gateway answered its container with no description"));
 
         var refusal = Refusal(target, container);
-        return refusal.Length > 0
+        return Result<PushdownAttempt>.Succeeded(refusal.Length > 0
             ? PushdownAttempt.Stays(refusal)
             : PushdownAttempt.Pushed(new PushdownSide(
                 container.DataStoreId,
@@ -49,15 +54,17 @@ public sealed class ContainerSourcePushdownPart : PushdownPartBase
                 [.. container.PrimaryKey.Select(key => $"{target.Container}.{key}")],
                 [target.Container],
                 [component.Name],
-                []));
+                [])));
     }
 
     /// <inheritdoc />
-    /// <remarks>The data store record its container is described by (FDW-6970); empty, with the reason in the trace, when it is not described.</remarks>
-    public override async Task<string> ReadStore(PushdownScope scope, PipelineComponentConfiguration component, CancellationToken cancellationToken = default)
+    /// <remarks>The data store record its container is described by (FDW-6970); empty, with the reason in the trace, when it is not described; a cancel is passed up whole.</remarks>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<string>> ReadStore(PushdownScope scope, PipelineComponentConfiguration component, CancellationToken cancellationToken = default)
     {
         if (component.DataStoreName is not { } dataStore || component.ContainerName is not { } containerName)
-            return string.Empty;
+            return Result<string>.Succeeded(string.Empty);
 
         return await PushdownStores.Key(scope, component.Name, new DataStoreTarget(dataStore, component.PathName, containerName), cancellationToken).ConfigureAwait(false);
     }

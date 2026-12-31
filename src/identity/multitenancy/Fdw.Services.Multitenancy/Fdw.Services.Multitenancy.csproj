@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>preview</LangVersion>
@@ -42,6 +42,7 @@
     <ProjectReference Include="..\..\..\foundation\validation\Fdw.Validation\Fdw.Validation.csproj" />
     <ProjectReference Include="..\..\..\workspaces\Fdw.Services.Workspaces\Fdw.Services.Workspaces.csproj" />
     <ProjectReference Include="..\..\authorization\Fdw.Services.Authorization\Fdw.Services.Authorization.csproj" />
+    <ProjectReference Include="..\Fdw.Services.Multitenancy.Database\Fdw.Services.Multitenancy.Database.csproj" />
   </ItemGroup>
 
   <ItemGroup>

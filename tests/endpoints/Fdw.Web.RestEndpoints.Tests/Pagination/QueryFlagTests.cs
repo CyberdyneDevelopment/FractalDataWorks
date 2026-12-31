@@ -27,10 +27,10 @@ public sealed class QueryFlagTests
     [InlineData("?paged=TRUE", false, true)]
     public void TheFlagIsWhatTheRequestSaysAndWhenAbsentWhatTheCallerStates(string query, bool whenAbsent, bool expected)
     {
-        var flag = QueryFlag.Read(Context(query), "paged", NullLogger.Instance, whenAbsent);
+        var flag = QueryFlag.Read(Context(query), "paged", NullLogger<QueryFlagTests>.Instance, whenAbsent);
 
-        flag.IsSuccess.ShouldBeTrue();
-        flag.Value.ShouldBe(expected);
+        flag.HasSucceeded(out var flagValue).ShouldBeTrue();
+        flagValue.ShouldBe(expected);
     }
 
     [Theory]
@@ -39,6 +39,6 @@ public sealed class QueryFlagTests
     [InlineData("?paged=")]
     public void AValueThatIsNeitherTrueNorFalseIsRefused(string query)
     {
-        QueryFlag.Read(Context(query), "paged", NullLogger.Instance).IsFailure.ShouldBeTrue();
+        QueryFlag.Read(Context(query), "paged", NullLogger<QueryFlagTests>.Instance).IsFailure.ShouldBeTrue();
     }
 }

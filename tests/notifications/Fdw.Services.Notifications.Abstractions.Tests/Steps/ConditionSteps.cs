@@ -27,8 +27,8 @@ internal sealed class ConditionSteps
     {
         var answer = _scenario.Answer.ShouldNotBeNull();
 
-        answer.IsSuccess.ShouldBeTrue();
-        answer.Value.ShouldBeTrue();
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue();
+        answerValue.ShouldBeTrue();
         _scenario.Logger.Entries.ShouldBeEmpty();
     }
 
@@ -54,8 +54,8 @@ internal sealed class ConditionSteps
 
         _scenario.Logger.Entries.ShouldBeEmpty();
 
-        answer.IsSuccess.ShouldBeTrue();
-        answer.Value.ShouldBeFalse();
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue();
+        answerValue.ShouldBeFalse();
     }
 
     // The details of a refusal, once it is shown to be one, to carry the code and to say which rule refused.

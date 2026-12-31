@@ -16,7 +16,7 @@ public sealed class CommandExecutionNotSupportedMessage : AuthenticationMessage,
     /// Initializes a new instance of the <see cref="CommandExecutionNotSupportedMessage"/> class.
     /// </summary>
     public CommandExecutionNotSupportedMessage()
-        : base(2004, "CommandExecutionNotSupported", MessageSeverity.Error,
+        : base(2007, "CommandExecutionNotSupported", MessageSeverity.Error,
                "Authentication service does not support command-based execution. Use direct methods instead.", "AUTH_CMD_NOT_SUPPORTED")
     { }
 }

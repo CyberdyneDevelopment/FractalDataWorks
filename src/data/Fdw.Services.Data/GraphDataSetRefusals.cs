@@ -19,15 +19,16 @@ public static class GraphDataSetRefusals
     /// <param name="graph">The Graph data set as it is to be saved.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the refusal of the first component of a refused kind.</returns>
-    public static IGenericResult Check(IGraphDataSetConfiguration graph, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    public static Result Check(IGraphDataSetConfiguration graph, ILogger logger)
     {
         foreach (var component in graph.Components)
         {
             var checkedKind = CheckKind(graph.Name, component.Name, component.ComponentType, logger);
-            if (checkedKind.IsFailure) return checkedKind;
+            if (!checkedKind.IsSuccess) return checkedKind;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Checks one component's kind, before its settings are read: a destination is refused as a destination whatever it states.</summary>
@@ -36,14 +37,13 @@ public static class GraphDataSetRefusals
     /// <param name="componentType">The kind the component states: the name of a <c>ComponentTypes</c> option.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the refusal answering the family the kind is in.</returns>
-    public static IGenericResult CheckKind(string dataSetName, string componentName, string componentType, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    public static Result CheckKind(string dataSetName, string componentName, string componentType, ILogger logger)
     {
         var family = FamilyOf(componentType);
         return family is null
-            ? GenericResult.Success()
-            : GenericResult.Failure(
-                DataServiceResultCodes.ByName(family.ResultCodeName), logger,
-                ResultDetails.Create("component", componentName, "dataSet", dataSetName, "kind", componentType));
+            ? Result.Succeeded()
+            : Failure.From(DataServiceResultCodes.ByName(family.ResultCodeName), logger, ResultDetails.Create("component", componentName, "dataSet", dataSetName, "kind", componentType));
     }
 
     /// <summary>Finds the family of refused kind a component kind belongs to (FDW-5290): the one lookup this check and the check before save share.</summary>

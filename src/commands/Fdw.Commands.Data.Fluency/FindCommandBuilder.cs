@@ -9,7 +9,7 @@ namespace Fdw.Commands.Data;
 /// <summary>
 /// Fluent builder for <see cref="FindCommand{T}"/> to eliminate boilerplate and provide a clean API
 /// for constructing cross-field search commands.
-/// The terminal method <see cref="Build"/> returns <see cref="IGenericResult{DataGatewayCall}"/> so
+/// The terminal method <see cref="Build"/> returns <see cref="Result{DataGatewayCall}"/> so
 /// validation failures are surfaced as structured results rather than exceptions.
 /// </summary>
 /// <typeparam name="T">The result type from the search.</typeparam>
@@ -21,8 +21,7 @@ namespace Fdw.Commands.Data;
 ///     .CaseSensitive(false)
 ///     .MaxResults(100)
 ///     .Build();
-/// if (!result.IsSuccess) return result.ToNewResult&lt;...&gt;();
-/// var call = result.Value;
+/// if (!result.HasSucceeded(out var call)) return result.PassUp&lt;...&gt;();
 /// </code>
 /// </example>
 public class FindCommandBuilder<T>
@@ -101,30 +100,27 @@ public class FindCommandBuilder<T>
     /// if any are missing.
     /// </summary>
     /// <returns>A result containing the configured call, or a failure with validation details.</returns>
-    public IGenericResult<DataGatewayCall> Build()
+    [ReturnsResultCodes(20000)]
+    public Result<DataGatewayCall> Build()
     {
         if (string.IsNullOrWhiteSpace(_dataStoreName))
         {
-            return GenericResult<DataGatewayCall>.Failure(
-                FindCommandLog.RequiredValueMissing(NullLogger<FindCommandBuilder<T>>.Instance, "DataStoreName"));
+            return Failure.From(FindCommandLog<FindCommandBuilder<T>>.RequiredValueMissing(NullLogger<FindCommandBuilder<T>>.Instance, "DataStoreName"));
         }
 
         if (string.IsNullOrWhiteSpace(_pathName))
         {
-            return GenericResult<DataGatewayCall>.Failure(
-                FindCommandLog.RequiredValueMissing(NullLogger<FindCommandBuilder<T>>.Instance, "PathName"));
+            return Failure.From(FindCommandLog<FindCommandBuilder<T>>.RequiredValueMissing(NullLogger<FindCommandBuilder<T>>.Instance, "PathName"));
         }
 
         if (string.IsNullOrWhiteSpace(_containerName))
         {
-            return GenericResult<DataGatewayCall>.Failure(
-                FindCommandLog.RequiredValueMissing(NullLogger<FindCommandBuilder<T>>.Instance, "ContainerName"));
+            return Failure.From(FindCommandLog<FindCommandBuilder<T>>.RequiredValueMissing(NullLogger<FindCommandBuilder<T>>.Instance, "ContainerName"));
         }
 
         if (string.IsNullOrWhiteSpace(_searchTerm))
         {
-            return GenericResult<DataGatewayCall>.Failure(
-                FindCommandLog.RequiredValueMissing(NullLogger<FindCommandBuilder<T>>.Instance, "SearchTerm"));
+            return Failure.From(FindCommandLog<FindCommandBuilder<T>>.RequiredValueMissing(NullLogger<FindCommandBuilder<T>>.Instance, "SearchTerm"));
         }
 
         var command = new FindCommand<T>
@@ -135,7 +131,6 @@ public class FindCommandBuilder<T>
             MaxResults = _maxResults
         };
 
-        return GenericResult<DataGatewayCall>.Success(
-            new DataGatewayCall(command, new DataStoreTarget(_dataStoreName, _pathName, _containerName)));
+        return Result<DataGatewayCall>.Succeeded(new DataGatewayCall(command, new DataStoreTarget(_dataStoreName, _pathName, _containerName)));
     }
 }

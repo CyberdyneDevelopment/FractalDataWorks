@@ -56,26 +56,28 @@ public sealed class FlowPipelineTarget
     }
 
     /// <summary>Resolves the pipeline to start, now.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="variables">The variables in scope when the step runs.</param>
     /// <param name="step">The step's name.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The pipeline's name, or the refusal: no value, or a name that is not on the list.</returns>
-    public IGenericResult<string> Resolve(FlowVariables variables, string step, ILogger logger)
+    [ReturnsResultCodeRange(21047, 21048)]
+    public Result<string> Resolve<TOwner>(FlowVariables variables, string step, ILogger<TOwner> logger)
     {
         if (_named is not null)
         {
-            return GenericResult<string>.Success(_named);
+            return Result<string>.Succeeded(_named);
         }
 
         if (!variables.TryGet(_variable!, out var value) || value is null || string.IsNullOrWhiteSpace(Convert.ToString(value, CultureInfo.InvariantCulture)))
         {
-            return GenericResult<string>.Failure(FlowLog.ExecutePipelineTargetVariableMissing(logger, step, _variable!));
+            return Failure.From(FlowLog<TOwner>.ExecutePipelineTargetVariableMissing(logger, step, _variable!));
         }
 
         var name = Convert.ToString(value, CultureInfo.InvariantCulture)!.Trim();
         var listed = _targets.FirstOrDefault(target => string.Equals(target, name, StringComparison.OrdinalIgnoreCase));
         return listed is null
-            ? GenericResult<string>.Failure(FlowLog.ExecutePipelineTargetNotListed(logger, step, name, string.Join(", ", _targets)))
-            : GenericResult<string>.Success(listed);
+            ? Failure.From(FlowLog<TOwner>.ExecutePipelineTargetNotListed(logger, step, name, string.Join(", ", _targets)))
+            : Result<string>.Succeeded(listed);
     }
 }

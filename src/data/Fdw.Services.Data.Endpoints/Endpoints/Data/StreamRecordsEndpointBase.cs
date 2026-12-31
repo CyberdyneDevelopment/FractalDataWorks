@@ -39,6 +39,8 @@ namespace Fdw.Services.Data.Endpoints;
 /// stops early is not, and is never produced here.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
     where TRequest : notnull, new()
 {
@@ -54,7 +56,7 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
     private readonly ResponseStreamingOptions _streaming;
 
     /// <summary>Gets the logger.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<StreamRecordsEndpointBase<TRequest>> Logger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="StreamRecordsEndpointBase{TRequest}"/> class.</summary>
     /// <param name="streaming">The host's configured streaming limits.</param>
@@ -64,7 +66,7 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
     /// streaming endpoint on a host is bound by the same ceiling. A host that has not configured them cannot
     /// construct a streaming endpoint at all: the dependency is missing, and that is the failure.
     /// </remarks>
-    protected StreamRecordsEndpointBase(ResponseStreamingOptions streaming, ILogger logger)
+    protected StreamRecordsEndpointBase(ResponseStreamingOptions streaming, ILogger<StreamRecordsEndpointBase<TRequest>> logger)
     {
         _streaming = streaming;
         Logger = logger ?? NullLogger<StreamRecordsEndpointBase<TRequest>>.Instance;
@@ -119,7 +121,7 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
     /// <param name="request">The request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>On success the cursor; on failure a structured non-success result.</returns>
-    protected abstract Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecords(
+    protected abstract Task<Result<IRecordSource<DataRecord>>> OpenRecords(
         TRequest request, CancellationToken cancellationToken);
 
     /// <summary>Gets the identifier of the resource being streamed, for logging.</summary>
@@ -160,15 +162,15 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
         var (format, refusal) = ResolveFormat(resource);
         if (format is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(refusal!), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(refusal!), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var slot = Slots.GetOrAdd(GetType(), _ => new SemaphoreSlim(_streaming.MaxConcurrentStreams, _streaming.MaxConcurrentStreams));
         if (!await slot.WaitAsync(0, ct).ConfigureAwait(false))
         {
-            StreamRecordsEndpointLog.ConcurrencyLimitReached(Logger, resource, _streaming.MaxConcurrentStreams, _streaming.MaxConcurrentStreams);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(StreamRecordsEndpointLog.StreamRecordsLimitReached(Logger, resource, _streaming.MaxConcurrentStreams)), HttpContext)).ConfigureAwait(false);
+            StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.ConcurrencyLimitReached(Logger, resource, _streaming.MaxConcurrentStreams, _streaming.MaxConcurrentStreams);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.StreamRecordsLimitReached(Logger, resource, _streaming.MaxConcurrentStreams)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -178,23 +180,23 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
             // status. Its code decides that status -- a refusal is a 400 that says why, a missing data set a 404 -- where
             // answering every one of them 500 with the internal message reported a refused caller as a server fault.
             var opened = await Open(req, resource, ct).ConfigureAwait(false);
-            if (opened.IsFailure || opened.Value is null)
+            if (!opened.HasSucceeded(out var openedValue) || openedValue is null)
             {
-                StreamRecordsEndpointLog.StreamNotStarted(Logger, resource);
-                await Answer(opened).ConfigureAwait(false);
+                StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.StreamNotStarted(Logger, resource);
+                await Answer(opened.PassUp(), ct).ConfigureAwait(false);
                 return;
             }
 
-            await using var source = opened.Value;
-            StreamRecordsEndpointLog.CursorOpened(Logger, resource, source.Schema.Fields.Count);
-            StreamRecordsEndpointLog.FormatNegotiated(Logger, resource, format.Format, format.MediaType);
+            await using var source = openedValue;
+            StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.CursorOpened(Logger, resource, source.Schema.Fields.Count);
+            StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.FormatNegotiated(Logger, resource, format.Format, format.MediaType);
 
             // Why before the stream starts (FDW-3823): a choice the request leaves out is still answered with a status naming it.
             var options = Options(format, source, req, resource);
-            if (options.IsFailure || options.Value is not { } built)
+            if (!options.HasSucceeded(out var optionsValue) || optionsValue is not { } built)
             {
-                StreamRecordsEndpointLog.StreamNotStarted(Logger, resource);
-                await Answer(options).ConfigureAwait(false);
+                StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.StreamNotStarted(Logger, resource);
+                await Answer(options.PassUp(), ct).ConfigureAwait(false);
                 return;
             }
 
@@ -202,10 +204,10 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
             // nothing yet, so its own status still answers it, where a 200 cut short hid the refusal in a trailer.
             await using var records = source.Read(ct).GetAsyncEnumerator(ct);
             var first = await First(records, resource, ct).ConfigureAwait(false);
-            if (first is { IsFailure: true })
+            if (first.IsFailure || first.IsCancelled)
             {
-                StreamRecordsEndpointLog.StreamNotStarted(Logger, resource);
-                await Answer(first).ConfigureAwait(false);
+                StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.StreamNotStarted(Logger, resource);
+                await Answer(first.WithoutValue(), ct).ConfigureAwait(false);
                 return;
             }
 
@@ -214,7 +216,7 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
         catch (OperationCanceledException disconnected) when (ct.IsCancellationRequested)
         {
             // The client went away before anything was written: the client's decision, with nobody left to answer.
-            StreamRecordsEndpointLog.ClientDisconnected(Logger, disconnected, resource, 0);
+            StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.ClientDisconnected(Logger, disconnected, resource, 0);
         }
         finally
         {
@@ -223,7 +225,7 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
     }
 
     // Opening the records is the endpoint's own code: whatever it throws is answered as a coded failure, never a bare 500 (FDW-4983).
-    private async Task<IGenericResult<IRecordSource<DataRecord>>> Open(TRequest req, string resource, CancellationToken ct)
+    private async Task<Result<IRecordSource<DataRecord>>> Open(TRequest req, string resource, CancellationToken ct)
     {
         try
         {
@@ -231,28 +233,28 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return GenericResult<IRecordSource<DataRecord>>.Failure(StreamRecordsEndpointLog.StreamOpenThrew(Logger, ex, resource, ex.Message));
+            return Failure.From(StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.StreamOpenThrew(Logger, ex, resource, ex.Message));
         }
     }
 
     // The format's options from the request's choices. A choice the request leaves out or states unusably is the caller's to fix, so each
     // is its own refusal naming the format and the choice (FDW-4983): the format's own messages were written for a container's metadata,
     // a fault of the host, and answered 500 with no detail. Any other failure of a format answers with that format's own code.
-    private IGenericResult<RowWriterOptions> Options(IRecordWriterType format, IRecordSource<DataRecord> source, TRequest req, string resource)
+    private Result<RowWriterOptions> Options(IRecordWriterType format, IRecordSource<DataRecord> source, TRequest req, string resource)
     {
         try
         {
             var options = format.CreateOptions(ColumnsOf(source), FormatChoices(req), resource);
-            return options.IsSuccess ? options : ChoiceRefusal(options, options.FailureReason().Message, format.Format, resource);
+            return options.IsFailure ? ChoiceRefusal(options, options.FailureReason().Message, format.Format, resource) : options;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return GenericResult<RowWriterOptions>.Failure(StreamRecordsEndpointLog.StreamOpenThrew(Logger, ex, resource, ex.Message));
+            return Failure.From(StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.StreamOpenThrew(Logger, ex, resource, ex.Message));
         }
     }
 
     // The refusal for a failed options build, by its reason; the reason's text is read by the caller, where the build is known to have failed.
-    private IGenericResult<RowWriterOptions> ChoiceRefusal(IGenericResult<RowWriterOptions> failed, string reason, string format, string resource)
+    private Result<RowWriterOptions> ChoiceRefusal(Result<RowWriterOptions> failed, string reason, string format, string resource)
     {
         if (failed.FirstFailureMessage() is not { } first)
             return failed;
@@ -261,23 +263,23 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
         return ReferenceEquals(refusal, FormatChoiceRefusals.NotFound) ? failed : refusal.Refuse(Logger, resource, format, reason);
     }
 
-    // The first record, or null when there is none; a read that throws is a coded failure, as an open that throws is.
-    private async Task<IGenericResult<DataRecord>?> First(IAsyncEnumerator<IGenericResult<DataRecord>> records, string resource, CancellationToken ct)
+    // The first record, or a None when there is none; a read that throws is a coded failure, as an open that throws is.
+    private async Task<Result<DataRecord>> First(IAsyncEnumerator<Result<DataRecord>> records, string resource, CancellationToken ct)
     {
         try
         {
-            return await records.MoveNextAsync().ConfigureAwait(false) ? records.Current : null;
+            return await records.MoveNextAsync().ConfigureAwait(false) ? records.Current : Result<DataRecord>.NoValue();
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            return GenericResult<DataRecord>.Failure(StreamRecordsEndpointLog.StreamOpenThrew(Logger, ex, resource, ex.Message));
+            return Failure.From(StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.StreamOpenThrew(Logger, ex, resource, ex.Message));
         }
     }
 
-    private Task<FastEndpoints.Void> Answer(IGenericResult failure)
+    private Task<FastEndpoints.Void> Answer(Result failure, CancellationToken cancellationToken)
     {
         var (statusCode, problem) = ResultHttpStatusMapper.Map(failure, HttpContext);
-        return Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode));
+        return Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).WaitAsync(cancellationToken);
     }
 
     private static List<string> ColumnsOf(IRecordSource<DataRecord> source)
@@ -292,8 +294,8 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
     }
 
     private async Task Stream(
-        IAsyncEnumerator<IGenericResult<DataRecord>> records,
-        IGenericResult<DataRecord>? first,
+        IAsyncEnumerator<Result<DataRecord>> records,
+        Result<DataRecord> first,
         IRecordWriterType format,
         RowWriterOptions options,
         string resource,
@@ -321,8 +323,11 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
 
         try
         {
-            // The first record was read before the status was written; the rest follow it from the same reader.
-            for (var record = first; record is not null; record = await records.MoveNextAsync().ConfigureAwait(false) ? records.Current : null)
+            // The first record was read before the status was written; the rest follow it from the same reader. A None first is a read with
+            // no records; whether another record follows is the reader's own answer, so a None the source yields is still handled below.
+            var record = first;
+            var more = !first.IsNone;
+            while (more)
             {
                 if (record.IsFailure)
                 {
@@ -330,15 +335,23 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
                     break;
                 }
 
+                // Neither a success nor a failure: the read was cancelled because the caller went away, the case the catch below answers for a
+                // thrown cancel. There is nobody to report it to, and it is not a failure of the stream (FDW-6064).
+                if (!record.HasSucceeded(out var row))
+                    return;
+
                 if (rowCount >= _streaming.MaxRows)
                 {
                     ceilingHit = true;
                     break;
                 }
 
-                writer.Write(record.Value);
+                writer.Write(row);
                 rowCount++;
                 await sink.DrainIfFull(ct).ConfigureAwait(false);
+                more = await records.MoveNextAsync().ConfigureAwait(false);
+                if (more)
+                    record = records.Current;
             }
 
             await sink.Finish(writer, ct).ConfigureAwait(false);
@@ -355,17 +368,17 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
         {
             // Why this is not reported as a failure: the client going away is the client's decision, and
             // there is no longer anybody to report it to. Disposal still releases the cursor's connection.
-            StreamRecordsEndpointLog.ClientDisconnected(Logger, disconnected, resource, rowCount);
+            StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.ClientDisconnected(Logger, disconnected, resource, rowCount);
             return;
         }
         finally
         {
-            await sink.Release(writer).ConfigureAwait(false);
+            await sink.Release(writer, ct).ConfigureAwait(false);
         }
 
         if (failure is not null)
         {
-            StreamRecordsEndpointLog.StreamFailedMidResponse(Logger, resource, rowCount, failure);
+            StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.StreamFailedMidResponse(Logger, resource, rowCount, failure);
             AppendStatusTrailer($"error; rows={rowCount}; reason={failure}");
 
             // Why the response is aborted rather than completed: the body is already partly written and
@@ -378,7 +391,7 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
 
         if (ceilingHit)
         {
-            StreamRecordsEndpointLog.RowCeilingReached(Logger, resource, _streaming.MaxRows);
+            StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.RowCeilingReached(Logger, resource, _streaming.MaxRows);
             AppendStatusTrailer($"truncated; rows={rowCount}; limit={_streaming.MaxRows}");
 
             // Why a ceiling hit aborts rather than ending cleanly: the response is short of what the
@@ -392,7 +405,7 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
         }
 
         AppendStatusTrailer($"complete; rows={rowCount}");
-        StreamRecordsEndpointLog.StreamCompleted(Logger, resource, rowCount, sink.DrainedByteCount);
+        StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.StreamCompleted(Logger, resource, rowCount, sink.DrainedByteCount);
     }
 
     private void AppendStatusTrailer(string value)
@@ -433,8 +446,8 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
         var accept = HttpContext.Request.Headers.Accept.ToString();
         if (string.IsNullOrWhiteSpace(named) && StatesNoPreference(accept))
         {
-            StreamRecordsEndpointLog.FormatNotStated(Logger, resource);
-            return (null, StreamRecordsEndpointLog.StreamRecordsFormatNotStated(Logger, resource, AvailableFormatNames()));
+            StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.FormatNotStated(Logger, resource);
+            return (null, StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.StreamRecordsFormatNotStated(Logger, resource, AvailableFormatNames()));
         }
 
         var format = string.IsNullOrWhiteSpace(named) ? Accepted(accept) : FormatNamed(named);
@@ -443,10 +456,10 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
             return (format, null);
         }
 
-        StreamRecordsEndpointLog.FormatNotAcceptable(Logger, resource, string.IsNullOrWhiteSpace(named) ? accept : named);
+        StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.FormatNotAcceptable(Logger, resource, string.IsNullOrWhiteSpace(named) ? accept : named);
         return (null, string.IsNullOrWhiteSpace(named)
-            ? StreamRecordsEndpointLog.StreamRecordsAcceptNotSatisfied(Logger, resource, accept, AvailableMediaTypes())
-            : StreamRecordsEndpointLog.StreamRecordsFormatNotNamed(Logger, resource, named, AvailableFormatNames()));
+            ? StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.StreamRecordsAcceptNotSatisfied(Logger, resource, accept, AvailableMediaTypes())
+            : StreamRecordsEndpointLog<StreamRecordsEndpointBase<TRequest>>.StreamRecordsFormatNotNamed(Logger, resource, named, AvailableFormatNames()));
     }
 
     private static IRecordWriterType? Accepted(string acceptHeader)
@@ -529,8 +542,8 @@ public abstract class StreamRecordsEndpointBase<TRequest> : Endpoint<TRequest>
 
         // A text writer is always disposed here. A binary writer was disposed by Finish when the file was complete, and is left
         // undisposed after a failure: disposing it would finish the workbook, and nothing after a failure should.
-        internal ValueTask Release(IRecordWriter<DataRecord> writer)
-            => _text is not null ? writer.DisposeAsync() : default;
+        internal ValueTask Release(IRecordWriter<DataRecord> writer, CancellationToken cancellationToken)
+            => _text is not null ? new ValueTask(writer.DisposeAsync().AsTask().WaitAsync(cancellationToken)) : default;
 
         // Both are buffers over the response body: disposing them releases the buffers and writes nothing.
         public void Dispose()

@@ -23,7 +23,7 @@ public static class DataTestScenarioRunner
     public static async Task<DataTestScenarioResult> Run(
         DataTestPickle pickle, DataTestRunContext context, CancellationToken cancellationToken = default)
     {
-        DataTestRunLog.ScenarioStarted(context.Logger, pickle.Name, pickle.Steps.Count);
+        DataTestRunLog<DataTestRunContext>.ScenarioStarted(context.Logger, pickle.Name, pickle.Steps.Count);
         var results = new List<DataTestStepResult>(pickle.Steps.Count);
         DataTestStepResult? stopped = null;
         var scenario = context.ForScenario();
@@ -50,7 +50,7 @@ public static class DataTestScenarioRunner
         else
             outcome = ScenarioOutcomes.Passed;
 
-        DataTestRunLog.ScenarioEnded(context.Logger, pickle.Name, outcome.Name);
+        DataTestRunLog<DataTestRunContext>.ScenarioEnded(context.Logger, pickle.Name, outcome.Name);
         return new DataTestScenarioResult(pickle, outcome, results);
     }
 
@@ -62,20 +62,18 @@ public static class DataTestScenarioRunner
         var executors = DataTestStepExecutors.All().Where(executor => executor.StepType == typed.GetType()).ToList();
         if (executors.Count == 0)
             return new DataTestStepResult(
-                step, ScenarioOutcomes.Undefined, DataTestRunLog.NoExecutor(context.Logger, typed.GetType().Name).Message,
+                step, ScenarioOutcomes.Undefined, DataTestRunLog<DataTestRunContext>.NoExecutor(context.Logger, typed.GetType().Name).Message,
                 context.Clock.GetUtcNow(), TimeSpan.Zero);
         if (executors.Count > 1)
             return new DataTestStepResult(
                 step, ScenarioOutcomes.Ambiguous,
-                DataTestRunLog.SeveralExecutors(context.Logger, typed.GetType().Name, string.Join(", ", executors.Select(e => e.Name))).Message,
+                DataTestRunLog<DataTestRunContext>.SeveralExecutors(context.Logger, typed.GetType().Name, string.Join(", ", executors.Select(e => e.Name))).Message,
                 context.Clock.GetUtcNow(), TimeSpan.Zero);
 
         var startedAt = context.Clock.GetUtcNow();
         var mark = context.Clock.GetTimestamp();
         var executed = await executors[0].Execute(typed, context, cancellationToken).ConfigureAwait(false);
         var duration = context.Clock.GetElapsedTime(mark);
-        return executed.IsSuccess
-            ? new DataTestStepResult(step, ScenarioOutcomes.Passed, reason: null, startedAt, duration)
-            : new DataTestStepResult(step, ScenarioOutcomes.Failed, executed.CurrentMessage, startedAt, duration);
+        return new DataTestStepResult(step, executed, startedAt, duration);
     }
 }

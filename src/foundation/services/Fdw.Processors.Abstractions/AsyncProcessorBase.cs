@@ -66,10 +66,14 @@ public abstract class AsyncProcessorBase<TCommand, TContext, TBase>
     public bool IsEmpty => string.IsNullOrEmpty(Name);
 
     /// <inheritdoc />
-    public virtual IGenericResult Validate(TContext context) => GenericResult.Success();
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Result Validate(TContext context) => Result.Succeeded();
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<TCommand>> Process(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<TCommand>> Process(
         TCommand command,
         TContext context,
         CancellationToken cancellationToken = default);

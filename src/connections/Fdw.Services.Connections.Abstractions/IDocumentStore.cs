@@ -39,5 +39,7 @@ public interface IDocumentStore
     /// <param name="command">The command; its paths are relative to the store's root.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The result, with paths relative to the store's root, or the reason the command was refused.</returns>
-    Task<IGenericResult<T>> Execute<T>(IDocumentCommand<T> command, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<T>> Execute<T>(IDocumentCommand<T> command, CancellationToken cancellationToken = default);
 }

@@ -71,8 +71,9 @@ public sealed class TUIComponentGenerator
 
     private static void GeneratePromptMethod(StringBuilder builder, ConfigurationModel model)
     {
-        builder.AppendLine($"    public override async Task<{model.ClassName}?> Prompt(IAnsiConsole console)");
+        builder.AppendLine($"    public override async Task<{model.ClassName}?> Prompt(IAnsiConsole console, System.Threading.CancellationToken cancellationToken = default)");
         builder.AppendLine("    {");
+        builder.AppendLine("        cancellationToken.ThrowIfCancellationRequested();");
         builder.AppendLine($"        var config = Value ?? new {model.ClassName}();");
         builder.AppendLine();
         builder.AppendLine($"        RenderHeader(console, \"{SplitCamelCase(model.ClassName)}\");");

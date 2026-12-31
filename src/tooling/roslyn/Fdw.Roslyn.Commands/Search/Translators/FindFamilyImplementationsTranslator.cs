@@ -50,32 +50,30 @@ public sealed class FindFamilyImplementationsTranslator : RoslynCommandTranslato
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<IReadOnlyList<FamilyImplementation>>>> Translate(
+    [ReturnsResultCodes(20000, 91008)]
+    public override async Task<Result<QueryResult<IReadOnlyList<FamilyImplementation>>>> Translate(
         FindFamilyImplementationsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FindFamilyImplementationsTranslatorLog.TranslateStart(_logger, command.RootTypeName, command.NamespaceFilter ?? string.Empty, command.IncludeAbstract);
+        FindFamilyImplementationsTranslatorLog<FindFamilyImplementationsTranslator>.TranslateStart(_logger, command.RootTypeName, command.NamespaceFilter ?? string.Empty, command.IncludeAbstract);
 
         if (string.IsNullOrEmpty(command.RootTypeName))
         {
-            return GenericResult<QueryResult<IReadOnlyList<FamilyImplementation>>>.Failure(
-                RoslynResultCodes.ByName("ClassNameRequired"), _logger);
+            return Failure.From(RoslynResultCodes.ByName("ClassNameRequired"), _logger);
         }
 
         var root = await FamilyTypeResolver.Resolve(command.RootTypeName, solution, cancellationToken, _logger).ConfigureAwait(false);
         if (root is null)
         {
-            return GenericResult<QueryResult<IReadOnlyList<FamilyImplementation>>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetTypeSymbol"),
-                _logger,
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetTypeSymbol"), _logger,
                 ResultDetails.Create().With("RootTypeName", command.RootTypeName));
         }
 
         var rootMemberKeys = FamilyMemberHelpers.GetDeclaredPublicMembers(root, _logger)
             .Select(m => FamilyMemberHelpers.GetMemberKey(m, _logger))
             .ToHashSet(StringComparer.Ordinal);
-        FindFamilyImplementationsTranslatorLog.RootResolved(_logger, root.Name, rootMemberKeys.Count);
+        FindFamilyImplementationsTranslatorLog<FindFamilyImplementationsTranslator>.RootResolved(_logger, root.Name, rootMemberKeys.Count);
 
         var namespaceMatcher = NamespaceGlobMatcher.Create(command.NamespaceFilter, _logger);
         var matches = new List<FamilyImplementation>();
@@ -85,16 +83,16 @@ public sealed class FindFamilyImplementationsTranslator : RoslynCommandTranslato
         {
             if (cancellationToken.IsCancellationRequested)
             {
-                FindFamilyImplementationsTranslatorLog.Cancelled(_logger);
-                break;
+                FindFamilyImplementationsTranslatorLog<FindFamilyImplementationsTranslator>.Cancelled(_logger);
+                throw new OperationCanceledException(cancellationToken);
             }
 
-            FindFamilyImplementationsTranslatorLog.ProjectScanStart(_logger, project.Name);
+            FindFamilyImplementationsTranslatorLog<FindFamilyImplementationsTranslator>.ProjectScanStart(_logger, project.Name);
 
             var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
             if (compilation is null)
             {
-                FindFamilyImplementationsTranslatorLog.ProjectSkippedNoCompilation(_logger, project.Name);
+                FindFamilyImplementationsTranslatorLog<FindFamilyImplementationsTranslator>.ProjectSkippedNoCompilation(_logger, project.Name);
                 continue;
             }
 
@@ -102,44 +100,44 @@ public sealed class FindFamilyImplementationsTranslator : RoslynCommandTranslato
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
-                    FindFamilyImplementationsTranslatorLog.Cancelled(_logger);
-                    break;
+                    FindFamilyImplementationsTranslatorLog<FindFamilyImplementationsTranslator>.Cancelled(_logger);
+                    throw new OperationCanceledException(cancellationToken);
                 }
 
                 if (type.TypeKind != TypeKind.Class)
                 {
-                    FindFamilyImplementationsTranslatorLog.TypeFilteredOut(_logger, type.Name, "not-class");
+                    FindFamilyImplementationsTranslatorLog<FindFamilyImplementationsTranslator>.TypeFilteredOut(_logger, type.Name, "not-class");
                     continue;
                 }
 
                 if (type.IsAbstract && !command.IncludeAbstract)
                 {
-                    FindFamilyImplementationsTranslatorLog.TypeFilteredOut(_logger, type.Name, "abstract-excluded");
+                    FindFamilyImplementationsTranslatorLog<FindFamilyImplementationsTranslator>.TypeFilteredOut(_logger, type.Name, "abstract-excluded");
                     continue;
                 }
 
                 if (SymbolEqualityComparer.Default.Equals(type, root))
                 {
-                    FindFamilyImplementationsTranslatorLog.TypeFilteredOut(_logger, type.Name, "is-root");
+                    FindFamilyImplementationsTranslatorLog<FindFamilyImplementationsTranslator>.TypeFilteredOut(_logger, type.Name, "is-root");
                     continue;
                 }
 
                 if (!FamilyMemberHelpers.DerivesFrom(type, root, _logger))
                 {
-                    FindFamilyImplementationsTranslatorLog.TypeFilteredOut(_logger, type.Name, "does-not-derive-from-root");
+                    FindFamilyImplementationsTranslatorLog<FindFamilyImplementationsTranslator>.TypeFilteredOut(_logger, type.Name, "does-not-derive-from-root");
                     continue;
                 }
 
                 var ns = type.ContainingNamespace?.ToDisplayString() ?? string.Empty;
                 if (!namespaceMatcher.IsMatch(ns))
                 {
-                    FindFamilyImplementationsTranslatorLog.NamespaceFilterRejected(_logger, type.Name, ns);
+                    FindFamilyImplementationsTranslatorLog<FindFamilyImplementationsTranslator>.NamespaceFilterRejected(_logger, type.Name, ns);
                     continue;
                 }
 
                 if (!seen.Add(type.ToDisplayString()))
                 {
-                    FindFamilyImplementationsTranslatorLog.TypeFilteredOut(_logger, type.Name, "duplicate");
+                    FindFamilyImplementationsTranslatorLog<FindFamilyImplementationsTranslator>.TypeFilteredOut(_logger, type.Name, "duplicate");
                     continue;
                 }
 
@@ -159,16 +157,16 @@ public sealed class FindFamilyImplementationsTranslator : RoslynCommandTranslato
                     lineSpan?.Path ?? string.Empty,
                     lineSpan is null ? 0 : lineSpan.Value.StartLinePosition.Line + 1));
 
-                FindFamilyImplementationsTranslatorLog.ImplementationFound(_logger, type.Name, ns, declaredMembers.Count, extraCount);
+                FindFamilyImplementationsTranslatorLog<FindFamilyImplementationsTranslator>.ImplementationFound(_logger, type.Name, ns, declaredMembers.Count, extraCount);
             }
         }
 
-        FindFamilyImplementationsTranslatorLog.TranslateSuccess(_logger, root.Name, matches.Count);
+        FindFamilyImplementationsTranslatorLog<FindFamilyImplementationsTranslator>.TranslateSuccess(_logger, root.Name, matches.Count);
 
         var result = new QueryResult<IReadOnlyList<FamilyImplementation>>(
             $"Found {matches.Count} implementation(s) of '{root.Name}'",
             matches);
 
-        return GenericResult<QueryResult<IReadOnlyList<FamilyImplementation>>>.Success(result);
+        return Result<QueryResult<IReadOnlyList<FamilyImplementation>>>.Succeeded(result);
     }
 }

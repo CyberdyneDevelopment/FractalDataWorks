@@ -36,22 +36,25 @@ public static class EvaluationRunTarget
     /// caller is answered with and, for a refusal, the reason they are shown; a check never runs over no rows in its place,
     /// and never reports itself as a completed check that failed.
     /// </remarks>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="gateway">The gateway the data set is read through.</param>
     /// <param name="dataSetName">The data set whose rows are checked.</param>
     /// <param name="logger">The endpoint's logger.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The rows, or the gateway's own failure.</returns>
-    public static async Task<IGenericResult<IReadOnlyList<Dictionary<string, object>>>> ReadRows(
-        IDataGateway gateway, string dataSetName, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<Dictionary<string, object>>>> ReadRows<TOwner>(
+        IDataGateway gateway, string dataSetName, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
         var read = await gateway.Execute<IEnumerable<Dictionary<string, object>>>(
             new QueryCommand<Dictionary<string, object>>(), new DataSetTarget(dataSetName), cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } rows)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } rows)
         {
-            QualityCheckEndpointLog.RowsNotRead(logger, dataSetName);
-            return read.ToNewResult<IReadOnlyList<Dictionary<string, object>>>();
+            QualityCheckEndpointLog<TOwner>.RowsNotRead(logger, dataSetName);
+            return read.PassUp<IReadOnlyList<Dictionary<string, object>>>();
         }
 
-        return GenericResult<IReadOnlyList<Dictionary<string, object>>>.Success(rows.ToList());
+        return Result<IReadOnlyList<Dictionary<string, object>>>.Succeeded(rows.ToList());
     }
 }

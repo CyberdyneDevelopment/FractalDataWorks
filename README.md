@@ -9,10 +9,10 @@ project. This is the **first public release** (`1.0.0-rc.1`).
 
 ## What FDW is
 
-- **A fail-loud result type.** `IGenericResult` / `IGenericResult<T>` is the universal return type
+- **A fail-loud result type.** `Result` / `Result<T>` is the universal return type
   for anything that can fail. Methods never return `null` and never throw for an expected failure —
   they return a result carrying a `ResultCode`, a message chain, and root-cause tracking
-  (`IsSuccess` / `Value` / `Status` / `CodeChain` / `RootCause` / `IsEmpty`).
+  (`IsSuccess` / `HasSucceeded` / `CodeChain` / `RootCause`).
 - **Extensible enums instead of `enum` + `switch`.** TypeCollections (`[TypeCollection]` /
   `[TypeOption]`) are compile-time-discovered, cross-assembly-extensible families looked up by
   `ById` / `ByName` / `All`. A failed lookup returns a `NotFound` sentinel, never `null`.
@@ -101,7 +101,7 @@ using Fdw.Services.Data.Abstractions;
 
 public class SessionStateReader(IDataGateway gateway)
 {
-    public async Task<IGenericResult<SessionStateRecord?>> GetRecord(
+    public async Task<Result<SessionStateRecord>> GetRecord(
         Guid userId, string key, CancellationToken cancellationToken = default)
     {
         // Build the command: address (DataStore, Path, Container) + typed WHERE clause.
@@ -114,11 +114,13 @@ public class SessionStateReader(IDataGateway gateway)
         var result = await gateway.Execute<IEnumerable<SessionStateRecord>>(call, cancellationToken)
             .ConfigureAwait(false);
 
-        // IGenericResult never throws for an expected failure — check IsSuccess, not try/catch.
-        if (!result.IsSuccess)
-            return GenericResult<SessionStateRecord?>.Failure(result.RootCause);
+        // Result never throws for an expected failure — check it, not try/catch.
+        if (!result.HasSucceeded(out var rows))
+            return result.PassUp<SessionStateRecord>();
 
-        return GenericResult<SessionStateRecord?>.Success(result.Value?.FirstOrDefault());
+        return rows.FirstOrDefault() is { } record
+            ? Result<SessionStateRecord>.Succeeded(record)
+            : Result<SessionStateRecord>.NoValue();
     }
 }
 ```
@@ -130,7 +132,7 @@ A few things worth noting:
   `.Where("PropName", value)` also works.
 - `.Build()` returns a `DataGatewayCall` — the command and its `DataStoreTarget` bundled together —
   which `gateway.Execute<T>(call, cancellationToken)` runs directly.
-- The result is always an `IGenericResult<T>`. Check `IsSuccess` before touching `Value`; on
+- The result is always a `Result<T>`. Read its value with `HasSucceeded(out var value)`; on
   failure, inspect `CodeChain` / `RootCause` for structured diagnostics instead of catching an
   exception.
 - The same gateway call shape works whether `"ConfigurationDb"` resolves to MsSql, PostgreSql,
@@ -140,7 +142,7 @@ A few things worth noting:
 
 - **[docs/GETTING-STARTED.md](docs/GETTING-STARTED.md)** — install the packages, bootstrap an app
   with the three-phase service lifecycle, and run your first `IDataGateway` query.
-- **FDW Developer's Guide** — the narrative onboarding guide (mental model, `IGenericResult`,
+- **FDW Developer's Guide** — the narrative onboarding guide (mental model, `Result`,
   MessageLogging, TypeCollections, three-phase DI, DataGateway, configuration, hosting, extension
   recipes). Start with its `README.md` and `00-index.md`.
 - **[docs/FDW-CAPABILITIES.md](docs/FDW-CAPABILITIES.md)** — the complete, source-verified feature

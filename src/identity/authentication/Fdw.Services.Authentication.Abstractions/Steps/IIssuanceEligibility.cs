@@ -9,6 +9,8 @@ namespace Fdw.Services.Authentication.Abstractions.Steps;
 /// <summary>
 /// Answers whether a principal may hold a token at all.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IIssuanceEligibility
 {
     /// <summary>Decides for <paramref name="principal"/>.</summary>
@@ -24,6 +26,6 @@ public interface IIssuanceEligibility
     /// matters: a failure means the question could not be answered, which is not the same as
     /// answering no, and a caller retries one but not the other.
     /// </remarks>
-    Task<IGenericResult<Decision>> MayBeIssued(
+    Task<Result<Decision>> MayBeIssued(
         Principal principal, ITenantAccess access, CancellationToken cancellationToken = default);
 }

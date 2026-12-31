@@ -16,7 +16,8 @@ public static class WorkspaceDocumentRanges
     /// <param name="total">The file's size in bytes.</param>
     /// <param name="logger">The logger the failure is written to.</param>
     /// <returns>The offset and length, or a failure coded <c>WorkspaceDocumentInvalid</c> when the range states neither a start nor a count, or starts at or past the end of the file.</returns>
-    public static IGenericResult<DocumentRange?> OpenEnded(string workspaceName, long? first, long? count, long total, ILogger logger)
+    [ReturnsResultCodes(20051)]
+    public static Result<DocumentRange?> OpenEnded(string workspaceName, long? first, long? count, long total, ILogger logger)
     {
         long offset;
         if (first is { } start)
@@ -27,11 +28,11 @@ public static class WorkspaceDocumentRanges
             return Invalid(workspaceName, "the range names neither a start nor a length", logger);
 
         return offset < total && offset >= 0
-            ? GenericResult<DocumentRange?>.Success(new DocumentRange(offset, total - offset))
+            ? Result<DocumentRange?>.Succeeded(new DocumentRange(offset, total - offset))
             : Invalid(workspaceName, "the range starts past the end of the file", logger);
     }
 
-    private static IGenericResult<DocumentRange?> Invalid(string workspaceName, string reason, ILogger logger) =>
-        GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceDocumentInvalid"), logger, ResultDetails.Create("name", workspaceName, "reason", reason))
-            .ToNewResult<DocumentRange?>();
+    [ReturnsResultCodes(20051)]
+    private static Result<DocumentRange?> Invalid(string workspaceName, string reason, ILogger logger) =>
+        Failure.From(WorkspacesResultCodes.ByName("WorkspaceDocumentInvalid"), logger, ResultDetails.Create("name", workspaceName, "reason", reason));
 }

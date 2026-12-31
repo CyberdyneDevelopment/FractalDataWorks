@@ -27,7 +27,7 @@ internal sealed class EvaluationEntryStore : IEvaluationEntries
 
     private readonly IDataGatewayProvider _dataGateways;
     private readonly string? _dataStoreName;
-    private readonly ILogger _logger;
+    private readonly ILogger<EvaluationEntryStore> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="EvaluationEntryStore"/> class.</summary>
     /// <param name="dataGateways">Supplies the gateway onto the operational store.</param>
@@ -46,18 +46,20 @@ internal sealed class EvaluationEntryStore : IEvaluationEntries
     private DataStoreTarget Target => new(_dataStoreName!, PathName, ContainerName);
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<bool>> Enter(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> Enter(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default)
     {
         var open = await Open(key, cancellationToken).ConfigureAwait(false);
-        if (open.IsFailure)
+        if (open.IsCancelled || open.IsFailure)
         {
-            return open.ToNewResult<bool>();
+            return open.PassUp<bool>();
         }
 
-        if (open.Value is not null)
+        if (open.HasSucceeded(out var openValue) && openValue is not null)
         {
-            EvaluationLog.EntryAlreadyOpen(_logger, key.EvaluationName, key.RuleOrdinal, key.SubjectKind, key.SubjectId);
-            return GenericResult<bool>.Success(false);
+            EvaluationLog<EvaluationEntryStore>.EntryAlreadyOpen(_logger, key.EvaluationName, key.RuleOrdinal, key.SubjectKind, key.SubjectId);
+            return Result<bool>.Succeeded(false);
         }
 
         var row = new EvaluationEntryRow
@@ -74,55 +76,88 @@ internal sealed class EvaluationEntryStore : IEvaluationEntries
         var inserted = await Gateway.Execute<int>(new InsertCommand<EvaluationEntryRow>(row), Target, cancellationToken).ConfigureAwait(false);
         if (inserted.IsSuccess)
         {
-            EvaluationLog.EntryEntered(_logger, key.EvaluationName, key.RuleOrdinal, key.SubjectKind, key.SubjectId);
-            return GenericResult<bool>.Success(true);
+            EvaluationLog<EvaluationEntryStore>.EntryEntered(_logger, key.EvaluationName, key.RuleOrdinal, key.SubjectKind, key.SubjectId);
+            return Result<bool>.Succeeded(true);
         }
+
+        if (inserted.IsCancelled)
+            return inserted.PassUp<bool>();
 
         // The filtered unique index allows one open entry per key: another host that opened it first wins, and this one finds it open.
         var raced = await Open(key, cancellationToken).ConfigureAwait(false);
-        if (raced.IsSuccess && raced.Value is not null)
+        if (raced.IsCancelled)
+            return raced.PassUp<bool>();
+
+        if (raced.HasSucceeded(out var racedValue) && racedValue is not null)
         {
-            EvaluationLog.EntryAlreadyOpen(_logger, key.EvaluationName, key.RuleOrdinal, key.SubjectKind, key.SubjectId);
-            return GenericResult<bool>.Success(false);
+            EvaluationLog<EvaluationEntryStore>.EntryAlreadyOpen(_logger, key.EvaluationName, key.RuleOrdinal, key.SubjectKind, key.SubjectId);
+            return Result<bool>.Succeeded(false);
         }
 
-        return GenericResult<bool>.Failure(EvaluationLog.EntryNotKept(_logger, key.EvaluationName, key.RuleOrdinal, key.SubjectKind, key.SubjectId, inserted.CurrentMessage));
+        return Failure.From(EvaluationLog<EvaluationEntryStore>.EntryNotKept(_logger, key.EvaluationName, key.RuleOrdinal, key.SubjectKind, key.SubjectId, inserted.CurrentMessage));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Leave(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Leave(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default)
     {
         var open = await Open(key, cancellationToken).ConfigureAwait(false);
-        if (open.IsFailure || open.Value is not { } row)
+        if (!open.HasSucceeded(out var openValue))
         {
-            return open;
+            return open.PassUp();
+        }
+
+        // Nothing is open at the key, so there is nothing to leave.
+        if (openValue is not { } row)
+        {
+            return Result.Succeeded();
         }
 
         row.LeftAt = at;
         var updated = await Gateway.Execute<int>(
             new UpdateCommand<EvaluationEntryRow>(row) { Filter = Equal(nameof(EvaluationEntryRow.Id), row.Id), Sets = LeaveSets }, Target, cancellationToken).ConfigureAwait(false);
-        if (updated.IsFailure)
+        if (updated.IsCancelled)
         {
-            return GenericResult.Failure(EvaluationLog.EntryNotKept(_logger, key.EvaluationName, key.RuleOrdinal, key.SubjectKind, key.SubjectId, updated.CurrentMessage));
+            return updated.WithoutValue();
         }
 
-        EvaluationLog.EntryLeft(_logger, key.EvaluationName, key.RuleOrdinal, key.SubjectKind, key.SubjectId);
-        return GenericResult.Success();
+        if (updated.IsFailure)
+        {
+            return updated.Caused(EvaluationLog<EvaluationEntryStore>.EntryNotKept(_logger, key.EvaluationName, key.RuleOrdinal, key.SubjectKind, key.SubjectId, updated.CurrentMessage)).PassUp();
+        }
+
+        EvaluationLog<EvaluationEntryStore>.EntryLeft(_logger, key.EvaluationName, key.RuleOrdinal, key.SubjectKind, key.SubjectId);
+        return Result.Succeeded();
     }
 
     // The open entry of the key, or none. Read by the evaluation's Id, which the index leads with; the rest of the key is matched here.
-    private async Task<IGenericResult<EvaluationEntryRow?>> Open(EvaluationEntryKey key, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<EvaluationEntryRow?>> Open(EvaluationEntryKey key, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(_dataStoreName))
         {
-            return GenericResult<EvaluationEntryRow?>.Failure(EvaluationLog.EvaluationStoreNotStated(_logger, What));
+            return Failure.From(EvaluationLog<EvaluationEntryStore>.EvaluationStoreNotStated(_logger, What));
         }
 
         var read = await Gateway.Execute<IEnumerable<EvaluationEntryRow>>(
             new QueryCommand<EvaluationEntryRow> { Filter = Equal(nameof(EvaluationEntryRow.EvaluationId), key.EvaluationId) }, Target, cancellationToken).ConfigureAwait(false);
-        return read.IsSuccess
-            ? GenericResult<EvaluationEntryRow?>.Success((read.Value ?? []).FirstOrDefault(row => row.LeftAt is null && key.Is(row)))
-            : GenericResult<EvaluationEntryRow?>.Failure(EvaluationLog.EvaluationStoreNotRead(_logger, What, read.CurrentMessage));
+        if (read.IsCancelled)
+        {
+            return read.PassUp<EvaluationEntryRow?>();
+        }
+
+        if (read.IsNone)
+            return Result<EvaluationEntryRow?>.NoValue();
+
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
+            return read.Caused(EvaluationLog<EvaluationEntryStore>.EvaluationStoreNotRead(_logger, What, read.CurrentMessage)).PassUp<EvaluationEntryRow?>();
+
+        // No open entry of the key is a None, never a success holding null.
+        return readValue.FirstOrDefault(row => row.LeftAt is null && key.Is(row)) is { } open
+            ? Result<EvaluationEntryRow?>.Succeeded(open)
+            : Result<EvaluationEntryRow?>.NoValue();
     }
 
     private static FilterExpression Equal(string property, object value) => new()

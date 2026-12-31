@@ -1,3 +1,4 @@
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
 
@@ -24,13 +25,15 @@ public sealed class HclLclEvaluatorFactory : EvaluatorFactoryBase<HclLclEvaluato
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<HclLclEvaluator> Create(HclLclEvaluationConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Result<HclLclEvaluator> Create(HclLclEvaluationConfiguration configuration)
     {
         var limits = HclLclChecks.Limits(configuration, _settings.SamplesKeptPerSubject, Logger);
-        return limits.IsFailure ? limits.ToNewResult<HclLclEvaluator>() : base.Create(configuration);
+        return !limits.HasSucceeded(out _) ? limits.PassUp<HclLclEvaluator>() : base.Create(configuration);
     }
 
     /// <inheritdoc/>
     protected override HclLclEvaluator Build(HclLclEvaluationConfiguration configuration)
-        => new(configuration, ControlLimitSources.ByName(configuration.LimitSource), _samples, _settings, Logger);
+        => new(configuration, ControlLimitSources.ByName(configuration.LimitSource), _samples, _settings, Logger.ForOwner<HclLclEvaluator>());
 }

@@ -16,8 +16,8 @@ public abstract partial class WorkspaceReadinessClasses : TypeCollectionBase<Wor
     private sealed partial class NotFoundWorkspaceReadinessClasses
     {
         /// <inheritdoc />
-        public override IGenericResult Tally(WorkspaceReadinessResponse response, System.Collections.Generic.ICollection<string> blocked, string dataSetName, ILogger logger)
-            => GenericResult.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceReadinessClassUnknown"), logger, ResultDetails.Create("dataSet", dataSetName));
+        [ReturnsResultCodes(90012)]
+        public override Result Tally(WorkspaceReadinessResponse response, System.Collections.Generic.ICollection<string> blocked, string dataSetName, ILogger logger)
+            => Failure.From(WorkspacesResultCodes.ByName("WorkspaceReadinessClassUnknown"), logger, ResultDetails.Create("dataSet", dataSetName));
     }
 }

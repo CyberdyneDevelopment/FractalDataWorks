@@ -50,7 +50,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
     public async Task AGetAnswersTheRuleWithTheNamesOfItsOwnerCustodianAndChanger()
     {
         _rules.Setup(r => r.Get(It.Is<DataConfigurationRuleKey>(k => k.RuleId == RuleId && k.Target.Container == Container), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataConfigurationRule>.Success(Rule()));
+            .ReturnsAsync(Result<DataConfigurationRule>.Succeeded(Rule()));
         NamesAnswer();
 
         var (status, rule) = await Call<GetRule, DataOptionRuleKeyRequest, DataOptionRulePayload>([_rules.Object, _names.Object], Key());
@@ -70,7 +70,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
     [Fact]
     public async Task ARuleWithNoRecordedChangeStatesNoChangerNotAnEmptyName()
     {
-        _rules.Setup(r => r.Get(It.IsAny<DataConfigurationRuleKey>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<DataConfigurationRule>.Success(Rule(changed: false)));
+        _rules.Setup(r => r.Get(It.IsAny<DataConfigurationRuleKey>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<DataConfigurationRule>.Succeeded(Rule(changed: false)));
         NamesAnswer();
 
         var (_, rule) = await Call<GetRule, DataOptionRuleKeyRequest, DataOptionRulePayload>([_rules.Object, _names.Object], Key());
@@ -83,7 +83,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
     public async Task AServiceRefusalIsAnsweredWithItsOwnStatusAndTheNamesAreNotRead()
     {
         _rules.Setup(r => r.Get(It.IsAny<DataConfigurationRuleKey>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataConfigurationRule>.Failure(DataOptionRulesLog.RuleNotFound(NullLogger.Instance, RuleId.ToString(), Container)));
+            .ReturnsAsync(Failure.From(DataOptionRulesLog<DataOptionRuleRoutesAnswerTests>.RuleNotFound(NullLogger<DataOptionRuleRoutesAnswerTests>.Instance, RuleId.ToString(), Container)));
 
         var (status, _) = await Call<GetRule, DataOptionRuleKeyRequest, DataOptionRulePayload>([_rules.Object, _names.Object], Key());
 
@@ -99,15 +99,15 @@ public sealed class DataOptionRuleRoutesAnswerTests
         // FDW-8525: these three were numbered in the sign-in range (5xxxx) and answered 401 "Sign in and try again" to a caller who is signed in.
         var refusals = new[]
         {
-            DataOptionRulesLog.RuleChangeForbidden(NullLogger.Instance, Custodian.ToString("D"), RuleId.ToString(), "data:admin"),
-            DataOptionRulesLog.PermissionNotHeld(NullLogger.Instance, Custodian.ToString("D"), "data:admin"),
-            DataOptionRulesLog.OwnerNotVisible(NullLogger.Instance, Custodian.ToString("D"), "Workspace", RuleId.ToString()),
+            DataOptionRulesLog<DataOptionRuleRoutesAnswerTests>.RuleChangeForbidden(NullLogger<DataOptionRuleRoutesAnswerTests>.Instance, Custodian.ToString("D"), RuleId.ToString(), "data:admin"),
+            DataOptionRulesLog<DataOptionRuleRoutesAnswerTests>.PermissionNotHeld(NullLogger<DataOptionRuleRoutesAnswerTests>.Instance, Custodian.ToString("D"), "data:admin"),
+            DataOptionRulesLog<DataOptionRuleRoutesAnswerTests>.OwnerNotVisible(NullLogger<DataOptionRuleRoutesAnswerTests>.Instance, Custodian.ToString("D"), "Workspace", RuleId.ToString()),
         };
 
         foreach (var refusal in refusals)
         {
             _rules.Setup(r => r.Get(It.IsAny<DataConfigurationRuleKey>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<DataConfigurationRule>.Failure(refusal));
+                .ReturnsAsync(Failure.From(refusal));
 
             var (status, _) = await Call<GetRule, DataOptionRuleKeyRequest, DataOptionRulePayload>([_rules.Object, _names.Object], Key());
 
@@ -120,9 +120,9 @@ public sealed class DataOptionRuleRoutesAnswerTests
     [Fact]
     public async Task ANameThatCannotBeFoundFailsTheAnswerWithTheDirectorysCodeAndIsNeverAnEmptyName()
     {
-        _rules.Setup(r => r.Get(It.IsAny<DataConfigurationRuleKey>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<DataConfigurationRule>.Success(Rule()));
+        _rules.Setup(r => r.Get(It.IsAny<DataConfigurationRuleKey>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<DataConfigurationRule>.Succeeded(Rule()));
         _names.Setup(n => n.Users(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(DataOptionRulesLog.UserNotFound(NullLogger.Instance, Custodian.ToString("D"))));
+            .ReturnsAsync(Failure.From(DataOptionRulesLog<DataOptionRuleRoutesAnswerTests>.UserNotFound(NullLogger<DataOptionRuleRoutesAnswerTests>.Instance, Custodian.ToString("D"))));
 
         var (status, rule) = await Call<GetRule, DataOptionRuleKeyRequest, DataOptionRulePayload>([_rules.Object, _names.Object], Key());
 
@@ -136,7 +136,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
         NewDataConfigurationRule? asked = null;
         _rules.Setup(r => r.Add(It.IsAny<NewDataConfigurationRule>(), It.IsAny<CancellationToken>()))
             .Callback<NewDataConfigurationRule, CancellationToken>((rule, _) => asked = rule)
-            .ReturnsAsync(GenericResult<DataConfigurationRule>.Success(Rule()));
+            .ReturnsAsync(Result<DataConfigurationRule>.Succeeded(Rule()));
         NamesAnswer();
         var request = new AddDataOptionRuleRequest
         {
@@ -207,7 +207,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
         DataConfigurationRuleChange? asked = null;
         _rules.Setup(r => r.Change(It.IsAny<DataConfigurationRuleChange>(), It.IsAny<CancellationToken>()))
             .Callback<DataConfigurationRuleChange, CancellationToken>((change, _) => asked = change)
-            .ReturnsAsync(GenericResult<DataConfigurationRule>.Success(Rule()));
+            .ReturnsAsync(Result<DataConfigurationRule>.Succeeded(Rule()));
         NamesAnswer();
         var request = new ChangeDataOptionRuleRequest
         {
@@ -233,7 +233,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
     public async Task ASwitchPassesTheStateAndASwitchWithNoStateIsRefusedBeforeTheServiceIsCalled()
     {
         _rules.Setup(r => r.Switch(It.Is<DataConfigurationRuleKey>(k => k.RuleId == RuleId), false, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataConfigurationRule>.Success(Rule()));
+            .ReturnsAsync(Result<DataConfigurationRule>.Succeeded(Rule()));
         NamesAnswer();
         var routed = new SwitchDataOptionRuleRequest { Name = Store, PathName = StorePath, ContainerName = Container, RuleId = RuleId, Switch = new DataOptionRuleSwitchBody { Active = false } };
         var empty = new SwitchDataOptionRuleRequest { Name = Store, PathName = StorePath, ContainerName = Container, RuleId = RuleId, Switch = new DataOptionRuleSwitchBody() };
@@ -249,8 +249,8 @@ public sealed class DataOptionRuleRoutesAnswerTests
     [Fact]
     public async Task ARemoveAndARestoreAskTheServiceForTheRuleTheRouteNames()
     {
-        _rules.Setup(r => r.Remove(It.Is<DataConfigurationRuleKey>(k => k.RuleId == RuleId), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<DataConfigurationRule>.Success(Rule()));
-        _rules.Setup(r => r.Restore(It.Is<DataConfigurationRuleKey>(k => k.RuleId == RuleId), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<DataConfigurationRule>.Success(Rule()));
+        _rules.Setup(r => r.Remove(It.Is<DataConfigurationRuleKey>(k => k.RuleId == RuleId), It.IsAny<CancellationToken>())).ReturnsAsync(Result<DataConfigurationRule>.Succeeded(Rule()));
+        _rules.Setup(r => r.Restore(It.Is<DataConfigurationRuleKey>(k => k.RuleId == RuleId), It.IsAny<CancellationToken>())).ReturnsAsync(Result<DataConfigurationRule>.Succeeded(Rule()));
         NamesAnswer();
 
         var (removed, _) = await Call<RemoveRule, DataOptionRuleKeyRequest, DataOptionRulePayload>([_rules.Object, _names.Object], Key());
@@ -266,7 +266,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
         IReadOnlyList<NewDataConfigurationRuleValue>? asked = null;
         _rules.Setup(r => r.AddValues(It.Is<DataConfigurationRuleKey>(k => k.RuleId == RuleId), It.IsAny<IReadOnlyList<NewDataConfigurationRuleValue>>(), It.IsAny<CancellationToken>()))
             .Callback<DataConfigurationRuleKey, IReadOnlyList<NewDataConfigurationRuleValue>, CancellationToken>((_, values, _) => asked = values)
-            .ReturnsAsync(GenericResult<DataConfigurationRule>.Success(Rule()));
+            .ReturnsAsync(Result<DataConfigurationRule>.Succeeded(Rule()));
         NamesAnswer();
         var request = new AddDataOptionValuesRequest
         {
@@ -292,7 +292,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
         DataConfigurationRuleValueChange? asked = null;
         _rules.Setup(r => r.ChangeValue(It.IsAny<DataConfigurationRuleValueChange>(), It.IsAny<CancellationToken>()))
             .Callback<DataConfigurationRuleValueChange, CancellationToken>((change, _) => asked = change)
-            .ReturnsAsync(GenericResult<DataConfigurationRule>.Success(Rule()));
+            .ReturnsAsync(Result<DataConfigurationRule>.Succeeded(Rule()));
         NamesAnswer();
         var request = new ChangeDataOptionValueRequest
         {
@@ -318,7 +318,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
     public async Task RemovingValuesPassesTheIdsTheRequestNames()
     {
         _rules.Setup(r => r.RemoveValues(It.Is<DataConfigurationRuleKey>(k => k.RuleId == RuleId), It.Is<IReadOnlyList<Guid>>(ids => ids.SequenceEqual(new[] { ValueId })), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataConfigurationRule>.Success(Rule()));
+            .ReturnsAsync(Result<DataConfigurationRule>.Succeeded(Rule()));
         NamesAnswer();
         var request = new RemoveDataOptionValuesRequest { Name = Store, PathName = StorePath, ContainerName = Container, RuleId = RuleId, Id = [ValueId] };
 
@@ -333,7 +333,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
         DataConfigurationRulesQuery? asked = null;
         _rules.Setup(r => r.List(It.IsAny<DataConfigurationRulesQuery>(), It.IsAny<CancellationToken>()))
             .Callback<DataConfigurationRulesQuery, CancellationToken>((query, _) => asked = query)
-            .ReturnsAsync(GenericResult<DataConfigurationRulesPage>.Success(new DataConfigurationRulesPage { Items = [Rule()], TotalCount = 25 }));
+            .ReturnsAsync(Result<DataConfigurationRulesPage>.Succeeded(new DataConfigurationRulesPage { Items = [Rule()], TotalCount = 25 }));
         NamesAnswer();
         var request = new ListDataOptionRulesRequest { Name = Store, PathName = StorePath, ContainerName = Container, Removed = false, Page = 2, PageSize = 10 };
 
@@ -366,8 +366,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
     public async Task TheCustodianPickerListsTheHoldersByNameKeptByTheSearchAndPaged()
     {
         var third = Guid.Parse("0193a100-cccc-7bbb-8ccc-0123456789ab");
-        _names.Setup(n => n.Custodians(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(
-            new Dictionary<Guid, string> { [Custodian] = "Dana", [Changer] = "Lee", [third] = "Danny" }));
+        _names.Setup(n => n.Custodians(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(new Dictionary<Guid, string> { [Custodian] = "Dana", [Changer] = "Lee", [third] = "Danny" }));
         var request = new ListDataOptionCustodiansRequest { Search = "dan", Page = 1, PageSize = 1 };
 
         var (status, page) = await Call<ListCustodians, ListDataOptionCustodiansRequest, PaginatedResponse<DataOptionCustodianPayload>>([_names.Object], request, WithPaging);
@@ -382,14 +381,14 @@ public sealed class DataOptionRuleRoutesAnswerTests
     {
         var hidden = Guid.Parse("0193a3e0-2222-7d4e-8f50-6a7b8c9d0e1f");
         var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
-        workspaces.Setup(w => w.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(
+        workspaces.Setup(w => w.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Succeeded(
             [new WorkspaceConfiguration { Id = OwnerId, Name = "Scouting" }, new WorkspaceConfiguration { Id = hidden, Name = "Secret" }]));
         var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
-        access.Setup(a => a.MayView(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == OwnerId), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        access.Setup(a => a.MayView(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == OwnerId), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         access.Setup(a => a.MayView(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == hidden), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance));
+            .ReturnsAsync(Failure.From(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance));
         _names.Setup(n => n.Owners("Workspace", It.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(new[] { OwnerId })), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string> { [OwnerId] = "Scouting" }));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(new Dictionary<Guid, string> { [OwnerId] = "Scouting" }));
         var organizations = Mock.Of<IDomainRecordProvider<OrganizationDomainConfiguration>>(MockBehavior.Strict);
 
         var (status, page) = await Call<ListOwners, ListDataOptionOwnersRequest, PaginatedResponse<DataOptionOwnerChoicePayload>>([_names.Object, organizations, workspaces.Object, access.Object], new ListDataOptionOwnersRequest { Kind = "Workspace" }, WithPaging);
@@ -425,7 +424,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
         DataConfigurationRuleHistoryQuery? asked = null;
         _rules.Setup(r => r.History(It.IsAny<DataConfigurationRuleHistoryQuery>(), It.IsAny<CancellationToken>()))
             .Callback<DataConfigurationRuleHistoryQuery, CancellationToken>((query, _) => asked = query)
-            .ReturnsAsync(GenericResult<DataConfigurationRuleHistoryPage>.Success(new DataConfigurationRuleHistoryPage
+            .ReturnsAsync(Result<DataConfigurationRuleHistoryPage>.Succeeded(new DataConfigurationRuleHistoryPage
             {
                 Items =
                 [
@@ -453,7 +452,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
     [Fact]
     public async Task TheLimitsAnswerTheDeclaredLengthsByMemberNameAndEveryChangeableMemberOfTheCatalog()
     {
-        _rules.Setup(r => r.Limits(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<DataConfigurationRuleLimits>.Success(new DataConfigurationRuleLimits
+        _rules.Setup(r => r.Limits(It.IsAny<CancellationToken>())).ReturnsAsync(Result<DataConfigurationRuleLimits>.Succeeded(new DataConfigurationRuleLimits
         {
             Rule = new Dictionary<string, int> { ["name"] = 200 },
             Value = new Dictionary<string, int> { ["value"] = 400 },
@@ -474,7 +473,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
     public async Task AFailureOfTheLimitsIsAnsweredWithItsOwnStatusAndNoAnswer()
     {
         _rules.Setup(r => r.Limits(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataConfigurationRuleLimits>.Failure(DataOptionRulesLog.LimitNotAWholeNumber(NullLogger.Instance, "Name", Container)));
+            .ReturnsAsync(Failure.From(DataOptionRulesLog<DataOptionRuleRoutesAnswerTests>.LimitNotAWholeNumber(NullLogger<DataOptionRuleRoutesAnswerTests>.Instance, "Name", Container)));
 
         var (status, limits) = await Call<GetLimits, DataOptionContainerRequest, DataOptionLimitsPayload>([_rules.Object], new DataOptionContainerRequest { Name = Store, PathName = StorePath, ContainerName = Container });
 
@@ -532,9 +531,9 @@ public sealed class DataOptionRuleRoutesAnswerTests
     private void NamesAnswer()
     {
         _names.Setup(n => n.Users(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IEnumerable<Guid> ids, CancellationToken _) => GenericResult<IReadOnlyDictionary<Guid, string>>.Success(ids.Distinct().ToDictionary(id => id, id => id == Custodian ? "Dana" : "Lee")));
+            .ReturnsAsync((IEnumerable<Guid> ids, CancellationToken _) => Result<IReadOnlyDictionary<Guid, string>>.Succeeded(ids.Distinct().ToDictionary(id => id, id => id == Custodian ? "Dana" : "Lee")));
         _names.Setup(n => n.Owners("Workspace", It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, IEnumerable<Guid> ids, CancellationToken _) => GenericResult<IReadOnlyDictionary<Guid, string>>.Success(ids.Distinct().ToDictionary(id => id, _ => "Scouting")));
+            .ReturnsAsync((string _, IEnumerable<Guid> ids, CancellationToken _) => Result<IReadOnlyDictionary<Guid, string>>.Succeeded(ids.Distinct().ToDictionary(id => id, _ => "Scouting")));
     }
 
     private static void WithPaging(Microsoft.AspNetCore.Http.DefaultHttpContext context)
@@ -557,10 +556,7 @@ public sealed class DataOptionRuleRoutesAnswerTests
     private sealed class PagingSettings : IEffectiveSettingsProvider
     {
 
-        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
-
-        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
         {
             object? found = settingName switch
             {
@@ -568,40 +564,40 @@ public sealed class DataOptionRuleRoutesAnswerTests
                 SettingDefinitions.DefaultPaginationSize => 50,
                 _ => null,
             };
-            return found is T typed
-                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(typed))
-                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
+            return Task.FromResult(found is T typed
+                ? Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Of(typed))
+                : Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Nothing));
         }
     }
 
-    private sealed class GetRule(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : GetDataOptionRuleEndpointBase(NullLogger.Instance, rules, names);
+    private sealed class GetRule(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : GetDataOptionRuleEndpointBase(NullLogger<GetDataOptionRuleEndpointBase>.Instance, rules, names);
 
-    private sealed class AddRule(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : AddDataOptionRuleEndpointBase(NullLogger.Instance, rules, names);
+    private sealed class AddRule(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : AddDataOptionRuleEndpointBase(NullLogger<AddDataOptionRuleEndpointBase>.Instance, rules, names);
 
-    private sealed class ChangeRule(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : ChangeDataOptionRuleEndpointBase(NullLogger.Instance, rules, names);
+    private sealed class ChangeRule(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : ChangeDataOptionRuleEndpointBase(NullLogger<ChangeDataOptionRuleEndpointBase>.Instance, rules, names);
 
-    private sealed class SwitchRule(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : SwitchDataOptionRuleEndpointBase(NullLogger.Instance, rules, names);
+    private sealed class SwitchRule(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : SwitchDataOptionRuleEndpointBase(NullLogger<SwitchDataOptionRuleEndpointBase>.Instance, rules, names);
 
-    private sealed class RemoveRule(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : RemoveDataOptionRuleEndpointBase(NullLogger.Instance, rules, names);
+    private sealed class RemoveRule(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : RemoveDataOptionRuleEndpointBase(NullLogger<RemoveDataOptionRuleEndpointBase>.Instance, rules, names);
 
-    private sealed class RestoreRule(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : RestoreDataOptionRuleEndpointBase(NullLogger.Instance, rules, names);
+    private sealed class RestoreRule(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : RestoreDataOptionRuleEndpointBase(NullLogger<RestoreDataOptionRuleEndpointBase>.Instance, rules, names);
 
-    private sealed class AddValues(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : AddDataOptionValuesEndpointBase(NullLogger.Instance, rules, names);
+    private sealed class AddValues(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : AddDataOptionValuesEndpointBase(NullLogger<AddDataOptionValuesEndpointBase>.Instance, rules, names);
 
-    private sealed class ChangeValue(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : ChangeDataOptionValueEndpointBase(NullLogger.Instance, rules, names);
+    private sealed class ChangeValue(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : ChangeDataOptionValueEndpointBase(NullLogger<ChangeDataOptionValueEndpointBase>.Instance, rules, names);
 
-    private sealed class RemoveValues(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : RemoveDataOptionValuesEndpointBase(NullLogger.Instance, rules, names);
+    private sealed class RemoveValues(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : RemoveDataOptionValuesEndpointBase(NullLogger<RemoveDataOptionValuesEndpointBase>.Instance, rules, names);
 
-    private sealed class ListRules(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : ListDataOptionRulesEndpointBase(NullLogger.Instance, rules, names);
+    private sealed class ListRules(IDataConfigurationRules rules, IDataConfigurationRuleNames names) : ListDataOptionRulesEndpointBase(NullLogger<ListDataOptionRulesEndpointBase>.Instance, rules, names);
 
-    private sealed class GetLimits(IDataConfigurationRules rules) : GetDataOptionLimitsEndpointBase(NullLogger.Instance, rules);
+    private sealed class GetLimits(IDataConfigurationRules rules) : GetDataOptionLimitsEndpointBase(NullLogger<GetDataOptionLimitsEndpointBase>.Instance, rules);
 
-    private sealed class ListHistory(IDataConfigurationRules rules) : ListDataOptionRuleHistoryEndpointBase(NullLogger.Instance, rules);
+    private sealed class ListHistory(IDataConfigurationRules rules) : ListDataOptionRuleHistoryEndpointBase(NullLogger<ListDataOptionRuleHistoryEndpointBase>.Instance, rules);
 
-    private sealed class ListCustodians(IDataConfigurationRuleNames names) : ListDataOptionCustodiansEndpointBase(NullLogger.Instance, names);
+    private sealed class ListCustodians(IDataConfigurationRuleNames names) : ListDataOptionCustodiansEndpointBase(NullLogger<ListDataOptionCustodiansEndpointBase>.Instance, names);
 
     private sealed class ListOwners(IDataConfigurationRuleNames names, IDomainRecordProvider<OrganizationDomainConfiguration> organizations, IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access)
-        : ListDataOptionOwnersEndpointBase(NullLogger.Instance, names, organizations, workspaces, access);
+        : ListDataOptionOwnersEndpointBase(NullLogger<ListDataOptionOwnersEndpointBase>.Instance, names, organizations, workspaces, access);
 
-    private sealed class ListPermissions(IAuthenticationContextAccessor auth) : ListDataOptionPermissionsEndpointBase(NullLogger.Instance, auth);
+    private sealed class ListPermissions(IAuthenticationContextAccessor auth) : ListDataOptionPermissionsEndpointBase(NullLogger<ListDataOptionPermissionsEndpointBase>.Instance, auth);
 }

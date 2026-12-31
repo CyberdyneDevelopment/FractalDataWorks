@@ -27,6 +27,8 @@ public sealed class ComponentEvaluationRelease : IPipelineChildRemovalRelease
     public Type ChildType => typeof(PipelineComponentConfiguration);
 
     /// <inheritdoc />
-    public Task<IGenericResult> Release(IReadOnlyCollection<Guid> childIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Release(IReadOnlyCollection<Guid> childIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default) =>
         _links.Release(EvaluationSubjectKinds.ByName("Component"), childIds, unit, cancellationToken);
 }

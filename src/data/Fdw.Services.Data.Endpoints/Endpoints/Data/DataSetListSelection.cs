@@ -37,17 +37,17 @@ internal sealed class DataSetListSelection
 {
     private readonly IDataSetConfigurationProvider _provider;
     private readonly IDataSetRecordProvider _records;
-    private readonly ILogger _logger;
+    private readonly ILogger<DataSetListSelection> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DataSetListSelection"/> class.</summary>
     /// <param name="provider">Reads the selected data sets' categories and composes the page.</param>
     /// <param name="records">Selects the ids, in one query on the domain table.</param>
     /// <param name="logger">The logger.</param>
-    internal DataSetListSelection(IDataSetConfigurationProvider provider, IDataSetRecordProvider records, ILogger? logger = null)
+    internal DataSetListSelection(IDataSetConfigurationProvider provider, IDataSetRecordProvider records, ILogger<DataSetListSelection>? logger = null)
     {
         _provider = provider;
         _records = records;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<DataSetListSelection>.Instance;
     }
 
     /// <summary>Reads one page of the data sets the selection and the category keep.</summary>
@@ -58,74 +58,91 @@ internal sealed class DataSetListSelection
     /// <param name="options">Whether the page's data sets are read with their descriptions.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The page with how many data sets are kept in all, or the failure of a read or of the page's composition.</returns>
-    internal async Task<IGenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>> Page(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<ConfigurationPage<IDataSetImplementationConfiguration>>> Page(
         DomainQuery selection, IReadOnlyCollection<Guid>? categoryIds, int skip, int take, ConfigurationReadOptions options, CancellationToken ct = default)
     {
         var kept = await Kept(selection, categoryIds, ct).ConfigureAwait(false);
-        if (kept.IsFailure || kept.Value is not { } ids) return kept.ToNewResult<ConfigurationPage<IDataSetImplementationConfiguration>>();
+        if (!kept.HasSucceeded(out var keptValue) || keptValue is not { } ids) return kept.PassUp<ConfigurationPage<IDataSetImplementationConfiguration>>();
 
         var window = ids.Skip(skip).Take(take).ToList();
         var shown = await Composed(window, selection.Ordering, options, ct).ConfigureAwait(false);
-        if (shown.IsFailure || shown.Value is not { } read) return shown.ToNewResult<ConfigurationPage<IDataSetImplementationConfiguration>>();
+        if (!shown.HasSucceeded(out var shownValue) || shownValue is not { } read) return shown.PassUp<ConfigurationPage<IDataSetImplementationConfiguration>>();
 
         // A data set deleted since it was selected is not in the page's read, and is not counted.
-        return GenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>.Success(new ConfigurationPage<IDataSetImplementationConfiguration>(
+        return Result<ConfigurationPage<IDataSetImplementationConfiguration>>.Succeeded(new ConfigurationPage<IDataSetImplementationConfiguration>(
             skip, take, skip + window.Count < ids.Count, _ => read.ToAsyncEnumerable(), ids.Count - (window.Count - read.Count)));
     }
 
     // The ids of the selected data sets the category keeps, in the list's order. With no category asked for, every selected one.
-    private async Task<IGenericResult<List<Guid>>> Kept(DomainQuery selection, IReadOnlyCollection<Guid>? categoryIds, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<List<Guid>>> Kept(DomainQuery selection, IReadOnlyCollection<Guid>? categoryIds, CancellationToken ct)
     {
         var selected = await Selected(selection, ct).ConfigureAwait(false);
-        if (selected.IsFailure || selected.Value is not { } ids) return selected;
+        if (!selected.HasSucceeded(out var selectedValue) || selectedValue is not { } ids) return selected;
 
         if (categoryIds is null)
         {
-            DataSetEndpointLog.DataSetListSelected(_logger, ids.Count, ids.Count);
+            DataSetEndpointLog<DataSetListSelection>.DataSetListSelected(_logger, ids.Count, ids.Count);
             return selected;
         }
 
         var read = await _provider.Get(ids, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } dataSets) return read.ToNewResult<List<Guid>>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } dataSets) return read.PassUp<List<Guid>>();
 
         var byId = dataSets.ToDictionary(dataSet => dataSet.Id);
         var unread = ids.Count(id => !byId.ContainsKey(id));
-        if (unread > 0) DataSetEndpointLog.DataSetListCategoryUnread(_logger, unread);
+        if (unread > 0) DataSetEndpointLog<DataSetListSelection>.DataSetListCategoryUnread(_logger, unread);
 
         var kept = ids.Where(id => !byId.TryGetValue(id, out var dataSet) || (dataSet.CategoryId is { } cited && categoryIds.Contains(cited))).ToList();
-        DataSetEndpointLog.DataSetListSelected(_logger, ids.Count, kept.Count);
-        return GenericResult<List<Guid>>.Success(kept);
+        DataSetEndpointLog<DataSetListSelection>.DataSetListSelected(_logger, ids.Count, kept.Count);
+        return Result<List<Guid>>.Succeeded(kept);
     }
 
     // The selected ids, every one in the list's order: one query on the data set domain table, which reads no text and composes nothing. A request
     // cancelled before or while it is read ends with the coded cancelled result (DATASETS-10010), as the list's search did (FDW-6119).
-    private async Task<IGenericResult<List<Guid>>> Selected(DomainQuery selection, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<List<Guid>>> Selected(DomainQuery selection, CancellationToken ct)
     {
         if (ct.IsCancellationRequested)
-            return GenericResult<List<Guid>>.Failure(DataSetsResultCodes.ListCancelled, _logger, ResultDetails.Create());
+            return Cancelled();
 
         try
         {
             var page = await _records.Get(selection, ct).ConfigureAwait(false);
-            if (page.IsFailure || page.Value is not { } rows) return page.ToNewResult<List<Guid>>();
+            if (!page.HasSucceeded(out var pageValue) || pageValue is not { } rows) return page.PassUp<List<Guid>>();
 
             var ids = new List<Guid>();
             await foreach (var row in rows.Items.WithCancellation(ct).ConfigureAwait(false))
                 ids.Add(row.Id);
 
-            return rows.Outcome.IsFailure ? rows.Outcome.ToNewResult<List<Guid>>() : GenericResult<List<Guid>>.Success(ids);
+            return !rows.Outcome.IsSuccess ? rows.Outcome.PassUp<List<Guid>>() : Result<List<Guid>>.Succeeded(ids);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            return GenericResult<List<Guid>>.Failure(DataSetsResultCodes.ListCancelled, _logger, ResultDetails.Create());
+            return Cancelled();
         }
     }
 
+    // The cancel, logged as its code states and answered as a cancel, not built as a failure (FDW-6067): ListCancelled is the cancelled code 10010.
+    [ReturnsResultCodes]
+    private Result<List<Guid>> Cancelled()
+    {
+        var details = ResultDetails.Create();
+        DataSetsResultCodes.ListCancelled.Log(_logger, details);
+        return Fdw.Results.Cancelled.From(DataSetsResultCodes.ListCancelled, details).ToResult<List<Guid>>();
+    }
+
     // The page's data sets, composed in the list's order: one with no implementation row fails the page (91006), one deleted meanwhile is left out.
-    private async Task<IGenericResult<List<IDataSetImplementationConfiguration>>> Composed(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<List<IDataSetImplementationConfiguration>>> Composed(
         List<Guid> window, IOrderingExpression? ordering, ConfigurationReadOptions options, CancellationToken ct)
     {
-        if (window.Count == 0) return GenericResult<List<IDataSetImplementationConfiguration>>.Success([]);
+        if (window.Count == 0) return Result<List<IDataSetImplementationConfiguration>>.Succeeded([]);
 
         var inWindow = new FilterExpression
         {
@@ -138,14 +155,14 @@ internal sealed class DataSetListSelection
         };
         var page = await _provider.Get(new DomainQuery(inWindow, ordering, 0, window.Count, false, null), ConfigurationLevels.RecordOnly, options, ct)
             .ConfigureAwait(false);
-        if (page.IsFailure || page.Value is not { } shown) return page.ToNewResult<List<IDataSetImplementationConfiguration>>();
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } shown) return page.PassUp<List<IDataSetImplementationConfiguration>>();
 
         var read = new List<IDataSetImplementationConfiguration>();
         await foreach (var dataSet in shown.Items.WithCancellation(ct).ConfigureAwait(false))
             read.Add(dataSet);
 
-        return shown.Outcome.IsFailure
-            ? shown.Outcome.ToNewResult<List<IDataSetImplementationConfiguration>>()
-            : GenericResult<List<IDataSetImplementationConfiguration>>.Success(read);
+        return !shown.Outcome.IsSuccess
+            ? shown.Outcome.PassUp<List<IDataSetImplementationConfiguration>>()
+            : Result<List<IDataSetImplementationConfiguration>>.Succeeded(read);
     }
 }

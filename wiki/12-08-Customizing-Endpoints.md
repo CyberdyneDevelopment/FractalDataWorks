@@ -133,10 +133,10 @@ public sealed class GetConnectionEndpoint : GetConnectionEndpointBase<MsSqlConne
     }
 
     protected override void OnBeforeGet(string identifier)
-        => ConnectionLog.GettingConnection(_logger, identifier);
+        => ConnectionLog<GetConnectionEndpoint>.GettingConnection(_logger, identifier);
 
     protected override void OnNotFound(string identifier)
-        => ConnectionLog.ConnectionNotFound(_logger, identifier);
+        => ConnectionLog<GetConnectionEndpoint>.ConnectionNotFound(_logger, identifier);
 
     protected override ConnectionDetailDto MapToDetail(
         ConnectionConfiguration connection, MsSqlConnectionConfiguration? body) { ... }
@@ -212,7 +212,7 @@ public class TestConnectionEndpoint : Endpoint<TestConnectionRequest, TestConnec
             {
                 Name = req.Name,
                 Success = false,
-                Message = result.CurrentMessage ?? "Unknown error"
+                Message = result.CurrentMessage
             }, ct);
             return;
         }
@@ -247,15 +247,15 @@ public class TestConnectionEndpoint : Endpoint<TestConnectionRequest, TestConnec
 In your consumer project (e.g., `Reference.Api/Logging/`):
 
 ```csharp
-public static partial class ConnectionLog
+public static partial class ConnectionLog<T>
 {
     [MessageLogging(EventId = 5200, Level = LogLevel.Information,
         Message = "Getting connection '{name}'")]
-    public static partial IGenericMessage GettingConnection(ILogger logger, string name);
+    public static partial IGenericMessage GettingConnection(ILogger<T> logger, string name);
 
     [MessageLogging(EventId = 5201, Level = LogLevel.Warning,
         Message = "Connection '{name}' not found")]
-    public static partial IGenericMessage ConnectionNotFound(ILogger logger, string name);
+    public static partial IGenericMessage ConnectionNotFound(ILogger<T> logger, string name);
 }
 ```
 
@@ -263,10 +263,10 @@ public static partial class ConnectionLog
 
 ```csharp
 protected override void OnBeforeGet(string identifier)
-    => ConnectionLog.GettingConnection(_logger, identifier);
+    => ConnectionLog<GetConnectionEndpoint>.GettingConnection(_logger, identifier);
 
 protected override void OnNotFound(string identifier)
-    => ConnectionLog.ConnectionNotFound(_logger, identifier);
+    => ConnectionLog<GetConnectionEndpoint>.ConnectionNotFound(_logger, identifier);
 ```
 
 ## Package Reference Setup
@@ -349,16 +349,16 @@ public sealed class StartJobEndpoint : Endpoint<StartJobRequest, StartJobRespons
             req.PipelineName, req.TriggerSource ?? "Api", req.ScheduleName, ct)
             .ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var executionId))
         {
-            AddError(result.CurrentMessage ?? "Failed to trigger job");
+            AddError(result.CurrentMessage);
             await Send.ErrorsAsync(400, ct).ConfigureAwait(false);
             return;
         }
 
         await Send.ResponseAsync(new StartJobResponse
         {
-            ExecutionId = result.Value,
+            ExecutionId = executionId,
             Status = "Started"
         }, 202, ct).ConfigureAwait(false);
     }

@@ -32,29 +32,27 @@ public sealed class BuildProjectTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<BuildProjectData>>> Translate(
+    [ReturnsResultCodes(31015, 91004)]
+    public override async Task<Result<QueryResult<BuildProjectData>>> Translate(
         BuildProjectCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        BuildProjectTranslatorLog.Building(Logger, command.ProjectName);
+        BuildProjectTranslatorLog<RoslynCommandTranslatorBase>.Building(Logger, command.ProjectName);
 
         var project = solution.Projects.FirstOrDefault(p =>
             string.Equals(p.Name, command.ProjectName, StringComparison.OrdinalIgnoreCase));
 
         if (project is null)
         {
-            return GenericResult<QueryResult<BuildProjectData>>.Failure(
-                RoslynResultCodes.ByName("ProjectNotFound"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("ProjectNotFound"), Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName));
         }
 
         var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
         if (compilation is null)
         {
-            return GenericResult<QueryResult<BuildProjectData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetCompilation"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetCompilation"), Logger);
         }
 
         var diagnostics = compilation.GetDiagnostics(cancellationToken);
@@ -108,8 +106,8 @@ public sealed class BuildProjectTranslator
 
         var result = new QueryResult<BuildProjectData>(summary, data);
 
-        BuildProjectTranslatorLog.Built(Logger, command.ProjectName, errors.Count, warnings.Count);
+        BuildProjectTranslatorLog<RoslynCommandTranslatorBase>.Built(Logger, command.ProjectName, errors.Count, warnings.Count);
 
-        return GenericResult<QueryResult<BuildProjectData>>.Success(result);
+        return Result<QueryResult<BuildProjectData>>.Succeeded(result);
     }
 }

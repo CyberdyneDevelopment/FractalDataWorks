@@ -22,7 +22,9 @@ internal static class WorkspacePeople
     /// <param name="gateways">The configuration gateways, whose key limit bounds one read.</param>
     /// <param name="cancellationToken">A token to cancel the reads.</param>
     /// <returns>Success, with null for a name that was not found; the failure of a read that failed.</returns>
-    internal static async Task<IGenericResult> Fill(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> Fill(
         WorkspaceDetailResponse detail,
         IUserConfigurationProvider users,
         IRoleConfigurationProvider roles,
@@ -33,13 +35,13 @@ internal static class WorkspacePeople
             [detail.OwnerUserId, .. detail.Members.Where(member => !WorkspaceSubjectNames.IsRole(member.SubjectType)).Select(member => member.SubjectId)],
             [.. detail.Members.Where(member => WorkspaceSubjectNames.IsRole(member.SubjectType)).Select(member => member.SubjectId)],
             users, roles, gateways, cancellationToken).ConfigureAwait(false);
-        if (names.IsFailure) return names;
+        if (!names.HasSucceeded(out var namesValue)) return names.PassUp();
 
-        detail.OwnerName = names.Value!.OfUser(detail.OwnerUserId);
+        detail.OwnerName = namesValue!.OfUser(detail.OwnerUserId);
         foreach (var member in detail.Members)
-            member.Name = names.Value.OfSubject(member.SubjectType, member.SubjectId);
+            member.Name = namesValue.OfSubject(member.SubjectType, member.SubjectId);
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Reads the names in requests to join (FDW-10655).</summary>
@@ -50,7 +52,9 @@ internal static class WorkspacePeople
     /// <param name="gateways">The configuration gateways, whose key limit bounds one read.</param>
     /// <param name="cancellationToken">A token to cancel the reads.</param>
     /// <returns>The names of who asked, whom each request is for and who reviewed it; the failure of a read that failed.</returns>
-    internal static Task<IGenericResult<WorkspaceSubjectNames>> OfRequests(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static Task<Result<WorkspaceSubjectNames>> OfRequests(
         IReadOnlyCollection<WorkspaceMembershipRequestConfiguration> requests,
         Guid? reviewer,
         IUserConfigurationProvider users,
@@ -66,7 +70,9 @@ internal static class WorkspacePeople
             [.. requests.Where(request => WorkspaceSubjectNames.IsRole(request.SubjectType)).Select(request => request.SubjectId)],
             users, roles, gateways, cancellationToken);
 
-    private static async Task<IGenericResult<WorkspaceSubjectNames>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<WorkspaceSubjectNames>> Read(
         IReadOnlyCollection<Guid> userIds,
         IReadOnlyCollection<Guid> roleIds,
         IUserConfigurationProvider users,
@@ -75,16 +81,18 @@ internal static class WorkspacePeople
         CancellationToken cancellationToken)
     {
         var people = await Names(users, userIds, gateways.KeyChunkSize, cancellationToken).ConfigureAwait(false);
-        if (people.IsFailure) return people.ToNewResult<WorkspaceSubjectNames>();
+        if (!people.HasSucceeded(out var peopleValue)) return people.PassUp<WorkspaceSubjectNames>();
 
         var groups = await Names(roles, roleIds, gateways.KeyChunkSize, cancellationToken).ConfigureAwait(false);
-        return groups.IsFailure
-            ? groups.ToNewResult<WorkspaceSubjectNames>()
-            : GenericResult<WorkspaceSubjectNames>.Success(new WorkspaceSubjectNames(people.Value!, groups.Value!));
+        return groups.HasSucceeded(out var groupsValue)
+            ? Result<WorkspaceSubjectNames>.Succeeded(new WorkspaceSubjectNames(peopleValue!, groupsValue!))
+            : groups.PassUp<WorkspaceSubjectNames>();
     }
 
     // One query for each full chunk of ids. A record with an empty name is left out, so its name is null.
-    private static async Task<IGenericResult<Dictionary<Guid, string>>> Names<TDomain>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<Dictionary<Guid, string>>> Names<TDomain>(
         IDomainRecordProvider<TDomain> records, IReadOnlyCollection<Guid> ids, int chunkSize, CancellationToken cancellationToken)
         where TDomain : class, IDomainConfiguration
     {
@@ -92,12 +100,12 @@ internal static class WorkspacePeople
         foreach (var chunk in ids.Distinct().Chunk(chunkSize))
         {
             var read = await records.Get(chunk, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure) return read.ToNewResult<Dictionary<Guid, string>>();
+            if (!read.HasSucceeded(out var readValue)) return read.PassUp<Dictionary<Guid, string>>();
 
-            foreach (var record in read.Value!.Where(record => !string.IsNullOrEmpty(record.Name)))
+            foreach (var record in readValue!.Where(record => !string.IsNullOrEmpty(record.Name)))
                 names[record.Id] = record.Name;
         }
 
-        return GenericResult<Dictionary<Guid, string>>.Success(names);
+        return Result<Dictionary<Guid, string>>.Succeeded(names);
     }
 }

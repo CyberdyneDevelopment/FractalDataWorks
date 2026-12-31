@@ -91,6 +91,7 @@ public static class ContainerComposition
         Put(meta, ContainerPagingMetadata.Style, cfg.PagingStyle);
         foreach (var setting in cfg.PagingSettings.Where(row => row.IsCurrent && !row.IsDeleted))
             Put(meta, ContainerPagingMetadata.SettingPrefix + setting.Name, setting.Value);
+        Put(meta, ConfigurationInstanceMark.MetadataKey, cfg.HoldsConfigurationInstances);
         return meta;
     }
 

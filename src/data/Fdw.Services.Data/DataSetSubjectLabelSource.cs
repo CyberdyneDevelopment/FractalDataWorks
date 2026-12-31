@@ -45,20 +45,22 @@ public sealed class DataSetSubjectLabelSource : IWorkspaceSubjectLabelSource
     /// One read for all the data sets of a list (the provider reads them a key chunk at a time). A data set that was retired has no domain row, so it is
     /// absent from the answer, as a retired workspace is.
     /// </remarks>
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
     {
         var read = await _dataSets().Get(subjectIds, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read.ToNewResult<IReadOnlyDictionary<Guid, string>>();
+        if (read.IsFailure || read.IsCancelled)
+            return read.PassUp<IReadOnlyDictionary<Guid, string>>();
 
         // A read that succeeds with no list is a fault of the provider, never answered as "no data set has a label".
-        if (read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            return GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), _logger, ResultDetails.Create("name", Kind));
         }
 
-        return GenericResult<IReadOnlyDictionary<Guid, string>>.Success(
-            read.Value.Where(dataSet => dataSet.Name.Length > 0).ToDictionary(dataSet => dataSet.Id, dataSet => dataSet.Name));
+        return Result<IReadOnlyDictionary<Guid, string>>.Succeeded(
+            readValue.Where(dataSet => dataSet.Name.Length > 0).ToDictionary(dataSet => dataSet.Id, dataSet => dataSet.Name));
     }
 }

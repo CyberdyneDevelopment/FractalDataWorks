@@ -25,42 +25,37 @@ public sealed class ValueCondition : NotificationConditionTypeBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<bool> Evaluate(NotificationContext context, ILogger logger)
+    [ReturnsResultCodes]
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<bool> Evaluate(NotificationContext context, ILogger logger)
     {
         if (context.Operator is not { Length: > 0 } operatorName)
         {
-            return GenericResult<bool>.Failure(
-                NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
-                logger,
-                ResultDetails.Create("Rule", Name, "Setting", "operator"));
+            return Failure.From(NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
+                logger, ResultDetails.Create("Rule", Name, "Setting", "operator"));
         }
 
         if (context.Value is null)
         {
-            return GenericResult<bool>.Failure(
-                NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
-                logger,
-                ResultDetails.Create("Rule", Name, "Setting", "comparison value"));
+            return Failure.From(NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
+                logger, ResultDetails.Create("Rule", Name, "Setting", "comparison value"));
         }
 
         if (context.ActualValue is null)
         {
-            return GenericResult<bool>.Failure(
-                NotificationConditionResultCodes.ByName("ConditionObservedValueMissing"),
-                logger,
-                ResultDetails.Create("Rule", Name, "Value", "actual value"));
+            return Failure.From(NotificationConditionResultCodes.ByName("ConditionObservedValueMissing"),
+                logger, ResultDetails.Create("Rule", Name, "Value", "actual value"));
         }
 
         var chosen = NotificationValueOperators.ByName(operatorName);
         if (ReferenceEquals(chosen, NotificationValueOperators.NotFound))
         {
-            return GenericResult<bool>.Failure(
-                NotificationConditionResultCodes.ByName("ConditionOperatorUnknown"),
-                logger,
-                ResultDetails.Create("Rule", Name, "Operator", operatorName));
+            return Failure.From(NotificationConditionResultCodes.ByName("ConditionOperatorUnknown"),
+                logger, ResultDetails.Create("Rule", Name, "Operator", operatorName));
         }
 
         var answer = chosen.Compare(Name, context.ActualValue, context.Value, logger);
-        return answer.IsSuccess && context.IsNegated ? GenericResult<bool>.Success(!answer.Value) : answer;
+        return answer.HasSucceeded(out var answerValue) && context.IsNegated ? Result<bool>.Succeeded(!answerValue) : answer;
     }
 }

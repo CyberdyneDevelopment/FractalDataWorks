@@ -54,23 +54,23 @@ public sealed class RealMsSqlDataTestRunTests(DataTestSuiteDatabaseFixture fixtu
         var run = await runs.Run(suite, Trigger, TestContext.Current.CancellationToken);
 
         Succeeds(run);
-        run.Value!.State.Name.ShouldBe("Failed");
+        run.ShouldHaveSucceeded().State.Name.ShouldBe("Failed");
 
         // The times come back from the record: every step holds both, and one that ran no executor took no time.
-        var report = (await runs.Read(run.Value.ExecutionId, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var report = (await runs.Read(run.ShouldHaveSucceeded().ExecutionId, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
         report.ResultMessage.ShouldNotBeNull().ShouldEndWith("2 of 4 scenarios did not pass");
-        (await ResultCode(run.Value.ExecutionId)).ShouldBe("Failed");
+        (await ResultCode(run.ShouldHaveSucceeded().ExecutionId)).ShouldBe("Failed");
         report.Scenarios[0].StartedAt.ShouldNotBeNull();
         report.Scenarios[0].Steps[0].StartedAt.ShouldNotBeNull();
         report.Scenarios[0].Steps[0].Duration.ShouldNotBeNull();
         report.Scenarios[3].Steps[0].StartedAt.ShouldNotBeNull();
         report.Scenarios[3].Steps[0].Duration.ShouldBe(TimeSpan.Zero);
 
-        var items = await Scenarios(run.Value.ExecutionId);
+        var items = await Scenarios(run.ShouldHaveSucceeded().ExecutionId);
         items.Select(item => (string)item["State"]!).ShouldBe(["Completed", "Completed", "Failed", "Failed"]);
         items.Select(item => (string)item["ResultCode"]!).ShouldBe(["Passed", "Passed", "Failed", "Undefined"]);
         ((string)items[2]["ResultMessage"]!).ShouldContain("the data set \"Quotes\"");
-        var log = await Events(run.Value.ExecutionId);
+        var log = await Events(run.ShouldHaveSucceeded().ExecutionId);
         log.Where(row => (string)row["EventType"]! == "Failed" && row["Message"] is string message && message.Contains("Quotes", StringComparison.Ordinal))
             .ShouldNotBeEmpty();
     }
@@ -89,7 +89,7 @@ public sealed class RealMsSqlDataTestRunTests(DataTestSuiteDatabaseFixture fixtu
                 Given the data set "Orders"
             """);
         var control = new ExecutionRunControl([_harness.Control]);
-        var told = new List<IGenericResult>();
+        var told = new List<Result>();
 
         var runs = await _harness.Runs(async name =>
         {
@@ -104,14 +104,14 @@ public sealed class RealMsSqlDataTestRunTests(DataTestSuiteDatabaseFixture fixtu
 
         Succeeds(run);
         Succeeds(told.ShouldHaveSingleItem());
-        run.Value!.State.Name.ShouldBe("Cancelled");
-        (await ResultCode(run.Value.ExecutionId)).ShouldBe("Cancelled");
-        (await runs.Read(run.Value.ExecutionId, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull()
+        run.ShouldHaveSucceeded().State.Name.ShouldBe("Cancelled");
+        (await ResultCode(run.ShouldHaveSucceeded().ExecutionId)).ShouldBe("Cancelled");
+        (await runs.Read(run.ShouldHaveSucceeded().ExecutionId, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull()
             .ResultMessage.ShouldNotBeNull().ShouldEndWith("0 of 2 scenarios had ended");
-        var items = await Scenarios(run.Value.ExecutionId);
+        var items = await Scenarios(run.ShouldHaveSucceeded().ExecutionId);
         items.Select(item => (string)item["State"]!).ShouldBe(["Cancelled", "Cancelled"]);
         items.Select(item => (string)item["ResultCode"]!).ShouldBe(["Cancelled", "NotRun"]);
-        control.Cancel(run.Value.ExecutionId).IsFailure.ShouldBeTrue();
+        control.Cancel(run.ShouldHaveSucceeded().ExecutionId).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -133,15 +133,15 @@ public sealed class RealMsSqlDataTestRunTests(DataTestSuiteDatabaseFixture fixtu
         await using var transaction = writer.BeginTransaction();
         await using var update = new SqlCommand(
             "UPDATE ops.ExecutionItem SET [State] = 'Running' WHERE Id = @run OR ParentExecutionItemId = @run", writer, transaction);
-        update.Parameters.AddWithValue("@run", run.Value!.ExecutionId);
+        update.Parameters.AddWithValue("@run", run.ShouldHaveSucceeded().ExecutionId);
         (await update.ExecuteNonQueryAsync(TestContext.Current.CancellationToken)).ShouldBe(2);
 
         // A read that waits on the open write fails at the server's command timeout: the write stays open until the read ended.
-        var read = await runs.Read(run.Value.ExecutionId, TestContext.Current.CancellationToken);
+        var read = await runs.Read(run.ShouldHaveSucceeded().ExecutionId, TestContext.Current.CancellationToken);
 
         Succeeds(read);
-        read.Value!.State.Name.ShouldBe(run.Value.State.Name);
-        read.Value.ResultMessage.ShouldBeNull();
+        read.ShouldHaveSucceeded().State.Name.ShouldBe(run.ShouldHaveSucceeded().State.Name);
+        read.ShouldHaveSucceeded().ResultMessage.ShouldBeNull();
         await transaction.RollbackAsync(TestContext.Current.CancellationToken);
     }
 
@@ -158,7 +158,9 @@ public sealed class RealMsSqlDataTestRunTests(DataTestSuiteDatabaseFixture fixtu
         (await fixture.Rows("SELECT Id FROM ops.ExecutionItem WHERE [Name] = @name", ("@name", name))).ShouldBeEmpty();
     }
 
-    private static void Succeeds(IGenericResult result) => DataTestRunHarness.Succeeds(result);
+    private static void Succeeds(Result result) => DataTestRunHarness.Succeeds(result);
+
+    private static void Succeeds<T>(Result<T> result) => DataTestRunHarness.Succeeds(result);
 
     private Task<List<Dictionary<string, object?>>> Scenarios(Guid runId)
         => fixture.Rows("SELECT State, ResultCode, ResultMessage FROM ops.ExecutionItem WHERE ParentExecutionItemId = @run ORDER BY RowId", ("@run", runId));

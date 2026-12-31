@@ -29,7 +29,7 @@ public sealed class DataSetListSearchTests
         gateways.SetupGet(g => g.KeyChunkSize).Returns(1000);
         var context = new DefaultHttpContext { RequestServices = new ServiceCollection().AddSingleton(gateways.Object).BuildServiceProvider() };
         context.Request.QueryString = new QueryString(query);
-        return ListSearch.Parse(context, NullLogger.Instance).Value!;
+        return ListSearch.Parse(context, NullLogger<DataSetListSearchTests>.Instance).ShouldHaveSucceeded()!;
     }
 
     [Fact]

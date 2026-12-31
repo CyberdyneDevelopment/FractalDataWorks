@@ -28,7 +28,7 @@ public sealed class PipelineVariableSettingsTests
     }
 
     private static string[] Reasons(GraphPipelineConfiguration graph, string name) =>
-        [.. GraphComponentValidator.Problems(graph, [], NullLogger.Instance).Select(problem => problem.Reason).Where(reason => reason.Contains(name, System.StringComparison.Ordinal))];
+        [.. GraphComponentValidator.Problems(graph, [], NullLogger<PipelineVariableSettingsTests>.Instance).Select(problem => problem.Reason).Where(reason => reason.Contains(name, System.StringComparison.Ordinal))];
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -82,13 +82,13 @@ public sealed class PipelineVariableSettingsTests
         var graph = WithSource("{{Folder}}", Variable("Folder", "String", "incoming"), Variable("Count", "Int32", "7"), Variable("Moves", "Int32", "0"));
         graph.Components.Add(SetVariable("set", "Moves", "Int32", "1", ordinal: 1));
 
-        var values = GraphScope.RenderValues(graph, new Dictionary<string, object?> { ["Which"] = "Orders" }, NullLogger.Instance);
+        var values = GraphScope.RenderValues(graph, new Dictionary<string, object?> { ["Which"] = "Orders" }, NullLogger<PipelineVariableSettingsTests>.Instance);
 
-        values.IsSuccess.ShouldBeTrue(values.CurrentMessage);
-        values.Value!["Folder"].ShouldBe("incoming");
-        values.Value["Count"].ShouldBe(7);
-        values.Value["Which"].ShouldBe("Orders");
-        values.Value.ContainsKey("Moves").ShouldBeFalse();
+        values.HasSucceeded(out var valuesValue).ShouldBeTrue(values.CurrentMessage);
+        valuesValue!["Folder"].ShouldBe("incoming");
+        valuesValue["Count"].ShouldBe(7);
+        valuesValue["Which"].ShouldBe("Orders");
+        valuesValue.ContainsKey("Moves").ShouldBeFalse();
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public sealed class PipelineVariableSettingsTests
     {
         var graph = WithSource("{{Count}}", Variable("Count", "Int32", "seven"));
 
-        var values = GraphScope.RenderValues(graph, new Dictionary<string, object?>(), NullLogger.Instance);
+        var values = GraphScope.RenderValues(graph, new Dictionary<string, object?>(), NullLogger<PipelineVariableSettingsTests>.Instance);
 
         values.IsFailure.ShouldBeTrue();
         values.CurrentMessage.ShouldNotBeNull().ShouldContain("Count");
@@ -111,10 +111,10 @@ public sealed class PipelineVariableSettingsTests
     {
         var graph = WithSource("{{Folder}}", Variable("Folder", "String", "Archive"));
 
-        var uses = GraphPipelineUses.Of(graph, new Dictionary<string, object?>(), NullLogger.Instance);
+        var uses = GraphPipelineUses.Of(graph, new Dictionary<string, object?>(), NullLogger<PipelineVariableSettingsTests>.Instance);
 
-        uses.IsSuccess.ShouldBeTrue(uses.CurrentMessage);
-        uses.Value!.ShouldContain(use => use.Name == "Archive");
+        uses.HasSucceeded(out var usesValue).ShouldBeTrue(uses.CurrentMessage);
+        usesValue!.ShouldContain(use => use.Name == "Archive");
     }
 
     [Fact]
@@ -129,8 +129,8 @@ public sealed class PipelineVariableSettingsTests
 
         var read = ScriptParameters.Of(script, ScriptParameters.Setting, ContextWith(graph, new Dictionary<string, object?> { ["Rows"] = 5 }));
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.Select(parameter => (parameter.Name, parameter.Value)).ShouldBe([("Limit", (object?)5), ("Region", "north")]);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.Select(parameter => (parameter.Name, parameter.Value)).ShouldBe([("Limit", (object?)5), ("Region", "north")]);
         ScriptParameters.Of(script, ScriptParameters.Setting, ContextWith(graph, new Dictionary<string, object?>())).IsFailure.ShouldBeTrue();
     }
 }

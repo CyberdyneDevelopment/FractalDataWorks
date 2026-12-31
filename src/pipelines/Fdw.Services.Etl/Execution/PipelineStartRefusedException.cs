@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Messages;
+using Fdw.Results;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -36,11 +37,11 @@ public sealed class PipelineStartRefusedException : Exception
 
     /// <summary>Initializes a new instance of the <see cref="PipelineStartRefusedException"/> class.</summary>
     /// <param name="work">The hosted service whose start work failed.</param>
-    /// <param name="messages">The failure's messages, as the start work gave them.</param>
-    public PipelineStartRefusedException(string work, IReadOnlyList<IGenericMessage> messages)
-        : base(string.Concat(work, " could not do its start work, so the host does not start: ", string.Join("; ", messages.Select(message => message.Message))))
+    /// <param name="refusal">The failure, as the start work gave it.</param>
+    public PipelineStartRefusedException(string work, Result refusal)
+        : base(string.Concat(work, " could not do its start work, so the host does not start: ", string.Join("; ", refusal.Messages.Select(message => message.Message))))
     {
-        Messages = messages;
+        Messages = refusal.Messages;
     }
 
     /// <summary>Gets the start work's failure messages; none for an exception made without them.</summary>

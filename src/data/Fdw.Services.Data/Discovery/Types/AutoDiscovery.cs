@@ -67,8 +67,9 @@ public sealed class AutoDiscovery : DiscoveryMethodBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Validate(ILogger logger)
+    [ReturnsResultCodes]
+    public override Result Validate(ILogger logger)
     {
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

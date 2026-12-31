@@ -82,7 +82,7 @@ public sealed class AuthenticationRunnerInvariantTests
         var result = await runner.Run(Flow("overreaching"), TestContext.Current.CancellationToken);
 
         // the smuggled Principal and Decision never landed, so the terminal check refuses
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         issuer.IssueCount.ShouldBe(0);
     }
 
@@ -109,7 +109,7 @@ public sealed class AuthenticationRunnerInvariantTests
         var result = await runner.Run(flow, TestContext.Current.CancellationToken);
 
         // one method is "weak"; the flow demands "strong" and nothing the step did can change that
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         issuer.IssueCount.ShouldBe(0);
     }
 
@@ -136,7 +136,7 @@ public sealed class AuthenticationRunnerInvariantTests
 
         var result = await runner.Run(Flow("optedOut", "needsPrincipal"), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         issuer.IssueCount.ShouldBe(0);
     }
 
@@ -160,7 +160,7 @@ public sealed class AuthenticationRunnerInvariantTests
         // a subject and a principal, and no step that decides anything
         var result = await runner.Run(Flow("authenticates"), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         issuer.IssueCount.ShouldBe(0);
     }
 
@@ -179,15 +179,14 @@ public sealed class AuthenticationRunnerInvariantTests
         var (runner, _, _) = Build(new NamedSteps().Add("suspends", suspends), flow);
 
         var first = await runner.Run(flow, TestContext.Current.CancellationToken);
-        first.IsSuccess.ShouldBeTrue();
-        var token = ((FlowResult.Suspended)first.Value!).ResumeToken;
+        first.HasSucceeded(out var firstValue).ShouldBeTrue();
+        var token = ((FlowResult.Suspended)firstValue!).ResumeToken;
 
-        var resumedOnce = await runner.Resume(token, TestContext.Current.CancellationToken);
+        _ = await runner.Resume(token, TestContext.Current.CancellationToken);
         var resumedTwice = await runner.Resume(token, TestContext.Current.CancellationToken);
 
         // whatever the first resume did, the second must find nothing to consume
-        resumedTwice.IsSuccess.ShouldBeFalse();
-        resumedOnce.ShouldNotBeNull();
+        resumedTwice.HasSucceeded(out _).ShouldBeFalse();
     }
 
     /// <summary>A sign-in resumed under a flow that is gone answers with the code of the flow's read, and what happened to the sign-in last (FDW-10956).</summary>
@@ -210,9 +209,8 @@ public sealed class AuthenticationRunnerInvariantTests
         };
         var (runner, issuer, _) = Build(new NamedSteps().Add("suspends", suspends), other);
         var first = await runner.Run(Flow("suspends"), TestContext.Current.CancellationToken);
-        first.IsSuccess.ShouldBeTrue(first.CurrentMessage);
 
-        var resumed = await runner.Resume(((FlowResult.Suspended)first.Value!).ResumeToken, TestContext.Current.CancellationToken);
+        var resumed = await runner.Resume(((FlowResult.Suspended)first.ShouldHaveSucceeded()).ResumeToken, TestContext.Current.CancellationToken);
 
         resumed.IsFailure.ShouldBeTrue();
         resumed.Code.ShouldBe(ServicesResultCodes.ByName("ConfigurationNotFound"));
@@ -245,7 +243,7 @@ public sealed class AuthenticationRunnerInvariantTests
 
         var result = await runner.Run(Flow("federated"), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         issuer.LastRequest.ShouldNotBeNull();
         issuer.LastRequest!.Claims.ShouldNotContainKey("role");
         issuer.LastRequest!.Claims.ShouldContainKey("department");
@@ -283,7 +281,7 @@ public sealed class AuthenticationRunnerInvariantTests
         var flow = Flow("proves", "second", "authorizes") with { MinimumAcr = "strong" };
         var result = await runner.Run(flow, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         issuer.LastRequest!.AuthenticationMethods.ShouldBe(["pwd", "otp"]);
         issuer.LastRequest!.Acr.ShouldBe("strong");
         issuer.LastRequest!.Audience.ShouldBe("test-audience");
@@ -311,7 +309,7 @@ public sealed class AuthenticationRunnerInvariantTests
 
         var result = await runner.Run(Flow("signs-in"), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage?.ToString());
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage?.ToString());
         issuer.IssueCount.ShouldBe(1);
         var recorded = signIns.Recorded.ShouldHaveSingleItem();
         recorded.UserId.ShouldBe(PrincipalId);
@@ -328,7 +326,7 @@ public sealed class AuthenticationRunnerInvariantTests
 
         var result = await runner.Run(Flow("signs-in") with { MinimumAcr = "strong" }, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         issuer.IssueCount.ShouldBe(0);
         signIns.Recorded.ShouldBeEmpty();
     }
@@ -342,7 +340,7 @@ public sealed class AuthenticationRunnerInvariantTests
 
         var result = await runner.Run(Flow("signs-in"), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage?.ToString());
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage?.ToString());
         issuer.IssueCount.ShouldBe(1);
         signIns.Recorded.ShouldHaveSingleItem();
     }

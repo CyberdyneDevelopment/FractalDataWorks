@@ -48,12 +48,12 @@ public sealed class RealMsSqlStartingRolesTests(TenantDatabaseFixture fixture) :
 
         var made = await (await Host(administrator, TenantHost.Accepted(OrganizationParts.DefaultWorkspace))).Writer.Create(New(), Token);
 
-        Succeeds(made);
-        (await Counts(made.Value)).ShouldBe((2, 2, 3));
+        var tenant = made.ShouldHaveSucceeded();
+        (await Counts(tenant)).ShouldBe((2, 2, 3));
         (await Counts(TenantHost.Global)).ShouldBe(before);
 
-        var organization = await DefaultOrganization(made.Value);
-        var own = (await RolesSeenBy(await fixture.Person(made.Value), made.Value)).Where(role => role.OrganizationId == organization).ToArray();
+        var organization = await DefaultOrganization(tenant);
+        var own = (await RolesSeenBy(await fixture.Person(tenant), tenant)).Where(role => role.OrganizationId == organization).ToArray();
         own.Select(role => role.RoleName).ShouldBe(["Administrator", "Member"], ignoreOrder: true);
         own.Single(role => string.Equals(role.RoleName, "Administrator", StringComparison.Ordinal)).Permissions.Select(permission => permission.PermissionName)
             .ShouldBe(["organizations:read", "organizations:write"], ignoreOrder: true);
@@ -65,15 +65,13 @@ public sealed class RealMsSqlStartingRolesTests(TenantDatabaseFixture fixture) :
     public async Task AMemberOfAnotherTenantDoesNotReadTheNewTenantsRoles()
     {
         var host = await Host(await GlobalAdministratorWithRoles(), TenantHost.Accepted(OrganizationParts.DefaultWorkspace));
-        var first = await host.Writer.Create(New(), Token);
-        Succeeds(first);
-        var second = await host.Writer.Create(New(), Token);
-        Succeeds(second);
+        var first = (await host.Writer.Create(New(), Token)).ShouldHaveSucceeded();
+        var second = (await host.Writer.Create(New(), Token)).ShouldHaveSucceeded();
 
-        var seen = await RolesSeenBy(await fixture.Person(second.Value), second.Value);
+        var seen = await RolesSeenBy(await fixture.Person(second), second);
 
-        seen.Select(role => role.OrganizationId).ShouldNotContain(await DefaultOrganization(first.Value));
-        seen.Select(role => role.OrganizationId).ShouldContain(await DefaultOrganization(second.Value));
+        seen.Select(role => role.OrganizationId).ShouldNotContain(await DefaultOrganization(first));
+        seen.Select(role => role.OrganizationId).ShouldContain(await DefaultOrganization(second));
     }
 
     [Fact]
@@ -86,14 +84,14 @@ public sealed class RealMsSqlStartingRolesTests(TenantDatabaseFixture fixture) :
         var workspaces = new Mock<ICreatedWith<NewOrganization>>();
         workspaces.SetupGet(w => w.Part).Returns(OrganizationParts.DefaultWorkspace);
         workspaces.SetupGet(w => w.Order).Returns(30);
-        workspaces.Setup(w => w.Check(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        workspaces.Setup(w => w.Check(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         workspaces.Setup(w => w.Make(It.IsAny<NewOrganization>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .Returns(async () =>
             {
                 (await Live()).ShouldBe(before + 2);
-                return GenericResult.Failure(new GenericMessage("no workspace"));
+                return Failure.From(new GenericMessage("no workspace"));
             });
-        workspaces.Setup(w => w.Remove(It.IsAny<NewOrganization>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        workspaces.Setup(w => w.Remove(It.IsAny<NewOrganization>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         var made = await (await Host(administrator, workspaces.Object)).Writer.Create(New(), Token);
 
@@ -108,7 +106,7 @@ public sealed class RealMsSqlStartingRolesTests(TenantDatabaseFixture fixture) :
         return new NewTenant(name, name, null, null, "Normal", "default", new NewOrganizationWorkspace(Guid.CreateVersion7()));
     }
 
-    private static void Succeeds(IGenericResult result) => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
+    private static void Succeeds(Result result) => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
 
     // The host of a person who acts in the global tenant. The connection follows the authentication context, as a host's does.
     private async Task<TenantHost> Host(Guid administrator, ICreatedWith<NewOrganization> workspaces)
@@ -129,14 +127,14 @@ public sealed class RealMsSqlStartingRolesTests(TenantDatabaseFixture fixture) :
     private OrganizationRoleConfigurationProvider Roles(SqlServerConfigurationGateway gateway)
     {
         var writer = new Mock<IDescriptionWriter>();
-        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success("en-US"));
+        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded("en-US"));
         writer.Setup(w => w.Describe(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
-        writer.Setup(w => w.DeleteAbout(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
+        writer.Setup(w => w.DeleteAbout(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var reader = new Mock<IDescriptionReader>();
         reader.Setup(r => r.ReadMany(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(new Dictionary<Guid, DescriptionEntry>()));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(new Dictionary<Guid, DescriptionEntry>()));
         var roles = new OrganizationRoleConfigurationProvider(
             NullLogger<OrganizationRoleConfigurationProvider>.Instance, gateway, TenantDatabaseFixture.StoreName, TenantDatabaseFixture.Schema, "OrganizationRole", writer.Object,
             new DescriptionQueries(writer.Object, reader.Object, gateway, Mock.Of<IServiceScopeFactory>(), _authentication, new DefaultDescriptionServiceType(), "Description"));
@@ -164,7 +162,7 @@ public sealed class RealMsSqlStartingRolesTests(TenantDatabaseFixture fixture) :
         return await fixture.Person(TenantHost.Global);
     }
 
-    private static Task<IGenericResult> Save(OrganizationRoleConfigurationProvider roles, Guid organization, string name, params string[] permissions)
+    private static Task<Result> Save(OrganizationRoleConfigurationProvider roles, Guid organization, string name, params string[] permissions)
         => roles.Save(
             new OrganizationRoleImplementationConfiguration
             {
@@ -179,8 +177,7 @@ public sealed class RealMsSqlStartingRolesTests(TenantDatabaseFixture fixture) :
     private async Task<IReadOnlyList<IOrganizationRoleImplementationConfiguration>> RolesSeenBy(Guid person, Guid tenant)
     {
         var read = await Roles(new SqlServerConfigurationGateway(await fixture.Store(), () => fixture.OpenAs(person, tenant))).Get(ConfigurationLevels.Children, Token);
-        Succeeds(read);
-        return read.Value.ShouldNotBeNull();
+        return read.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     private async Task<Guid> DefaultOrganization(Guid tenant)

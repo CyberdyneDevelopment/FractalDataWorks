@@ -8,7 +8,6 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using Fdw.Collections.SourceGenerators.Shared;
-using Fdw.Conventions;
 
 namespace Fdw.Collections.SourceGenerators;
 
@@ -155,10 +154,8 @@ public class TypeCollectionGenerator : IIncrementalGenerator
                 CodeGeneration.ReportSentinelHostileParameters(context, collection.ClassName, collection.BaseConstructorParameters);
 
             // Look up the type symbols to extract abstract members
-            var baseTypeSymbol = compilation.GetTypeByMetadataName(collection.BaseTypeName)
-                ?? CodeGeneration.GetTypeByFullName(compilation, collection.BaseTypeName);
-            var interfaceTypeSymbol = compilation.GetTypeByMetadataName(collection.InterfaceTypeName)
-                ?? CodeGeneration.GetTypeByFullName(compilation, collection.InterfaceTypeName);
+            var baseTypeSymbol = CodeGeneration.ResolveDeclaredType(context, compilation, collection.ClassName, collection.BaseTypeName);
+            var interfaceTypeSymbol = CodeGeneration.ResolveDeclaredType(context, compilation, collection.ClassName, collection.InterfaceTypeName);
 
             var abstractMembers = CodeGeneration.ExtractAbstractMembers(baseTypeSymbol, interfaceTypeSymbol);
 
@@ -282,7 +279,8 @@ public class TypeCollectionGenerator : IIncrementalGenerator
         }
     }
 
-    [ConventionOverride(MaxCyclomaticComplexity = 40, MaxMethodLines = 351)]  // Code generation template for TypeCollection — sequential string building
+    // Why no ConventionOverride: this project sets FDW_MaxMethodLines and FDW_MaxCyclomaticComplexity for all of its methods (its csproj), and the
+    // generator cannot reference Fdw.Abstractions, which declares the attribute and uses this generator itself (FDW-8476). Code generation template for TypeCollection: sequential string building.
     private static string GenerateCode(
         TypeCollectionModel collection,
         ImmutableArray<TypeOptionModel> options,

@@ -26,56 +26,74 @@ public class ProjectApiClient : ApiClientBase, IProjectApiClient
     }
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult<IReadOnlyList<ProjectConfiguration>>> ListProjects(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<ProjectConfiguration>>> ListProjects(
         CancellationToken cancellationToken = default)
         => Get<IReadOnlyList<ProjectConfiguration>>("projects", cancellationToken);
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult<ProjectConfiguration>> GetProject(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ProjectConfiguration>> GetProject(
         Guid projectId,
         CancellationToken cancellationToken = default)
         => Get<ProjectConfiguration>($"projects/{projectId}", cancellationToken);
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult<ProjectConfiguration>> CreateProject(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ProjectConfiguration>> CreateProject(
         ProjectConfiguration request,
         CancellationToken cancellationToken = default)
         => Post<ProjectConfiguration, ProjectConfiguration>("projects", request, cancellationToken);
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult<ProjectConfiguration>> UpdateProject(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ProjectConfiguration>> UpdateProject(
         Guid projectId,
         ProjectConfiguration request,
         CancellationToken cancellationToken = default)
         => Patch<ProjectConfiguration, ProjectConfiguration>($"projects/{projectId}", request, cancellationToken);
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult> DeleteProject(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> DeleteProject(
         Guid projectId,
         CancellationToken cancellationToken = default)
         => Delete($"projects/{projectId}", cancellationToken);
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult<TriggerResponse>> Trigger(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<TriggerResponse>> Trigger(
         string type,
         TriggerRequest request,
         CancellationToken cancellationToken = default)
         => Post<TriggerRequest, TriggerResponse>($"etl/trigger/{type}", request, cancellationToken);
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult<ProjectExecutionStatusNode>> GetExecutionStatus(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ProjectExecutionStatusNode>> GetExecutionStatus(
         Guid executionItemId,
         CancellationToken cancellationToken = default)
         => Get<ProjectExecutionStatusNode>($"etl/executions/{executionItemId}", cancellationToken);
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult> CancelExecution(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> CancelExecution(
         Guid executionItemId,
         CancellationToken cancellationToken = default)
         => Delete($"etl/executions/{executionItemId}", cancellationToken);
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult> ApproveExecution(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> ApproveExecution(
         Guid executionItemId,
         CancellationToken cancellationToken = default)
         => Post($"etl/executions/{executionItemId}/approve", cancellationToken);

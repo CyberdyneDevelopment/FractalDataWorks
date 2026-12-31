@@ -37,13 +37,14 @@ public sealed class CompensateMode : ErrorHandlingModeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult> HandleError(
+    [ReturnsResultCodes(91004)]
+    public override Task<Result> HandleError(
         Exception error,
         IOrchestrationStepExecutionContext context,
         CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IGenericResult>(
-            GenericResult.Failure(ErrorHandlingLogger.StepFailedTriggeringCompensation(
-                NullLogger.Instance, context.StepId, error.Message)));
+        return Task.FromResult<Result>(
+            Failure.From(ErrorHandlingLogger<CompensateMode>.StepFailedTriggeringCompensation(
+                NullLogger<CompensateMode>.Instance, context.StepId, error.Message)));
     }
 }

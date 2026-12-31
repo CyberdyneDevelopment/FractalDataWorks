@@ -27,7 +27,7 @@ public sealed class TagOwners : ITagOwners
     private readonly IDomainRecordProvider<OrganizationDomainConfiguration> _organizations;
     private readonly IWorkspaceConfigurationProvider _workspaces;
     private readonly IEffectiveSettingsProvider _settings;
-    private readonly ILogger _logger;
+    private readonly ILogger<TagOwners> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="TagOwners"/> class.</summary>
     /// <param name="tenant">The tenant the caller acts in.</param>
@@ -50,11 +50,13 @@ public sealed class TagOwners : ITagOwners
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<TagOwner>>> List(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<TagOwner>>> List(CancellationToken cancellationToken = default)
     {
         if (_tenant.CurrentTenant is not { } tenant)
         {
-            return GenericResult<IReadOnlyList<TagOwner>>.Failure(TagsResultCodes.ByName("TagOwnerTenantUnknown"), _logger, TagDetails.Of());
+            return Failure.From(TagsResultCodes.ByName("TagOwnerTenantUnknown"), _logger, TagDetails.Of());
         }
 
         // The organization domain keeps its fields on the domain record and its implementation carries none of them, so the composing Get() can never answer for it
@@ -62,13 +64,13 @@ public sealed class TagOwners : ITagOwners
         // caller's tenant by the one mechanism every organization list uses, TenantOrganizations (FDW-4828), with the read size from the setting TagOwnerReadSize (FDW-6737): an owner menu
         // that silently dropped organizations would hide where a tag may be placed, so a tenant with more organizations than the size fails instead.
         var organizationRows = await _organizations.OfTenant(tenant.Id, _settings, SettingDefinitions.TagOwnerReadSize, _logger, cancellationToken).ConfigureAwait(false);
-        if (organizationRows.IsFailure || organizationRows.Value is not { } organizationList)
-            return organizationRows.ToNewResult<IReadOnlyList<TagOwner>>();
+        if (!organizationRows.HasSucceeded(out var organizationRowsValue) || organizationRowsValue is not { } organizationList)
+            return organizationRows.PassUp<IReadOnlyList<TagOwner>>();
 
         var workspaces = await _workspaces.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (workspaces.IsFailure || workspaces.Value is not { } workspaceRows)
+        if (!workspaces.HasSucceeded(out var workspacesValue) || workspacesValue is not { } workspaceRows)
         {
-            return workspaces.ToNewResult<IReadOnlyList<TagOwner>>();
+            return workspaces.PassUp<IReadOnlyList<TagOwner>>();
         }
 
         IReadOnlyList<TagOwner> owners =
@@ -80,6 +82,6 @@ public sealed class TagOwners : ITagOwners
                 .Select(row => new TagOwner(TagOwnerKinds.Workspace.Name, row.Id, row.Name)),
         ];
 
-        return GenericResult<IReadOnlyList<TagOwner>>.Success(owners);
+        return Result<IReadOnlyList<TagOwner>>.Succeeded(owners);
     }
 }

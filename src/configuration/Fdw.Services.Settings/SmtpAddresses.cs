@@ -23,13 +23,14 @@ public static class SmtpAddresses
     /// <param name="port">The port the channel states.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The address <c>smtp://host:port</c>, or the coded <c>OutboundAddressNotAllowed</c> failure when the host and port do not form an address: a host that is not an address is not one the list can allow.</returns>
-    public static IGenericResult<Uri> Of(string? host, int port, ILogger logger)
+    [ReturnsResultCodes(20190)]
+    public static Result<Uri> Of(string? host, int port, ILogger logger)
     {
         var text = string.Concat(Scheme, "://", host, ":", port.ToString(CultureInfo.InvariantCulture));
         if (!string.IsNullOrWhiteSpace(host) && port is >= 1 and <= 65535 && Uri.TryCreate(text, UriKind.Absolute, out var address) && address.Host.Length > 0)
-            return GenericResult<Uri>.Success(address);
+            return Result<Uri>.Succeeded(address);
 
-        return GenericResult<Uri>.Failure(
+        return Failure.From(
             ServicesResultCodes.ByName("OutboundAddressNotAllowed"), logger,
             ResultDetails.Create("address", string.Concat(Scheme, ":// (host and port do not form an address)"), "setting", SettingDefinitions.AllowedOutboundAddresses));
     }

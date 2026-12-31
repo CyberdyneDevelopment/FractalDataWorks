@@ -41,7 +41,7 @@ public sealed class OrganizationAppEndpointTests
         var audit = new Mock<IAdministrativeAudit>();
         audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>()))
             .Callback((AdministrativeChangeEntry entry, CancellationToken _) => _recorded.Add(entry))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return Factory.Create<SetProbe>(_access.Object, audit.Object);
     }
 
@@ -49,7 +49,7 @@ public sealed class OrganizationAppEndpointTests
     [Trait("Priority", "P0")]
     public async Task ListsTheAppsOfTheOrganizationInTheRoute()
     {
-        _access.Setup(a => a.ForOrganization(Finance, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<AppState>>.Success([Portal]));
+        _access.Setup(a => a.ForOrganization(Finance, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<AppState>>.Succeeded([Portal]));
         var endpoint = Factory.Create<ListProbe>(_access.Object);
 
         await endpoint.HandleAsync(new OrganizationAppsRequest { OrganizationId = Finance }, TestContext.Current.CancellationToken);
@@ -63,7 +63,7 @@ public sealed class OrganizationAppEndpointTests
     [Trait("Priority", "P0")]
     public async Task ASwitchIsRecordedAtTheOrganizationLevelForTheOrganization()
     {
-        _access.Setup(a => a.SetForOrganization(Finance, "data-portal", false, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<AppState>.Success(Portal));
+        _access.Setup(a => a.SetForOrganization(Finance, "data-portal", false, It.IsAny<CancellationToken>())).ReturnsAsync(Result<AppState>.Succeeded(Portal));
         var endpoint = Set();
 
         await endpoint.HandleAsync(new SetOrganizationAppRequest { OrganizationId = Finance, App = "data-portal", Enabled = false }, TestContext.Current.CancellationToken);
@@ -94,7 +94,7 @@ public sealed class OrganizationAppEndpointTests
     [Trait("Priority", "P0")]
     public async Task APersonReadsTheirOwnApps()
     {
-        _access.Setup(a => a.ForCaller(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IAppImplementationConfiguration>>.Success(
+        _access.Setup(a => a.ForCaller(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<IAppImplementationConfiguration>>.Succeeded(
         [
             new AppImplementationConfiguration
             {
@@ -119,7 +119,7 @@ public sealed class OrganizationAppEndpointTests
     public async Task APersonWhoseAppsCannotBeReadIsAnsweredFromTheFailure()
     {
         _access.Setup(a => a.ForCaller(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IAppImplementationConfiguration>>.Failure(new GenericMessage("nobody is signed in to a tenant")));
+            .ReturnsAsync(Failure.From(new GenericMessage("nobody is signed in to a tenant")));
         var endpoint = Factory.Create<MineProbe>(_access.Object);
 
         await endpoint.HandleAsync(TestContext.Current.CancellationToken);

@@ -16,6 +16,8 @@ namespace Fdw.Services.Descriptions;
 /// Why a second contract beside <see cref="IDescriptionService"/>: the service contract lives in a package every domain can reference, and a unit of work is a
 /// type of <c>Fdw.Services</c>, which that package does not reference. The same class implements both.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDescriptionWriter
 {
     /// <summary>Saves one description into the unit, replacing the text it holds under the same key.</summary>
@@ -26,7 +28,7 @@ public interface IDescriptionWriter
     /// <param name="unit">The unit the write runs in.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success, or the reason the key, the names or the text was refused or the save failed.</returns>
-    Task<IGenericResult> Save(
+    Task<Result> Save(
         DescriptionKey key, string thingName, DescriptionOwner? owner, string text, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 
     /// <summary>Removes every description of one thing, in every sub-type and language, from the unit. A thing that has none is not a failure.</summary>
@@ -35,14 +37,14 @@ public interface IDescriptionWriter
     /// <param name="unit">The unit the removal runs in.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success, or the reason the type or the thing was refused or a removal failed.</returns>
-    Task<IGenericResult> DeleteAbout(string type, Guid thingId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
+    Task<Result> DeleteAbout(string type, Guid thingId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 
     /// <summary>Removes one description from the unit. A key that holds nothing is not a failure: a thing that never had a text has nothing to remove.</summary>
     /// <param name="key">What names the description.</param>
     /// <param name="unit">The unit the removal runs in.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success, or the reason the key was refused or a removal failed.</returns>
-    Task<IGenericResult> Delete(DescriptionKey key, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
+    Task<Result> Delete(DescriptionKey key, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 
     /// <summary>Removes every description of one owner's children, in every sub-type and language, from the unit: the owner is going.</summary>
     /// <param name="type">The name of the child <see cref="DescriptionTypes"/> option.</param>
@@ -50,7 +52,7 @@ public interface IDescriptionWriter
     /// <param name="unit">The unit the removal runs in.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success, or the reason the type or the owner was refused or a removal failed.</returns>
-    Task<IGenericResult> DeleteOwnedBy(string type, Guid ownerId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
+    Task<Result> DeleteOwnedBy(string type, Guid ownerId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Removes, from the unit, the descriptions of one sub-type in one language of the owner's children that are not among the children named: the owner was saved
@@ -64,7 +66,7 @@ public interface IDescriptionWriter
     /// <param name="unit">The unit the removal runs in.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success, or the reason a part of the key was refused or a removal failed.</returns>
-    Task<IGenericResult> DeleteOwnedExcept(
+    Task<Result> DeleteOwnedExcept(
         string type, string subType, string language, Guid ownerId, IReadOnlyCollection<Guid> keepThingIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -79,7 +81,7 @@ public interface IDescriptionWriter
     /// <param name="unit">The unit of the write of the thing.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success, or the reason the language was not stated, a part of the key was refused or the write failed.</returns>
-    Task<IGenericResult> Describe(
+    Task<Result> Describe(
         string type, string subType, Guid thingId, string thingName, string? text, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -99,11 +101,11 @@ public interface IDescriptionWriter
     /// <param name="unit">The unit of the write of the owner.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success, or the reason the language was not stated, a part of the key or a name was refused, or the read or a write failed.</returns>
-    Task<IGenericResult> DescribeOwned(
+    Task<Result> DescribeOwned(
         string type, string subType, DescriptionOwner owner, IReadOnlyList<OwnedDescription> things, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 
     /// <summary>Gets the language tag the descriptions of today are written in; the same answer as <see cref="IDescriptionService.Language"/>.</summary>
     /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The language tag, or a failure naming the setting when nobody stated one.</returns>
-    Task<IGenericResult<string>> Language(CancellationToken cancellationToken = default);
+    Task<Result<string>> Language(CancellationToken cancellationToken = default);
 }

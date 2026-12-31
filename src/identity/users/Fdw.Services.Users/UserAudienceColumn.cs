@@ -21,16 +21,18 @@ internal static class UserAudienceColumn
     /// <param name="containerName">The users table.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>Success, or the coded reason the host does not start.</returns>
-    internal static IGenericResult Check(
-        IConfigurationGatewayProvider gateways, string dataStore, string pathName, string containerName, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static Result Check(
+        IConfigurationGatewayProvider gateways, string dataStore, string pathName, string containerName, ILogger<DefaultUserServiceType> logger)
     {
         var gateway = gateways.Get(dataStore);
-        if (gateway.IsFailure)
-            return gateway;
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.PassUp();
 
         // A success that holds no gateway checks nothing, so it is a refusal, never a pass, as in InheritedSettingsContainers.
-        if (gateway.Value is not { } tree)
-            return GenericResult.Failure(UserLog.UsersStoreUnanswered(logger, dataStore));
+        if (gatewayValue is not { } tree)
+            return Failure.From(UserLog<DefaultUserServiceType>.UsersStoreUnanswered(logger, dataStore));
 
         var undeclared = tree.DataStores
             .Where(store => string.Equals(store.Name, dataStore, StringComparison.Ordinal))
@@ -41,8 +43,8 @@ internal static class UserAudienceColumn
             .Any(container => !container.Schema.Fields.Any(
                 field => string.Equals(field.Name, nameof(IUserImplementationConfiguration.AudienceTenantId), StringComparison.OrdinalIgnoreCase)));
         return undeclared
-            ? GenericResult.Failure(UserLog.AudienceColumnNotDeclared(
+            ? Failure.From(UserLog<DefaultUserServiceType>.AudienceColumnNotDeclared(
                 logger, dataStore, $"{pathName}.{containerName}", nameof(IUserImplementationConfiguration.AudienceTenantId)))
-            : GenericResult.Success();
+            : Result.Succeeded();
     }
 }

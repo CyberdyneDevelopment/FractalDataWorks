@@ -8,35 +8,36 @@ namespace Fdw.Services.Authentication.Logging;
 /// <summary>
 /// MessageLogging for loading flows from configuration.
 /// </summary>
-/// <remarks>EventId range: 91230–91239, continued at 91121–91123.</remarks>
+/// <remarks>EventId range: 21233, 31231, 91123, 91232, 91234, 91237–91239, 121121; log lines 11270–11273 (band 1)</remarks>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("AUTHENTICATION")]
-internal static partial class FlowProviderLog
+internal static partial class FlowProviderLog<T>
 {
     /// <summary>Every configured flow row was read and judged; some may have failed on their own.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="validCount">How many are usable.</param>
     /// <param name="totalCount">How many rows exist, usable or not.</param>
-    [MessageLogging(EventId = 91230, Level = LogLevel.Information,
+    [MessageLogging(EventId = 11270, Level = LogLevel.Information,
         Message = "Loaded {validCount}/{totalCount} authentication flow(s) as valid")]
     internal static partial IGenericMessage FlowsLoaded(
-        ILogger<AuthenticationFlowProvider> logger, int validCount, int totalCount);
+        ILogger<T> logger, int validCount, int totalCount);
 
     /// <summary>A configured flow was assembled from its rows.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="flowName">The flow.</param>
     /// <param name="stepCount">How many steps it names.</param>
-    [MessageLogging(EventId = 91235, Level = LogLevel.Trace,
+    [MessageLogging(EventId = 11271, Level = LogLevel.Trace,
         Message = "Assembled flow '{flowName}' from {stepCount} step row(s)")]
     internal static partial IGenericMessage FlowAssembled(
-        ILogger<AuthenticationFlowProvider> logger, string flowName, int stepCount);
+        ILogger<T> logger, string flowName, int stepCount);
 
     /// <summary>A flow was served from cache.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="flowName">The flow.</param>
-    [MessageLogging(EventId = 91236, Level = LogLevel.Trace,
+    [MessageLogging(EventId = 11272, Level = LogLevel.Trace,
         Message = "Served flow '{flowName}' from cache")]
     internal static partial IGenericMessage FlowServed(
-        ILogger<AuthenticationFlowProvider> logger, string flowName);
+        ILogger<T> logger, string flowName);
 
     /// <summary>A caller selected a flow that is not configured at all.</summary>
     /// <param name="logger">The logger.</param>
@@ -45,7 +46,7 @@ internal static partial class FlowProviderLog
     [MessageLogging(EventId = 31231, Level = LogLevel.Warning,
         Message = "No flow named '{flowName}' is configured here. Configured: {known}")]
     internal static partial IGenericMessage NoSuchFlow(
-        ILogger<AuthenticationFlowProvider> logger, string flowName, string known);
+        ILogger<T> logger, string flowName, string known);
 
     /// <summary>A flow row has no steps.</summary>
     /// <param name="logger">The logger.</param>
@@ -53,7 +54,7 @@ internal static partial class FlowProviderLog
     [MessageLogging(EventId = 91232, Level = LogLevel.Error,
         Message = "Flow '{flowName}' has no steps")]
     internal static partial IGenericMessage FlowHasNoSteps(
-        ILogger<AuthenticationFlowProvider> logger, string flowName);
+        ILogger<T> logger, string flowName);
 
     /// <summary>A configuration table could not be read.</summary>
     /// <param name="logger">The logger.</param>
@@ -63,13 +64,13 @@ internal static partial class FlowProviderLog
     [MessageLogging(EventId = 91234, Level = LogLevel.Critical,
         Message = "Could not read {table}; no authentication flow can load")]
     internal static partial IGenericMessage RowsUnreadable(
-        ILogger<AuthenticationFlowProvider> logger, string table);
+        ILogger<T> logger, string table);
 
     /// <summary>No flow name was supplied.</summary>
     /// <param name="logger">The logger.</param>
     [MessageLogging(EventId = 21233, Level = LogLevel.Warning,
         Message = "A flow name must be supplied")]
-    internal static partial IGenericMessage NameMissing(ILogger<AuthenticationFlowProvider> logger);
+    internal static partial IGenericMessage NameMissing(ILogger<T> logger);
 
     /// <summary>Logs a flow naming a step no option answers to.</summary>
     /// <param name="logger">The logger.</param>
@@ -80,7 +81,7 @@ internal static partial class FlowProviderLog
     [MessageLogging(EventId = 91237, Level = LogLevel.Error,
         Message = "Flow '{flowName}' names step '{stepName}' and no option answers to it. Available: {known}. An option joins the collection by being referenced, so this is usually a missing package rather than a wrong name")]
     internal static partial IGenericMessage StepNotAvailable(
-        ILogger logger, string flowName, string stepName, string known);
+        ILogger<T> logger, string flowName, string stepName, string known);
 
     /// <summary>Logs a flow whose steps are ordered so one runs before what it needs exists.</summary>
     /// <param name="logger">The logger.</param>
@@ -91,7 +92,7 @@ internal static partial class FlowProviderLog
     [MessageLogging(EventId = 91238, Level = LogLevel.Error,
         Message = "Flow '{flowName}' runs step '{stepName}' before {missing} exists. Each step declares what it requires and what it contributes, and the order has to satisfy that — caught here, when configuration loads, rather than at someone's login")]
     internal static partial IGenericMessage OrderInvalid(
-        ILogger logger, string flowName, string stepName, string missing);
+        ILogger<T> logger, string flowName, string stepName, string missing);
 
     /// <summary>A caller selected a flow that is configured but failed its own validation.</summary>
     /// <param name="logger">The logger.</param>
@@ -100,7 +101,7 @@ internal static partial class FlowProviderLog
     [MessageLogging(EventId = 91239, Level = LogLevel.Warning,
         Message = "Flow '{flowName}' is configured but invalid: {reason}")]
     internal static partial IGenericMessage FlowKnownInvalid(
-        ILogger<AuthenticationFlowProvider> logger, string flowName, string reason);
+        ILogger<T> logger, string flowName, string reason);
 
     /// <summary>A caller selected a flow an operator has switched off.</summary>
     /// <param name="logger">The logger.</param>
@@ -110,16 +111,16 @@ internal static partial class FlowProviderLog
     [MessageLogging(EventId = 121121, Level = LogLevel.Warning,
         Message = "Flow '{flowName}' is switched off (IsEnabled = 0) and was refused")]
     internal static partial IGenericMessage FlowDisabled(
-        ILogger<AuthenticationFlowProvider> logger, string flowName);
+        ILogger<T> logger, string flowName);
 
     /// <summary>A flow row loaded switched off, so it was not validated or offered.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="flowName">The flow.</param>
     // Information: an operator switching a flow off wants to see, once at load, that the host took it.
-    [MessageLogging(EventId = 91122, Level = LogLevel.Information,
+    [MessageLogging(EventId = 11273, Level = LogLevel.Information,
         Message = "Flow '{flowName}' is switched off; it is neither validated nor offered until IsEnabled is set")]
     internal static partial IGenericMessage FlowLoadedDisabled(
-        ILogger<AuthenticationFlowProvider> logger, string flowName);
+        ILogger<T> logger, string flowName);
 
     /// <summary>A configured step refused the settings a flow gives it.</summary>
     /// <param name="logger">The logger.</param>
@@ -130,5 +131,5 @@ internal static partial class FlowProviderLog
     [MessageLogging(EventId = 91123, Level = LogLevel.Error,
         Message = "Flow '{flowName}' gives step '{stepName}' settings it cannot run with: {reason}. Fix the step row's Configuration column")]
     internal static partial IGenericMessage StepConfigurationRejected(
-        ILogger logger, string flowName, string stepName, string reason);
+        ILogger<T> logger, string flowName, string stepName, string reason);
 }

@@ -11,6 +11,8 @@ namespace Fdw.Services.Pipelines;
 /// Closes what refers to one kind of a pipeline's children when a write leaves the pipeline without some of them (FDW-8120). The package that owns the child's
 /// configuration type gives it; the pipeline domain provider calls it in the write's unit.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IPipelineChildRemovalRelease
 {
     /// <summary>Gets the configuration type of the children whose references this closes.</summary>
@@ -21,5 +23,5 @@ public interface IPipelineChildRemovalRelease
     /// <param name="unit">The unit of the write that removes them.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success; otherwise the failure that stops the write.</returns>
-    Task<IGenericResult> Release(IReadOnlyCollection<Guid> childIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
+    Task<Result> Release(IReadOnlyCollection<Guid> childIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 }

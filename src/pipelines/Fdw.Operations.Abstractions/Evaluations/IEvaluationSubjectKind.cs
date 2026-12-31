@@ -14,4 +14,7 @@ public interface IEvaluationSubjectKind : ITypeOption<int, IEvaluationSubjectKin
 
     /// <summary>Gets what a link's subject id cites: the domain a link to this option asks whether the subject exists in, or why nothing is asked (FDW-6221).</summary>
     Citation Cites { get; }
+
+    /// <summary>Gets whether attaching to or detaching from a subject of this kind takes a right over the subject (FDW-11040).</summary>
+    bool ChangeTakesARight { get; }
 }

@@ -54,32 +54,37 @@ public abstract class ListWorkspaceMembershipRequestsEndpointBase
     protected override string EndpointDescription => "Returns every request to join the workspace, reviewed or not.";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<List<WorkspaceMembershipRequestDto>>> LoadItems(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<WorkspaceMembershipRequestDto>>> LoadItems(
         WorkspaceNameRequest request, CancellationToken ct)
     {
         // One level down: the requests and the members the access policy reads, not the workspace's
         // resources, relationships or notes (FDW-951).
         var workspace = await _workspaces.Get(request.Name, ConfigurationLevels.Children, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<List<WorkspaceMembershipRequestDto>>();
-        if (workspace.Value is null) return GenericResult<List<WorkspaceMembershipRequestDto>>.Success([]);
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace.PassUp<List<WorkspaceMembershipRequestDto>>();
+        if (workspaceValue is null) return Result<List<WorkspaceMembershipRequestDto>>.Succeeded([]);
 
-        var permitted = await _access.MayManageMembers(workspace.Value, ct).ConfigureAwait(false);
-        if (permitted.IsFailure)
+        var permitted = await _access.MayManageMembers(workspaceValue, ct).ConfigureAwait(false);
+        if (permitted.IsCancelled)
+            return permitted.PassUp<List<WorkspaceMembershipRequestDto>>();
+
+        if (!permitted.IsSuccess)
         {
             // A hidden workspace answers as an absent one does here -- an empty list -- so its name
             // cannot be confirmed by probing; one they may view but not change answers 403.
             return WorkspaceAccessRefusals.Hides(permitted)
-                ? GenericResult<List<WorkspaceMembershipRequestDto>>.Success([])
-                : permitted.ToNewResult<List<WorkspaceMembershipRequestDto>>();
+                ? Result<List<WorkspaceMembershipRequestDto>>.Succeeded([])
+                : permitted.PassUp<List<WorkspaceMembershipRequestDto>>();
         }
 
         // The requests are children of the workspace aggregate, composed by the same read.
         var names = await WorkspacePeople.OfRequests(
-            [.. workspace.Value.MembershipRequests], null,
+            [.. workspaceValue.MembershipRequests], null,
             Resolve<IUserConfigurationProvider>(), Resolve<IRoleConfigurationProvider>(), Resolve<IConfigurationGatewayProvider>(), ct).ConfigureAwait(false);
-        return names.IsFailure
-            ? names.ToNewResult<List<WorkspaceMembershipRequestDto>>()
-            : GenericResult<List<WorkspaceMembershipRequestDto>>.Success(
-                [.. workspace.Value.MembershipRequests.Select(stored => WorkspaceMembershipRequestDtos.From(stored, names.Value!))]);
+        return names.HasSucceeded(out var namesValue)
+            ? Result<List<WorkspaceMembershipRequestDto>>.Succeeded(
+                [.. workspaceValue.MembershipRequests.Select(stored => WorkspaceMembershipRequestDtos.From(stored, namesValue!))])
+            : names.PassUp<List<WorkspaceMembershipRequestDto>>();
     }
 }

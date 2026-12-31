@@ -13,5 +13,7 @@ public interface IQueuedRunStream : IRunStream
     /// <param name="executionId">The run.</param>
     /// <param name="cancellationToken">Ends the wait, not the writes.</param>
     /// <returns>Success, also for a run with no piece waiting; or the failure that stops the run.</returns>
-    Task<IGenericResult> Settled(Guid executionId, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> Settled(Guid executionId, CancellationToken cancellationToken = default);
 }

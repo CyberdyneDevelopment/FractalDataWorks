@@ -17,7 +17,7 @@ public abstract class DataCommandMessage : MessageTemplate<MessageSeverity>
     /// <param name="message">Message text (can include format placeholders).</param>
     /// <param name="code">Unique code for programmatic handling.</param>
     protected DataCommandMessage(
-        int id,
+        [Fdw.Collections.Attributes.TypeOptionId] int id,
         string name,
         MessageSeverity severity,
         string message,

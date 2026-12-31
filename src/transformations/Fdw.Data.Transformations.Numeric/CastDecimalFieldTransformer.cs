@@ -30,17 +30,18 @@ public sealed class CastDecimalFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
-        return Task.FromResult(GenericResult<object?>.Success(NumericInputKinds.ToDecimal(input, "CastDecimal")));
+        return Task.FromResult(Result<object?>.Succeeded(NumericInputKinds.ToDecimal(input, "CastDecimal")));
     }
 
 }

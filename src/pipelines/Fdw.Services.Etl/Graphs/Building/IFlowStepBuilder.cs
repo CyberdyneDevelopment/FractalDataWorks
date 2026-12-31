@@ -22,5 +22,8 @@ public interface IFlowStepBuilder : ITypeOption<int, IFlowStepBuilder>
     /// <param name="body">The built steps of a loop's body, in order; empty for a kind that holds no steps.</param>
     /// <param name="context">What the run builds with.</param>
     /// <returns>The step, or the failure that says what the step's settings get wrong.</returns>
-    IGenericResult<IFlowStep> Build(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<IFlowStep> Build(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context);
 }

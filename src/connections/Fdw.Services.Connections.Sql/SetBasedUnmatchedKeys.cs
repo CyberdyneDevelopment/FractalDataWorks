@@ -9,15 +9,17 @@ namespace Fdw.Services.Connections.Sql;
 public static class SetBasedUnmatchedKeys
 {
     /// <summary>Reads how many unmatched keys a command asks for: none when it does not report them, a refusal when it asks for fewer than none.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="command">The command.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The sample size, <see langword="null"/> for a command that does not report, or the refusal.</returns>
-    public static IGenericResult<int?> SampleOf(IDataCommand command, ILogger logger)
+    [ReturnsResultCodes(62027)]
+    public static Result<int?> SampleOf<TOwner>(IDataCommand command, ILogger<TOwner> logger)
     {
         if (command is not IReportsUnmatchedKeys { UnmatchedKeySample: { } sample })
-            return GenericResult<int?>.Success(null);
+            return Result<int?>.NoValue();
         return sample < 0
-            ? GenericResult<int?>.Failure(CommandOptionsLog.UnmatchedKeySampleNegative(logger, command.CommandType, sample))
-            : GenericResult<int?>.Success(sample);
+            ? Failure.From(CommandOptionsLog<TOwner>.UnmatchedKeySampleNegative(logger, command.CommandType, sample))
+            : Result<int?>.Succeeded(sample);
     }
 }

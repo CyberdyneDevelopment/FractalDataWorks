@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Web.RestEndpoints.ErrorMapping;
@@ -49,6 +50,8 @@ namespace Fdw.Services.Data.Endpoints;
 /// <c>complete: true</c>, which no cut-off response carries.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TRequest, TResponse>
     where TRequest : DataQueryRequest
     where TResponse : DataQueryResponse, new()
@@ -59,29 +62,29 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
     /// <param name="logger">The logger.</param>
     /// <param name="dataGateways">Supplies the gateway the query is dispatched through.</param>
     /// <param name="calculations">Evaluates the calculations a filter names for its values; null when the host has none.</param>
-    protected DataQueryEndpointBase(ILogger logger, IDataGatewayProvider dataGateways, IFilterCalculations? calculations = null)
+    protected DataQueryEndpointBase(ILogger<DataQueryEndpointBase<TRequest, TResponse>> logger, IDataGatewayProvider dataGateways, IFilterCalculations? calculations = null)
     {
-        Logger = logger ?? NullLogger.Instance;
-        _query = new DataSetQuery(dataGateways, Logger, calculations);
+        Logger = logger ?? NullLogger<DataQueryEndpointBase<TRequest, TResponse>>.Instance;
+        _query = new DataSetQuery(dataGateways, Logger.ForOwner<DataSetQuery>(), calculations);
     }
 
     /// <summary>Gets the logger.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<DataQueryEndpointBase<TRequest, TResponse>> Logger { get; }
 
     /// <inheritdoc />
     public override async Task HandleAsync(TRequest req, CancellationToken ct)
     {
         var started = Stopwatch.GetTimestamp();
-        EndpointLogger.ExecutingEndpoint(Logger, GetType().Name, typeof(TRequest).Name);
+        EndpointLogger<DataQueryEndpointBase<TRequest, TResponse>>.ExecutingEndpoint(Logger, GetType().Name, typeof(TRequest).Name);
 
         var prepared = await Prepare(req, ct).ConfigureAwait(false);
-        if (prepared.IsFailure)
+        if (!prepared.HasSucceeded(out var preparedValue))
         {
-            await SendFailure(prepared).ConfigureAwait(false);
+            await SendFailure(prepared.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
-        var (dataSet, paging, rowCap) = prepared.Value;
+        var (dataSet, paging, rowCap) = preparedValue;
 
         // Why a grouped query is not streamed: its rows are groups, ordered by the query's own group ordering and not by the
         // data set's keys, so there is nothing to cut batches by; it is read whole in one go. The groups are as many as the
@@ -93,16 +96,16 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
         else
         {
             var response = await Query(req, dataSet, paging, rowCap, ct).ConfigureAwait(false);
-            if (response.IsFailure)
+            if (!response.HasSucceeded(out var responseValue))
             {
-                await SendFailure(response).ConfigureAwait(false);
+                await SendFailure(response.PassUp(), ct).ConfigureAwait(false);
                 return;
             }
 
-            await Send.OkAsync(response.Value!, ct).ConfigureAwait(false);
+            await Send.OkAsync(responseValue!, ct).ConfigureAwait(false);
         }
 
-        EndpointLogger.EndpointExecuted(Logger, GetType().Name, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        EndpointLogger<DataQueryEndpointBase<TRequest, TResponse>>.EndpointExecuted(Logger, GetType().Name, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
     /// <summary>Starts the streamed response of a caller no page limit applies to.</summary>
@@ -114,17 +117,17 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
         return new DataQueryStreamResponse(stream, req.Skip);
     }
 
-    private async Task SendFailure(IGenericResult failure)
+    private async Task SendFailure(Result failure, CancellationToken cancellationToken)
     {
         var (statusCode, problem) = ResultHttpStatusMapper.Map(failure, HttpContext);
-        await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
+        await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Resolves the data set the request's name reaches, or refuses.</summary>
     /// <param name="req">The request.</param>
     /// <param name="ct">A token to cancel the operation.</param>
     /// <returns>The data set, or the refusal the caller is answered with.</returns>
-    protected abstract Task<IGenericResult<IDataSetImplementationConfiguration>> ResolveDataSet(TRequest req, CancellationToken ct);
+    protected abstract Task<Result<IDataSetImplementationConfiguration>> ResolveDataSet(TRequest req, CancellationToken ct);
 
     /// <summary>
     /// The filter the route puts on every query of the data set it resolved, added to the caller's own with AND, or null
@@ -135,8 +138,8 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
     /// <param name="req">The request.</param>
     /// <param name="ct">A token to cancel the operation.</param>
     /// <returns>The filter, or the refusal the caller is answered with.</returns>
-    protected virtual Task<IGenericResult<QueryFilterNode?>> ScopeFilter(TRequest req, CancellationToken ct)
-        => Task.FromResult(GenericResult<QueryFilterNode?>.Success(null));
+    protected virtual Task<Result<QueryFilterNode?>> ScopeFilter(TRequest req, CancellationToken ct)
+        => Task.FromResult(Result<QueryFilterNode?>.NoValue());
 
     /// <summary>
     /// The name the answer carries as <c>dataSetName</c>: the name the caller reached the rows by (FDW-5446). A variation is read by running its root, so the
@@ -147,8 +150,8 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
     /// <param name="dataSet">The data set the request's name resolved to, which is what is read.</param>
     /// <param name="ct">A token to cancel the operation.</param>
     /// <returns>The name to answer under, or the refusal the caller is answered with.</returns>
-    protected virtual Task<IGenericResult<string>> AnswerName(TRequest req, IDataSetImplementationConfiguration dataSet, CancellationToken ct)
-        => Task.FromResult(GenericResult<string>.Success(dataSet.Name));
+    protected virtual Task<Result<string>> AnswerName(TRequest req, IDataSetImplementationConfiguration dataSet, CancellationToken ct)
+        => Task.FromResult(Result<string>.Succeeded(dataSet.Name));
 
     /// <summary>Starts the response with whatever the route adds to a page.</summary>
     /// <param name="req">The request.</param>
@@ -156,34 +159,33 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
     protected virtual TResponse NewResponse(TRequest req) => new();
 
     /// <summary>Resolves what every answer needs before any row is read: the data set, how the caller is paged and the calculated row cap.</summary>
-    private async Task<IGenericResult<(IDataSetImplementationConfiguration DataSet, PaginatedListRequest Paging, int RowCap)>> Prepare(
+    private async Task<Result<(IDataSetImplementationConfiguration DataSet, PaginatedListRequest Paging, int RowCap)>> Prepare(
         TRequest req, CancellationToken ct)
     {
         var dataSet = await ResolveDataSet(req, ct).ConfigureAwait(false);
-        if (dataSet.IsFailure) return dataSet.ToNewResult<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>();
+        if (!dataSet.HasSucceeded(out var dataSetValue)) return dataSet.PassUp<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>();
 
         var paging = await PaginationQuery.Resolve(HttpContext, Logger, req.Skip, req.Take, ct).ConfigureAwait(false);
-        if (paging.IsFailure) return paging.ToNewResult<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>();
+        if (!paging.HasSucceeded(out var pagingValue)) return paging.PassUp<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>();
 
         var rowCap = await PaginationQuery.ResolveCalculatedRowCap(HttpContext, Logger, ct).ConfigureAwait(false);
-        if (rowCap.IsFailure) return rowCap.ToNewResult<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>();
+        if (!rowCap.HasSucceeded(out var rowCapValue)) return rowCap.PassUp<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>();
 
-        return GenericResult<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>.Success(
-            (dataSet.Value!, paging.Value!, rowCap.Value));
+        return Result<(IDataSetImplementationConfiguration, PaginatedListRequest, int)>.Succeeded((dataSetValue!, pagingValue!, rowCapValue));
     }
 
-    private async Task<IGenericResult<TResponse>> Query(
+    private async Task<Result<TResponse>> Query(
         TRequest req, IDataSetImplementationConfiguration dataSet, PaginatedListRequest paging, int rowCap, CancellationToken ct)
     {
         var page = await _query.Run(dataSet, req, paging.Take, rowCap, token => ScopeFilter(req, token), ct).ConfigureAwait(false);
-        if (page.IsFailure) return page.ToNewResult<TResponse>();
+        if (!page.HasSucceeded(out var pageValue)) return page.PassUp<TResponse>();
 
         var answerName = await AnswerName(req, dataSet, ct).ConfigureAwait(false);
-        if (answerName.IsFailure) return answerName.ToNewResult<TResponse>();
+        if (!answerName.HasSucceeded(out var answerNameValue)) return answerName.PassUp<TResponse>();
 
-        var read = page.Value!;
+        var read = pageValue!;
         var response = NewResponse(req);
-        response.DataSetName = answerName.Value!;
+        response.DataSetName = answerNameValue!;
         response.Columns = read.Columns;
         response.Rows = read.Rows;
         response.Skip = req.Skip;
@@ -193,41 +195,48 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
         response.Take = paging.IsUnlimited ? read.Rows.Count : read.Take;
         response.HasMoreRows = read.HasMoreRows;
         response.GroupCount = read.GroupCount;
-        return GenericResult<TResponse>.Success(response);
+        return Result<TResponse>.Succeeded(response);
     }
 
     /// <summary>Answers a caller no page limit applies to by writing every row as it is read.</summary>
     private async Task Stream(TRequest req, IDataSetImplementationConfiguration dataSet, int rowCap, CancellationToken ct)
     {
         var batchSize = await PaginationQuery.ResolveBatchSize(HttpContext, Logger, ct).ConfigureAwait(false);
-        if (batchSize.IsFailure)
+        if (!batchSize.HasSucceeded(out var batchSizeValue))
         {
-            await SendFailure(batchSize).ConfigureAwait(false);
+            await SendFailure(batchSize.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
         // Opened, and its first batch read, before the response starts: a refusal still answers with a status.
         var opened = await DataQueryStream.Open(
-            _query, dataSet, req, batchSize.Value, rowCap, token => ScopeFilter(req, token), Logger, ct).ConfigureAwait(false);
-        if (opened.IsFailure)
+            _query, dataSet, req, batchSizeValue, rowCap, token => ScopeFilter(req, token), Logger, ct).ConfigureAwait(false);
+        if (!opened.HasSucceeded(out var openedValue))
         {
-            await SendFailure(opened).ConfigureAwait(false);
+            await SendFailure(opened.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
+        var stream = openedValue!;
+        await using (stream.ConfigureAwait(false))
+            await Write(req, dataSet, stream, ct).ConfigureAwait(false);
+    }
+
+    private async Task Write(TRequest req, IDataSetImplementationConfiguration dataSet, DataQueryStream stream, CancellationToken ct)
+    {
         var answerName = await AnswerName(req, dataSet, ct).ConfigureAwait(false);
-        if (answerName.IsFailure)
+        if (!answerName.HasSucceeded(out var answerNameValue))
         {
-            await SendFailure(answerName).ConfigureAwait(false);
+            await SendFailure(answerName.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
-        opened.Value!.AnswerAs(answerName.Value!);
+        stream.AnswerAs(answerNameValue!);
 
         try
         {
             // Declared as object so the body is written as the type the route built (a workspace's response carries its name).
-            await Send.ResultAsync(TypedResults.Json<object>(NewStreamResponse(req, opened.Value!))).ConfigureAwait(false);
+            await Send.ResultAsync(TypedResults.Json<object>(NewStreamResponse(req, stream))).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -241,7 +250,7 @@ public abstract class DataQueryEndpointBase<TRequest, TResponse> : Endpoint<TReq
             // the same body. A cut connection is what tells the client the rows are incomplete, where a closed body would read
             // as a whole one with a 200 on it. The stream logged its own failure; anything else is logged here.
             if (DataQueryStream.CausedBy(ex) is null)
-                EndpointLogger.EndpointError(Logger, ex, GetType().Name);
+                EndpointLogger<DataQueryEndpointBase<TRequest, TResponse>>.EndpointError(Logger, ex, GetType().Name);
 
             HttpContext.Abort();
         }

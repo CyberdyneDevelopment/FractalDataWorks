@@ -1,6 +1,7 @@
 using Fdw.Commands.Data.Logging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data.SoftDeletes;
 
@@ -59,15 +60,14 @@ public sealed class SoftDeleteOptions
     /// consistent. Column names are checked against the target's schema by the translator.
     /// </summary>
     /// <returns>The reason, as a message, or <see langword="null"/>.</returns>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
     public IGenericMessage? FirstProblem()
     {
         if (string.IsNullOrWhiteSpace(DeletedFlagColumn))
-            return Problem("a soft delete names the deleted-flag column");
+            return SoftDeleteOptionsLog<SoftDeleteOptions>.FlagColumnUnnamed(NullLogger<SoftDeleteOptions>.Instance);
         if (DeletedAtColumn is not null && string.IsNullOrWhiteSpace(DeletedAtColumn))
-            return Problem("a soft delete's deleted-at column is named or left out, not blank");
+            return SoftDeleteOptionsLog<SoftDeleteOptions>.DeletedAtColumnBlank(NullLogger<SoftDeleteOptions>.Instance);
         return Mode.Problem(this);
     }
-
-    private static IGenericMessage Problem(string reason)
-        => CommandOptionsLog.SoftDeleteOptionsInconsistent(NullLogger.Instance, reason);
 }

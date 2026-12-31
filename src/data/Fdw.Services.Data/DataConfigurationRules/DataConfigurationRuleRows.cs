@@ -25,7 +25,8 @@ internal static class DataConfigurationRuleRows
         string.Join(PathSeparator, path) + MethodSeparator + method;
 
     /// <summary>Reads a stored value row.</summary>
-    internal static IGenericResult<DataConfigurationRuleValue> ToValue(IReadOnlyDictionary<string, object?> row, string container, ILogger logger, IReadOnlyDictionary<Guid, DescriptionEntry> descriptions)
+    [ReturnsResultCodes(91680)]
+    internal static Result<DataConfigurationRuleValue> ToValue(IReadOnlyDictionary<string, object?> row, string container, ILogger<DataConfigurationRuleService> logger, IReadOnlyDictionary<Guid, DescriptionEntry> descriptions)
     {
         if (!ReadGuid(row, "Id", out var id))
             return Unreadable<DataConfigurationRuleValue>("Id", container, logger);
@@ -34,7 +35,7 @@ internal static class DataConfigurationRuleRows
         if (!ReadNumber(row, "Ordinal", out var ordinal))
             return Unreadable<DataConfigurationRuleValue>("Ordinal", container, logger);
 
-        return GenericResult<DataConfigurationRuleValue>.Success(new DataConfigurationRuleValue
+        return Result<DataConfigurationRuleValue>.Succeeded(new DataConfigurationRuleValue
         {
             Id = id,
             Kind = kind,
@@ -48,8 +49,9 @@ internal static class DataConfigurationRuleRows
     }
 
     /// <summary>Reads a stored rule row with the values it was given.</summary>
-    internal static IGenericResult<DataConfigurationRule> ToRule(
-        IReadOnlyDictionary<string, object?> row, IReadOnlyList<DataConfigurationRuleValue> values, string container, ILogger logger,
+    [ReturnsResultCodes(91680)]
+    internal static Result<DataConfigurationRule> ToRule(
+        IReadOnlyDictionary<string, object?> row, IReadOnlyList<DataConfigurationRuleValue> values, string container, ILogger<DataConfigurationRuleService> logger,
         Func<Guid, string?, bool> mayChange, Func<Guid, Guid?> changedBy, Func<Guid, string> custodianState, string? description)
     {
         if (!ReadGuid(row, "Id", out var id))
@@ -80,7 +82,7 @@ internal static class DataConfigurationRuleRows
         if (!RulePaths.TrySplit(stored, out var storedPath, out var storedMethod))
             return Unreadable<DataConfigurationRule>("Path", container, logger);
 
-        return GenericResult<DataConfigurationRule>.Success(new DataConfigurationRule
+        return Result<DataConfigurationRule>.Succeeded(new DataConfigurationRule
         {
             Id = id,
             Name = texts["Name"],
@@ -118,8 +120,9 @@ internal static class DataConfigurationRuleRows
     /// <summary>Reads the id of the rule a stored value row belongs to.</summary>
     internal static bool RuleIdOf(IReadOnlyDictionary<string, object?> row, out Guid ruleId) => ReadGuid(row, "DataConfigurationRuleId", out ruleId);
 
-    private static IGenericResult<T> Unreadable<T>(string field, string container, ILogger logger) =>
-        GenericResult<T>.Failure(DataOptionRulesLog.StoredRuleUnreadable(logger, field, container));
+    [ReturnsResultCodes(91680)]
+    private static Result<T> Unreadable<T>(string field, string container, ILogger<DataConfigurationRuleService> logger) =>
+        Failure.From(DataOptionRulesLog<DataConfigurationRuleService>.StoredRuleUnreadable(logger, field, container));
 
     private static bool ReadText(IReadOnlyDictionary<string, object?> row, string field, out string? text)
     {

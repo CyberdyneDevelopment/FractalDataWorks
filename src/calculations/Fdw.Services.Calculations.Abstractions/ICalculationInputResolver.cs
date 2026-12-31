@@ -18,7 +18,9 @@ public interface ICalculationInputResolver
     /// <param name="context">The calculation execution context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the resolved inputs or a failure message.</returns>
-    Task<IGenericResult<IReadOnlyList<ResolvedCalculationInput>>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IReadOnlyList<ResolvedCalculationInput>>> Resolve(
         IReadOnlyList<CalculationInput> inputs,
         ICalculationContext context,
         CancellationToken cancellationToken = default);

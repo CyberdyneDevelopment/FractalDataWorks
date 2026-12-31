@@ -29,16 +29,18 @@ public sealed class OrganizationScope : ConfigurationScopeBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IFilterNode>> Members<TImplementationConfiguration>(
+    [ReturnsResultCodes(21730)]
+    public override Task<Result<IFilterNode>> Members<TImplementationConfiguration>(
         IDomainConfigurationProvider<TImplementationConfiguration> domain, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult<IFilterNode>>(domain is IOrganizationOwnedConfigurationProvider<TImplementationConfiguration>
-            ? GenericResult<IFilterNode>.Success(MemberScope.OfOrganization(_organizationId))
-            : GenericResult<IFilterNode>.Failure(ConfigurationScopeLog.DomainNotScoped(_logger, typeof(TImplementationConfiguration).Name, Name)));
+        => Task.FromResult<Result<IFilterNode>>(domain is IOrganizationOwnedConfigurationProvider<TImplementationConfiguration>
+            ? Result<IFilterNode>.Succeeded(MemberScope.OfOrganization(_organizationId))
+            : Failure.From(ConfigurationScopeLog<OrganizationScope>.DomainNotScoped(_logger, typeof(TImplementationConfiguration).Name, Name)));
 
     /// <inheritdoc />
-    public override IGenericResult Own<TImplementationConfiguration>(
+    [ReturnsResultCodes(21731)]
+    public override Result Own<TImplementationConfiguration>(
         IDomainConfigurationProvider<TImplementationConfiguration> domain, TImplementationConfiguration record)
         => domain is IOrganizationOwnedConfigurationProvider<TImplementationConfiguration> owned && owned.GiveTo(record, _organizationId)
-            ? GenericResult.Success()
-            : GenericResult.Failure(ConfigurationScopeLog.OwnedElsewhere(_logger, typeof(TImplementationConfiguration).Name, record.Name, Name));
+            ? Result.Succeeded()
+            : Failure.From(ConfigurationScopeLog<OrganizationScope>.OwnedElsewhere(_logger, typeof(TImplementationConfiguration).Name, record.Name, Name));
 }

@@ -38,7 +38,7 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var fields = columns.Select(column => Field(column).Object).ToArray();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("OrderLines");
@@ -74,11 +74,11 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { OrderId = "O7", LineNo = "L2", Status = "Shipped" }, StatusIs("Open")).Object,
             container.Object,
-            NullLogger.Instance,
+            NullLogger<MsSqlUpdateTranslator>.Instance,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldBe("UPDATE [dbo].[OrderLines] SET [Status] = @set_Status WHERE [Status] = @where_p0");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldBe("UPDATE [dbo].[OrderLines] SET [Status] = @set_Status WHERE [Status] = @where_p0");
     }
 
     [Fact]
@@ -91,11 +91,11 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { Id = "7", Status = "Shipped" }, StatusIs("Open")).Object,
             container.Object,
-            NullLogger.Instance,
+            NullLogger<MsSqlUpdateTranslator>.Instance,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldBe("UPDATE [dbo].[OrderLines] SET [Status] = @set_Status WHERE [Status] = @where_p0");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldBe("UPDATE [dbo].[OrderLines] SET [Status] = @set_Status WHERE [Status] = @where_p0");
     }
 
     [Fact]
@@ -108,12 +108,12 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { Id = "K5", Status = "Shipped" }, filter: null).Object,
             container.Object,
-            NullLogger.Instance,
+            NullLogger<MsSqlUpdateTranslator>.Instance,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldBe("UPDATE [dbo].[OrderLines] SET [Status] = @set_Status WHERE [Id] = @where_pk");
-        result.Value.Parameters["@where_pk"].Value.ShouldBe("K5");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldBe("UPDATE [dbo].[OrderLines] SET [Status] = @set_Status WHERE [Id] = @where_pk");
+        resultValue.Parameters["@where_pk"].Value.ShouldBe("K5");
     }
 
     [Fact]
@@ -126,14 +126,14 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { OrderId = "O7", LineNo = "L2", Status = "Shipped" }, filter: null).Object,
             container.Object,
-            NullLogger.Instance,
+            NullLogger<MsSqlUpdateTranslator>.Instance,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldBe(
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldBe(
             "UPDATE [dbo].[OrderLines] SET [Status] = @set_Status WHERE [OrderId] = @where_pk0 AND [LineNo] = @where_pk1");
-        result.Value.Parameters["@where_pk0"].Value.ShouldBe("O7");
-        result.Value.Parameters["@where_pk1"].Value.ShouldBe("L2");
+        resultValue.Parameters["@where_pk0"].Value.ShouldBe("O7");
+        resultValue.Parameters["@where_pk1"].Value.ShouldBe("L2");
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { OrderId = "O7", Status = "Shipped" }, filter: null).Object,
             container.Object,
-            NullLogger.Instance,
+            NullLogger<MsSqlUpdateTranslator>.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
@@ -165,7 +165,7 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { OrderId = "O7", LineNo = (string?)null, Status = "Shipped" }, filter: null).Object,
             container.Object,
-            NullLogger.Instance,
+            NullLogger<MsSqlUpdateTranslator>.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
@@ -184,7 +184,7 @@ public sealed class MsSqlUpdateTranslatorCompositeKeyTests
         var result = await _sut.Translate(
             Update(new { Id = "K5", Status = "Shipped" }, filter: null).Object,
             container.Object,
-            NullLogger.Instance,
+            NullLogger<MsSqlUpdateTranslator>.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();

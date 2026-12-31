@@ -10,7 +10,7 @@ public sealed class UnclassifiedRefusedRunFailureKind : RunFailureKindBase
 {
     /// <summary>Initializes a new instance of the <see cref="UnclassifiedRefusedRunFailureKind"/> class.</summary>
     public UnclassifiedRefusedRunFailureKind()
-        : base("UnclassifiedRefused", false, true)
+        : base("UnclassifiedRefused", false, true, false)
     {
     }
 

@@ -7,6 +7,8 @@ namespace Fdw.Services.Data.Abstractions.Visualization;
 /// <summary>
 /// Service for computing statistical summaries on data columns.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IStatSetService
 {
     /// <summary>
@@ -15,7 +17,7 @@ public interface IStatSetService
     /// <param name="request">The stat set request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The computed statistics per column.</returns>
-    Task<IGenericResult<StatSetResponse>> ComputeStatSet(
+    Task<Result<StatSetResponse>> ComputeStatSet(
         StatSetRequest request,
         CancellationToken cancellationToken = default);
 
@@ -25,7 +27,7 @@ public interface IStatSetService
     /// <param name="request">The grouped stat set request.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The computed grouped statistics.</returns>
-    Task<IGenericResult<GroupedStatSetResponse>> ComputeGroupedStatSet(
+    Task<Result<GroupedStatSetResponse>> ComputeGroupedStatSet(
         GroupedStatSetRequest request,
         CancellationToken cancellationToken = default);
 }

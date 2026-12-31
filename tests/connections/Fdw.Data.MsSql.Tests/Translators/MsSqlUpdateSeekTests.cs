@@ -90,10 +90,9 @@ public sealed class MsSqlUpdateSeekTests
             "data", "DataSet", "Table",
             new("RowId", true), new("Id"), new("Implementation"), new("Name"), new("IsCurrent"), new("IsDeleted"));
         container.Setup(c => c.Keys).Returns(TestPrimaryKeys.On("RowId"));
-        IGenericResult<SqlCommand> translated = await new MsSqlUpdateTranslator().Translate(
+        var translated = await new MsSqlUpdateTranslator().Translate(
             command, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        return translated.Value!;
+        return translated.ShouldHaveSucceeded();
     }
 }

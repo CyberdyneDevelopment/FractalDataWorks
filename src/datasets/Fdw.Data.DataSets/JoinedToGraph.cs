@@ -46,15 +46,17 @@ public static class JoinedToGraph
     /// The Graph configuration, the data set's own combination refusal (FDW-6946), or <c>DataSetConversionRefused</c> naming every part, its kind
     /// among them when the kind does not convert (<see cref="IDataSetType.ConvertsToGraph"/>).
     /// </returns>
-    public static IGenericResult<GraphDataSetConfiguration> Convert(
+    [ReturnsResultCodes(20040, 91010)]
+    [ReturnsResultCodeRange(20033, 20036)]
+    public static Result<GraphDataSetConfiguration> Convert(
         IJoinedDataSetConfiguration stored,
         int batchSize,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyList<AttachedFieldTransformation>>> chains,
         ILogger logger)
     {
         var combined = SourceCombinationRules.Validate(stored, logger);
-        if (combined.IsFailure)
-            return combined.ToNewResult<GraphDataSetConfiguration>();
+        if (!combined.IsSuccess)
+            return combined.PassUp<GraphDataSetConfiguration>();
 
         var refused = Refusals(stored, batchSize, chains);
         var graph = new GraphDataSetConfiguration();
@@ -90,13 +92,11 @@ public static class JoinedToGraph
         last = Filtered(stored, stream, components, links, refused, last);
 
         if (refused.Count > 0 || last is null)
-            return GenericResult<GraphDataSetConfiguration>.Failure(
-                DataSetsResultCodes.ByName("DataSetConversionRefused"), logger,
-                ResultDetails.Create("name", stored.Name, "parts", string.Join("; ", refused)));
+            return Failure.From(DataSetsResultCodes.ByName("DataSetConversionRefused"), logger, ResultDetails.Create("name", stored.Name, "parts", string.Join("; ", refused)));
 
         var carried = DataSetKindMove.Carried(stored, graph, GraphDataSetConfiguration.ImplementationName);
-        if (carried.IsFailure)
-            return carried.ToNewResult<GraphDataSetConfiguration>();
+        if (!carried.HasSucceeded(out _))
+            return carried.PassUp<GraphDataSetConfiguration>();
 
         graph.Components = components;
         graph.Links = links;
@@ -113,7 +113,7 @@ public static class JoinedToGraph
             field.FedByField = stream[field.Name];
         }
 
-        return GenericResult<GraphDataSetConfiguration>.Success(graph);
+        return Result<GraphDataSetConfiguration>.Succeeded(graph);
     }
 
     // The data set's filters as a Filter component after the last one, which it then is; the last component unchanged when there is none.

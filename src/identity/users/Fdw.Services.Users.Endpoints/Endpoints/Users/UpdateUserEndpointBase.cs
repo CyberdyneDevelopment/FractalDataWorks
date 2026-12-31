@@ -1,6 +1,7 @@
 ﻿using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
 using Fdw.Services.TokenManagers.Abstractions;
@@ -74,32 +75,38 @@ public abstract class UpdateUserEndpointBase<TRequest> : Endpoint<TRequest>
         await Send.NoContentAsync(ct).ConfigureAwait(false);
     }
 
+    private ILogger<UpdateUserEndpointBase<TRequest>> OwnLogger => EndpointLogger.ForOwner<UpdateUserEndpointBase<TRequest>>();
+
     // Disabling ends the sign-ins the user has. It does so on every such request, so one sent again after a failure ends them then (FDW-8406).
-    private async Task<IGenericResult> Disable(TRequest req, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Disable(TRequest req, CancellationToken ct)
     {
         if (TryResolve<ITokenRevocationStore>() is not { } revocations)
-            return GenericResult.Failure(UserEndpointLog.UserSignInServicesMissing(EndpointLogger, req.IdOrName));
+            return Failure.From(UserEndpointLog<UpdateUserEndpointBase<TRequest>>.UserSignInServicesMissing(OwnLogger, req.IdOrName));
 
         // Read before the change, which may rename the user.
         var found = await UserRouteTarget.Resolve(_userProvider, User, req.IdOrName, EndpointLogger, ct).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found;
+        if (!found.HasSucceeded(out var user))
+            return found.PassUp();
 
-        if (found.Value is not { } user)
-            return GenericResult.Failure(UserEndpointLog.UpdateUserNotFound(EndpointLogger, req.IdOrName));
+        if (user is null)
+            return Failure.From(UserEndpointLog<UpdateUserEndpointBase<TRequest>>.UpdateUserNotFound(OwnLogger, req.IdOrName));
 
         var wasActive = user.IsActive;
         var updated = await Update(req, ct).ConfigureAwait(false);
-        if (updated.IsFailure)
+        if (!updated.IsSuccess)
             return updated;
 
-        var ended = await UserSignIns.End(revocations, user.Id, req.IdOrName, EndpointLogger, ct).ConfigureAwait(false);
+        var ended = await UserSignIns.End(revocations, user.Id, req.IdOrName, OwnLogger, ct).ConfigureAwait(false);
         return await UserSignIns.Record(
-            TryResolve<IAdministrativeAudit>(), ended, "UserDisabled", user.Id, req.IdOrName, wasActive.ToString(), bool.FalseString, EndpointLogger, ct).ConfigureAwait(false);
+            TryResolve<IAdministrativeAudit>(), ended, "UserDisabled", user.Id, req.IdOrName, wasActive.ToString(), bool.FalseString, OwnLogger).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Performs the update operation. Implementers must provide update logic.
     /// </summary>
-    protected abstract Task<IGenericResult> Update(TRequest request, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result> Update(TRequest request, CancellationToken ct);
 }

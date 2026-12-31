@@ -30,25 +30,29 @@ public static class PipelineTransformConfigurationMapper
     /// Maps every transform spec in <paramref name="specs"/> onto a typed <see cref="PipelineTransformConfiguration"/>,
     /// stopping at (and returning) the first failure.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="specs">The ordered transform-operation specs from the request.</param>
     /// <param name="logger">The logger used for the log-and-return MessageLogging failure.</param>
     /// <returns>Success with one configuration per spec, or the first mapping failure.</returns>
-    public static IGenericResult<List<PipelineTransformConfiguration>> Map(
+    [ReturnsResultCodes(20001)]
+    public static Result<List<PipelineTransformConfiguration>> Map<TOwner>(
         IEnumerable<ITransformOperationSpec> specs,
-        ILogger logger) =>
+        ILogger<TOwner> logger) =>
         Map(specs, logger, StageChains.None.Ids);
 
     /// <summary>
     /// Maps the stages a request states, resolving the Built transformation a Compute stage names through
     /// <paramref name="transformationIds"/> (name to id, from <see cref="StageChainLookup"/>).
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="specs">The stages the request states.</param>
     /// <param name="logger">The logger refusals are written to.</param>
     /// <param name="transformationIds">The id of each Transformation the request names, by name.</param>
     /// <returns>The configuration of each stage, or the coded refusal naming the first stage that cannot be mapped.</returns>
-    public static IGenericResult<List<PipelineTransformConfiguration>> Map(
+    [ReturnsResultCodes(20001)]
+    public static Result<List<PipelineTransformConfiguration>> Map<TOwner>(
         IEnumerable<ITransformOperationSpec> specs,
-        ILogger logger,
+        ILogger<TOwner> logger,
         IReadOnlyDictionary<string, Guid> transformationIds)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -59,7 +63,7 @@ public static class PipelineTransformConfigurationMapper
             IReadOnlyList<string> stagePath = [spec.Name];
             if (TransformTypes.ByName(spec.OperationType) is not TransformTypeBase option || option == TransformTypes.NotFound)
             {
-                return Refused(spec, EtlLog.UnknownTransformType(logger, spec.OperationType).Message, logger, stagePath);
+                return Refused(spec, EtlLog<TOwner>.UnknownTransformType(logger, spec.OperationType).Message, logger, stagePath);
             }
 
             var problem = StageProblem(spec, option, names);
@@ -81,7 +85,7 @@ public static class PipelineTransformConfigurationMapper
             var mapResult = option.MapSpecToConfiguration(spec, config, logger);
             if (!mapResult.IsSuccess)
             {
-                return Refused(spec, mapResult.CurrentMessage, logger, stagePath);
+                return RefusedStep(spec, mapResult, logger, stagePath);
             }
 
             var computed = AttachCompute(spec, config, transformationIds, logger);
@@ -93,17 +97,17 @@ public static class PipelineTransformConfigurationMapper
             results.Add(config);
         }
 
-        return GenericResult<List<PipelineTransformConfiguration>>.Success(results);
+        return Result<List<PipelineTransformConfiguration>>.Succeeded(results);
     }
 
     // A Compute stage that names its Built transformation gets the id the lookup found for that name; one that gives the id
     // already has it. A name the lookup did not find means the mapper was used without the lookup, so it refuses rather than
     // storing a stage that points at nothing. Returns why the stage cannot be stored, or null.
-    private static string? AttachCompute(
+    private static string? AttachCompute<TOwner>(
         ITransformOperationSpec spec,
         PipelineTransformConfiguration config,
         IReadOnlyDictionary<string, Guid> transformationIds,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         if (spec is not ITransformComputeSpec { ComputeTransformation: { Length: > 0 } name } || config.ComputeTransformationId is not null)
         {
@@ -112,7 +116,7 @@ public static class PipelineTransformConfigurationMapper
 
         if (!transformationIds.TryGetValue(name, out var id))
         {
-            return ComputeStageLog.TransformationNotFound(logger, name).Message;
+            return ComputeStageLog<TOwner>.TransformationNotFound(logger, name).Message;
         }
 
         config.ComputeTransformationId = id;
@@ -165,15 +169,18 @@ public static class PipelineTransformConfigurationMapper
     // number (11xxx), which ResultHttpStatusMapper reads as a non-failure band, so a refused step used to
     // reach the caller as a 500 UNKNOWN_ERROR. A step the caller got wrong is validation input (20001),
     // answered 400 with the step's name and the reason the option gave.
-    private static IGenericResult<List<PipelineTransformConfiguration>> Refused(
+    [ReturnsResultCodes(20001)]
+    private static Result<List<PipelineTransformConfiguration>> Refused(
         ITransformOperationSpec spec, string? reason, ILogger logger, IReadOnlyList<string> stagePath)
     {
-        return GenericResult<List<PipelineTransformConfiguration>>.Failure(
-            EtlResultCodes.ByName("InvalidPipelineStep"),
-            logger,
-            ResultDetails.Create(
+        return Failure.From(EtlResultCodes.ByName("InvalidPipelineStep"), logger, ResultDetails.Create(
                 "StepName", string.Join('.', stagePath),
                 "Reason", reason,
                 PipelineStagePath.DetailKey, PipelineStagePath.Join(stagePath)));
     }
+
+    [ReturnsResultCodes(20001)]
+    private static Result<List<PipelineTransformConfiguration>> RefusedStep(
+        ITransformOperationSpec spec, Result mapped, ILogger logger, IReadOnlyList<string> stagePath) =>
+        Refused(spec, mapped.CurrentMessage, logger, stagePath);
 }

@@ -25,9 +25,9 @@ internal sealed class PolicyTestDocumentEndpoint : ApiReferenceDocumentEndpointB
 
     protected override string? PageName => _pageName;
 
-    public IGenericResult Check(ApiReferenceCaller caller, IConfiguration configuration) => Admit(caller, configuration);
+    public Result Check(ApiReferenceCaller caller, IConfiguration configuration) => Admit(caller, configuration);
 
-    protected override Task<IGenericResult> Filter(
+    protected override Task<Result> Filter(
         ApiReferenceDocument document, ApiReferenceCaller caller, EmptyRequest request, CancellationToken cancellationToken) =>
-        Task.FromResult<IGenericResult>(GenericResult.Success());
+        Task.FromResult<Result>(Result.Succeeded());
 }

@@ -18,21 +18,23 @@ public abstract class EvaluatorFactoryBase<TEvaluator, TConfiguration> : Service
 {
     /// <summary>Initializes a new instance of the <see cref="EvaluatorFactoryBase{TEvaluator, TConfiguration}"/> class.</summary>
     /// <param name="logger">The logger the factory and the evaluators it builds write to.</param>
-    protected EvaluatorFactoryBase(ILogger logger)
+    protected EvaluatorFactoryBase(ILogger<EvaluatorFactoryBase<TEvaluator, TConfiguration>> logger)
         : base(logger)
     {
         Logger = logger;
     }
 
     /// <summary>Gets the logger the built evaluator writes to.</summary>
-    protected ILogger Logger { get; }
+    protected ILogger<EvaluatorFactoryBase<TEvaluator, TConfiguration>> Logger { get; }
 
     /// <inheritdoc/>
-    public override IGenericResult<TEvaluator> Create(TConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Result<TEvaluator> Create(TConfiguration configuration)
     {
         var built = Build(configuration);
-        EvaluationLog.EvaluatorBuilt(Logger, configuration.Implementation, configuration.Name, configuration.Id);
-        return GenericResult<TEvaluator>.Success(built);
+        EvaluationLog<EvaluatorFactoryBase<TEvaluator, TConfiguration>>.EvaluatorBuilt(Logger, configuration.Implementation, configuration.Name, configuration.Id);
+        return Result<TEvaluator>.Succeeded(built);
     }
 
     /// <summary>Builds the evaluator.</summary>

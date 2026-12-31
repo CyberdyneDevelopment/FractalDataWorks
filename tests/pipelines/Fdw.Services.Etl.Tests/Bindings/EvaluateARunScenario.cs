@@ -23,15 +23,15 @@ internal sealed class EvaluateARunScenario
 
     public int Rows { get; set; }
 
-    public IGenericResult? CalledAnswers { get; set; }
+    public Result? CalledAnswers { get; set; }
 
     public IFlowComponent? Component { get; set; }
 
-    public IGenericResult? Run { get; set; }
+    public Result? Run { get; set; }
 
-    public IGenericResult<EvaluationFindings>? Judged { get; set; }
+    public Evaluated? Judged { get; set; }
 
-    public IGenericResult? Evaluation { get; set; }
+    public Result? Evaluation { get; set; }
 
     public Guid TenantId { get; } = Guid.Parse("66666666-6666-4666-8666-666666666661");
 

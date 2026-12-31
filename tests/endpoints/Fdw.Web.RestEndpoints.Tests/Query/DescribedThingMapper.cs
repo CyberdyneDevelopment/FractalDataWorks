@@ -24,14 +24,14 @@ internal sealed class DescribedThingMapper()
     public override IReadOnlyDictionary<string, object?> MapToParameters(object instance)
         => new Dictionary<string, object?>(StringComparer.Ordinal) { ["Name"] = ((DescribedThing)instance).Name };
 
-    public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger) => throw new NotSupportedException();
+    public override Result<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger) => throw new NotSupportedException();
 
-    public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger) => throw new NotSupportedException();
+    public override Result<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger) => throw new NotSupportedException();
 
     public override IReadOnlyList<string> InitOnlyPropertyNames => [];
 
     /// <inheritdoc/>
-    public override IGenericResult SetValue(object instance, string columnName, object? value) => throw new NotSupportedException();
+    public override Result SetValue(object instance, string columnName, object? value) => throw new NotSupportedException();
 
     public override IList CreateList() => throw new NotSupportedException();
 

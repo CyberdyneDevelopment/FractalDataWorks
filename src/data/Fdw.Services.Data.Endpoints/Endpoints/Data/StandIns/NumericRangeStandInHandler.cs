@@ -4,6 +4,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
@@ -26,20 +27,23 @@ public sealed class NumericRangeStandInHandler : StandInHandlerBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger) =>
+    [ReturnsResultCodes(20008)]
+    public override Result Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger) =>
         Require(dataSetName, fieldName, "minValue/maxValue", request.MinValue is not null && request.MaxValue is not null, logger);
 
     /// <inheritdoc />
     [SuppressMessage("Security", "SCS0005:Weak random number generator", Justification = "Generates sample/preview data, not security-sensitive")]
     public override string? Generate(SetDataSetFieldStandInRequest request, Random random, int ordinal, IReadOnlyList<string>? drawFromDataSetCandidates)
     {
-        var value = request.MinValue!.Value + ((decimal)random.NextDouble() * (request.MaxValue!.Value - request.MinValue!.Value));
+        var value = request.MinValue!.Value + (DecimalValues.FromDouble(random.NextDouble()) * (request.MaxValue!.Value - request.MinValue!.Value));
         var rounded = request.Decimals is { } decimals ? Math.Round(value, decimals) : Math.Round(value, 0);
         return rounded.ToString(CultureInfo.InvariantCulture);
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<Dictionary<string, object?>>> Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<Dictionary<string, object?>>> Write(
         IDataGateway gateway, string dataStoreName, string pathName,
         DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -56,9 +60,9 @@ public sealed class NumericRangeStandInHandler : StandInHandlerBase
         var saved = await gateway.Execute<ConfigurationWriteResult>(
             new ConfigurationSaveCommand<NumericRangeStandInConfiguration>(row, replacesCurrent: true),
             new DataStoreTarget(dataStoreName, pathName, "NumericRangeStandIn"), cancellationToken).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<Dictionary<string, object?>>()
-            : GenericResult<Dictionary<string, object?>>.Success(new Dictionary<string, object?>(StringComparer.Ordinal)
+        return !saved.HasSucceeded(out _)
+            ? saved.PassUp<Dictionary<string, object?>>()
+            : Result<Dictionary<string, object?>>.Succeeded(new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["minValue"] = row.MinValue,
                 ["maxValue"] = row.MaxValue,

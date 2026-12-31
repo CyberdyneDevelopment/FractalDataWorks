@@ -30,11 +30,12 @@ namespace Fdw.ServiceTypes;
 public static class ServiceLifetimeCheck
 {
     /// <summary>Checks the registrations.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="services">The registrations of the host, as the Register phase left them.</param>
     /// <param name="logger">The logger the findings are written to.</param>
     /// <param name="skipped">Service types the walk does not report as a singleton's dependency; an open generic names every closed form of it.</param>
     /// <returns>One coded message for each singleton constructor parameter whose registered lifetime is scoped or transient; empty when there is none.</returns>
-    public static IReadOnlyList<IGenericMessage> Check(IServiceCollection services, ILogger logger, IReadOnlyCollection<Type> skipped)
+    public static IReadOnlyList<IGenericMessage> Check<TOwner>(IServiceCollection services, ILogger<TOwner> logger, IReadOnlyCollection<Type> skipped)
     {
         var registered = services.Where(d => !d.IsKeyedService).ToList();
         var byType = registered.GroupBy(d => d.ServiceType).ToDictionary(g => g.Key, g => g.ToList());
@@ -57,13 +58,13 @@ public static class ServiceLifetimeCheck
                 var lifetime = LifetimeOf(parameter.ParameterType, byType);
                 if (lifetime == ServiceLifetime.Scoped)
                 {
-                    findings.Add(ServiceTypeLog.SingletonTakesScopedService(
+                    findings.Add(ServiceTypeLog<TOwner>.SingletonTakesScopedService(
                         logger, singleton.ServiceType.ToString(), implementation.ToString(),
                         parameter.ParameterType.ToString(), parameter.Name ?? string.Empty));
                 }
                 else if (lifetime == ServiceLifetime.Transient)
                 {
-                    findings.Add(ServiceTypeLog.SingletonTakesTransientService(
+                    findings.Add(ServiceTypeLog<TOwner>.SingletonTakesTransientService(
                         logger, singleton.ServiceType.ToString(), implementation.ToString(),
                         parameter.ParameterType.ToString(), parameter.Name ?? string.Empty));
                 }

@@ -1,3 +1,4 @@
+using Fdw.MessageLogging;
 using Fdw.Services.Abstractions;
 using System;
 using System.Collections.Generic;
@@ -46,8 +47,8 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
     private readonly IPipelineOffers? _offers;
     private readonly IPipelineRunOutputs? _outputs;
     private readonly IPipelineRunStartJudgment? _judgment;
-    private readonly Func<PipelineRunStart, IPipelineImplementationConfiguration, CancellationToken, Task<IGenericResult<Guid>>> _start;
-    private readonly Func<Guid, CancellationToken, Task<IGenericResult<bool>>> _await;
+    private readonly Func<PipelineRunStart, IPipelineImplementationConfiguration, CancellationToken, Task<Result<Guid>>> _start;
+    private readonly Func<Guid, CancellationToken, Task<Result>> _await;
     private readonly ILogger<PipelineRunStarter> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunStarter"/> class that starts every run through the Queued run mode.</summary>
@@ -91,7 +92,7 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
         _outputs = outputs;
         _judgment = judgment;
         _logger = logger ?? NullLogger<PipelineRunStarter>.Instance;
-        var queued = new QueuedPipelineRunner(tracker, dataGateways, queue, scheduler, broadcaster, origins, settings, pipelineRuns, null, signaler, (ILogger)_logger);
+        var queued = new QueuedPipelineRunner(tracker, dataGateways, queue, scheduler, broadcaster, origins, settings, pipelineRuns, signaler, _logger.ForOwner<QueuedPipelineRunner>());
         _start = (start, pipeline, ct) => queued.Start(StartOf(start, null), pipeline, ct);
         _await = queued.Await;
     }
@@ -141,39 +142,46 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<Guid>> Start(PipelineRunStart start, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Guid>> Start(PipelineRunStart start, CancellationToken cancellationToken = default)
     {
         if (_judgment is null)
-            return GenericResult<Guid>.Failure(PipelineRunStartLog.PipelineReachNotJudged(_logger, Label(start)));
+            return Failure.From(PipelineRunStartLog<PipelineRunStarter>.PipelineReachNotJudged(_logger, Label(start)));
 
         // Why one read (FDW-8530): the offer, the reach and the start are all of the pipeline as it is read here, so the pipeline the start was judged for is the one started.
         var found = await Find(start, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } pipeline)
-            return found.ToNewResult<Guid>();
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } pipeline)
+            return found.PassUp<Guid>();
 
         // Why before the run is handed on (FDW-6135): a pipeline a variable named, which a model may have filled, is started only when it is offered to the run's tenant and person.
         if (start.RequiresOffer)
         {
             var offered = await Offered(start, pipeline, cancellationToken).ConfigureAwait(false);
-            if (offered.IsFailure)
-                return offered.ToNewResult<Guid>();
+            if (!offered.IsSuccess)
+                return offered.PassUp<Guid>();
         }
 
         // Why before the run is handed on (FDW-8530): what the pipeline reaches is judged against the run's roles as any start is, and a refusal starts nothing.
         var reached = await _judgment.Judge(start, pipeline, cancellationToken).ConfigureAwait(false);
-        return reached.IsFailure ? reached.ToNewResult<Guid>() : await _start(start, pipeline, cancellationToken).ConfigureAwait(false);
+        return !reached.IsSuccess ? reached.PassUp<Guid>() : await _start(start, pipeline, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult> Offered(PipelineRunStart start, IPipelineImplementationConfiguration pipeline, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Offered(PipelineRunStart start, IPipelineImplementationConfiguration pipeline, CancellationToken ct)
     {
         if (_offers is null)
-            return GenericResult.Failure(PipelineRunStartLog.PipelineOffersUnavailable(_logger, Label(start)));
+            return Failure.From(PipelineRunStartLog<PipelineRunStarter>.PipelineOffersUnavailable(_logger, Label(start)));
 
         var offered = await _offers.IsOffered(pipeline.Id, start.PersonId, [.. start.RunRoles], ct).ConfigureAwait(false);
-        if (offered.IsFailure)
-            return GenericResult.Failure(PipelineRunStartLog.PipelineOffersNotRead(_logger, pipeline.Name, offered.CurrentMessage));
+        if (offered.IsCancelled)
+            return offered.WithoutValue();
 
-        return offered.Value ? GenericResult.Success() : GenericResult.Failure(PipelineRunStartLog.PipelineNotOffered(_logger, pipeline.Name, start.TenantId));
+        if (!offered.HasSucceeded(out var offeredValue))
+            return Failure.Combine([Failure.From(PipelineRunStartLog<PipelineRunStarter>.PipelineOffersNotRead(_logger, pipeline.Name, offered.CurrentMessage)), offered.PassUp()]);
+
+        return offeredValue ? Result.Succeeded() : Failure.From(PipelineRunStartLog<PipelineRunStarter>.PipelineNotOffered(_logger, pipeline.Name, start.TenantId));
     }
 
     // The pipeline as the start states it, for a refusal made before it is read.
@@ -181,38 +189,43 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
         start.PipelineName is { Length: > 0 } named ? named : start.PipelineId?.ToString("D", CultureInfo.InvariantCulture) ?? string.Empty;
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Check(string pipelineName, IReadOnlyList<string> parameterNames, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Check(string pipelineName, IReadOnlyList<string> parameterNames, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(pipelineName))
-            return GenericResult.Failure(PipelineRunStartLog.CheckedPipelineNameRequired(_logger));
+            return Failure.From(PipelineRunStartLog<PipelineRunStarter>.CheckedPipelineNameRequired(_logger));
 
         // A failed read is passed up with its own code; only a pipeline that is not there is not startable for that reason (FDW-8952).
         var found = (await _pipelines.Get(pipelineName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false))
-            .WhenAbsent(() => GenericResult<IPipelineImplementationConfiguration>.Failure(PipelineRunStartLog.PipelineNotStartable(_logger, pipelineName, PipelineAbsent)));
-        if (found.IsFailure)
-            return found;
+            .WhenAbsent(() => Failure.From(PipelineRunStartLog<PipelineRunStarter>.PipelineNotStartable(_logger, pipelineName, PipelineAbsent)));
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp();
 
-        var declared = (found.Value as IDeclaresRunParameters)?.DeclaredRunParameters;
+        var declared = (foundValue as IDeclaresRunParameters)?.DeclaredRunParameters;
         return PipelineRunParameterValues.VerifyNames(declared, parameterNames, _logger);
     }
 
     /// <inheritdoc />
-    public async Task<bool> Await(Guid executionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Await(Guid executionId, CancellationToken cancellationToken = default)
     {
         // The run that waits hands its durable claim back while it waits, so a pipeline it started whose claim conflicts with its own can run and end (FDW-6939); it claims again before it goes on.
         var handedBack = await PipelineRunClaimHold.YieldCurrent(cancellationToken).ConfigureAwait(false);
         await using (handedBack.ConfigureAwait(false))
         {
-            var awaited = await _await(executionId, cancellationToken).ConfigureAwait(false);
-            return awaited.IsSuccess && awaited.Value;
+            return await _await(executionId, cancellationToken).ConfigureAwait(false);
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<PipelineOutputValue>>> Outputs(Guid executionId, Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<PipelineOutputValue>>> Outputs(Guid executionId, Guid tenantId, CancellationToken cancellationToken = default)
     {
         return _outputs is null
-            ? GenericResult<IReadOnlyList<PipelineOutputValue>>.Failure(PipelineOutputLog.NotRead(_logger, executionId, "the host records no outputs of runs"))
+            ? Failure.From(PipelineOutputLog<PipelineRunStarter>.NotRead(_logger, executionId, "the host records no outputs of runs"))
             : await _outputs.Read(executionId, tenantId, cancellationToken).ConfigureAwait(false);
     }
 
@@ -232,19 +245,22 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
             ParentExecutionId = start.ParentExecutionId,
             AwaitCompletion = start.AwaitCompletion,
             PersonId = start.PersonId,
+            Content = start.Content,
             RequiredRunMode = parentLimits is null ? null : PipelineRunModes.ByName("AtOnce").Name,
             ParentLimits = parentLimits
         };
     }
 
     // By id or by name, never both and never neither: which of them the caller named is part of what it asked for.
-    private async Task<IGenericResult<IPipelineImplementationConfiguration>> Find(PipelineRunStart start, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IPipelineImplementationConfiguration>> Find(PipelineRunStart start, CancellationToken ct)
     {
         var byId = start.PipelineId is not null;
         var byName = !string.IsNullOrWhiteSpace(start.PipelineName);
         if (byId == byName)
         {
-            return GenericResult<IPipelineImplementationConfiguration>.Failure(PipelineRunStartLog.PipelineNotNamed(
+            return Failure.From(PipelineRunStartLog<PipelineRunStarter>.PipelineNotNamed(
                 _logger, start.ParentExecutionId, byId ? "both" : "neither"));
         }
 
@@ -253,7 +269,7 @@ public sealed class PipelineRunStarter : IPipelineRunStarter
             : await _pipelines.Get(start.PipelineName ?? string.Empty, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
 
         // A failed read is passed up with its own code; only a pipeline that is not there is not startable for that reason (FDW-8952).
-        return found.WhenAbsent(() => GenericResult<IPipelineImplementationConfiguration>.Failure(
-            PipelineRunStartLog.PipelineNotStartable(_logger, Label(start), PipelineAbsent)));
+        return found.WhenAbsent(() => Failure.From(
+            PipelineRunStartLog<PipelineRunStarter>.PipelineNotStartable(_logger, Label(start), PipelineAbsent)));
     }
 }

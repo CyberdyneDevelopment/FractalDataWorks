@@ -23,21 +23,24 @@ namespace Fdw.Services.Settings;
 internal static class SettingRecords
 {
     /// <summary>Succeeds only where no record of the name exists.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="records">The records of one level's settings.</param>
     /// <param name="recordName">The record's name.</param>
     /// <param name="logger">The logger a broken record is written to.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>Success when there is no record; the read's own failure when it fails; a failure when a record is there with no value row.</returns>
-    internal static async Task<IGenericResult> RequireNone(
-        IDomainRecordProvider<DomainConfiguration> records, string recordName, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> RequireNone<TOwner>(
+        IDomainRecordProvider<DomainConfiguration> records, string recordName, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var found = await Existing(records, [recordName], cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } names)
+        if (!found.HasSucceeded(out var names) || names is null)
         {
-            return found;
+            return found.PassUp();
         }
 
-        return names.Count > 0 ? GenericResult.Failure(SettingsLog.SettingRecordWithoutValue(logger, recordName)) : GenericResult.Success();
+        return names.Count > 0 ? Failure.From(SettingsLog<TOwner>.SettingRecordWithoutValue(logger, recordName)) : Result.Succeeded();
     }
 
     /// <summary>Reads which of many record names exist, in one read.</summary>
@@ -45,24 +48,26 @@ internal static class SettingRecords
     /// <param name="recordNames">The names; none reads nothing.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The names a record has, compared without case; or the read's own failure.</returns>
-    internal static async Task<IGenericResult<IReadOnlySet<string>>> Existing(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IReadOnlySet<string>>> Existing(
         IDomainRecordProvider<DomainConfiguration> records, IReadOnlyList<string> recordNames, CancellationToken cancellationToken)
     {
         if (recordNames.Count == 0)
         {
-            return GenericResult<IReadOnlySet<string>>.Success(new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            return Result<IReadOnlySet<string>>.Succeeded(new HashSet<string>(StringComparer.OrdinalIgnoreCase));
         }
 
         var read = await records.Get(new DomainQuery(Named(recordNames), null, 0, recordNames.Count, false, null), cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } page)
+        if (!read.HasSucceeded(out var page) || page is null)
         {
-            return read.ToNewResult<IReadOnlySet<string>>();
+            return read.PassUp<IReadOnlySet<string>>();
         }
 
         var found = await page.Items.ToListAsync(cancellationToken).ConfigureAwait(false);
-        return page.Outcome.IsFailure
-            ? page.Outcome.ToNewResult<IReadOnlySet<string>>()
-            : GenericResult<IReadOnlySet<string>>.Success(found.Select(record => record.Name).ToHashSet(StringComparer.OrdinalIgnoreCase));
+        return page.Outcome.IsSuccess
+            ? Result<IReadOnlySet<string>>.Succeeded(found.Select(record => record.Name).ToHashSet(StringComparer.OrdinalIgnoreCase))
+            : page.Outcome.PassUp<IReadOnlySet<string>>();
     }
 
     /// <summary>Reads the members of one level whose current value row meets every condition, and composes only those (FDW-10475).</summary>
@@ -75,7 +80,9 @@ internal static class SettingRecords
     /// <param name="most">The most rows the conditions can select.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The value rows, or the failure of a read.</returns>
-    internal static async Task<IGenericResult<IReadOnlyList<TRow>>> Holding<TRow>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IReadOnlyList<TRow>>> Holding<TRow>(
         IDomainConfigurationProvider<TRow> members,
         IDomainRecordProvider<DomainConfiguration> records,
         IConfigurationImplementationRows rows,
@@ -84,51 +91,103 @@ internal static class SettingRecords
         CancellationToken cancellationToken)
         where TRow : class, IImplementationConfiguration
     {
-        var filter = rows.ImplementationRows(conditions);
-        if (filter.IsFailure || filter.Value is not { } root)
+        var selected = await Selected(records, rows, conditions, most, cancellationToken).ConfigureAwait(false);
+        return selected.HasSucceeded(out var found) && found is not null
+            ? await OneByOne(members, found, cancellationToken).ConfigureAwait(false)
+            : selected.PassUp<IReadOnlyList<TRow>>();
+    }
+
+    /// <summary>Reads the value rows of one level that meet the conditions, all of them in one read where the level can.</summary>
+    /// <remarks>A read of all that fails is made again member by member, which keeps the failure of the member that has one.</remarks>
+    /// <typeparam name="TRow">The level's value row.</typeparam>
+    /// <typeparam name="TOwner">The class that logs.</typeparam>
+    /// <param name="members">Composes the members.</param>
+    /// <param name="records">Reads the level's domain records.</param>
+    /// <param name="rows">Selects records by their value rows' fields.</param>
+    /// <param name="conditions">The conditions on the value row.</param>
+    /// <param name="most">The most rows the conditions can select.</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The value rows, or the failure of a read.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IReadOnlyList<TRow>>> HoldingTogether<TRow, TOwner>(
+        IDomainConfigurationProvider<TRow> members,
+        IDomainRecordProvider<DomainConfiguration> records,
+        IConfigurationImplementationRows rows,
+        IReadOnlyList<IFilterNode> conditions,
+        int most,
+        ILogger<TOwner> logger,
+        CancellationToken cancellationToken)
+        where TRow : class, IImplementationConfiguration
+    {
+        var selected = await Selected(records, rows, conditions, most, cancellationToken).ConfigureAwait(false);
+        if (!selected.HasSucceeded(out var found) || found is null)
         {
-            return filter.ToNewResult<IReadOnlyList<TRow>>();
+            return selected.PassUp<IReadOnlyList<TRow>>();
         }
 
-        var read = await records.Get(new DomainQuery(new FilterExpression { Root = root }, null, 0, most, false, null), cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } page)
-        {
-            return read.ToNewResult<IReadOnlyList<TRow>>();
-        }
-
-        var found = await page.Items.ToListAsync(cancellationToken).ConfigureAwait(false);
-        if (page.Outcome.IsFailure)
-        {
-            return page.Outcome.ToNewResult<IReadOnlyList<TRow>>();
-        }
-
-        // All of them in one read, whatever their number. A read that fails is made again member by member, which names the member and keeps its failure.
         if (found.Count > 0 && members is IDomainMemberPageProvider<TRow> pages)
         {
             var together = await pages.ReadEvery([.. found.Select(record => record.Id)], null, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, cancellationToken)
                 .ConfigureAwait(false);
-            if (together.IsSuccess)
+            if (together.IsSuccess || together.IsCancelled)
             {
                 return together;
             }
+
+            // The reads below give the answer, with the failure of the member that has one.
+            together.LogAndEnd(reason => SettingsLog<TOwner>.SettingsNotReadTogether(logger, found.Count, reason.Message));
         }
 
+        return await OneByOne(members, found, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The records whose value rows meet the conditions.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyList<DomainConfiguration>>> Selected(
+        IDomainRecordProvider<DomainConfiguration> records, IConfigurationImplementationRows rows, IReadOnlyList<IFilterNode> conditions, int most, CancellationToken cancellationToken)
+    {
+        var filter = rows.ImplementationRows(conditions);
+        if (!filter.HasSucceeded(out var root) || root is null)
+        {
+            return filter.PassUp<IReadOnlyList<DomainConfiguration>>();
+        }
+
+        var read = await records.Get(new DomainQuery(new FilterExpression { Root = root }, null, 0, most, false, null), cancellationToken).ConfigureAwait(false);
+        if (!read.HasSucceeded(out var page) || page is null)
+        {
+            return read.PassUp<IReadOnlyList<DomainConfiguration>>();
+        }
+
+        var found = await page.Items.ToListAsync(cancellationToken).ConfigureAwait(false);
+        return page.Outcome.IsSuccess ? Result<IReadOnlyList<DomainConfiguration>>.Succeeded(found) : page.Outcome.PassUp<IReadOnlyList<DomainConfiguration>>();
+    }
+
+    // The value rows of the records, each read by itself.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyList<TRow>>> OneByOne<TRow>(
+        IDomainConfigurationProvider<TRow> members, IReadOnlyList<DomainConfiguration> found, CancellationToken cancellationToken)
+        where TRow : class, IImplementationConfiguration
+    {
         List<TRow> held = [];
         foreach (var record in found)
         {
             var member = await members.Get(record.Id, cancellationToken).ConfigureAwait(false);
-            if (!member.IsSuccess)
+            if (!member.HasSucceeded(out var row))
             {
-                return member.ToNewResult<IReadOnlyList<TRow>>();
+                return member.PassUp<IReadOnlyList<TRow>>();
             }
 
-            if (member.Value is { } row)
+            if (row is not null)
             {
                 held.Add(row);
             }
         }
 
-        return GenericResult<IReadOnlyList<TRow>>.Success(held);
+        return Result<IReadOnlyList<TRow>>.Succeeded(held);
     }
 
     /// <summary>A condition that a field equals a value.</summary>

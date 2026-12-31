@@ -17,21 +17,21 @@ public sealed class ContainerSourceFieldDeriverTests
     private static PipelineComponentConfiguration Container(string? dataStore, string? container, string? path = null) =>
         new() { Name = "file", ComponentType = "ContainerSource", DataStoreName = dataStore, ContainerName = container, PathName = path, BatchSize = 100 };
 
-    private static IGenericResult<IReadOnlyList<GraphField>> Found() => GenericResult<IReadOnlyList<GraphField>>.Success(Customers);
+    private static Result<IReadOnlyList<GraphField>> Found() => Result<IReadOnlyList<GraphField>>.Succeeded(Customers);
 
-    private static DescribeContext Reading(List<ContainerFieldsRequest> asked, IGenericResult<IReadOnlyList<GraphField>> answer) => new(
-        (_, _) => Task.FromResult<IGenericResult<IReadOnlyList<GraphField>>>(GenericResult<IReadOnlyList<GraphField>>.Failure(new Fdw.Messages.GenericMessage("no data sets here"))),
+    private static DescribeContext Reading(List<ContainerFieldsRequest> asked, Result<IReadOnlyList<GraphField>> answer) => new(
+        (_, _) => Task.FromResult<Result<IReadOnlyList<GraphField>>>(Failure.From(new Fdw.Messages.GenericMessage("no data sets here"))),
         (request, _) =>
         {
             asked.Add(request);
             return Task.FromResult(answer);
         });
 
-    private static Task<IGenericResult<IReadOnlyList<GraphNodeFields>>> Describe(PipelineComponentConfiguration component, DescribeContext context) =>
+    private static Task<Result<IReadOnlyList<GraphNodeFields>>> Describe(PipelineComponentConfiguration component, DescribeContext context) =>
         GraphDescriber.Describe(Graph([component], []), context, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-    private static IReadOnlyList<GraphField>? Output(IGenericResult<IReadOnlyList<GraphNodeFields>> described) =>
-        described.Value!.Single(node => node.Component == "file" && node.Node == "output" && !node.IsInput).Fields;
+    private static IReadOnlyList<GraphField>? Output(Result<IReadOnlyList<GraphNodeFields>> described) =>
+        described.ShouldHaveSucceeded()!.Single(node => node.Component == "file" && node.Node == "output" && !node.IsInput).Fields;
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -42,7 +42,7 @@ public sealed class ContainerSourceFieldDeriverTests
 
         var described = await Describe(Container("Crm", "Customers"), Reading(asked, Found()));
 
-        described.IsSuccess.ShouldBeTrue(described.CurrentMessage);
+        described.HasSucceeded(out _).ShouldBeTrue(described.CurrentMessage);
         Output(described)!.Select(field => field.Name).ShouldBe(["Id", "Name", "Note"]);
         Output(described)!.Select(field => field.Type).ShouldBe(["Int32", "String", null]);
         Output(described)!.ShouldAllBe(field => field.Origin == null);
@@ -71,7 +71,7 @@ public sealed class ContainerSourceFieldDeriverTests
 
             var described = await Describe(component, Reading(asked, Found()));
 
-            described.IsSuccess.ShouldBeTrue(described.CurrentMessage);
+            described.HasSucceeded(out _).ShouldBeTrue(described.CurrentMessage);
             Output(described).ShouldBeNull();
             asked.ShouldBeEmpty();
         }
@@ -82,11 +82,11 @@ public sealed class ContainerSourceFieldDeriverTests
     [Trait("Category", "Etl")]
     public async Task ACallerThatGaveNoReaderOfContainersLeavesTheOutputNotKnown()
     {
-        var context = new DescribeContext((_, _) => Task.FromResult<IGenericResult<IReadOnlyList<GraphField>>>(GenericResult<IReadOnlyList<GraphField>>.Success([])));
+        var context = new DescribeContext((_, _) => Task.FromResult<Result<IReadOnlyList<GraphField>>>(Result<IReadOnlyList<GraphField>>.Succeeded([])));
 
         var described = await Describe(Container("Crm", "Customers"), context);
 
-        described.IsSuccess.ShouldBeTrue(described.CurrentMessage);
+        described.HasSucceeded(out _).ShouldBeTrue(described.CurrentMessage);
         Output(described).ShouldBeNull();
     }
 
@@ -95,9 +95,9 @@ public sealed class ContainerSourceFieldDeriverTests
     [Trait("Category", "Etl")]
     public async Task AContainerWithNoStoredFieldsIsNotKnownRatherThanKnownToHaveNone()
     {
-        var described = await Describe(Container("Crm", "Customers"), Reading([], GenericResult<IReadOnlyList<GraphField>>.Success([])));
+        var described = await Describe(Container("Crm", "Customers"), Reading([], Result<IReadOnlyList<GraphField>>.Succeeded([])));
 
-        described.IsSuccess.ShouldBeTrue(described.CurrentMessage);
+        described.HasSucceeded(out _).ShouldBeTrue(described.CurrentMessage);
         Output(described).ShouldBeNull();
     }
 
@@ -106,7 +106,7 @@ public sealed class ContainerSourceFieldDeriverTests
     [Trait("Category", "Etl")]
     public async Task AContainerThatCannotBeReadFailsTheDescriptionWithTheReadersOwnMessage()
     {
-        var failing = GenericResult<IReadOnlyList<GraphField>>.Failure(new Fdw.Messages.GenericMessage("container 'Customers' is not in data store 'Crm'"));
+        var failing = Failure.From(new Fdw.Messages.GenericMessage("container 'Customers' is not in data store 'Crm'"));
 
         var described = await Describe(Container("Crm", "Customers"), Reading([], failing));
 

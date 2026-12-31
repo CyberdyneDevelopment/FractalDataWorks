@@ -21,14 +21,14 @@ public sealed class DataSetSourceFlowComponentBuilder : FlowComponentBuilderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
+    [ReturnsResultCodes(20956)]
+    public override Result<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
     {
         if (component.DataSetName is not { } dataSet || component.BatchSize is not { } batchSize)
         {
             return MissingSettings.Of(component, context);
         }
 
-        return GenericResult<IFlowComponent>.Success(
-            FlowGatewaySource.ForDataSet(component.Name, context.Gateway, dataSet, batchSize, context.Logger, context.Test?.MaxRowsPerSource));
+        return Result<IFlowComponent>.Succeeded(FlowGatewaySource.ForDataSet(component.Name, context.Gateway, dataSet, batchSize, context.Logger, context.Test?.MaxRowsPerSource));
     }
 }

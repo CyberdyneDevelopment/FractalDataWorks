@@ -39,7 +39,7 @@ internal sealed class MapSummaryConnectionSteps
 
     private int _held;
     private bool _unreadable;
-    private IGenericResult<MapSummaryResponse>? _summary;
+    private Result<MapSummaryResponse>? _summary;
 
     [Given("a connection table holding {int} connections")]
     public void Holding(int connections) => _held = connections;
@@ -66,8 +66,8 @@ internal sealed class MapSummaryConnectionSteps
     public void Counts(int connections)
     {
         var summary = Summary();
-        summary.IsSuccess.ShouldBeTrue(summary.CurrentMessage);
-        summary.Value.ShouldNotBeNull().Nodes[MapKinds.Connection].ShouldBe(connections);
+        summary.HasSucceeded(out var summaryValue).ShouldBeTrue(summary.CurrentMessage);
+        summaryValue.ShouldNotBeNull().Nodes[MapKinds.Connection].ShouldBe(connections);
     }
 
     [Then("the map summary fails with the connection table's own failure")]
@@ -78,7 +78,7 @@ internal sealed class MapSummaryConnectionSteps
         summary.CurrentMessage.ShouldBe(Unreadable);
     }
 
-    private IGenericResult<MapSummaryResponse> Summary() => _summary.ShouldNotBeNull();
+    private Result<MapSummaryResponse> Summary() => _summary.ShouldNotBeNull();
 
     // The provider the host registers, over a gateway that answers the two reads of a page: the domain rows and their total.
     private ConnectionConfigurationProvider Connections()
@@ -88,14 +88,13 @@ internal sealed class MapSummaryConnectionSteps
         gateway
             .Setup(g => g.Execute<IEnumerable<ConnectionDomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _unreadable
-                ? GenericResult<IEnumerable<ConnectionDomainConfiguration>>.Failure(new GenericMessage(Unreadable))
-                : GenericResult<IEnumerable<ConnectionDomainConfiguration>>.Success(Rows().Take(2).ToList()));
+                ? Failure.From(new GenericMessage(Unreadable))
+                : Result<IEnumerable<ConnectionDomainConfiguration>>.Succeeded(Rows().Take(2).ToList()));
         gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
-                [new Dictionary<string, object?>(StringComparer.Ordinal) { [ConfigurationCommandBase<ConnectionDomainConfiguration>.CountColumn] = _held }]));
+            .ReturnsAsync(() => Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([new Dictionary<string, object?>(StringComparer.Ordinal) { [ConfigurationCommandBase<ConnectionDomainConfiguration>.CountColumn] = _held }]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(p => p.Get(StoreName)).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get(StoreName)).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
 
         return new ConnectionConfigurationProvider(
             NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, StoreName, SchemaName, TableName, new Lazy<Fdw.Services.Configuration.IConfigurationPlacement>(() => new Fdw.Services.Configuration.UnavailablePlacement()),
@@ -124,10 +123,10 @@ internal sealed class MapSummaryConnectionSteps
         container.SetupGet(c => c.Name).Returns(TableName);
         container.SetupGet(c => c.Keys).Returns([key.Object]);
         var path = new Mock<IDataNodePath>();
-        path.Setup(p => p.Container(TableName)).Returns(GenericResult<IDataContainer>.Success(container.Object));
+        path.Setup(p => p.Container(TableName)).Returns(Result<IDataContainer>.Succeeded(container.Object));
         var store = new Mock<IDataStore>();
         store.SetupGet(s => s.Name).Returns(StoreName);
-        store.Setup(s => s.Path(SchemaName)).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        store.Setup(s => s.Path(SchemaName)).Returns(Result<IDataNodePath>.Succeeded(path.Object));
         return store.Object;
     }
 
@@ -137,8 +136,7 @@ internal sealed class MapSummaryConnectionSteps
         var records = new Mock<IDomainRecordProvider<TDomain>>();
         records
             .Setup(r => r.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<TDomain>>.Success(
-                new ConfigurationPage<TDomain>(0, 1, false, _ => AsyncEnumerable.Empty<TDomain>(), total)));
+            .ReturnsAsync(Result<ConfigurationPage<TDomain>>.Succeeded(new ConfigurationPage<TDomain>(0, 1, false, _ => AsyncEnumerable.Empty<TDomain>(), total)));
         return records.Object;
     }
 }

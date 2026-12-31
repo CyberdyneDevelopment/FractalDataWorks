@@ -26,10 +26,10 @@ public class RelativeTimeTests
     private static CompiledCalculation CompileMoment(CalculationNode node)
     {
         var built = CalculationArray.Named("moments").Result("when", node).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
-        built.IsSuccess.ShouldBeTrue();
-        var compiled = new CalculationCompiler().Compile(built.Value!, Limits, allowDateTimeResults: true);
-        compiled.IsSuccess.ShouldBeTrue();
-        return compiled.Value!;
+        built.HasSucceeded(out var builtValue).ShouldBeTrue();
+        var compiled = new CalculationCompiler().Compile(builtValue!, Limits, allowDateTimeResults: true);
+        compiled.HasSucceeded(out var compiledValue).ShouldBeTrue();
+        return compiledValue!;
     }
 
     private static DateTimeOffset Run(CompiledCalculation compiled, DateTimeOffset now, params (string Field, object? Value)[] fields)
@@ -149,7 +149,7 @@ public class RelativeTimeTests
     public void TwoNowNodesInOneEvaluationAgreeEvenWhenTheClockMoves()
     {
         var built = CalculationArray.Named("pair").Result("first", Now(Utc)).Result("second", Now(Utc)).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
-        var compiled = new CalculationCompiler().Compile(built.Value!, Limits, allowDateTimeResults: true).Value!;
+        var compiled = new CalculationCompiler().Compile(built.ShouldHaveSucceeded(), Limits, allowDateTimeResults: true).ShouldHaveSucceeded();
         var ticks = 0;
         var state = new CalculationRunState { Clock = () => At("2026-10-22T14:30:05Z").AddSeconds(ticks++) };
         var results = new decimal[2];
@@ -163,7 +163,7 @@ public class RelativeTimeTests
     public void AnEmittedResultSaysWhetherItIsANumberOrADateTime()
     {
         var built = CalculationArray.Named("mixed").Result("count", Add(Field("x"), 1)).Result("when", Now(Utc)).Build(Limits, NullLogger.Instance, allowDateTimeResults: true);
-        var compiled = new CalculationCompiler().Compile(built.Value!, Limits, allowDateTimeResults: true).Value!;
+        var compiled = new CalculationCompiler().Compile(built.ShouldHaveSucceeded(), Limits, allowDateTimeResults: true).ShouldHaveSucceeded();
 
         compiled.EmittedKinds[0].Name.ShouldBe("Number");
         compiled.EmittedKinds[0].DataTypeName.ShouldBe("Decimal");
@@ -225,14 +225,14 @@ public class RelativeTimeTests
         var array = CalculationArray.Named("mixed")
             .Result("count", Add(Field("x"), 1), emit: false)
             .Result("when", Now(Utc))
-            .Build(Limits, NullLogger.Instance, allowDateTimeResults: true).Value!;
+            .Build(Limits, NullLogger.Instance, allowDateTimeResults: true).ShouldHaveSucceeded();
 
         var kinds = CalculationArrayValidator.ResultKinds(array, Limits, NullLogger.Instance);
 
-        kinds.IsSuccess.ShouldBeTrue();
-        kinds.Value!["count"].Name.ShouldBe("Number");
-        kinds.Value["when"].Name.ShouldBe("DateTime");
-        kinds.Value["when"].DataTypeName.ShouldBe("DateTimeOffset");
+        kinds.HasSucceeded(out var kindsValue).ShouldBeTrue();
+        kindsValue!["count"].Name.ShouldBe("Number");
+        kindsValue["when"].Name.ShouldBe("DateTime");
+        kindsValue["when"].DataTypeName.ShouldBe("DateTimeOffset");
     }
 
     [Fact]
@@ -284,9 +284,9 @@ public class RelativeTimeTests
         var json = CalculationTreeJson.Write(tree);
         var read = CalculationTreeJson.Read(json, NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue();
-        CalculationTreeJson.Write(read.Value!).ShouldBe(json);
-        read.Value!.Operands[0].Mode.ShouldBe("StartOfDay");
-        read.Value!.Name.ShouldBe(Chicago);
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        CalculationTreeJson.Write(readValue!).ShouldBe(json);
+        readValue!.Operands[0].Mode.ShouldBe("StartOfDay");
+        readValue.Name.ShouldBe(Chicago);
     }
 }

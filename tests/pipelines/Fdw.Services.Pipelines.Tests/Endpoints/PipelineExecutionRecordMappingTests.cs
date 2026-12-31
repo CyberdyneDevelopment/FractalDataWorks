@@ -73,8 +73,8 @@ public sealed class PipelineExecutionRecordMappingTests
 
         var mapped = PocoMapperCollection.ByName(nameof(PipelineExecutionDbRecord)).MapFromReader(reader, new Mock<IStorageContainer>().Object, NullLogger.Instance);
 
-        mapped.IsSuccess.ShouldBeTrue(mapped.CurrentMessage);
-        var record = mapped.Value.ShouldBeOfType<PipelineExecutionDbRecord>();
+        mapped.HasSucceeded(out var mappedValue).ShouldBeTrue(mapped.CurrentMessage);
+        var record = mappedValue.ShouldBeOfType<PipelineExecutionDbRecord>();
         record.Id.ShouldBe(id);
         record.PipelineName.ShouldBe("Load");
         record.ErrorMessage.ShouldBeNull();

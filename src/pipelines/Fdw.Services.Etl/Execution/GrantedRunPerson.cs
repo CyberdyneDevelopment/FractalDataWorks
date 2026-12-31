@@ -19,7 +19,7 @@ public sealed class GrantedRunPerson : IGrantedRunPerson
     private readonly IRunGrants _grants;
     private readonly IServiceProvider _services;
     private readonly TimeProvider _time;
-    private readonly ILogger _logger;
+    private readonly ILogger<GrantedRunPerson> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="GrantedRunPerson"/> class.</summary>
     /// <param name="grants">Reads the grant.</param>
@@ -35,18 +35,20 @@ public sealed class GrantedRunPerson : IGrantedRunPerson
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<Guid>> Judge(GrantedRunStart start, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Guid>> Judge(GrantedRunStart start, CancellationToken cancellationToken = default)
     {
         var refusals = new RunGrantRefusals(
-            reason => GrantedRunLog.GrantNotRead(_logger, start.GrantId, start.PipelineName, reason),
-            ended => GrantedRunLog.GrantEnded(_logger, start.GrantId, start.PipelineName, ended),
-            notAllowed => GrantedRunLog.GrantNotCovering(_logger, start.GrantId, start.PipelineName, notAllowed));
+            reason => GrantedRunLog<GrantedRunPerson>.GrantNotRead(_logger, start.GrantId, start.PipelineName, reason),
+            ended => GrantedRunLog<GrantedRunPerson>.GrantEnded(_logger, start.GrantId, start.PipelineName, ended),
+            notAllowed => GrantedRunLog<GrantedRunPerson>.GrantNotCovering(_logger, start.GrantId, start.PipelineName, notAllowed));
         var judged = await RunGrantJudgment.Judge(
             _grants, _services, _time, start.GrantId, new RunPersonSubject(null, start.PipelineName, start.RunRoles), start.TenantId, refusals, _logger, cancellationToken)
             .ConfigureAwait(false);
-        if (judged.IsSuccess)
+        if (judged.HasSucceeded(out var person))
         {
-            GrantedRunLog.ActsAsPerson(_logger, start.PipelineName, judged.Value, start.GrantId);
+            GrantedRunLog<GrantedRunPerson>.ActsAsPerson(_logger, start.PipelineName, person, start.GrantId);
         }
 
         return judged;

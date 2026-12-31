@@ -84,7 +84,7 @@ public static class OutboundAddressHandlers
             }
 
             var allowed = await _policy.Check(requested, cancellationToken).ConfigureAwait(false);
-            if (allowed.IsFailure)
+            if (!allowed.IsSuccess)
                 throw new OutboundAddressRefusedException(allowed);
 
             return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -98,7 +98,7 @@ public static class OutboundAddressHandlers
 
         var address = new UriBuilder(requested.Scheme, context.DnsEndPoint.Host, context.DnsEndPoint.Port).Uri;
         var allowed = await policy.Check(address, cancellationToken).ConfigureAwait(false);
-        if (allowed.IsFailure)
+        if (!allowed.IsSuccess)
             throw new OutboundAddressRefusedException(allowed);
 
         var resolved = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, cancellationToken).ConfigureAwait(false);

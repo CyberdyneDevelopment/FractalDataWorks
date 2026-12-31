@@ -99,7 +99,7 @@ public sealed class DataOptionPathCheckRouteTests
     private sealed class Check : CheckDataOptionPathEndpointBase
     {
         public Check()
-            : base(NullLogger.Instance)
+            : base(NullLogger<CheckDataOptionPathEndpointBase>.Instance)
         {
         }
     }

@@ -20,15 +20,17 @@ public sealed class DbNameFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         if (call.Arguments.Count == 0)
             return SqlFunctionCall.Ok(call.Context.Server.DatabaseName);
 
         var id = call.Whole(0);
-        if (id.IsFailure)
-            return id.ToNewResult<object?>();
+        if (!id.HasSucceeded(out var idValue))
+            return id.PassUp<object?>();
 
-        return SqlFunctionCall.Ok(Databases.NameOf(id.Value, call.Context));
+        return SqlFunctionCall.Ok(Databases.NameOf(idValue, call.Context));
     }
 }

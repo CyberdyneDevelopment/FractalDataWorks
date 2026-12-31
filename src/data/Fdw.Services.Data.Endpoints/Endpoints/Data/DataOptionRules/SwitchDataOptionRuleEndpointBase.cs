@@ -18,7 +18,7 @@ public abstract class SwitchDataOptionRuleEndpointBase : DataOptionRulePayloadEn
     /// <param name="logger">The logger of the concrete endpoint.</param>
     /// <param name="rules">The rule service.</param>
     /// <param name="names">The names directory.</param>
-    protected SwitchDataOptionRuleEndpointBase(ILogger? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
+    protected SwitchDataOptionRuleEndpointBase(ILogger<SwitchDataOptionRuleEndpointBase>? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
         : base(logger, rules, names)
     {
     }
@@ -27,10 +27,12 @@ public abstract class SwitchDataOptionRuleEndpointBase : DataOptionRulePayloadEn
     protected override string RouteName => "SwitchDataOptionRule";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataOptionRulePayload>> Run(SwitchDataOptionRuleRequest request, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataOptionRulePayload>> Run(SwitchDataOptionRuleRequest request, CancellationToken cancellationToken)
     {
         if (request.Switch is not { Active: { } active })
-            return Refused(DataOptionRulesEndpointLog.RuleFieldMissing(EndpointLogger, RouteName, "active"));
+            return Refused(DataOptionRulesEndpointLog<DataOptionRuleContractEndpointBase<SwitchDataOptionRuleRequest, DataOptionRulePayload>>.RuleFieldMissing(EndpointLogger, RouteName, "active"));
 
         return await Payload(await Rules.Switch(DataOptionRuleMapping.Key(request), active, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
     }

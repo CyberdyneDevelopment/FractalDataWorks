@@ -30,7 +30,10 @@ public abstract class SoapSecurityProcessorBase : TypeOptionBase<SoapSecurityPro
     public new string Description { get; }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<XDocument>> Process(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Task<Result<XDocument>> Process(
         XDocument envelope,
         SoapVersion soapVersion,
         HttpProtocolContext context,

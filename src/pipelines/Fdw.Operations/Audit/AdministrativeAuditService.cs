@@ -44,7 +44,7 @@ public sealed class AdministrativeAuditService : IAdministrativeAudit
     private readonly IAuthenticationContextAccessor _authContext;
     private readonly IExecutionTenantScopes _scopes;
     private readonly IUserNames _userNames;
-    private readonly ILogger _logger;
+    private readonly ILogger<AdministrativeAuditService> _logger;
     private readonly string? _dataStoreName;
 
     /// <summary>
@@ -82,32 +82,39 @@ public sealed class AdministrativeAuditService : IAdministrativeAudit
         => string.IsNullOrWhiteSpace(_dataStoreName) ? null : new DataStoreTarget(_dataStoreName, PathName, ContainerName);
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Record(AdministrativeChangeEntry entry, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Record(AdministrativeChangeEntry entry, CancellationToken cancellationToken = default)
     {
         // Reported here rather than refused at registration: a host that records no administrative change is not
         // misconfigured for having no operational store.
         if (StoreTarget is not { } target)
-            return GenericResult.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
+            return Failure.From(OperationsLog<AdministrativeAuditService>.OperationalConnectionNotSet(_logger));
 
         var row = await RowFor(entry, cancellationToken).ConfigureAwait(false);
-        if (!row.IsSuccess)
-            return (IGenericResult)row;
+        if (!row.HasSucceeded(out var rowValue))
+            return row.PassUp();
 
-        var inserted = await Gateway.Execute<int>(new InsertCommand<AdministrativeChange>(row.Value!), target, cancellationToken).ConfigureAwait(false);
-        if (!inserted.IsSuccess)
-            return GenericResult.Failure(AdministrativeAuditLog.StoreFailed(_logger, entry.ChangeKind, entry.ItemId, inserted.CurrentMessage));
+        var inserted = await Gateway.Execute<int>(new InsertCommand<AdministrativeChange>(rowValue!), target, cancellationToken).ConfigureAwait(false);
+        if (inserted.IsCancelled)
+            return inserted.WithoutValue();
 
-        AdministrativeAuditLog.Recorded(_logger, entry.ChangeKind, entry.ItemKind, entry.ItemId, row.Value!.Level, row.Value.ActorName);
-        return GenericResult.Success();
+        if (!inserted.HasSucceeded(out _))
+            return inserted.Caused(AdministrativeAuditLog<AdministrativeAuditService>.StoreFailed(_logger, entry.ChangeKind, entry.ItemId, inserted.CurrentMessage)).PassUp();
+
+        AdministrativeAuditLog<AdministrativeAuditService>.Recorded(_logger, entry.ChangeKind, entry.ItemKind, entry.ItemId, rowValue!.Level, rowValue.ActorName);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> RecordAll(IReadOnlyList<AdministrativeChangeEntry> entries, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> RecordAll(IReadOnlyList<AdministrativeChangeEntry> entries, CancellationToken cancellationToken = default)
     {
         if (StoreTarget is not { } target)
-            return GenericResult.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
+            return Failure.From(OperationsLog<AdministrativeAuditService>.OperationalConnectionNotSet(_logger));
         if (entries.Count == 0)
-            return GenericResult.Failure(AdministrativeAuditLog.EntriesRequired(_logger));
+            return Failure.From(AdministrativeAuditLog<AdministrativeAuditService>.EntriesRequired(_logger));
 
         // Every entry is checked and turned into its row before anything is written, so one incomplete entry writes none, and the
         // whole change goes in one insert, so the store takes all of it or none of it.
@@ -115,44 +122,49 @@ public sealed class AdministrativeAuditService : IAdministrativeAudit
         foreach (var entry in entries)
         {
             var row = await RowFor(entry, cancellationToken).ConfigureAwait(false);
-            if (!row.IsSuccess)
-                return (IGenericResult)row;
-            rows.Add(row.Value!);
+            if (!row.HasSucceeded(out var rowValue))
+                return row.PassUp();
+            rows.Add(rowValue!);
         }
 
         var inserted = await Gateway.Execute<int>(new InsertCommand<AdministrativeChange>(rows), target, cancellationToken).ConfigureAwait(false);
-        if (!inserted.IsSuccess)
-            return GenericResult.Failure(AdministrativeAuditLog.StoreFailed(_logger, entries[0].ChangeKind, entries[0].ItemId, inserted.CurrentMessage));
+        if (inserted.IsCancelled)
+            return inserted.WithoutValue();
+
+        if (!inserted.HasSucceeded(out _))
+            return inserted.Caused(AdministrativeAuditLog<AdministrativeAuditService>.StoreFailed(_logger, entries[0].ChangeKind, entries[0].ItemId, inserted.CurrentMessage)).PassUp();
 
         foreach (var row in rows)
-            AdministrativeAuditLog.Recorded(_logger, row.ChangeKind, row.ItemKind, row.ItemId, row.Level, row.ActorName);
-        return GenericResult.Success();
+            AdministrativeAuditLog<AdministrativeAuditService>.Recorded(_logger, row.ChangeKind, row.ItemKind, row.ItemId, row.Level, row.ActorName);
+        return Result.Succeeded();
     }
 
     // The checks every entry goes through, then the row under the caller's identity and tenant. Shared by Record and RecordAll so a
     // change of several members is held to the same rules as a change of one.
-    private async Task<IGenericResult<AdministrativeChange>> RowFor(AdministrativeChangeEntry entry, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<AdministrativeChange>> RowFor(AdministrativeChangeEntry entry, CancellationToken cancellationToken)
     {
         if (EntryProblem(entry) is { } problem)
-            return GenericResult<AdministrativeChange>.Failure(problem);
+            return Failure.From(problem);
 
         if (_authContext.Current is not { IsAuthenticated: true } caller
             || !Guid.TryParse(caller.UserId, out var actorUserId))
-            return GenericResult<AdministrativeChange>.Failure(AdministrativeAuditLog.ActorRequired(_logger, entry.ChangeKind));
+            return Failure.From(AdministrativeAuditLog<AdministrativeAuditService>.ActorRequired(_logger, entry.ChangeKind));
 
         if (caller.ActiveTenantId is not { } tenantId)
-            return GenericResult<AdministrativeChange>.Failure(AdministrativeAuditLog.TenantRequired(_logger, entry.ChangeKind));
+            return Failure.From(AdministrativeAuditLog<AdministrativeAuditService>.TenantRequired(_logger, entry.ChangeKind));
 
         // Why asked of the account and not read from the context: the token carries the user id, and the context's Username falls back to it when no name claim is
         // there, which recorded an id as the actor's name (FDW-2199). A person with no account, or no name, is a failure here, not a record with a stand-in.
         var actorName = await _userNames.Get(actorUserId, cancellationToken).ConfigureAwait(false);
-        if (!actorName.IsSuccess)
-            return actorName.ToNewResult<AdministrativeChange>();
+        if (!actorName.HasSucceeded(out var actorNameValue))
+            return actorName.PassUp<AdministrativeChange>();
 
-        return GenericResult<AdministrativeChange>.Success(new AdministrativeChange
+        return Result<AdministrativeChange>.Succeeded(new AdministrativeChange
         {
             ActorUserId = actorUserId,
-            ActorName = actorName.Value!,
+            ActorName = actorNameValue!,
             ChangeKind = entry.ChangeKind,
             ItemKind = entry.ItemKind,
             ItemId = entry.ItemId,
@@ -168,23 +180,25 @@ public sealed class AdministrativeAuditService : IAdministrativeAudit
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IPagedResponse<AdministrativeChangeRecord>>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IPagedResponse<AdministrativeChangeRecord>>> Read(
         AdministrativeChangeFilter filter,
         CancellationToken cancellationToken = default)
     {
         if (StoreTarget is not { } target)
-            return GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
+            return Failure.From(OperationsLog<AdministrativeAuditService>.OperationalConnectionNotSet(_logger));
 
         if (filter.Page < 1 || filter.PageSize < 1)
-            return GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Failure(AdministrativeAuditLog.PageInvalid(_logger, filter.Page, filter.PageSize));
+            return Failure.From(AdministrativeAuditLog<AdministrativeAuditService>.PageInvalid(_logger, filter.Page, filter.PageSize));
 
         var reach = await _scopes.ToReachRows(_authContext.Current, cancellationToken).ConfigureAwait(false);
-        if (reach.IsFailure)
-            return reach.ToNewResult<IPagedResponse<AdministrativeChangeRecord>>();
+        if (!reach.HasSucceeded(out var reachValue))
+            return reach.PassUp<IPagedResponse<AdministrativeChangeRecord>>();
 
-        var scope = reach.Value!;
+        var scope = reachValue!;
         if (scope.ReachesNothing || (filter.TenantId is { } asked && !scope.Reaches(asked)))
-            return GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Success(EmptyPage(filter));
+            return Result<IPagedResponse<AdministrativeChangeRecord>>.Succeeded(EmptyPage(filter));
 
         if (filter.NewestOfEachItem)
             return await ReadNewestOfEachItem(filter, scope, target, cancellationToken).ConfigureAwait(false);
@@ -200,35 +214,37 @@ public sealed class AdministrativeAuditService : IAdministrativeAudit
         };
 
         var result = await Gateway.Execute<IEnumerable<AdministrativeChange>>(query, target, cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess || result.Value is not { } rows)
-            return GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Failure(
-                AdministrativeAuditLog.ReadFailed(_logger, result.IsSuccess ? "the read answered no rows collection" : result.CurrentMessage));
+        if (result.IsCancelled)
+            return result.PassUp<IPagedResponse<AdministrativeChangeRecord>>();
+
+        if (!result.HasSucceeded(out var resultValue) || resultValue is not { } rows)
+            return result.Caused(AdministrativeAuditLog<AdministrativeAuditService>.ReadFailed(_logger, result.IsNone ? "the read answered no rows collection" : result.CurrentMessage)).PassUp<IPagedResponse<AdministrativeChangeRecord>>();
 
         var records = rows.Select(ToRecord).ToList();
-        return GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Success(
-            new PagedResponse<AdministrativeChangeRecord>(records, filter.Page, filter.PageSize, EstimateTotal(filter, records.Count)));
+        return Result<IPagedResponse<AdministrativeChangeRecord>>.Succeeded(new PagedResponse<AdministrativeChangeRecord>(records, filter.Page, filter.PageSize, EstimateTotal(filter, records.Count)));
     }
 
+    [ReturnsResultCodeRange(22702, 22705)]
     private IGenericMessage? EntryProblem(AdministrativeChangeEntry entry)
     {
         if (string.IsNullOrWhiteSpace(entry.ChangeKind))
-            return AdministrativeAuditLog.FieldRequired(_logger, nameof(entry.ChangeKind));
+            return AdministrativeAuditLog<AdministrativeAuditService>.FieldRequired(_logger, nameof(entry.ChangeKind));
 
         if (string.IsNullOrWhiteSpace(entry.ItemKind))
-            return AdministrativeAuditLog.FieldRequired(_logger, nameof(entry.ItemKind));
+            return AdministrativeAuditLog<AdministrativeAuditService>.FieldRequired(_logger, nameof(entry.ItemKind));
 
         if (string.IsNullOrWhiteSpace(entry.ItemId))
-            return AdministrativeAuditLog.FieldRequired(_logger, nameof(entry.ItemId));
+            return AdministrativeAuditLog<AdministrativeAuditService>.FieldRequired(_logger, nameof(entry.ItemId));
 
         if (entry.Level.Depth < 0)
-            return AdministrativeAuditLog.LevelUnknown(_logger, entry.ChangeKind);
+            return AdministrativeAuditLog<AdministrativeAuditService>.LevelUnknown(_logger, entry.ChangeKind);
 
         var atOrganization = entry.Level.Depth == AdministrativeLevels.ByName("Organization").Depth;
         if (atOrganization && entry.OrganizationId is null)
-            return AdministrativeAuditLog.OrganizationRequired(_logger, entry.ChangeKind);
+            return AdministrativeAuditLog<AdministrativeAuditService>.OrganizationRequired(_logger, entry.ChangeKind);
 
         return !atOrganization && entry.OrganizationId is not null
-            ? AdministrativeAuditLog.OrganizationNotAllowed(_logger, entry.ChangeKind, entry.Level.Name)
+            ? AdministrativeAuditLog<AdministrativeAuditService>.OrganizationNotAllowed(_logger, entry.ChangeKind, entry.Level.Name)
             : null;
     }
 
@@ -275,13 +291,15 @@ public sealed class AdministrativeAuditService : IAdministrativeAudit
 
     // The newest change of each item named, in two set-based reads: the newest time of each item (a group by in the store), then every change of the
     // items at those times, so a page of items is answered with two queries and never one for each item.
-    private async Task<IGenericResult<IPagedResponse<AdministrativeChangeRecord>>> ReadNewestOfEachItem(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IPagedResponse<AdministrativeChangeRecord>>> ReadNewestOfEachItem(
         AdministrativeChangeFilter filter, ExecutionTenantScope scope, DataStoreTarget target, CancellationToken cancellationToken)
     {
         if (filter.ItemKind is null)
-            return GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Failure(AdministrativeAuditLog.FieldRequired(_logger, nameof(filter.ItemKind)));
+            return Failure.From(AdministrativeAuditLog<AdministrativeAuditService>.FieldRequired(_logger, nameof(filter.ItemKind)));
         if (filter.ItemIds is not { Count: > 0 })
-            return GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Success(EmptyPage(filter));
+            return Result<IPagedResponse<AdministrativeChangeRecord>>.Succeeded(EmptyPage(filter));
 
         var newest = new QueryCommand<Dictionary<string, object?>>
         {
@@ -293,14 +311,17 @@ public sealed class AdministrativeAuditService : IAdministrativeAudit
             },
         };
         var times = await Gateway.Execute<IEnumerable<Dictionary<string, object?>>>(newest, target, cancellationToken).ConfigureAwait(false);
-        if (!times.IsSuccess || times.Value is not { } timeRows)
-            return GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Failure(AdministrativeAuditLog.ReadFailed(_logger, "the newest time of each item could not be read"));
+        if (times.IsCancelled)
+            return times.PassUp<IPagedResponse<AdministrativeChangeRecord>>();
+
+        if (!times.HasSucceeded(out var timesValue) || timesValue is not { } timeRows)
+            return times.Caused(AdministrativeAuditLog<AdministrativeAuditService>.ReadFailed(_logger, "the newest time of each item could not be read")).PassUp<IPagedResponse<AdministrativeChangeRecord>>();
 
         var pairs = NewestPairs(timeRows);
         if (pairs is null)
-            return GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Failure(AdministrativeAuditLog.ReadFailed(_logger, "the newest time of an item did not read as a time"));
+            return Failure.From(AdministrativeAuditLog<AdministrativeAuditService>.ReadFailed(_logger, "the newest time of an item did not read as a time"));
         if (pairs.Nodes.Count == 0)
-            return GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Success(EmptyPage(filter));
+            return Result<IPagedResponse<AdministrativeChangeRecord>>.Succeeded(EmptyPage(filter));
 
         var changes = new QueryCommand<AdministrativeChange>
         {
@@ -308,11 +329,14 @@ public sealed class AdministrativeAuditService : IAdministrativeAudit
             Ordering = new OrderingExpression { OrderedFields = [new OrderedField { PropertyName = "OccurredAt", Direction = SortDirections.Descending }] },
         };
         var result = await Gateway.Execute<IEnumerable<AdministrativeChange>>(changes, target, cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess || result.Value is not { } rows)
-            return GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Failure(AdministrativeAuditLog.ReadFailed(_logger, result.IsSuccess ? "the read answered no rows collection" : result.CurrentMessage));
+        if (result.IsCancelled)
+            return result.PassUp<IPagedResponse<AdministrativeChangeRecord>>();
+
+        if (!result.HasSucceeded(out var resultValue) || resultValue is not { } rows)
+            return result.Caused(AdministrativeAuditLog<AdministrativeAuditService>.ReadFailed(_logger, result.IsNone ? "the read answered no rows collection" : result.CurrentMessage)).PassUp<IPagedResponse<AdministrativeChangeRecord>>();
 
         var records = rows.Select(ToRecord).ToList();
-        return GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Success(new PagedResponse<AdministrativeChangeRecord>(records, 1, Math.Max(1, filter.ItemIds.Count), records.Count));
+        return Result<IPagedResponse<AdministrativeChangeRecord>>.Succeeded(new PagedResponse<AdministrativeChangeRecord>(records, 1, Math.Max(1, filter.ItemIds.Count), records.Count));
     }
 
     // An item at its newest time, for each row of the group by; one of them is true for a change recorded at exactly that time. Null when a row does not

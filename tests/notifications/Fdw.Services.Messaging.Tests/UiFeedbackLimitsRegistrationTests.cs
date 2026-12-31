@@ -12,11 +12,11 @@ namespace Fdw.Services.Messaging.Tests;
 /// <see cref="DefaultMessagingServiceType.UiFeedbackSection"/> wins; a value that is not a whole number of at least one refuses registration. An override is
 /// process-wide, so these tests do not run beside one another and each puts the declared value back.
 /// </summary>
-[Collection("DefaultMessagingServiceType.UiFeedbackLimits")]
+[Collection(MessagingDeclaredDefaultsCollection.Name)]
 [Trait("Category", "Configuration")]
 public sealed class UiFeedbackLimitsRegistrationTests
 {
-    private static (HostApplicationBuilder Builder, Fdw.Results.IGenericResult<IHostApplicationBuilder> Registered) Register(params (string Key, string Value)[] stated)
+    private static (HostApplicationBuilder Builder, Fdw.Results.Result<IHostApplicationBuilder> Registered) Register(params (string Key, string Value)[] stated)
     {
         var builder = Host.CreateApplicationBuilder();
         foreach (var (key, value) in stated)
@@ -41,7 +41,7 @@ public sealed class UiFeedbackLimitsRegistrationTests
     {
         var (builder, registered) = Register();
 
-        registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+        registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
         var limits = Registered(builder);
         limits.MaxBodyLength.ShouldBe(MessagingDefaults.Of("MaxBodyLength"));
         limits.MaxPictureBytes.ShouldBe(MessagingDefaults.Of("MaxPictureBytes"));
@@ -62,7 +62,7 @@ public sealed class UiFeedbackLimitsRegistrationTests
         var (builder, registered) = Register(
             ("MaxBodyLength", "3000"), ("MaxPictureBytes", "33554432"), ("MaxAnchors", "40"), ("MaxAnchorLength", "8000"), ("MaxPageSize", "500"));
 
-        registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+        registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
         var limits = Registered(builder);
         limits.MaxBodyLength.ShouldBe(3000);
         limits.MaxPictureBytes.ShouldBe(33_554_432);
@@ -80,7 +80,7 @@ public sealed class UiFeedbackLimitsRegistrationTests
             ServiceTypeDefaults.Override(new DefaultMessagingServiceType(), "MaxPictureBytes", 1_000_000);
             var (builder, registered) = Register();
 
-            registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+            registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
             Registered(builder).MaxPictureBytes.ShouldBe(1_000_000);
         }
         finally
@@ -98,7 +98,7 @@ public sealed class UiFeedbackLimitsRegistrationTests
             ServiceTypeDefaults.Override(new DefaultMessagingServiceType(), "MaxPageSize", 100);
             var (builder, registered) = Register(("MaxPageSize", "300"));
 
-            registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+            registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
             Registered(builder).MaxPageSize.ShouldBe(300);
         }
         finally

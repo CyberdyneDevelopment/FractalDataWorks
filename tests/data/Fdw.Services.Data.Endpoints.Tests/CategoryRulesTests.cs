@@ -42,8 +42,8 @@ public sealed class CategoryRulesTests
     {
         var parent = CategoryRules.Parent(Payload(), Tree(), NullLogger.Instance);
 
-        parent.IsSuccess.ShouldBeTrue(parent.CurrentMessage);
-        parent.Value.ShouldBe(Football);
+        parent.HasSucceeded(out var parentValue).ShouldBeTrue(parent.CurrentMessage);
+        parentValue.ShouldBe(Football);
     }
 
     [Fact]
@@ -53,8 +53,8 @@ public sealed class CategoryRulesTests
     {
         var parent = CategoryRules.Parent(Payload(parent: null), Tree(), NullLogger.Instance);
 
-        parent.IsSuccess.ShouldBeTrue(parent.CurrentMessage);
-        parent.Value.ShouldBeNull();
+        parent.HasSucceeded(out var parentValue).ShouldBeTrue(parent.CurrentMessage);
+        parentValue.ShouldBeNull();
     }
 
     [Fact]
@@ -170,8 +170,8 @@ public sealed class CategoryRulesTests
 
         var parent = CategoryRules.Parent(Payload(name: "loans", displayName: "Loans, edited", parent: "finance"), tree, NullLogger.Instance, current);
 
-        parent.IsSuccess.ShouldBeTrue(parent.CurrentMessage);
-        parent.Value.ShouldBe(financeA);
+        parent.HasSucceeded(out var parentValue).ShouldBeTrue(parent.CurrentMessage);
+        parentValue.ShouldBe(financeA);
     }
 
     [Fact]

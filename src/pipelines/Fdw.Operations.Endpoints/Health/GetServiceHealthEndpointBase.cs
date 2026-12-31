@@ -21,7 +21,7 @@ public abstract class GetServiceHealthEndpointBase : Endpoint<ServiceHealthReque
 {
     private readonly IHealthMonitorProvider _monitors;
     private readonly IHealthMonitorConfigurationProvider _monitorConfigurations;
-    private readonly ILogger _logger;
+    private readonly ILogger<GetServiceHealthEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GetServiceHealthEndpointBase"/> class.
@@ -54,36 +54,36 @@ public abstract class GetServiceHealthEndpointBase : Endpoint<ServiceHealthReque
     /// <summary>Retrieves the current health snapshot for the specified service.</summary>
     public override async Task HandleAsync(ServiceHealthRequest req, CancellationToken ct)
     {
-        OperationsEndpointLog.GettingServiceHealth(_logger, req.Name);
+        OperationsEndpointLog<GetServiceHealthEndpointBase>.GettingServiceHealth(_logger, req.Name);
 
         try
         {
             var monitorResult = await ReportingMonitor(ct).ConfigureAwait(false);
 
             // A monitor that could not be resolved is answered with why (FDW-6466); ServiceNotFound is for a service the monitor does not know.
-            if (monitorResult.IsFailure)
+            if (!monitorResult.HasSucceeded(out var monitor))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(monitorResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (monitorResult.Value is null)
+            if (monitor is null)
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(monitorResult.NoValueReason()), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(monitorResult.NoValueReason()), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            var result = await monitorResult.Value.GetServiceHealth(req.Name, ct).ConfigureAwait(false);
+            var result = await monitor.GetServiceHealth(req.Name, ct).ConfigureAwait(false);
 
             // The monitor's own failure is the answer (FDW-6466): its not-found for a service it does not know is still a not found, and
             // any other failure says what it was.
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            await Send.OkAsync(result.Value!, ct).ConfigureAwait(false);
+            await Send.OkAsync(resultValue!, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -91,13 +91,15 @@ public abstract class GetServiceHealthEndpointBase : Endpoint<ServiceHealthReque
         }
         catch (Exception ex)
         {
-            OperationsEndpointLog.GetSystemHealthFailed(_logger, ex.Message);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.GetServiceHealthFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            OperationsEndpointLog<GetServiceHealthEndpointBase>.GetSystemHealthFailed(_logger, ex.Message);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<GetServiceHealthEndpointBase>.GetServiceHealthFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
     // The monitor this host reports to, resolved by the one mechanism the four health endpoints share (FDW-6466): a failed read
     // comes back as it failed, with its own message and code.
-    private Task<IGenericResult<IHealthMonitorService>> ReportingMonitor(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<IHealthMonitorService>> ReportingMonitor(CancellationToken ct)
         => HealthMonitorSelection.Reporting(_monitors, _monitorConfigurations, Resolve<IAuthenticationContextAccessor>(), _logger, ct);
 }

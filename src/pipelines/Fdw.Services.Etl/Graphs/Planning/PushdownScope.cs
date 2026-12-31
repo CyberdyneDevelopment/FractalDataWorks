@@ -18,14 +18,14 @@ public sealed class PushdownScope
     private readonly IPushdownPlanningGateway _gateway;
     private readonly HashSet<string> _completing;
     private readonly string? _readEnd;
-    private readonly Dictionary<DataStoreTarget, IGenericResult<PushdownContainer>> _described = [];
+    private readonly Dictionary<DataStoreTarget, Result<PushdownContainer>> _described = [];
 
     /// <summary>Initializes a new instance of the <see cref="PushdownScope"/> class.</summary>
     /// <param name="graph">The graph.</param>
     /// <param name="gateway">The gateway that describes its containers.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="readEnd">The component a read takes its rows from, which is a consumer no stored line shows; null when the graph is not read.</param>
-    public PushdownScope(IGraphPipelineConfiguration graph, IPushdownPlanningGateway gateway, ILogger logger, string? readEnd)
+    public PushdownScope(IGraphPipelineConfiguration graph, IPushdownPlanningGateway gateway, ILogger<PushdownScope> logger, string? readEnd)
     {
         Graph = graph;
         _readEnd = readEnd;
@@ -40,7 +40,7 @@ public sealed class PushdownScope
     public IGraphPipelineConfiguration Graph { get; }
 
     /// <summary>Gets the logger.</summary>
-    public ILogger Logger { get; }
+    public ILogger<PushdownScope> Logger { get; }
 
     /// <summary>Gets the graph's row lines.</summary>
     public IReadOnlyList<PipelineLinkConfiguration> Rows { get; }
@@ -76,7 +76,9 @@ public sealed class PushdownScope
     /// <param name="target">The data store, path and container.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The description, or why the gateway gives none.</returns>
-    public async Task<IGenericResult<PushdownContainer>> Describe(DataStoreTarget target, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<PushdownContainer>> Describe(DataStoreTarget target, CancellationToken cancellationToken = default)
     {
         if (_described.TryGetValue(target, out var known))
         {

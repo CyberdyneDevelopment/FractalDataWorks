@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>$(FdwAbstractionsTargetFramework)</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <RootNamespace>Fdw.Schema.Clients</RootNamespace>
@@ -12,6 +12,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\endpoints\Fdw.Web.Clients.Abstractions\Fdw.Web.Clients.Abstractions.csproj" />
-    <ProjectReference Include="..\..\data\Fdw.Services.Data.Clients.Models\Fdw.Services.Data.Clients.Models.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="System.ComponentModel.Annotations" />
   </ItemGroup>
 </Project>

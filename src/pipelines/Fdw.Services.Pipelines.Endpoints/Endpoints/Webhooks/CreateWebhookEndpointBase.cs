@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
@@ -28,7 +29,7 @@ public abstract class CreateWebhookEndpointBase : CrudCreateEndpointBase<Webhook
         IPipelineConfigurationProvider pipelines,
         IRoleGrants grants) : base(logger)
     {
-        _triggers = new WebhookTriggers(provider, pipelines, new RunRoleAuthority(grants), logger);
+        _triggers = new WebhookTriggers(provider, pipelines, new RunRoleAuthority(grants), logger.ForOwner<WebhookTriggers>());
     }
 
     /// <inheritdoc />
@@ -48,14 +49,18 @@ public abstract class CreateWebhookEndpointBase : CrudCreateEndpointBase<Webhook
     protected override string DuplicateMessage(WebhookPayload request) => $"A webhook named '{request.Name}' already exists";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExists(WebhookPayload request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(WebhookPayload request, CancellationToken ct)
     {
         var existing = await _triggers.Find(request.Name, ct).ConfigureAwait(false);
-        return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value is not null);
+        return !existing.HasSucceeded(out var existingValue) ? existing.PassUp<bool>() : Result<bool>.Succeeded(existingValue is not null);
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<WebhookCreatedPayload>> Create(WebhookPayload request, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<WebhookCreatedPayload>> Create(WebhookPayload request, CancellationToken ct) =>
         _triggers.Create(new ClaimsPrincipalAuthenticationContext(User), request, ct);
 
     /// <inheritdoc />

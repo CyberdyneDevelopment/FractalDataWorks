@@ -318,12 +318,13 @@ internal static class DataSetQueryHelper
     /// <param name="logger">The logger the refusal is reported through.</param>
     /// <returns>Success, or the first refusal: DatumTypeUnknown, then DataTypeUnknown.</returns>
     /// <remarks>One check for create and update, so both refuse the same field the same way.</remarks>
-    internal static IGenericResult ValidateFieldTypes(IList<CreateDataSetFieldRequest>? fields, ILogger logger)
+    [ReturnsResultCodes(21002, 21004)]
+    internal static Result ValidateFieldTypes(IList<CreateDataSetFieldRequest>? fields, ILogger logger)
     {
-        if (fields is null) return GenericResult.Success();
+        if (fields is null) return Result.Succeeded();
 
         var datumTyped = DatumTypeValidator.Validate(fields.Select(f => f.DatumTypeId).OfType<int>(), logger);
-        return datumTyped.IsFailure ? datumTyped : ValidateFieldDataTypes(fields, logger);
+        return !datumTyped.IsSuccess ? datumTyped : ValidateFieldDataTypes(fields, logger);
     }
 
     /// <summary>Checks the data type each field states against the <c>DataTypes</c> options (FDW-1159).</summary>
@@ -335,7 +336,8 @@ internal static class DataSetQueryHelper
     /// that states none is a field nobody has typed yet, which a sketched data set is allowed to hold, so only a
     /// stated name is checked.
     /// </remarks>
-    internal static IGenericResult ValidateFieldDataTypes(IEnumerable<CreateDataSetFieldRequest> fields, ILogger logger) =>
+    [ReturnsResultCodes(21004)]
+    internal static Result ValidateFieldDataTypes(IEnumerable<CreateDataSetFieldRequest> fields, ILogger logger) =>
         DataTypeValidator.Validate(fields.Select(f => f.DataType).OfType<string>().Where(dataType => dataType.Length > 0), logger);
 
     /// <summary>Maps composed field requests onto the cascade child collection.</summary>
@@ -350,7 +352,9 @@ internal static class DataSetQueryHelper
     /// The fields; otherwise <c>ValueRequired</c> for a new field that does not state its nullability or whether it is filterable, or the
     /// refusal of a clear list.
     /// </returns>
-    internal static IGenericResult<List<DataSetFieldConfiguration>> MapFields(
+    [ReturnsResultCodes(20017, 91010)]
+    [ReturnsResultCodeRange(20046, 20047)]
+    internal static Result<List<DataSetFieldConfiguration>> MapFields(
         IList<CreateDataSetFieldRequest> fields, IEnumerable<DataSetFieldConfiguration> existing, DataSetRequestValues values, bool keepsUnsent = true)
     {
         var stored = existing
@@ -364,11 +368,11 @@ internal static class DataSetQueryHelper
             var built = stored.TryGetValue(field.Name, out var kept)
                 ? MapField(field, keepsUnsent ? kept : Unstated(kept), isNew: false, values)
                 : MapField(field, new DataSetFieldConfiguration(), isNew: true, values);
-            if (built.IsFailure) return built.ToNewResult<List<DataSetFieldConfiguration>>();
-            mapped.Add(built.Value!);
+            if (!built.HasSucceeded(out var builtValue)) return built.PassUp<List<DataSetFieldConfiguration>>();
+            mapped.Add(builtValue!);
         }
 
-        return GenericResult<List<DataSetFieldConfiguration>>.Success(mapped);
+        return Result<List<DataSetFieldConfiguration>>.Succeeded(mapped);
     }
 
     // What of a stored field a request that states its fields whole does not state: its identity, its binding and, when left out, its
@@ -387,19 +391,21 @@ internal static class DataSetQueryHelper
     // The field as it will be stored, over what it holds already (the stored field, or a new configuration for a new one). A field the data
     // set already has keeps its Id, so what cites it (a description, a binding) still does after the save; a new one is left unset and the save
     // cascade mints it, the one place a configuration id is created (FDW-6200).
-    private static IGenericResult<DataSetFieldConfiguration> MapField(
+    [ReturnsResultCodes(20017, 91010)]
+    [ReturnsResultCodeRange(20046, 20047)]
+    private static Result<DataSetFieldConfiguration> MapField(
         CreateDataSetFieldRequest f, DataSetFieldConfiguration kept, bool isNew, DataSetRequestValues values)
     {
         var cleared = values.Clears("field", f.Name, f.Clear, CreateDataSetFieldRequest.ClearableMembers, f.SentClearableMembers());
-        if (cleared.IsFailure) return cleared.ToNewResult<DataSetFieldConfiguration>();
+        if (!cleared.IsSuccess) return cleared.PassUp<DataSetFieldConfiguration>();
 
         var nullable = values.Chosen(f.IsNullable, isNew, kept.IsNullable, "field", f.Name, "isNullable");
-        if (nullable.IsFailure) return nullable.ToNewResult<DataSetFieldConfiguration>();
+        if (!nullable.HasSucceeded(out var nullableValue)) return nullable.PassUp<DataSetFieldConfiguration>();
 
         var filterable = values.Chosen(f.IsFilterable, isNew, kept.IsFilterable, "field", f.Name, "isFilterable");
-        return filterable.IsFailure
-            ? filterable.ToNewResult<DataSetFieldConfiguration>()
-            : GenericResult<DataSetFieldConfiguration>.Success(Field(f, nullable.Value, filterable.Value, kept));
+        return !filterable.HasSucceeded(out var filterableValue)
+            ? filterable.PassUp<DataSetFieldConfiguration>()
+            : Result<DataSetFieldConfiguration>.Succeeded(Field(f, nullableValue, filterableValue, kept));
     }
 
     private static DataSetFieldConfiguration Field(CreateDataSetFieldRequest f, bool isNullable, bool isFilterable, DataSetFieldConfiguration kept) =>
@@ -443,7 +449,9 @@ internal static class DataSetQueryHelper
     /// </param>
     /// <param name="values">Refuses a new source that does not state its kind, priority or pushdown (FDW-3931).</param>
     /// <returns>The sources, or <c>ValueRequired</c> naming a new source's missing value.</returns>
-    internal static IGenericResult<List<DataSetSourceConfiguration>> MapSources(
+    [ReturnsResultCodes(20017, 91010)]
+    [ReturnsResultCodeRange(20046, 20047)]
+    internal static Result<List<DataSetSourceConfiguration>> MapSources(
         IList<CreateDataSetSourceRequest> sources,
         IEnumerable<DataSetSourceConfiguration> existing,
         DataSetRequestValues values)
@@ -459,34 +467,36 @@ internal static class DataSetQueryHelper
             var built = prior.TryGetValue(source.SourceName, out var stored)
                 ? MapSource(source, stored, isNew: false, values)
                 : MapSource(source, new DataSetSourceConfiguration(), isNew: true, values);
-            if (built.IsFailure) return built.ToNewResult<List<DataSetSourceConfiguration>>();
-            mapped.Add(built.Value!);
+            if (!built.HasSucceeded(out var builtValue)) return built.PassUp<List<DataSetSourceConfiguration>>();
+            mapped.Add(builtValue!);
         }
 
-        return GenericResult<List<DataSetSourceConfiguration>>.Success(mapped);
+        return Result<List<DataSetSourceConfiguration>>.Succeeded(mapped);
     }
 
     // The source as it will be stored, over what it holds already (the stored source, or a new configuration for a new one): a source the data
     // set already has keeps every value the request does not send (FDW-8005); a new one states its kind, priority and pushdown (FDW-3931).
-    private static IGenericResult<DataSetSourceConfiguration> MapSource(
+    [ReturnsResultCodes(20017, 91010)]
+    [ReturnsResultCodeRange(20046, 20047)]
+    private static Result<DataSetSourceConfiguration> MapSource(
         CreateDataSetSourceRequest s, DataSetSourceConfiguration kept, bool isNew, DataSetRequestValues values)
     {
         var cleared = values.Clears("source", s.SourceName, s.Clear, CreateDataSetSourceRequest.ClearableMembers, s.SentClearableMembers());
-        if (cleared.IsFailure) return cleared.ToNewResult<DataSetSourceConfiguration>();
+        if (!cleared.IsSuccess) return cleared.PassUp<DataSetSourceConfiguration>();
 
         var kind = values.ChosenText(s.SourceKind, isNew, kept.SourceKind, "source", s.SourceName, "sourceKind");
-        if (kind.IsFailure) return kind.ToNewResult<DataSetSourceConfiguration>();
+        if (!kind.HasSucceeded(out var kindValue)) return kind.PassUp<DataSetSourceConfiguration>();
 
         var priority = values.Chosen(s.Priority, isNew, kept.Priority, "source", s.SourceName, "priority");
-        if (priority.IsFailure) return priority.ToNewResult<DataSetSourceConfiguration>();
+        if (!priority.HasSucceeded(out var priorityValue)) return priority.PassUp<DataSetSourceConfiguration>();
 
         var pushdown = values.Chosen(s.SupportsPredicatePushdown, isNew, kept.SupportsPredicatePushdown, "source", s.SourceName, "supportsPredicatePushdown");
-        if (pushdown.IsFailure) return pushdown.ToNewResult<DataSetSourceConfiguration>();
+        if (!pushdown.HasSucceeded(out var pushdownValue)) return pushdown.PassUp<DataSetSourceConfiguration>();
 
-        var mappings = MapFieldMappings(s, kind.Value!, kept, values);
-        return mappings.IsFailure
-            ? mappings.ToNewResult<DataSetSourceConfiguration>()
-            : GenericResult<DataSetSourceConfiguration>.Success(Source(s, kind.Value!, priority.Value, pushdown.Value, mappings.Value!, kept));
+        var mappings = MapFieldMappings(s, kindValue!, kept, values);
+        return !mappings.HasSucceeded(out var mappingsValue)
+            ? mappings.PassUp<DataSetSourceConfiguration>()
+            : Result<DataSetSourceConfiguration>.Succeeded(Source(s, kindValue!, priorityValue, pushdownValue, mappingsValue!, kept));
     }
 
     // A source the dataset already has keeps its Id; a genuinely new one is left unset and the save cascade mints it, which is the one place a
@@ -533,17 +543,18 @@ internal static class DataSetQueryHelper
     /// carry one. Callers must run <see cref="ValidateFieldMappings"/> first — this method never validates.
     /// </remarks>
     // A list that is sent replaces the source's mappings, so each item states what its caller chooses, its ordinal included (FDW-8005).
-    private static IGenericResult<List<DataSetFieldMappingConfiguration>> MapFieldMappings(
+    [ReturnsResultCodes(20017, 91010)]
+    private static Result<List<DataSetFieldMappingConfiguration>> MapFieldMappings(
         CreateDataSetSourceRequest source, string sourceKind, DataSetSourceConfiguration kept, DataSetRequestValues values)
     {
         if (source.FieldMappings is null)
-            return GenericResult<List<DataSetFieldMappingConfiguration>>.Success(kept.Mappings);
+            return Result<List<DataSetFieldMappingConfiguration>>.Succeeded(kept.Mappings);
 
         var mapped = new List<DataSetFieldMappingConfiguration>(source.FieldMappings.Count);
         foreach (var m in source.FieldMappings)
         {
             var ordinal = values.Required(m.Ordinal, "mapping", m.DataSetFieldName, "ordinal");
-            if (ordinal.IsFailure) return ordinal.ToNewResult<List<DataSetFieldMappingConfiguration>>();
+            if (!ordinal.HasSucceeded(out var ordinalValue)) return ordinal.PassUp<List<DataSetFieldMappingConfiguration>>();
 
             mapped.Add(new DataSetFieldMappingConfiguration
             {
@@ -554,11 +565,11 @@ internal static class DataSetQueryHelper
                 SourceKind = sourceKind,
                 // An empty source field on the wire is the absence of one; the column spells that NULL.
                 PhysicalFieldName = string.IsNullOrEmpty(m.SourceFieldName) ? null : m.SourceFieldName,
-                Ordinal = ordinal.Value
+                Ordinal = ordinalValue
             });
         }
 
-        return GenericResult<List<DataSetFieldMappingConfiguration>>.Success(mapped);
+        return Result<List<DataSetFieldMappingConfiguration>>.Succeeded(mapped);
     }
 
     /// <summary>
@@ -569,30 +580,32 @@ internal static class DataSetQueryHelper
     /// <param name="existing">The keys the data set holds, matched by key name; empty on create.</param>
     /// <param name="values">Refuses a key type that may not be a data set key's.</param>
     /// <returns>The keys, or <c>DataSetKeyTypeNotAllowed</c> naming the first refused one.</returns>
-    internal static IGenericResult<List<DataSetKeyFieldConfiguration>> MapKeyFields(
+    [ReturnsResultCodes(20048, 91010)]
+    internal static Result<List<DataSetKeyFieldConfiguration>> MapKeyFields(
         IList<DataSetKeyFieldPayload> keys, IEnumerable<DataSetKeyFieldConfiguration> existing, DataSetRequestValues values)
     {
         var stored = existing.GroupBy(key => key.KeyName, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
-        var mapped = new List<DataSetKeyFieldConfiguration>(keys.Count);
-        foreach (var key in keys)
+        // A request can state the list as null, which is no keys.
+        var mapped = new List<DataSetKeyFieldConfiguration>();
+        foreach (var key in keys ?? [])
         {
             var kept = stored.GetValueOrDefault(key.KeyName);
             var type = kept is not null && key.KeyType is null
-                ? GenericResult<string>.Success(kept.KeyType)
+                ? Result<string>.Succeeded(kept.KeyType)
                 : values.KeyType(key.KeyName, key.KeyType);
-            if (type.IsFailure) return type.ToNewResult<List<DataSetKeyFieldConfiguration>>();
+            if (!type.HasSucceeded(out var typeValue)) return type.PassUp<List<DataSetKeyFieldConfiguration>>();
 
             mapped.Add(new DataSetKeyFieldConfiguration
             {
                 Id = kept is null ? default : kept.Id,
                 KeyName = key.KeyName,
-                KeyType = type.Value!,
+                KeyType = typeValue!,
                 Ordinal = mapped.Count
             });
         }
 
-        return GenericResult<List<DataSetKeyFieldConfiguration>>.Success(mapped);
+        return Result<List<DataSetKeyFieldConfiguration>>.Succeeded(mapped);
     }
 
     /// <summary>The caching to store for an update that states a caching block: what the block leaves out keeps the stored value (FDW-8005).</summary>
@@ -645,20 +658,19 @@ internal static class DataSetQueryHelper
     /// <param name="name">The data set's name, for the message.</param>
     /// <param name="logger">The logger the refusal is reported through.</param>
     /// <returns>Success, or <c>ValueRequired</c> naming the first filter that leaves one out.</returns>
-    internal static IGenericResult<bool> ValidateFilters(IEnumerable<DataSetFilterConditionPayload> filters, string name, ILogger logger)
+    [ReturnsResultCodes(20017)]
+    internal static Result<bool> ValidateFilters(IEnumerable<DataSetFilterConditionPayload> filters, string name, ILogger logger)
     {
         foreach (var filter in filters)
         {
             var missing = string.IsNullOrWhiteSpace(filter.Operator) ? "operator" : string.IsNullOrWhiteSpace(filter.DataType) ? "dataType" : null;
             if (missing is not null)
             {
-                return GenericResult<bool>.Failure(
-                    DataSetsResultCodes.ValueRequired, logger,
-                    ResultDetails.Create("name", name, "part", "filter", "partName", filter.FieldName).With("field", missing));
+                return Failure.From(DataSetsResultCodes.ValueRequired, logger, ResultDetails.Create("name", name, "part", "filter", "partName", filter.FieldName).With("field", missing));
             }
         }
 
-        return GenericResult<bool>.Success(true);
+        return Result<bool>.Succeeded(true);
     }
 
     /// <summary>
@@ -669,25 +681,26 @@ internal static class DataSetQueryHelper
     /// <param name="implementation">The data set's kind, which declares the caching defaults.</param>
     /// <param name="values">Resolves a value the block leaves out.</param>
     /// <returns>The caching configuration, null when the request sends none, or the refusal naming a value the kind declares none of.</returns>
-    internal static IGenericResult<CachingConfiguration?> MapCaching(
+    [ReturnsResultCodes(20017, 91010)]
+    internal static Result<CachingConfiguration?> MapCaching(
         DataSetCachingPayload? caching, string implementation, DataSetRequestValues values)
     {
-        if (caching is null) return GenericResult<CachingConfiguration?>.Success(null);
+        if (caching is null) return Result<CachingConfiguration?>.NoValue();
 
         var enabled = values.Declared(caching.Enabled, implementation, DataSetDeclaredDefaults.CachingEnabled, "caching.enabled");
-        if (enabled.IsFailure) return enabled.ToNewResult<CachingConfiguration?>();
+        if (!enabled.HasSucceeded(out var enabledValue)) return enabled.PassUp<CachingConfiguration?>();
 
         var duration = values.Declared(caching.DurationMinutes, implementation, DataSetDeclaredDefaults.CachingDurationMinutes, "caching.durationMinutes");
-        if (duration.IsFailure) return duration.ToNewResult<CachingConfiguration?>();
+        if (!duration.HasSucceeded(out var durationValue)) return duration.PassUp<CachingConfiguration?>();
 
         var keyPattern = values.DeclaredText(caching.KeyPattern, implementation, DataSetDeclaredDefaults.CachingKeyPattern, "caching.keyPattern");
-        if (keyPattern.IsFailure) return keyPattern.ToNewResult<CachingConfiguration?>();
+        if (!keyPattern.HasSucceeded(out var keyPatternValue)) return keyPattern.PassUp<CachingConfiguration?>();
 
-        return GenericResult<CachingConfiguration?>.Success(new CachingConfiguration
+        return Result<CachingConfiguration?>.Succeeded(new CachingConfiguration
         {
-            Enabled = enabled.Value,
-            DurationMinutes = duration.Value,
-            KeyPattern = keyPattern.Value
+            Enabled = enabledValue,
+            DurationMinutes = durationValue,
+            KeyPattern = keyPatternValue
         });
     }
 
@@ -695,14 +708,15 @@ internal static class DataSetQueryHelper
     /// <param name="aggregates">The aggregates the request states: they replace the stored ones.</param>
     /// <param name="values">Refuses an aggregate that does not state its ordinal (FDW-8005).</param>
     /// <returns>The aggregates, or <c>ValueRequired</c> naming one that states no ordinal.</returns>
-    internal static IGenericResult<List<DataSetAggregateConfiguration>> MapAggregates(
+    [ReturnsResultCodes(20017, 91010)]
+    internal static Result<List<DataSetAggregateConfiguration>> MapAggregates(
         IList<CreateDataSetAggregateRequest> aggregates, DataSetRequestValues values)
     {
         var mapped = new List<DataSetAggregateConfiguration>(aggregates.Count);
         foreach (var a in aggregates)
         {
             var ordinal = values.Required(a.Ordinal, "aggregate", a.AggregateColumnName, "ordinal");
-            if (ordinal.IsFailure) return ordinal.ToNewResult<List<DataSetAggregateConfiguration>>();
+            if (!ordinal.HasSucceeded(out var ordinalValue)) return ordinal.PassUp<List<DataSetAggregateConfiguration>>();
 
             mapped.Add(new DataSetAggregateConfiguration
             {
@@ -712,11 +726,11 @@ internal static class DataSetQueryHelper
                 InputFieldName = a.InputFieldName,
                 DisplayName = a.DisplayName,
                 Description = a.Description,
-                Ordinal = ordinal.Value
+                Ordinal = ordinalValue
             });
         }
 
-        return GenericResult<List<DataSetAggregateConfiguration>>.Success(mapped);
+        return Result<List<DataSetAggregateConfiguration>>.Succeeded(mapped);
     }
 
     // ========================================================================
@@ -729,7 +743,8 @@ internal static class DataSetQueryHelper
     /// Validates that a strategy a Federated dataset states is a registered <c>FederationStrategies</c> member (one that states none reads under the configured default, FDW-6806) and
     /// that a non-Federated dataset does not carry one.
     /// </summary>
-    internal static IGenericResult<bool> ValidateFederationStrategy(
+    [ReturnsResultCodeRange(20003, 20004)]
+    internal static Result<bool> ValidateFederationStrategy(
         string? implementation, string? federationStrategy, string dataSetName, ILogger logger)
     {
         var isFederated = string.Equals(implementation, "Federated", StringComparison.OrdinalIgnoreCase);
@@ -739,19 +754,15 @@ internal static class DataSetQueryHelper
             // A Federated data set that states no strategy reads under the configured default (FDW-6806); one it states must be a member.
             if (!string.IsNullOrWhiteSpace(federationStrategy) && ReferenceEquals(FederationStrategies.ByName(federationStrategy), FederationStrategies.NotFound))
             {
-                return GenericResult<bool>.Failure(
-                    DataSetsResultCodes.FederationStrategyInvalid, logger,
-                    ResultDetails.Create("name", dataSetName, "federationStrategy", federationStrategy));
+                return Failure.From(DataSetsResultCodes.FederationStrategyInvalid, logger, ResultDetails.Create("name", dataSetName, "federationStrategy", federationStrategy));
             }
         }
         else if (!string.IsNullOrWhiteSpace(federationStrategy))
         {
-            return GenericResult<bool>.Failure(
-                DataSetsResultCodes.FederationStrategyNotAllowed, logger,
-                ResultDetails.Create("name", dataSetName, "implementation", implementation ?? string.Empty));
+            return Failure.From(DataSetsResultCodes.FederationStrategyNotAllowed, logger, ResultDetails.Create("name", dataSetName, "implementation", implementation ?? string.Empty));
         }
 
-        return GenericResult<bool>.Success(true);
+        return Result<bool>.Succeeded(true);
     }
 
     /// <summary>
@@ -761,25 +772,29 @@ internal static class DataSetQueryHelper
     /// joins (FDW-5087, FDW-5099): a join with no type, an unknown one or None is refused, never stored as Inner. The same rules run again
     /// when the data set is read.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="config">The data set as it will be saved: built from a create request, or a stored one with an update merged over it.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the first refusal.</returns>
-    internal static IGenericResult ValidateSaved(IDataSetImplementationConfiguration config, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result ValidateSaved<TOwner>(IDataSetImplementationConfiguration config, ILogger<TOwner> logger)
     {
         // A filter condition the data set cannot keep is refused, never stored to be dropped at read (FDW-4997).
         var filters = DataSetFilters.Expression(config, logger);
-        if (filters.IsFailure)
-            return filters;
+        if (!filters.HasSucceeded(out _))
+            return filters.PassUp();
 
         // A data set's own federation option values are refused at save as a read would refuse them (FDW-6901).
         if (config is IFederatedDataSetConfiguration { FederationOptions.Count: > 0 } federated
-            && FederationResolution.Check(config.Name, [.. federated.FederationOptions], logger) is { IsFailure: true } options)
+            && FederationResolution.Check(config.Name, [.. federated.FederationOptions], logger) is { IsSuccess: false } options)
             return options;
 
         if (config is ICompoundDataSetConfiguration compound)
             return CompoundMappingRules.Validate(compound, logger);
 
-        return config is IJoinedDataSetConfiguration joined ? JoinedDataSetRules.Validate(joined, logger) : GenericResult.Success();
+        return config is IJoinedDataSetConfiguration joined ? JoinedDataSetRules.Validate(joined, logger) : Result.Succeeded();
     }
 
     /// <summary>
@@ -787,68 +802,59 @@ internal static class DataSetQueryHelper
     /// Federated one, federation option values on a Federated one, aggregates on a Simple one (FDW-1031). A value the kind has no place for
     /// is refused, never ignored (FDW-6807).
     /// </summary>
-    internal static IGenericResult<bool> ValidateKindParts(
+    [ReturnsResultCodes(20004)]
+    [ReturnsResultCodeRange(20013, 20014)]
+    internal static Result<bool> ValidateKindParts(
         string implementation, bool hasJoins, bool hasAggregates, string? sourceCombination, bool hasFederationOptions, string dataSetName, ILogger logger)
     {
         var isSimple = string.Equals(implementation, SimpleDataSetConfiguration.ImplementationName, StringComparison.Ordinal);
 
         if (isSimple && (hasJoins || !string.IsNullOrWhiteSpace(sourceCombination)))
         {
-            return GenericResult<bool>.Failure(
-                DataSetsResultCodes.JoinsNotAllowed, logger,
-                ResultDetails.Create("name", dataSetName, "implementation", implementation));
+            return Failure.From(DataSetsResultCodes.JoinsNotAllowed, logger, ResultDetails.Create("name", dataSetName, "implementation", implementation));
         }
 
         if (hasFederationOptions && !string.Equals(implementation, FederatedDataSetConfiguration.ImplementationName, StringComparison.Ordinal))
         {
-            return GenericResult<bool>.Failure(
-                DataSetsResultCodes.FederationStrategyNotAllowed, logger,
-                ResultDetails.Create("name", dataSetName, "implementation", implementation));
+            return Failure.From(DataSetsResultCodes.FederationStrategyNotAllowed, logger, ResultDetails.Create("name", dataSetName, "implementation", implementation));
         }
 
         if (hasAggregates && !isSimple)
         {
-            return GenericResult<bool>.Failure(
-                DataSetsResultCodes.AggregatesNotAllowed, logger,
-                ResultDetails.Create("name", dataSetName, "implementation", implementation));
+            return Failure.From(DataSetsResultCodes.AggregatesNotAllowed, logger, ResultDetails.Create("name", dataSetName, "implementation", implementation));
         }
 
-        return GenericResult<bool>.Success(true);
+        return Result<bool>.Succeeded(true);
     }
 
     /// <summary>
     /// Validates each aggregate measure request: column/input field names required, aggregate function
     /// resolves against <c>AggregationFunctions</c>, and groupByFieldNames splits into non-empty elements.
     /// </summary>
-    internal static IGenericResult<bool> ValidateAggregates(
+    [ReturnsResultCodeRange(20005, 20007)]
+    internal static Result<bool> ValidateAggregates(
         IList<CreateDataSetAggregateRequest> aggregates, string dataSetName, ILogger logger)
     {
         foreach (var aggregate in aggregates)
         {
             if (string.IsNullOrWhiteSpace(aggregate.AggregateColumnName) || string.IsNullOrWhiteSpace(aggregate.InputFieldName))
             {
-                return GenericResult<bool>.Failure(
-                    DataSetsResultCodes.AggregateColumnNameRequired, logger,
-                    ResultDetails.Create("name", dataSetName));
+                return Failure.From(DataSetsResultCodes.AggregateColumnNameRequired, logger, ResultDetails.Create("name", dataSetName));
             }
 
             if (ReferenceEquals(AggregationFunctions.ByName(aggregate.AggregateFunctionName), AggregationFunctions.NotFound))
             {
-                return GenericResult<bool>.Failure(
-                    DataSetsResultCodes.AggregateFunctionInvalid, logger,
-                    ResultDetails.Create("name", dataSetName, "aggregateFunctionName", aggregate.AggregateFunctionName));
+                return Failure.From(DataSetsResultCodes.AggregateFunctionInvalid, logger, ResultDetails.Create("name", dataSetName, "aggregateFunctionName", aggregate.AggregateFunctionName));
             }
 
             if (string.IsNullOrWhiteSpace(aggregate.GroupByFieldNames)
                 || aggregate.GroupByFieldNames.Split(',').Any(g => string.IsNullOrWhiteSpace(g)))
             {
-                return GenericResult<bool>.Failure(
-                    DataSetsResultCodes.AggregateGroupByEmpty, logger,
-                    ResultDetails.Create("name", dataSetName, "aggregateColumnName", aggregate.AggregateColumnName));
+                return Failure.From(DataSetsResultCodes.AggregateGroupByEmpty, logger, ResultDetails.Create("name", dataSetName, "aggregateColumnName", aggregate.AggregateColumnName));
             }
         }
 
-        return GenericResult<bool>.Success(true);
+        return Result<bool>.Succeeded(true);
     }
 
     /// <summary>
@@ -856,7 +862,8 @@ internal static class DataSetQueryHelper
     /// (<see cref="DataSetSourceConfiguration.ValidateMappingFields"/>). A source whose request carries
     /// no mappings keeps its stored ones and has nothing to validate.
     /// </summary>
-    internal static IGenericResult<bool> ValidateFieldMappings(
+    [ReturnsResultCodeRange(20011, 20012)]
+    internal static Result<bool> ValidateFieldMappings(
         IList<CreateDataSetSourceRequest> sources, string dataSetName, ILogger logger)
     {
         foreach (var source in sources)
@@ -865,9 +872,9 @@ internal static class DataSetQueryHelper
 
             var validation = DataSetSourceConfiguration.ValidateMappingFields(
                 source.FieldMappings.Select(m => m.DataSetFieldName), dataSetName, source.SourceName, logger);
-            if (validation.IsFailure) return validation;
+            if (!validation.HasSucceeded(out _)) return validation;
         }
 
-        return GenericResult<bool>.Success(true);
+        return Result<bool>.Succeeded(true);
     }
 }

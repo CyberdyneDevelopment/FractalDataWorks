@@ -16,7 +16,7 @@ public sealed class ConnectionOwnerTests
     private static readonly Guid OtherTenant = Guid.Parse("22222222-2222-2222-2222-222222222222");
     private static readonly Guid Finance = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     private static readonly Guid Legal = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
-    private static readonly IGenericResult Refused = GenericResult.Failure(new GenericMessage("no right there"));
+    private static readonly Result Refused = Failure.From(new GenericMessage("no right there"));
 
     private readonly Mock<IScopeAuthority> _authority = new();
     private readonly Mock<IOrganizationScope> _scope = new();
@@ -25,10 +25,10 @@ public sealed class ConnectionOwnerTests
     // A caller who may write connections everywhere, and organizations of one tenant that are active, unless a test says otherwise.
     private ConnectionOwner Owner(Guid? organizationTenant = null, bool active = true, bool there = true)
     {
-        _authority.Setup(a => a.May("connections:write", It.IsAny<ThingScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        _scope.Setup(s => s.TenantOf("connections:write", It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(organizationTenant ?? Tenant));
+        _authority.Setup(a => a.May("connections:write", It.IsAny<ThingScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        _scope.Setup(s => s.TenantOf("connections:write", It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(organizationTenant ?? Tenant));
         _organizations.Setup(o => o.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
-            GenericResult<IOrganizationImplementationConfiguration>.Success(there ? Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == id && o.IsActive == active) : null!));
+            (there ? Result<IOrganizationImplementationConfiguration>.Succeeded(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == id && o.IsActive == active)) : Result<IOrganizationImplementationConfiguration>.NoValue()));
         return new ConnectionOwner(_authority.Object, _scope.Object, _organizations.Object);
     }
 

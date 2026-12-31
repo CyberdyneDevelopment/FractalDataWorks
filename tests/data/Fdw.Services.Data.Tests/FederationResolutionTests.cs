@@ -24,15 +24,15 @@ public sealed class FederationResolutionTests
     [Trait("Category", "DataSets.FDW6901")]
     public void WithNothingStatedTheDefaultStrategyAndItsDeclaredValuesApply()
     {
-        var resolved = FederationResolution.Resolve(Settings("Optimized"), "Orders", null, [], NullLogger.Instance);
+        var resolved = FederationResolution.Resolve(Settings("Optimized"), "Orders", null, [], NullLogger<FederationResolutionTests>.Instance);
 
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value!.Strategy.ShouldBe("Optimized");
-        resolved.Value.StrategyFrom.ShouldBe(FederationValueSources.Configuration);
-        resolved.Value.ReadsInParallel.ShouldBeTrue();
-        resolved.Value.ReadsInParallelFrom.ShouldBe(FederationValueSources.Declared);
-        resolved.Value.MaxParallelReads.ShouldBe(4);
-        resolved.Value.OrdersSources.ShouldBeTrue();
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        resolvedValue!.Strategy.ShouldBe("Optimized");
+        resolvedValue.StrategyFrom.ShouldBe(FederationValueSources.Configuration);
+        resolvedValue.ReadsInParallel.ShouldBeTrue();
+        resolvedValue.ReadsInParallelFrom.ShouldBe(FederationValueSources.Declared);
+        resolvedValue.MaxParallelReads.ShouldBe(4);
+        resolvedValue.OrdersSources.ShouldBeTrue();
     }
 
     [Fact]
@@ -41,16 +41,16 @@ public sealed class FederationResolutionTests
     {
         var settings = Settings("Parallel", new FederationStrategySettings(ReadsInParallel: null, MaxParallelReads: 2, OrdersSources: true));
 
-        var fdw = FederationResolution.Resolve(settings, "Orders", "Parallel", [], NullLogger.Instance);
-        var own = FederationResolution.Resolve(settings, "Orders", "Parallel", [Option("MaxParallelReads", "7"), Option("OrdersSources", "false")], NullLogger.Instance);
+        var fdw = FederationResolution.Resolve(settings, "Orders", "Parallel", [], NullLogger<FederationResolutionTests>.Instance);
+        var own = FederationResolution.Resolve(settings, "Orders", "Parallel", [Option("MaxParallelReads", "7"), Option("OrdersSources", "false")], NullLogger<FederationResolutionTests>.Instance);
 
-        fdw.Value!.MaxParallelReads.ShouldBe(2);
-        fdw.Value.MaxParallelReadsFrom.ShouldBe(FederationValueSources.Configuration);
-        fdw.Value.OrdersSources.ShouldBeTrue();
-        own.Value!.MaxParallelReads.ShouldBe(7);
-        own.Value.MaxParallelReadsFrom.ShouldBe(FederationValueSources.DataSet);
-        own.Value.OrdersSources.ShouldBeFalse();
-        own.Value.StrategyFrom.ShouldBe(FederationValueSources.DataSet);
+        fdw.ShouldHaveSucceeded()!.MaxParallelReads.ShouldBe(2);
+        fdw.ShouldHaveSucceeded().MaxParallelReadsFrom.ShouldBe(FederationValueSources.Configuration);
+        fdw.ShouldHaveSucceeded().OrdersSources.ShouldBeTrue();
+        own.ShouldHaveSucceeded()!.MaxParallelReads.ShouldBe(7);
+        own.ShouldHaveSucceeded().MaxParallelReadsFrom.ShouldBe(FederationValueSources.DataSet);
+        own.ShouldHaveSucceeded().OrdersSources.ShouldBeFalse();
+        own.ShouldHaveSucceeded().StrategyFrom.ShouldBe(FederationValueSources.DataSet);
     }
 
     [Theory]
@@ -61,7 +61,7 @@ public sealed class FederationResolutionTests
     [InlineData("ReadsInParallel", "maybe", "true or false")]
     public void AnOptionTheStrategyDoesNotHaveOrAValueThatDoesNotParseIsRefused(string name, string value, string named)
     {
-        var resolved = FederationResolution.Resolve(Settings("Parallel"), "Orders", "Parallel", [Option(name, value)], NullLogger.Instance);
+        var resolved = FederationResolution.Resolve(Settings("Parallel"), "Orders", "Parallel", [Option(name, value)], NullLogger<FederationResolutionTests>.Instance);
 
         resolved.IsFailure.ShouldBeTrue();
         resolved.CurrentMessage.ShouldNotBeNull().ShouldContain(named);
@@ -70,7 +70,7 @@ public sealed class FederationResolutionTests
     [Fact]
     [Trait("Category", "DataSets.FDW6901")]
     public void NoStatedStrategyAndNoSettingsIsRefused()
-        => FederationResolution.Resolve(null, "Orders", null, [], NullLogger.Instance).IsFailure.ShouldBeTrue();
+        => FederationResolution.Resolve(null, "Orders", null, [], NullLogger<FederationResolutionTests>.Instance).IsFailure.ShouldBeTrue();
 
     [Theory]
     [Trait("Category", "DataSets.FDW6901")]
@@ -78,15 +78,15 @@ public sealed class FederationResolutionTests
     [InlineData("MaxParallelReads", "0")]
     [InlineData("OrdersSources", "sometimes")]
     public void TheSaveCheckRefusesWhatAReadWouldRefuse(string name, string value)
-        => FederationResolution.Check("Orders", [Option(name, value)], NullLogger.Instance).IsFailure.ShouldBeTrue();
+        => FederationResolution.Check("Orders", [Option(name, value)], NullLogger<FederationResolutionTests>.Instance).IsFailure.ShouldBeTrue();
 
     [Fact]
     [Trait("Category", "DataSets.FDW6901")]
     public void TheSaveCheckRefusesAnOptionStatedTwice()
-        => FederationResolution.Check("Orders", [Option("OrdersSources", "true"), Option("OrdersSources", "false")], NullLogger.Instance).IsFailure.ShouldBeTrue();
+        => FederationResolution.Check("Orders", [Option("OrdersSources", "true"), Option("OrdersSources", "false")], NullLogger<FederationResolutionTests>.Instance).IsFailure.ShouldBeTrue();
 
     [Fact]
     [Trait("Category", "DataSets.FDW6901")]
     public void TheSaveCheckAcceptsWellFormedValues()
-        => FederationResolution.Check("Orders", [Option("ReadsInParallel", "true"), Option("MaxParallelReads", "3")], NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        => FederationResolution.Check("Orders", [Option("ReadsInParallel", "true"), Option("MaxParallelReads", "3")], NullLogger<FederationResolutionTests>.Instance).IsSuccess.ShouldBeTrue();
 }

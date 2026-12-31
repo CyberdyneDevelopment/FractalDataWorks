@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
@@ -49,7 +50,10 @@ public sealed class FilterTransformType : TransformTypeBase
     public override IReadOnlyList<StageMember> Members => OwnedMembers;
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IDictionary<string, object?>>> Transform(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Task<Result<IDictionary<string, object?>>> Transform(
         IDictionary<string, object?> input,
         IGenericConfiguration configuration,
         ITransformContext context,
@@ -57,46 +61,47 @@ public sealed class FilterTransformType : TransformTypeBase
     {
         if (configuration is not PipelineTransformConfiguration config)
         {
-            return Task.FromResult(GenericResult<IDictionary<string, object?>>.Failure(
-                EtlLog.WrongConfigurationType(context.Logger, "Filter", configuration.GetType().Name)));
+            return Task.FromResult<Result<IDictionary<string, object?>>>(Failure.From(EtlLog<FilterTransformType>.WrongConfigurationType(context.Logger.ForOwner<FilterTransformType>(), "Filter", configuration.GetType().Name)));
         }
 
         if (string.IsNullOrWhiteSpace(config.FilterExpression))
         {
-            return Task.FromResult(GenericResult<IDictionary<string, object?>>.Failure(
-                EtlLog.FilterExpressionMissing(context.Logger, config.Name)));
+            return Task.FromResult<Result<IDictionary<string, object?>>>(Failure.From(EtlLog<FilterTransformType>.FilterExpressionMissing(context.Logger.ForOwner<FilterTransformType>(), config.Name)));
         }
 
         var expression = PipelineRunParameterReferences.Resolve(
-            string.Concat("transform '", config.Name, "'"), config.FilterExpression, context.Parameters, context.Logger);
-        if (expression.IsFailure)
+            string.Concat("transform '", config.Name, "'"), config.FilterExpression, context.Parameters, context.Logger.ForOwner<FilterTransformType>());
+        if (!expression.HasSucceeded(out var expressionValue))
         {
-            return Task.FromResult(expression.ToNewResult<IDictionary<string, object?>>());
+            return Task.FromResult(expression.PassUp<IDictionary<string, object?>>());
         }
 
-        var condition = FilterStageCondition.Prepare(expression.Value!, context);
-        if (condition.IsFailure)
+        var condition = FilterStageCondition.Prepare(expressionValue!, context);
+        if (!condition.HasSucceeded(out var conditionValue))
         {
-            return Task.FromResult(condition.ToNewResult<IDictionary<string, object?>>());
+            return Task.FromResult(condition.PassUp<IDictionary<string, object?>>());
         }
 
-        var passes = condition.Value!.Passes(input);
-        if (passes.IsFailure)
+        var passes = conditionValue!.Passes(input);
+        if (!passes.HasSucceeded(out var passesValue))
         {
-            return Task.FromResult(passes.ToNewResult<IDictionary<string, object?>>());
+            return Task.FromResult(passes.PassUp<IDictionary<string, object?>>());
         }
 
-        if (passes.Value)
+        if (passesValue)
         {
-            return Task.FromResult(GenericResult<IDictionary<string, object?>>.Success(input));
+            return Task.FromResult(Result<IDictionary<string, object?>>.Succeeded(input));
         }
 
         // Return null to indicate record should be filtered out
-        return Task.FromResult(GenericResult<IDictionary<string, object?>>.Success(null!));
+        return Task.FromResult(Result<IDictionary<string, object?>>.NoValue());
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Task<Result<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
         IEnumerable<IDictionary<string, object?>> inputs,
         IGenericConfiguration configuration,
         ITransformContext context,
@@ -104,27 +109,25 @@ public sealed class FilterTransformType : TransformTypeBase
     {
         if (configuration is not PipelineTransformConfiguration config)
         {
-            return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                EtlLog.WrongConfigurationType(context.Logger, "Filter", configuration.GetType().Name)));
+            return Task.FromResult<Result<IEnumerable<IDictionary<string, object?>>>>(Failure.From(EtlLog<FilterTransformType>.WrongConfigurationType(context.Logger.ForOwner<FilterTransformType>(), "Filter", configuration.GetType().Name)));
         }
 
         if (string.IsNullOrWhiteSpace(config.FilterExpression))
         {
-            return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                EtlLog.FilterExpressionMissing(context.Logger, config.Name)));
+            return Task.FromResult<Result<IEnumerable<IDictionary<string, object?>>>>(Failure.From(EtlLog<FilterTransformType>.FilterExpressionMissing(context.Logger.ForOwner<FilterTransformType>(), config.Name)));
         }
 
         var expression = PipelineRunParameterReferences.Resolve(
-            string.Concat("transform '", config.Name, "'"), config.FilterExpression, context.Parameters, context.Logger);
-        if (expression.IsFailure)
+            string.Concat("transform '", config.Name, "'"), config.FilterExpression, context.Parameters, context.Logger.ForOwner<FilterTransformType>());
+        if (!expression.HasSucceeded(out var expressionValue))
         {
-            return Task.FromResult(expression.ToNewResult<IEnumerable<IDictionary<string, object?>>>());
+            return Task.FromResult(expression.PassUp<IEnumerable<IDictionary<string, object?>>>());
         }
 
-        var condition = FilterStageCondition.Prepare(expression.Value!, context);
-        if (condition.IsFailure)
+        var condition = FilterStageCondition.Prepare(expressionValue!, context);
+        if (!condition.HasSucceeded(out var conditionValue))
         {
-            return Task.FromResult(condition.ToNewResult<IEnumerable<IDictionary<string, object?>>>());
+            return Task.FromResult(condition.PassUp<IEnumerable<IDictionary<string, object?>>>());
         }
 
         var results = new List<IDictionary<string, object?>>();
@@ -132,45 +135,46 @@ public sealed class FilterTransformType : TransformTypeBase
         foreach (var input in inputs)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var passes = condition.Value!.Passes(input);
-            if (passes.IsFailure)
+            var passes = conditionValue!.Passes(input);
+            if (!passes.HasSucceeded(out var passesValue))
             {
-                return Task.FromResult(passes.ToNewResult<IEnumerable<IDictionary<string, object?>>>());
+                return Task.FromResult(passes.PassUp<IEnumerable<IDictionary<string, object?>>>());
             }
 
-            if (passes.Value)
+            if (passesValue)
             {
                 results.Add(input);
             }
         }
 
-        return Task.FromResult(GenericResult<IEnumerable<IDictionary<string, object?>>>.Success(results));
+        return Task.FromResult(Result<IEnumerable<IDictionary<string, object?>>>.Succeeded(results));
     }
 
     /// <inheritdoc />
-    public override IGenericResult MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger)
+    [ReturnsResultCodes(21000, 61003, 61011, 90002, 91010)]
+    public override Result MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger)
     {
         if (target is not PipelineTransformConfiguration config)
         {
-            return GenericResult.Failure(EtlLog.WrongConfigurationType(logger, spec.Name, target.GetType().Name));
+            return Failure.From(EtlLog<FilterTransformType>.WrongConfigurationType(logger.ForOwner<FilterTransformType>(), spec.Name, target.GetType().Name));
         }
 
         if (string.IsNullOrWhiteSpace(spec.FilterExpression))
         {
-            return GenericResult.Failure(EtlLog.FilterExpressionMissing(logger, spec.Name));
+            return Failure.From(EtlLog<FilterTransformType>.FilterExpressionMissing(logger.ForOwner<FilterTransformType>(), spec.Name));
         }
 
         // The text is read here, with any {{parameter}} placeholders still in it, so a condition that cannot be read is
         // refused when the pipeline is saved or validated and not first met by a run.
         var read = RecordPredicates.Parse(spec.FilterExpression, logger);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out _))
         {
-            return read;
+            return read.PassUp();
         }
 
         config.FilterExpression = spec.FilterExpression;
 
-        EtlLog.TransformSpecMapped(logger, spec.Name, spec.OperationType);
-        return GenericResult.Success();
+        EtlLog<FilterTransformType>.TransformSpecMapped(logger.ForOwner<FilterTransformType>(), spec.Name, spec.OperationType);
+        return Result.Succeeded();
     }
 }

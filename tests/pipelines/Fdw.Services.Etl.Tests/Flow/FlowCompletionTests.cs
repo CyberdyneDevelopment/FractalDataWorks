@@ -40,7 +40,7 @@ public sealed class FlowCompletionTests
             }
 
             log.Enqueue($"{name}-end");
-            return GenericResult.Success();
+            return Result.Succeeded();
         });
 
     private static FlowGraph TwoChains(ConcurrentQueue<string> log, params FlowCompletion[] completions) =>
@@ -62,7 +62,7 @@ public sealed class FlowCompletionTests
         using var guard = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var result = await _sut.Run(graph, Options(), guard.Token);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var order = log.ToList();
         order.IndexOf("dstA-end").ShouldBeGreaterThanOrEqualTo(0);
         order.IndexOf("dstA-end").ShouldBeLessThan(order.IndexOf("srcB-start"));

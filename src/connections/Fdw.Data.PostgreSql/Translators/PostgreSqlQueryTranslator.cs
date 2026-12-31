@@ -12,6 +12,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.PostgreSql.Logging;
 using Fdw.Data.PostgreSql.Results;
 using Fdw.Data.PostgreSql.Translators;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
@@ -51,7 +52,10 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
     /// <summary>
     /// Base Translate - dispatches to typed overload or returns error for invalid command types.
     /// </summary>
-    public override Task<IGenericResult<NpgsqlCommand>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Task<Result<NpgsqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
@@ -59,13 +63,12 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
     {
         if (command is IQueryCommand queryCommand)
         {
-            return Translate(queryCommand, container, logger, cancellationToken);
+            return Translate(queryCommand, container, logger.ForOwner<PostgreSqlQueryTranslator>(), cancellationToken);
         }
 
-        return Task.FromResult(
-            GenericResult<NpgsqlCommand>.Failure(
-                PostgreSqlTranslatorLog.InvalidCommandType(
-                    logger,
+        return Task.FromResult<Result<NpgsqlCommand>>(
+            Failure.From(PostgreSqlTranslatorLog<PostgreSqlQueryTranslator>.InvalidCommandType(
+                    logger.ForOwner<PostgreSqlQueryTranslator>(),
                     "PostgreSqlQueryTranslator",
                     "IQueryCommand",
                     command.GetType().Name)));
@@ -76,52 +79,55 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Cannot be static - overload resolution pattern requires instance method")]
     [ConventionOverride(MaxCyclomaticComplexity = 22)]  // Why: container/path validation + UNION and JOIN dispatch + projection-empty guard pushes branches over the default 15.
-    public Task<IGenericResult<NpgsqlCommand>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Task<Result<NpgsqlCommand>> Translate(
         IQueryCommand command,
         IStorageContainer container,
-        ILogger logger,
+        ILogger<PostgreSqlQueryTranslator> logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (container == null)
             {
-                return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger));
+                return Task.FromResult<Result<NpgsqlCommand>>(
+                    Failure.From(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger));
             }
 
             if (container.Path is not IDatabasePath dbPath)
             {
-                return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
+                return Task.FromResult<Result<NpgsqlCommand>>(
+                    Failure.From(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
             }
 
             // The fields this command returns: each field's datum type decides, given what the command
-            // includes (FDW-988).
+            // states (FDW-988).
             var returnedFieldNames = container.Schema
-                .GetReturnedFields(command.IncludeMetadata, command.IncludeDescriptions, command.IncludeKeys, command.IncludePrivileged)
+                .GetReturnedFields(command.ReturnedDatumTypes, command.LeftOutDatumTypes)
                 .Select(f => f.Name)
                 .ToList();
 
-            if (command.Projection?.PropertyNames?.Any() != true
+            if (command.Projection?.PropertyNames?.Count is not > 0
                 && command.Projection?.Fields.Any(f => f.SourceContainer != null) != true
                 && returnedFieldNames.Count == 0
                 && command.Joins is not { Count: > 0 })
             {
-                return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("NoFieldsToProject"), logger));
+                return Task.FromResult<Result<NpgsqlCommand>>(
+                    Failure.From(PostgreSqlDataResultCodes.ByName("NoFieldsToProject"), logger));
             }
 
             // A claim (FDW-9487) reads one container by its filter; one that joins, stacks, groups or pages is refused before anything is built.
             var claim = QueryClaims.OneContainer(command, container.Name, "PostgreSQL", logger);
-            if (claim.IsFailure)
-                return Task.FromResult(claim.ToNewResult<NpgsqlCommand>());
+            if (claim.IsFailure || claim.IsCancelled)
+                return Task.FromResult(claim.PassUp<NpgsqlCommand>());
 
             if (command.Unions is { Count: > 0 })
             {
                 return Task.FromResult(container is IDataContainer stacked
                     ? UnionStatement(command, stacked, dbPath.Dialect, logger)
-                    : GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("MissingPrimaryContainer"), logger));
+                    : Failure.From(PostgreSqlDataResultCodes.ByName("MissingPrimaryContainer"), logger));
             }
 
             if (command.Joins is { Count: > 0 })
@@ -134,10 +140,8 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
         }
         catch (Exception ex)
         {
-            return Task.FromResult(
-                GenericResult<NpgsqlCommand>.Failure(
-                    PostgreSqlDataResultCodes.ByName("QueryTranslationFailed"), logger,
-                    ResultDetails.Create("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<NpgsqlCommand>>(
+                Failure.From(PostgreSqlDataResultCodes.ByName("QueryTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
@@ -145,7 +149,8 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
     /// Builds a complete PostgreSQL SELECT statement, or refuses a paged read that has no order to page by.
     /// </summary>
     [ConventionOverride(MaxCyclomaticComplexity = 20)]
-    private static IGenericResult<NpgsqlCommand> BuildSelectStatement(
+    [ReturnsResultCodes(21020)]
+    private static Result<NpgsqlCommand> BuildSelectStatement(
         IStorageContainer container,
         IDatabasePath dbPath,
         IFilterExpression? filter,
@@ -154,7 +159,7 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
         IPagingExpression? paging,
         bool claimsRows,
         IReadOnlyList<string> returnedFieldNames,
-        ILogger logger)
+        ILogger<PostgreSqlQueryTranslator> logger)
     {
         var dialect = dbPath.Dialect;
         var sql = new StringBuilder();
@@ -176,7 +181,7 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
         }
 
         // ORDER BY clause
-        if (ordering?.OrderedFields?.Any() == true)
+        if (ordering?.OrderedFields?.Count > 0)
         {
             var orderByClause = BuildOrderByClause(ordering, dialect);
             command.CommandText += $" ORDER BY {orderByClause}";
@@ -188,8 +193,7 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
             var declaredOrder = container.DeclaredOrderFieldNames();
             if (declaredOrder.Count == 0)
             {
-                return GenericResult<NpgsqlCommand>.Failure(
-                    PostgreSqlTranslatorLog.PagedQueryHasNoOrder(logger, container.Name));
+                return Failure.From(PostgreSqlTranslatorLog<PostgreSqlQueryTranslator>.PagedQueryHasNoOrder(logger, container.Name));
             }
 
             command.CommandText += $" ORDER BY {string.Join(", ", declaredOrder.Select(name => dialect.QuoteIdentifier(name)))}";
@@ -206,11 +210,11 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
         if (claimsRows)
             command.CommandText += " FOR UPDATE";
 
-        return GenericResult<NpgsqlCommand>.Success(command);
+        return Result<NpgsqlCommand>.Succeeded(command);
     }
 
     // The table a join's target is written as: with the schema of the path the join states (FDW-8945), or, when it states none, in the primary's own path, as it was.
-    private static (IGenericMessage? Refusal, string Table) JoinTargetTable(IStorageContainer container, IJoinExpression join, IDatabasePath dbPath, ISqlDialect dialect, ILogger logger)
+    private static (IGenericMessage? Refusal, string Table) JoinTargetTable(IStorageContainer container, IJoinExpression join, IDatabasePath dbPath, ISqlDialect dialect, ILogger<PostgreSqlQueryTranslator> logger)
     {
         var (refusal, statedPath) = StatedJoinTarget(container, join, logger);
         if (refusal is not null)
@@ -231,12 +235,15 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
     /// Never emits <c>SELECT *</c>.
     /// </summary>
     [ConventionOverride(MaxCyclomaticComplexity = 20)]  // JOIN iteration + condition validation + WHERE.
-    private static IGenericResult<NpgsqlCommand> BuildJoinedSelectStatement(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<NpgsqlCommand> BuildJoinedSelectStatement(
         IStorageContainer container,
         IDatabasePath dbPath,
         IQueryCommand query,
         IReadOnlyList<string> returnedFieldNames,
-        ILogger logger)
+        ILogger<PostgreSqlQueryTranslator> logger)
     {
         var joins = query.Joins;
         var filter = query.Filter;
@@ -245,17 +252,16 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
         // Every identifier a join names is checked before any of it is written into the statement (SQL injection prevention): one that
         // is not a plain name is a coded refusal of the query, never a throw (FDW-4991).
         if (InvalidJoinIdentifier(joins) is { } invalid)
-            return GenericResult<NpgsqlCommand>.Failure(
-                PostgreSqlTranslatorLog.JoinIdentifierInvalid(logger, container.Name, invalid));
+            return Failure.From(PostgreSqlTranslatorLog<PostgreSqlQueryTranslator>.JoinIdentifierInvalid(logger, container.Name, invalid));
 
         // Each join is stated by its join type's own SQL keyword, never by the text it carries; one the statement cannot state is a coded
         // refusal of the query (FDW-5099).
         if (JoinRefusal(joins, container.Name, logger) is { } joinRefusal)
-            return GenericResult<NpgsqlCommand>.Failure(joinRefusal);
+            return Failure.From(joinRefusal);
 
         var dialect = dbPath.Dialect;
         if (GatheredRefusal(joins, dialect, container.Name, logger) is { } gatheredRefusal)
-            return GenericResult<NpgsqlCommand>.Failure(gatheredRefusal);
+            return Failure.From(gatheredRefusal);
 
         var related = container is IDataContainer queried ? new SqlRelatedTables(queried, dbPath) : null;
         var gatheredParameters = new List<(string Name, object? Value)>();
@@ -270,7 +276,7 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
             if (join.Gathered is { } gathered)
             {
                 if (related is null)
-                    return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("MissingPrimaryContainer"), logger);
+                    return Failure.From(PostgreSqlDataResultCodes.ByName("MissingPrimaryContainer"), logger);
 
                 sql.Append(GatheredJoinClause(join, gathered, related, dialect, (n, v) => gatheredParameters.Add((n, v)), ordinal));
                 continue;
@@ -278,7 +284,7 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
 
             var (targetRefusal, targetQuoted) = JoinTargetTable(container, join, dbPath, dialect, logger);
             if (targetRefusal is not null)
-                return GenericResult<NpgsqlCommand>.Failure(targetRefusal);
+                return Failure.From(targetRefusal);
 
             // The left column is qualified with the container the join continues from, as on MsSql and Sqlite (FDW-5099).
             sql.Append(JoinClause(join, targetQuoted, primaryTable, dialect));
@@ -297,11 +303,10 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
         // The command's ordering and paging follow the WHERE, qualified the same way; a paged join that states no order is refused (FDW-4991).
         var (refused, orderAndPaging) = BuildJoinedOrderAndPaging(query.Ordering, query.Paging, dialect, primaryTable);
         if (refused)
-            return GenericResult<NpgsqlCommand>.Failure(
-                PostgreSqlTranslatorLog.PagedQueryHasNoOrder(logger, container.Name));
+            return Failure.From(PostgreSqlTranslatorLog<PostgreSqlQueryTranslator>.PagedQueryHasNoOrder(logger, container.Name));
 
         command.CommandText += orderAndPaging;
-        return GenericResult<NpgsqlCommand>.Success(command);
+        return Result<NpgsqlCommand>.Succeeded(command);
     }
 
     /// <summary>
@@ -360,7 +365,7 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
         }
 
         // Explicit projection — caller's intent wins.
-        if (projection?.PropertyNames?.Any() == true)
+        if (projection?.PropertyNames?.Count > 0)
         {
             foreach (var propName in projection.PropertyNames)
             {
@@ -381,14 +386,17 @@ public sealed class PostgreSqlQueryTranslator : PostgreSqlDataCommandTranslatorB
     }
 
     // A query that stacks containers' rows: one UNION ALL statement, written by the shared builder (FDW-6946).
-    private static IGenericResult<NpgsqlCommand> UnionStatement(IQueryCommand query, IDataContainer container, ISqlDialect dialect, ILogger logger)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<NpgsqlCommand> UnionStatement(IQueryCommand query, IDataContainer container, ISqlDialect dialect, ILogger<PostgreSqlQueryTranslator> logger)
     {
         var command = CreateCommand(string.Empty);
         var (refusal, sql) = BuildUnionStatement(query, container, dialect, (n, v) => AddParameter(command, n, v), logger);
         if (refusal is not null)
-            return GenericResult<NpgsqlCommand>.Failure(refusal);
+            return Failure.From(refusal);
 
         command.CommandText = sql;
-        return GenericResult<NpgsqlCommand>.Success(command);
+        return Result<NpgsqlCommand>.Succeeded(command);
     }
 }

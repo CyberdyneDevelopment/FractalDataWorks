@@ -27,7 +27,7 @@ public sealed class SqlExecutionContext
     /// <param name="endpoint">The endpoint resolved for this request's caller.</param>
     /// <param name="response">The response being written.</param>
     /// <param name="logger">The logger.</param>
-    public SqlExecutionContext(TdsSession session, TdsServerIdentity server, TdsEndpointBase endpoint, TdsResponse response, ILogger logger)
+    public SqlExecutionContext(TdsSession session, TdsServerIdentity server, TdsEndpointBase endpoint, TdsResponse response, ILogger<TdsListener> logger)
         : this(session, server, endpoint, response, logger, new SqlVariables(), new CatalogCache(endpoint), DateTimeOffset.Now, inProcedure: false, nestLevel: 0)
     {
     }
@@ -37,7 +37,7 @@ public sealed class SqlExecutionContext
         TdsServerIdentity server,
         TdsEndpointBase endpoint,
         TdsResponse response,
-        ILogger logger,
+        ILogger<TdsListener> logger,
         SqlVariables variables,
         CatalogCache catalog,
         DateTimeOffset requestTime,
@@ -69,13 +69,19 @@ public sealed class SqlExecutionContext
     public TdsResponse Response { get; }
 
     /// <summary>Gets the logger.</summary>
-    public ILogger Logger { get; }
+    public ILogger<TdsListener> Logger { get; }
 
     /// <summary>Gets the variables statements in this context see.</summary>
     public SqlVariables Variables { get; }
 
     /// <summary>Gets the moment the request began; GETDATE and its kin answer it throughout the request.</summary>
     public DateTimeOffset RequestTime { get; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the response acknowledged the client's attention: the request ended cancelled, and its
+    /// DONE carries DONE_ATTN in place of an error (FDW-6830).
+    /// </summary>
+    public bool AttentionAcknowledged { get; set; }
 
     /// <summary>Gets or sets a value indicating whether statements run inside a procedure, ending in DONEINPROC.</summary>
     public bool InProcedure { get; set; }
@@ -89,7 +95,9 @@ public sealed class SqlExecutionContext
     /// <summary>Reads the catalog the first time a statement needs it, and keeps it for the request.</summary>
     /// <param name="cancellationToken">A token to cancel the read.</param>
     /// <returns>The catalog, or the failure reading it.</returns>
-    public Task<IGenericResult<CatalogSnapshot>> LoadCatalog(CancellationToken cancellationToken = default) => _catalog.Load(cancellationToken);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<CatalogSnapshot>> LoadCatalog(CancellationToken cancellationToken = default) => _catalog.Load(cancellationToken);
 
     /// <summary>
     /// A context one level deeper, for statements the request runs on their own variables: sp_executesql, EXEC('text').
@@ -103,9 +111,9 @@ public sealed class SqlExecutionContext
     /// <param name="inProcedure">Whether they end in DONEINPROC.</param>
     /// <param name="line">The line of the call that nests them.</param>
     /// <returns>The context, sharing this one's session, response and catalog; or error 217.</returns>
-    public IGenericResult<SqlExecutionContext> Nested(SqlVariables variables, bool inProcedure, int line)
+    [ReturnsResultCodes(20001)]
+    public Result<SqlExecutionContext> Nested(SqlVariables variables, bool inProcedure, int line)
         => NestLevel >= MaximumNestLevel
             ? SqlRefusal.Refuse<SqlExecutionContext>(SqlServerErrors.NestingTooDeep(MaximumNestLevel, line), Logger)
-            : GenericResult<SqlExecutionContext>.Success(
-                new SqlExecutionContext(Session, Server, Endpoint, Response, Logger, variables, _catalog, RequestTime, inProcedure, NestLevel + 1));
+            : Result<SqlExecutionContext>.Succeeded(new SqlExecutionContext(Session, Server, Endpoint, Response, Logger, variables, _catalog, RequestTime, inProcedure, NestLevel + 1));
 }

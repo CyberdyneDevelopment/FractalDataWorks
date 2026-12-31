@@ -82,16 +82,17 @@ public sealed class ClientCredentialsIdentityType
                 var factoryResult = provider.Register(Name, () => sp.GetRequiredService<IClientCredentialsIdentityProvider>());
                 if (!factoryResult.IsSuccess)
                 {
-                    ServiceTypeLog.OptionFactoryRegistrationFailed(
+                    ServiceTypeLog<ClientCredentialsIdentityType>.OptionFactoryRegistrationFailed(
                         sp.GetService<ILoggerFactory>()?.CreateLogger<ClientCredentialsIdentityType>() ?? NullLogger<ClientCredentialsIdentityType>.Instance,
                         nameof(ClientCredentialsIdentityType), Name, nameof(IClientCredentialsIdentityProvider), factoryResult.CurrentMessage);
+                    throw new UnsuccessfulResultException(factoryResult);
                 }
 
                 return provider;
             });
 
-            IdentityLog.MechanismRegistered(log, Name);
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            IdentityLog<ClientCredentialsIdentityType>.MechanismRegistered(log, Name);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         // IIdentityServiceConfigurationProvider is Singleton, so root's Initialize call reaches the
@@ -102,10 +103,10 @@ public sealed class ClientCredentialsIdentityType
             var services = host.Services;
             var attached = services.GetRequiredService<IIdentityServiceConfigurationProvider>()
                 .Register(Name, services.GetRequiredService<IClientCredentialsConfigurationProvider>());
-            if (attached.IsFailure)
-                return attached.ToNewResult<IHost>();
+            if (!attached.IsSuccess)
+                return attached.PassUp<IHost>();
 
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
     }
 }

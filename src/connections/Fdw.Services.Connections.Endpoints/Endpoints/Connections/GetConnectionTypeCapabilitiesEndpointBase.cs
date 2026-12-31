@@ -18,8 +18,8 @@ namespace Fdw.Services.Connections.Endpoints;
 /// </summary>
 /// <remarks>
 /// Capabilities are populated from opt-in interfaces:
-/// <see cref="ISupportsContainerTypes"/>, <see cref="ISupportsFieldTypes"/>,
-/// <see cref="ISupportsWriteModes"/>, <see cref="ISupportsDataPathFormats"/>,
+/// <see cref="ISupportsFieldTypes"/>, <see cref="ISupportsWriteModes"/>,
+/// <see cref="ISupportsDataPathFormats"/>,
 /// <see cref="ISupportsProtocols"/>, and <see cref="ISupportsAuthenticationMethods"/>.
 /// Connection types that do not implement an interface return an empty list for that capability.
 /// </remarks>
@@ -54,7 +54,7 @@ public abstract class GetConnectionTypeCapabilitiesEndpointBase
     /// <inheritdoc />
     protected override string EndpointDescription =>
         "Returns the capability metadata declared by the specified connection type, " +
-        "including supported container types, field types, write modes, path formats, protocols, the data store types a data store over it may have, schema discovery options, " +
+        "including supported field types, write modes, path formats, protocols, the data store types a data store over it may have, schema discovery options, " +
         "and the authentication methods a connection may name with the credentials each asks for. " +
         "Empty lists are returned for capabilities not declared by the type.";
 
@@ -62,7 +62,9 @@ public abstract class GetConnectionTypeCapabilitiesEndpointBase
     protected override string GetResourceIdentifier(ConnectionTypeNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ConnectionTypeCapabilitiesResponse?>> FindByIdentifier(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConnectionTypeCapabilitiesResponse?>> FindByIdentifier(
         ConnectionTypeNameRequest request, CancellationToken ct)
     {
         var typeName = request.Name;
@@ -70,17 +72,17 @@ public abstract class GetConnectionTypeCapabilitiesEndpointBase
         {
             var connResult = await _configProvider.Get(connectionId, ct).ConfigureAwait(false);
             // A failed read is passed up with its own code; only a connection that is not there answers with no value, the not-found answer (FDW-8952).
-            if (connResult.IsFailure)
+            if (!connResult.HasSucceeded(out var connValue) || connValue is null)
             {
-                return connResult.ToNewResult<ConnectionTypeCapabilitiesResponse?>();
-            }
+                if (!connResult.IsNone)
+                {
+                    return connResult.PassUp<ConnectionTypeCapabilitiesResponse?>();
+                }
 
-            if (connResult.Value is null)
-            {
-                ConnectionEndpointLog.ConnectionTypeNotFound(_logger, request.Name);
-                return GenericResult<ConnectionTypeCapabilitiesResponse?>.Success(null);
+                ConnectionEndpointLog<GetConnectionTypeCapabilitiesEndpointBase>.ConnectionTypeNotFound(_logger, request.Name);
+                return Result<ConnectionTypeCapabilitiesResponse?>.NoValue();
             }
-            typeName = connResult.Value.Implementation ?? string.Empty;
+            typeName = connValue.Implementation ?? string.Empty;
         }
 
         var connectionType = Fdw.Services.Connections.ConnectionTypes.ByName(typeName);
@@ -88,13 +90,9 @@ public abstract class GetConnectionTypeCapabilitiesEndpointBase
         // a null check let every unknown type through with the sentinel's (empty) capabilities.
         if (ReferenceEquals(connectionType, Fdw.Services.Connections.ConnectionTypes.NotFound))
         {
-            ConnectionEndpointLog.ConnectionTypeNotFound(_logger, typeName);
-            return GenericResult<ConnectionTypeCapabilitiesResponse?>.Success(null);
+            ConnectionEndpointLog<GetConnectionTypeCapabilitiesEndpointBase>.ConnectionTypeNotFound(_logger, typeName);
+            return Result<ConnectionTypeCapabilitiesResponse?>.NoValue();
         }
-
-        var containerTypes = connectionType is ISupportsContainerTypes containerCapable
-            ? containerCapable.SupportedContainerTypes
-            : (IReadOnlyList<string>)[];
 
         var fieldTypes = connectionType is ISupportsFieldTypes fieldCapable
             ? fieldCapable.SupportedFieldTypes.Select(f => new FieldTypeInfo(f.Name, f.DbTypeName, f.DisplayName)).ToList()
@@ -118,7 +116,6 @@ public abstract class GetConnectionTypeCapabilitiesEndpointBase
 
         var response = new ConnectionTypeCapabilitiesResponse
         {
-            ContainerTypes = containerTypes,
             FieldTypes = fieldTypes,
             WriteModes = writeModes,
             PathFormats = pathFormats,
@@ -128,7 +125,7 @@ public abstract class GetConnectionTypeCapabilitiesEndpointBase
             AuthenticationTypes = authenticationTypes,
         };
 
-        ConnectionEndpointLog.CapabilitiesResolved(_logger, request.Name);
-        return GenericResult<ConnectionTypeCapabilitiesResponse?>.Success(response);
+        ConnectionEndpointLog<GetConnectionTypeCapabilitiesEndpointBase>.CapabilitiesResolved(_logger, request.Name);
+        return Result<ConnectionTypeCapabilitiesResponse?>.Succeeded(response);
     }
 }

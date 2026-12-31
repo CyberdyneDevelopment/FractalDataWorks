@@ -28,10 +28,10 @@ public abstract class SwitchOrganizationEndpointBase : Endpoint<SwitchOrganizati
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<SwitchOrganizationEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="SwitchOrganizationEndpointBase"/> class.</summary>
-    protected SwitchOrganizationEndpointBase(ILogger logger, IOrganizationConfigurationProvider organizations, ITenantAccess access, IAdministrativeAudit audit)
+    protected SwitchOrganizationEndpointBase(ILogger<SwitchOrganizationEndpointBase> logger, IOrganizationConfigurationProvider organizations, ITenantAccess access, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
         _organizations = organizations;
@@ -58,7 +58,9 @@ public abstract class SwitchOrganizationEndpointBase : Endpoint<SwitchOrganizati
     /// <param name="organization">The department to act in.</param>
     /// <param name="cancellationToken">Cancels the issue.</param>
     /// <returns>The token and when it expires, or the reason the caller may not act in the department.</returns>
-    protected abstract Task<IGenericResult<(string AccessToken, DateTimeOffset ExpiresAt)>> GenerateNewToken(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<(string AccessToken, DateTimeOffset ExpiresAt)>> GenerateNewToken(
         Guid userId, Guid tenantId, IOrganizationImplementationConfiguration organization, CancellationToken cancellationToken);
 
     /// <inheritdoc />
@@ -67,63 +69,63 @@ public abstract class SwitchOrganizationEndpointBase : Endpoint<SwitchOrganizati
         if (!Guid.TryParse(User.FindFirst(ClaimDefinitions.sub.Name)?.Value, out var userId)
             || !Guid.TryParse(User.FindFirst(ClaimDefinitions.tenantId.Name)?.Value, out var tenantId))
         {
-            OrganizationSwitchEndpointLog.CallerNotIdentified(EndpointLogger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OrganizationSwitchEndpointLog.SwitchOrganizationForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            OrganizationSwitchEndpointLog<SwitchOrganizationEndpointBase>.CallerNotIdentified(EndpointLogger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OrganizationSwitchEndpointLog<SwitchOrganizationEndpointBase>.SwitchOrganizationForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var organization = (await _organizations.Get(req.OrganizationId, ct).ConfigureAwait(false)).WhenAbsent(
-            () => GenericResult<IOrganizationImplementationConfiguration>.Failure(OrganizationLookupLog.OrganizationNotFound(EndpointLogger, req.OrganizationId)));
-        if (organization.IsFailure || organization.Value is null)
+            () => Failure.From(OrganizationLookupLog<SwitchOrganizationEndpointBase>.OrganizationNotFound(EndpointLogger, req.OrganizationId)));
+        if (!organization.HasSucceeded(out var organizationValue) || organizationValue is null)
         {
-            await Send.ResultAsync(TenantProblem.Of(organization, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(TenantProblem.Of(organization.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (organization.Value.TenantId != tenantId)
+        if (organizationValue.TenantId != tenantId)
         {
-            OrganizationSwitchEndpointLog.OtherTenant(EndpointLogger, userId, organization.Value.Id, tenantId);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OrganizationSwitchEndpointLog.SwitchOrganizationForbidden2(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            OrganizationSwitchEndpointLog<SwitchOrganizationEndpointBase>.OtherTenant(EndpointLogger, userId, organizationValue.Id, tenantId);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OrganizationSwitchEndpointLog<SwitchOrganizationEndpointBase>.SwitchOrganizationForbidden2(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var access = await _access.ValidateOrganizationAccess(tenantId, organization.Value.Id, userId.ToString(), ct).ConfigureAwait(false);
-        if (access.IsFailure)
+        var access = await _access.ValidateOrganizationAccess(tenantId, organizationValue.Id, userId.ToString(), ct).ConfigureAwait(false);
+        if (!access.HasSucceeded(out var accessValue))
         {
-            await Send.ResultAsync(TenantProblem.Of(access, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(TenantProblem.Of(access.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (!access.Value)
+        if (!accessValue)
         {
-            OrganizationSwitchEndpointLog.AccessDenied(EndpointLogger, userId, organization.Value.Id);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OrganizationSwitchEndpointLog.SwitchOrganizationForbidden3(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            OrganizationSwitchEndpointLog<SwitchOrganizationEndpointBase>.AccessDenied(EndpointLogger, userId, organizationValue.Id);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OrganizationSwitchEndpointLog<SwitchOrganizationEndpointBase>.SwitchOrganizationForbidden3(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var token = await GenerateNewToken(userId, tenantId, organization.Value, ct).ConfigureAwait(false);
-        if (token.IsFailure)
+        var token = await GenerateNewToken(userId, tenantId, organizationValue, ct).ConfigureAwait(false);
+        if (!token.HasSucceeded(out var tokenValue))
         {
-            await Send.ResultAsync(TenantProblem.Of(token, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(TenantProblem.Of(token.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var audited = await OrganizationChangeAudit.Record(_audit, "OrganizationSwitched", organization.Value.Id, null, null, ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+        var audited = await OrganizationChangeAudit.Record(_audit, "OrganizationSwitched", organizationValue.Id, null, null).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            OrganizationSwitchEndpointLog.SwitchNotAudited(EndpointLogger, userId, organization.Value.Id, audited.CurrentMessage);
+            OrganizationSwitchEndpointLog<SwitchOrganizationEndpointBase>.SwitchNotAudited(EndpointLogger, userId, organizationValue.Id, audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        OrganizationSwitchEndpointLog.Switched(EndpointLogger, userId, organization.Value.Id, tenantId);
+        OrganizationSwitchEndpointLog<SwitchOrganizationEndpointBase>.Switched(EndpointLogger, userId, organizationValue.Id, tenantId);
         await Send.OkAsync(
             new SwitchOrganizationDto
             {
                 Success = true,
-                AccessToken = token.Value.AccessToken,
-                ExpiresAt = token.Value.ExpiresAt,
-                Organization = OrganizationMap.Of(organization.Value),
+                AccessToken = tokenValue.AccessToken,
+                ExpiresAt = tokenValue.ExpiresAt,
+                Organization = OrganizationMap.Of(organizationValue),
             },
             ct).ConfigureAwait(false);
     }

@@ -31,8 +31,8 @@ public sealed class SecretManagerProviderGetAllTests
 
         var result = await provider.Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe([first, second]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe([first, second]);
     }
 
     [Fact]
@@ -59,14 +59,14 @@ public sealed class SecretManagerProviderGetAllTests
 
         var store = new Mock<IDomainConfigurationProvider<ISecretManagerImplementationConfiguration>>();
         store.Setup(s => s.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ISecretManagerImplementationConfiguration>>.Success(configurations));
+            .ReturnsAsync(Result<IReadOnlyList<ISecretManagerImplementationConfiguration>>.Succeeded(configurations));
 
         var implementation = new Mock<IImplementationServiceProvider<ISecretManager, ISecretManagerImplementationConfiguration>>();
         implementation.Setup(i => i.Create(It.IsAny<ISecretManagerImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ISecretManagerImplementationConfiguration configuration, CancellationToken _) =>
                 members.Single(m => string.Equals(m.Name, configuration.Name, StringComparison.Ordinal)).Service is { } service
-                    ? GenericResult<ISecretManager>.Success(service)
-                    : GenericResult<ISecretManager>.Failure(new Fdw.Messages.GenericMessage("cannot build")));
+                    ? Result<ISecretManager>.Succeeded(service)
+                    : Failure.From(new Fdw.Messages.GenericMessage("cannot build")));
 
         var provider = new SecretManagerProvider(NullLogger<SecretManagerProvider>.Instance);
         provider.Register(store.Object).IsSuccess.ShouldBeTrue();

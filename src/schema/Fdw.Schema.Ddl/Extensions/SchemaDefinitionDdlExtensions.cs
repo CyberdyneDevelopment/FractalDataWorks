@@ -23,7 +23,10 @@ public static class SchemaDefinitionDdlExtensions
     /// <param name="generator">The DDL generator to use.</param>
     /// <param name="options">The generation options; the caller states every one.</param>
     /// <returns>A result containing the list of DDL commands, or an error.</returns>
-    public static IGenericResult<IReadOnlyList<IDdlCommand>> ToDdlCommands<TProperty>(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<IReadOnlyList<IDdlCommand>> ToDdlCommands<TProperty>(
         this ISchemaDefinition<TProperty> schema,
         IDdlGenerator generator,
         DdlGenerationOptions options)
@@ -41,7 +44,10 @@ public static class SchemaDefinitionDdlExtensions
     /// <param name="options">The generation options; the caller states every one.</param>
     /// <param name="logger">The logger a failure this method makes writes its line to.</param>
     /// <returns>A result containing the SQL script text, or an error.</returns>
-    public static IGenericResult<string> ToSqlScript<TProperty>(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<string> ToSqlScript<TProperty>(
         this ISchemaDefinition<TProperty> schema,
         IDdlGenerator generator,
         DdlGenerationOptions options,
@@ -49,18 +55,20 @@ public static class SchemaDefinitionDdlExtensions
         where TProperty : IPropertyDefinition
     {
         var commandsResult = generator.GenerateCommands(schema, options);
-        if (!commandsResult.IsSuccess)
+        if (commandsResult.IsCancelled) return commandsResult.PassUp<string>();
+
+        if (!commandsResult.HasSucceeded(out var commands))
         {
-            return commandsResult.Messages.Any()
-                ? commandsResult.ToNewResult<string>()
-                : GenericResult<string>.Failure(DdlResultCodes.ByName("CommandGenerationFailed"), logger);
+            return commandsResult.Messages.Count > 0
+                ? commandsResult.PassUp<string>()
+                : Failure.From(DdlResultCodes.ByName("CommandGenerationFailed"), logger);
         }
 
-        if (commandsResult.Value == null || commandsResult.Value.Count == 0)
+        if (commands == null || commands.Count == 0)
         {
-            return GenericResult<string>.Failure(DdlResultCodes.ByName("NoCommandsGenerated"), logger);
+            return Failure.From(DdlResultCodes.ByName("NoCommandsGenerated"), logger);
         }
 
-        return generator.GenerateScript(commandsResult.Value);
+        return generator.GenerateScript(commands);
     }
 }

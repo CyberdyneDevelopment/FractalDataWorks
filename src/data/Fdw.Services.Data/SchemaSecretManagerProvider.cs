@@ -33,7 +33,7 @@ namespace Fdw.Services.Data;
 public sealed class SchemaSecretManagerProvider : ISecretManagerProvider
 {
     private readonly IReadOnlyDictionary<string, ISecretManager> _managers;
-    private readonly ILogger _logger;
+    private readonly ILogger<SchemaSecretManagerProvider> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="SchemaSecretManagerProvider"/> class.</summary>
     /// <param name="managers">The managers the schema declares, by the name it gives them.</param>
@@ -45,67 +45,78 @@ public sealed class SchemaSecretManagerProvider : ISecretManagerProvider
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<ISecretManager>> Get(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(61137)]
+    public Task<Result<ISecretManager>> Get(string name, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(_managers.TryGetValue(name ?? string.Empty, out var manager)
-            ? GenericResult<ISecretManager>.Success(manager)
-            : GenericResult<ISecretManager>.Failure(ConfigurationGatewayProviderLog.SecretManagerNotDeclared(_logger, name ?? string.Empty)));
+            ? Result<ISecretManager>.Succeeded(manager)
+            : Failure.From(ConfigurationGatewayProviderLog<SchemaSecretManagerProvider>.SecretManagerNotDeclared(_logger, name ?? string.Empty)));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<ISecretManager>> Get(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(61136)]
+    public Task<Result<ISecretManager>> Get(Guid id, CancellationToken cancellationToken = default)
         => Refused<ISecretManager>($"Get by id {id:D}", cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<ISecretManager>>> Get(CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public Task<Result<IReadOnlyList<ISecretManager>>> Get(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(GenericResult<IReadOnlyList<ISecretManager>>.Success([.. _managers.Values]));
+        return Task.FromResult(Result<IReadOnlyList<ISecretManager>>.Succeeded([.. _managers.Values]));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<ISecretManager>> Get(IGenericConfiguration configuration, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(61136)]
+    public Task<Result<ISecretManager>> Get(IGenericConfiguration configuration, CancellationToken cancellationToken = default)
         => Refused<ISecretManager>("Get by configuration", cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<T>> Get<T>(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(61136, 61137)]
+    public async Task<Result<T>> Get<T>(string name, CancellationToken cancellationToken = default)
         where T : IGenericService
     {
         var found = await Get(name, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is null) return found.ToNewResult<T>();
+        if (!found.HasSucceeded(out var foundValue) || foundValue is null) return found.PassUp<T>();
 
-        return found.Value is T typed
-            ? GenericResult<T>.Success(typed)
-            : GenericResult<T>.Failure(ConfigurationGatewayProviderLog.SchemaSecretManagersAreReadOnly(_logger, $"Get<{typeof(T).Name}> of '{name}'"));
+        return foundValue is T typed
+            ? Result<T>.Succeeded(typed)
+            : Failure.From(ConfigurationGatewayProviderLog<SchemaSecretManagerProvider>.SchemaSecretManagersAreReadOnly(_logger, $"Get<{typeof(T).Name}> of '{name}'"));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<T>> Get<T>(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(61136)]
+    public Task<Result<T>> Get<T>(Guid id, CancellationToken cancellationToken = default)
         where T : IGenericService
         => Refused<T>($"Get by id {id:D}", cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<T>>> Get<T>(CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public Task<Result<IReadOnlyList<T>>> Get<T>(CancellationToken cancellationToken = default)
         where T : IGenericService
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(GenericResult<IReadOnlyList<T>>.Success([.. _managers.Values.OfType<T>()]));
+        return Task.FromResult(Result<IReadOnlyList<T>>.Succeeded([.. _managers.Values.OfType<T>()]));
     }
 
     /// <inheritdoc />
-    public IGenericResult Register(
+    [ReturnsResultCodes(61136)]
+    public Result Register(
         string implementation,
         Func<IImplementationServiceProvider<ISecretManager, ISecretManagerImplementationConfiguration>> implementationProviderFactory)
-        => GenericResult.Failure(ConfigurationGatewayProviderLog.SchemaSecretManagersAreReadOnly(_logger, $"Register '{implementation}'"));
+        => Failure.From(ConfigurationGatewayProviderLog<SchemaSecretManagerProvider>.SchemaSecretManagersAreReadOnly(_logger, $"Register '{implementation}'"));
 
     /// <inheritdoc />
-    public IGenericResult Register(IDomainConfigurationProvider<ISecretManagerImplementationConfiguration> domainConfigurationProvider)
-        => GenericResult.Failure(ConfigurationGatewayProviderLog.SchemaSecretManagersAreReadOnly(_logger, "Register a configuration provider"));
+    [ReturnsResultCodes(61136)]
+    public Result Register(IDomainConfigurationProvider<ISecretManagerImplementationConfiguration> domainConfigurationProvider)
+        => Failure.From(ConfigurationGatewayProviderLog<SchemaSecretManagerProvider>.SchemaSecretManagersAreReadOnly(_logger, "Register a configuration provider"));
 
-    private Task<IGenericResult<T>> Refused<T>(string operation, CancellationToken cancellationToken)
+    [ReturnsResultCodes(61136)]
+    private Task<Result<T>> Refused<T>(string operation, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(GenericResult<T>.Failure(ConfigurationGatewayProviderLog.SchemaSecretManagersAreReadOnly(_logger, operation)));
+        return Task.FromResult<Result<T>>(Failure.From(ConfigurationGatewayProviderLog<SchemaSecretManagerProvider>.SchemaSecretManagersAreReadOnly(_logger, operation)));
     }
 }

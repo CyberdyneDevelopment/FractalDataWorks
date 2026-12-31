@@ -11,12 +11,14 @@ public static class SetValue
     /// <param name="formula">The compiled formula; its first result is the value.</param>
     /// <param name="record">The record the formula reads.</param>
     /// <returns>The number, or the engine's coded failure.</returns>
-    public static IGenericResult<decimal> Of(ICompiledCalculation formula, IReadOnlyDictionary<string, object?> record)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<decimal> Of(ICompiledCalculation formula, IReadOnlyDictionary<string, object?> record)
     {
         var results = new decimal[formula.EmittedNames.Count];
         var state = new CalculationRunState();
         return formula.TryEvaluate(record, results, state)
-            ? GenericResult<decimal>.Success(results[0])
-            : formula.Describe(state).ToNewResult<decimal>();
+            ? Result<decimal>.Succeeded(results[0])
+            : formula.Describe(state).PassUp<decimal>();
     }
 }

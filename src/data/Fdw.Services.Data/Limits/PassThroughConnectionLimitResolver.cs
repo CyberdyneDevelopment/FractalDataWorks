@@ -15,12 +15,12 @@ namespace Fdw.Services.Data.Limits;
 /// </summary>
 public sealed class PassThroughConnectionLimitResolver : IConnectionLimitResolver
 {
-    private static readonly IGenericResult<IReadOnlyList<ConnectionLimitConfiguration>> _empty =
-        GenericResult<IReadOnlyList<ConnectionLimitConfiguration>>.Success(
-            (IReadOnlyList<ConnectionLimitConfiguration>)[]);
+    private static readonly Result<IReadOnlyList<ConnectionLimitConfiguration>> _empty =
+        Result<IReadOnlyList<ConnectionLimitConfiguration>>.Succeeded((IReadOnlyList<ConnectionLimitConfiguration>)[]);
 
     /// <inheritdoc/>
-    public IGenericResult<IReadOnlyList<ConnectionLimitConfiguration>> Resolve(
+    [ReturnsResultCodes]
+    public Result<IReadOnlyList<ConnectionLimitConfiguration>> Resolve(
         string connectionName,
         CancellationToken cancellationToken = default)
         => _empty;

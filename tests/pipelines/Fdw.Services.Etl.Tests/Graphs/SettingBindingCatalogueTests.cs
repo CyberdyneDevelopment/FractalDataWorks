@@ -13,11 +13,11 @@ public sealed class SettingBindingCatalogueTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public void TheSettingsThatShapeTheGraphAreTheThreeTheBindingRulesAlwaysRefused()
+    public void TheSettingsARunCannotSupplyShapeTheGraphOrChooseWhatItStarts()
     {
         var shaping = ComponentTypes.All().SelectMany(kind => kind.Settings).Where(setting => setting.ShapesGraph).Select(setting => setting.Name).Distinct().Order();
 
-        shaping.ShouldBe(["errorOutput", "stage", "unmatchedOutput"]);
+        shaping.ShouldBe(["continuation", "errorOutput", "pipeline", "stage", "targets", "unmatchedOutput"]);
     }
 
     [Fact]

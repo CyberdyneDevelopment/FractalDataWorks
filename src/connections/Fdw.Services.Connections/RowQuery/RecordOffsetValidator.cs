@@ -22,7 +22,8 @@ public static class RecordOffsetValidator
     /// <param name="rowsOf">Gives the rows a condition's qualifier reads: those of the queried container for null, else those of the container it gives.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success; or the refusal, with the field and the operator.</returns>
-    public static IGenericResult ValidateFilter(
+    [ReturnsResultCodes(21005)]
+    public static Result ValidateFilter(
         IFilterNode? filter, Func<string?, IEnumerable<IReadOnlyDictionary<string, object?>>> rowsOf, ILogger logger)
     {
         foreach (var condition in filter is null ? [] : FilterNodeKinds.Conditions(filter))
@@ -31,12 +32,12 @@ public static class RecordOffsetValidator
             foreach (var actual in Values(rowsOf(qualifier), column))
             {
                 var comparable = FilterOffsets.Check(condition, actual, logger);
-                if (comparable.IsFailure)
+                if (!comparable.IsSuccess)
                     return comparable;
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Validates the key columns a join compares.</summary>
@@ -45,7 +46,8 @@ public static class RecordOffsetValidator
     /// <param name="joinedRows">The rows of the joined container.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success; or the refusal, with the column the join starts from.</returns>
-    public static IGenericResult ValidateJoin(
+    [ReturnsResultCodes(21005)]
+    public static Result ValidateJoin(
         IReadOnlyList<(string LeftField, string RightField)> conditions,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> sourceRows,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> joinedRows,
@@ -57,7 +59,7 @@ public static class RecordOffsetValidator
                 return FilterOffsets.Refused(leftField, "join", logger);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // Two texts compare as text, so a pair counts only when at least one side is a date value. A column with no date value is not read as dates.

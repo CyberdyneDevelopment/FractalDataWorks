@@ -12,7 +12,7 @@ It plays a project outside FDW that adds the package and states `FDW_RequireFail
 3. the same project built with `-p:FDW_RequireFailureLogger=false` is CLEAN, so step 2 failed on the planted violation under the stated property and
    nothing else, and nothing is on by default.
 
-The planted failure calls a stand-in `Fdw.Results.GenericResult.Failure(IResultCode)` declared in `Planted/GenericResult.cs` and `Planted/IResultCode.cs`: FDW083 judges the call by the
+The planted failure calls a stand-in `Fdw.Results.Failure.From(IResultCode)` declared in `Planted/Failure.cs` and `Planted/IResultCode.cs`: FDW083 judges the call by the
 names, so the probe needs no second package at a second version.
 
 No version is assumed: the script and the project both refuse a run that does not state one. `public/tools/versioning/test_analyzers_probe.py` tests the

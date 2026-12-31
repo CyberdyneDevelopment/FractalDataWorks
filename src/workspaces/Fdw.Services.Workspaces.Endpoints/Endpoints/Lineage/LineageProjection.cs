@@ -16,7 +16,8 @@ internal static class LineageProjection
     private const string PathKey = "pathName";
 
     /// <summary>Builds the graph from the map's nodes and edges; the workspace is the scope the map was read for, when it was scoped.</summary>
-    public static IGenericResult<LineageGraph> Of(List<MapNodeDto> nodes, List<MapEdgeDto> edges, string? workspace, ILogger logger)
+    [ReturnsResultCodes(90011, 91010)]
+    public static Result<LineageGraph> Of(List<MapNodeDto> nodes, List<MapEdgeDto> edges, string? workspace, ILogger logger)
     {
         var traced = nodes.Where(node => node.Kind is MapKinds.DataSet or MapKinds.DataStore or MapKinds.Container or MapKinds.Pipeline).ToList();
         var graphNodes = traced.Select(node => new LineageNode(node.Id, node.Kind, node.Label, workspace, PlacementOf(node), StoreOf(node))).ToList();
@@ -25,9 +26,9 @@ internal static class LineageProjection
             .Select(node => new LineagePipeline(node.Id, node.Label, EnabledOf(node), node.CanEdit))
             .ToList();
         var flows = Flows(edges, logger);
-        return flows.IsFailure
-            ? flows.ToNewResult<LineageGraph>()
-            : GenericResult<LineageGraph>.Success(new LineageGraph(graphNodes, pipelines, flows.Value!));
+        return !flows.HasSucceeded(out var flowsValue)
+            ? flows.PassUp<LineageGraph>()
+            : Result<LineageGraph>.Succeeded(new LineageGraph(graphNodes, pipelines, flowsValue!));
     }
 
     // A data set sits in its category; a container sits in its data store and path. The path is its name within the store, which is how a pipeline names it.
@@ -58,7 +59,8 @@ internal static class LineageProjection
     }
 
     // Each edge gives the lineage what its relation contributes; an edge the map did not build a relation for is refused.
-    private static IGenericResult<List<LineageFlow>> Flows(List<MapEdgeDto> edges, ILogger logger)
+    [ReturnsResultCodes(90011)]
+    private static Result<List<LineageFlow>> Flows(List<MapEdgeDto> edges, ILogger logger)
     {
         var collector = new LineageFlowCollector();
         foreach (var edge in edges)
@@ -66,13 +68,12 @@ internal static class LineageProjection
             var relation = MapRelationOptions.ByName(edge.RelationType);
             if (ReferenceEquals(relation, MapRelationOptions.NotFound))
             {
-                return GenericResult<List<LineageFlow>>.Failure(
-                    WorkspacesResultCodes.ByName("MapRelationUnknown"), logger, ResultDetails.Create("relation", edge.RelationType));
+                return Failure.From(WorkspacesResultCodes.ByName("MapRelationUnknown"), logger, ResultDetails.Create("relation", edge.RelationType));
             }
 
             relation.Contribute(edge, collector);
         }
 
-        return GenericResult<List<LineageFlow>>.Success(collector.Flows());
+        return Result<List<LineageFlow>>.Succeeded(collector.Flows());
     }
 }

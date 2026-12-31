@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Extensions;
 using Fdw.Results;
@@ -23,7 +24,7 @@ internal sealed class TenantRows
     private readonly ITenantConfigurationProvider _tenants;
     private readonly IConfigurationGatewayProvider _gateways;
     private readonly Func<TenantTables> _tables;
-    private readonly ILogger _logger;
+    private readonly ILogger<TenantRows> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="TenantRows"/> class.</summary>
     /// <param name="tenants">Supplies the configured tenants.</param>
@@ -35,54 +36,66 @@ internal sealed class TenantRows
         _tenants = tenants;
         _gateways = gateways;
         _tables = tables;
-        _logger = logger;
+        _logger = logger.ForOwner<TenantRows>();
     }
 
     // What the access rule asks of every tenant, from the domain rows alone: no theme, connection or limit is read to say who may act where.
-    internal async Task<IGenericResult<IReadOnlyCollection<TenantFact>>> Facts(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<IReadOnlyCollection<TenantFact>>> Facts(CancellationToken ct)
     {
         var page = await _tenants.Get(new DomainQuery(null, null, 0, EveryRow, false, null), ct).ConfigureAwait(false);
-        if (!page.IsSuccess || page.Value is not { } read)
-            return page.ToNewResult<IReadOnlyCollection<TenantFact>>();
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } read)
+            return page.PassUp<IReadOnlyCollection<TenantFact>>();
 
         var rows = await read.Items.ToListAsync(ct).ConfigureAwait(false);
-        if (read.Outcome.IsFailure)
-            return read.Outcome.ToNewResult<IReadOnlyCollection<TenantFact>>();
+        if (!read.Outcome.IsSuccess)
+            return read.Outcome.PassUp<IReadOnlyCollection<TenantFact>>();
 
         List<TenantFact> facts = [];
         foreach (var row in rows)
         {
             var implementation = ImplementationOf(row.Id, row.Implementation ?? string.Empty);
-            if (implementation.IsFailure || implementation.Value is not { } known)
-                return implementation.ToNewResult<IReadOnlyCollection<TenantFact>>();
+            if (!implementation.HasSucceeded(out var implementationValue) || implementationValue is not { } known)
+                return implementation.PassUp<IReadOnlyCollection<TenantFact>>();
 
             facts.Add(new TenantFact(row.Id, row.IsActive, known.IsGlobal));
         }
 
-        return GenericResult<IReadOnlyCollection<TenantFact>>.Success(facts);
+        return Result<IReadOnlyCollection<TenantFact>>.Succeeded(facts);
     }
 
-    internal IGenericResult<ITenantType> ImplementationOf(Guid tenantId, string name)
+    [ReturnsResultCodes(60004)]
+    internal Result<ITenantType> ImplementationOf(Guid tenantId, string name)
         => TenantTypes.ByName(name) is { } found && !ReferenceEquals(found, TenantTypes.NotFound)
-            ? GenericResult<ITenantType>.Success(found)
-            : GenericResult<ITenantType>.Failure(TenantLookupLog.ImplementationUnknown(_logger, tenantId, name));
+            ? Result<ITenantType>.Succeeded(found)
+            : Failure.From(TenantLookupLog<TenantRows>.ImplementationUnknown(_logger, tenantId, name));
 
-    // The rows a filter selects, or the failure that says why they could not be read.
-    internal async Task<IGenericResult<IReadOnlyList<TRow>>> Read<TRow>(
+    // The rows a filter selects, or the one message that says why they could not be read.
+    [ReturnsResultCodes(60001, 90002, 90003)]
+    [ReturnsResultCodeRange(20000, 60000)]
+    [ReturnsResultCodeRange(60002, 90001)]
+    [ReturnsResultCodeRange(90004, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<IReadOnlyList<TRow>>> Read<TRow>(
         Func<TenantTables, string> container, Func<QueryCommandBuilder<TRow>, QueryCommandBuilder<TRow>> filter,
         Func<string, string, Fdw.Messages.IGenericMessage> readFailed, CancellationToken ct)
         where TRow : class
     {
         var tables = _tables();
         var found = _gateways.Get(tables.DataStoreName);
-        if (found.IsFailure || found.Value is not { } gateway)
-            return UpstreamFailure.Of(found, TenantLookupLog.StoreUnavailable(_logger, found.CurrentMessage ?? string.Empty)).ToNewResult<IReadOnlyList<TRow>>();
+        // A cancel passes up whole, never as the failure below (FDW-6830).
+        if (found.IsCancelled) return found.PassUp<IReadOnlyList<TRow>>();
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } gateway)
+            return found.Caused(TenantLookupLog<TenantRows>.StoreUnavailable(_logger, found.CurrentMessage ?? string.Empty)).PassUp<IReadOnlyList<TRow>>();
 
         var name = container(tables);
         var read = await gateway.Execute<IEnumerable<TRow>>(
             filter(Query.From<TRow>(tables.DataStoreName, tables.PathName, name)).Build(), ct).ConfigureAwait(false);
-        return read.IsSuccess && read.Value is { } rows
-            ? GenericResult<IReadOnlyList<TRow>>.Success([.. rows])
-            : UpstreamFailure.Of(read, readFailed(name, read.CurrentMessage ?? string.Empty)).ToNewResult<IReadOnlyList<TRow>>();
+        if (read.IsCancelled) return read.PassUp<IReadOnlyList<TRow>>();
+
+        return read.HasSucceeded(out var readValue) && readValue is { } rows
+            ? Result<IReadOnlyList<TRow>>.Succeeded([.. rows])
+            : read.Caused(readFailed(name, read.CurrentMessage ?? string.Empty)).PassUp<IReadOnlyList<TRow>>();
     }
 }

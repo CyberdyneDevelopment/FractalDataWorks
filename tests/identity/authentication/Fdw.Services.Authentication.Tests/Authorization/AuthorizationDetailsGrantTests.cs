@@ -21,37 +21,37 @@ public sealed class AuthorizationDetailsGrantTests
     [Trait("Priority", "P0")]
     public void NothingAskedCarriesEveryGrant()
     {
-        var carried = AuthorizationDetailsGrant.Narrow([Tenant(Larosai), Tenant(Cyberdyne)], [], NullLogger.Instance);
+        var carried = AuthorizationDetailsGrant.Narrow([Tenant(Larosai), Tenant(Cyberdyne)], [], NullLogger<AuthorizationDetailsGrantTests>.Instance);
 
         carried.IsSuccess.ShouldBeTrue();
-        carried.Value!.SelectMany(detail => detail.Identifiers).ShouldBe([Larosai, Cyberdyne]);
+        carried.ShouldHaveSucceeded().SelectMany(detail => detail.Identifiers).ShouldBe([Larosai, Cyberdyne]);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public void AnAskedForDetailAGrantCoversIsCarriedAsAsked()
     {
-        var carried = AuthorizationDetailsGrant.Narrow([Tenant(Larosai), Tenant(Cyberdyne)], [Tenant(Cyberdyne)], NullLogger.Instance);
+        var carried = AuthorizationDetailsGrant.Narrow([Tenant(Larosai), Tenant(Cyberdyne)], [Tenant(Cyberdyne)], NullLogger<AuthorizationDetailsGrantTests>.Instance);
 
         carried.IsSuccess.ShouldBeTrue();
-        carried.Value!.ShouldHaveSingleItem().Identifiers.ShouldBe([Cyberdyne]);
+        carried.ShouldHaveSucceeded().ShouldHaveSingleItem().Identifiers.ShouldBe([Cyberdyne]);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public void AnAskedForDetailMayNarrowTheValuesOfOneGrant()
     {
-        var carried = AuthorizationDetailsGrant.Narrow([Tenant(Larosai, Cyberdyne)], [Tenant(Larosai)], NullLogger.Instance);
+        var carried = AuthorizationDetailsGrant.Narrow([Tenant(Larosai, Cyberdyne)], [Tenant(Larosai)], NullLogger<AuthorizationDetailsGrantTests>.Instance);
 
         carried.IsSuccess.ShouldBeTrue();
-        carried.Value!.ShouldHaveSingleItem().Identifiers.ShouldBe([Larosai]);
+        carried.ShouldHaveSucceeded().ShouldHaveSingleItem().Identifiers.ShouldBe([Larosai]);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public void AnAskedForDetailNoGrantCoversIsRefused()
     {
-        var carried = AuthorizationDetailsGrant.Narrow([Tenant(Larosai)], [Tenant(Larosai), Tenant(Cyberdyne)], NullLogger.Instance);
+        var carried = AuthorizationDetailsGrant.Narrow([Tenant(Larosai)], [Tenant(Larosai), Tenant(Cyberdyne)], NullLogger<AuthorizationDetailsGrantTests>.Instance);
 
         carried.IsFailure.ShouldBeTrue();
         var message = carried.Messages.Single().Message;
@@ -63,14 +63,14 @@ public sealed class AuthorizationDetailsGrantTests
     [Trait("Priority", "P0")]
     public void AskingForAnythingWithNoGrantIsRefused()
     {
-        AuthorizationDetailsGrant.Narrow([], [Tenant(Larosai)], NullLogger.Instance).IsFailure.ShouldBeTrue();
+        AuthorizationDetailsGrant.Narrow([], [Tenant(Larosai)], NullLogger<AuthorizationDetailsGrantTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AGrantIsNotWidenedByCase()
     {
-        AuthorizationDetailsGrant.Narrow([Tenant(Larosai)], [Tenant(Larosai.ToUpperInvariant())], NullLogger.Instance).IsFailure.ShouldBeTrue();
+        AuthorizationDetailsGrant.Narrow([Tenant(Larosai)], [Tenant(Larosai.ToUpperInvariant())], NullLogger<AuthorizationDetailsGrantTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -78,20 +78,20 @@ public sealed class AuthorizationDetailsGrantTests
     public void APrincipalCarriesOneJsonClaimPerDetailAndReadsThemBack()
     {
         var claims = AuthorizationDetailClaims.Claims([Tenant(Larosai), Tenant(Cyberdyne)]);
-        var read = AuthorizationDetailClaims.Read(new ClaimsPrincipal(new ClaimsIdentity(claims, "test")), NullLogger.Instance);
+        var read = AuthorizationDetailClaims.Read(new ClaimsPrincipal(new ClaimsIdentity(claims, "test")), NullLogger<AuthorizationDetailsGrantTests>.Instance);
 
         claims.Select(claim => claim.Type).ShouldBe([ClaimDefinitions.authorization_details.Name, ClaimDefinitions.authorization_details.Name]);
         claims.ShouldAllBe(claim => claim.ValueType == "JSON");
         claims[0].Value.ShouldBe($$"""{"type":"tenant","identifiers":["{{Larosai}}"]}""");
         read.IsSuccess.ShouldBeTrue();
-        read.Value!.SelectMany(detail => detail.Identifiers).ShouldBe([Larosai, Cyberdyne]);
+        read.ShouldHaveSucceeded().SelectMany(detail => detail.Identifiers).ShouldBe([Larosai, Cyberdyne]);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public void AClaimValueHoldingTwoDetailsIsRefused()
     {
-        var read = AuthorizationDetailClaims.Read([$$"""[{"type":"tenant","identifiers":["{{Larosai}}"]}]"""], NullLogger.Instance);
+        var read = AuthorizationDetailClaims.Read([$$"""[{"type":"tenant","identifiers":["{{Larosai}}"]}]"""], NullLogger<AuthorizationDetailsGrantTests>.Instance);
 
         read.IsFailure.ShouldBeTrue();
         read.Messages.Single().Message.ShouldContain("invalid_authorization_details");

@@ -56,7 +56,9 @@ public sealed class TagConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>A tag that carries no text removes the description it had; nothing is invented.</remarks>
-    public Task<IGenericResult> Written(ITagImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Written(ITagImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
 
     /// <inheritdoc />
@@ -77,6 +79,8 @@ public sealed class TagConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>A tag's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
-    public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 }

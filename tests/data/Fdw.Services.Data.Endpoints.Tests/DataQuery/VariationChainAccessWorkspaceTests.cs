@@ -32,11 +32,11 @@ public sealed class VariationChainAccessWorkspaceTests
     {
         provider = new Mock<IWorkspaceConfigurationProvider>();
         provider.Setup(p => p.Get(WorkspaceId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(workspace!));
+            .ReturnsAsync((workspace is null ? Result<IWorkspaceImplementationConfiguration>.NoValue() : Result<IWorkspaceImplementationConfiguration>.Succeeded(workspace)));
         return provider.Object;
     }
 
-    private static IWorkspaceAccessPolicy MayManage(IGenericResult answer)
+    private static IWorkspaceAccessPolicy MayManage(Result answer)
     {
         var policy = new Mock<IWorkspaceAccessPolicy>();
         policy.Setup(p => p.MayManageItems(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataSet", It.IsAny<CancellationToken>())).ReturnsAsync(answer);
@@ -63,10 +63,10 @@ public sealed class VariationChainAccessWorkspaceTests
     [Trait("Category", "DataSets.FDW5446")]
     public async Task ACallerWhoMayChangeTheOwningWorkspaceOwnsAScopedVariationsChain()
     {
-        var answer = await Access(Holding(Workspace(), out _), MayManage(GenericResult.Success())).MayShowChain(Scoped(), TestContext.Current.CancellationToken);
+        var answer = await Access(Holding(Workspace(), out _), MayManage(Result.Succeeded())).MayShowChain(Scoped(), TestContext.Current.CancellationToken);
 
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        answer.Value.ShouldBeTrue();
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
+        answerValue.ShouldBeTrue();
     }
 
     [Fact]
@@ -74,12 +74,12 @@ public sealed class VariationChainAccessWorkspaceTests
     [Trait("Category", "DataSets.FDW5446")]
     public async Task AReaderOrAnOutsiderHoldsTheVariationWithoutOwningIt()
     {
-        var refused = GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance);
+        var refused = Failure.From(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance);
 
         var answer = await Access(Holding(Workspace(), out _), MayManage(refused)).MayShowChain(Scoped(), TestContext.Current.CancellationToken);
 
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        answer.Value.ShouldBeFalse();
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
+        answerValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -87,11 +87,25 @@ public sealed class VariationChainAccessWorkspaceTests
     [Trait("Category", "DataSets.FDW5446")]
     public async Task AnAccessDecisionThatCouldNotBeMadeIsAFailureAndNotANo()
     {
-        var undecided = GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance);
+        var undecided = Failure.From(WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance);
 
         var answer = await Access(Holding(Workspace(), out _), MayManage(undecided)).MayShowChain(Scoped(), TestContext.Current.CancellationToken);
 
         answer.IsFailure.ShouldBeTrue();
+    }
+
+    // FDW-6830: a cancelled access decision is neither a refusal (no) nor a decision that could not be made; it passes up whole.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataSets.FDW6830")]
+    public async Task AnAccessDecisionThatWasCancelledPassesUpAsCancelled()
+    {
+        var cancelled = Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult();
+
+        var answer = await Access(Holding(Workspace(), out _), MayManage(cancelled)).MayShowChain(Scoped(), TestContext.Current.CancellationToken);
+
+        answer.IsFailure.ShouldBeFalse();
+        answer.ResultCode().ShouldBe(CancelledResult.ResultCode);
     }
 
     [Fact]
@@ -103,8 +117,8 @@ public sealed class VariationChainAccessWorkspaceTests
 
         var answer = await Access(Holding(null, out _), policy.Object).MayShowChain(Scoped(), TestContext.Current.CancellationToken);
 
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        answer.Value.ShouldBeFalse();
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
+        answerValue.ShouldBeFalse();
         policy.VerifyNoOtherCalls();
     }
 
@@ -122,8 +136,8 @@ public sealed class VariationChainAccessWorkspaceTests
         var mine = await Access(workspaces.Object, policy.Object, Owner.ToString()).MayShowChain(view, TestContext.Current.CancellationToken);
         var other = await Access(workspaces.Object, policy.Object, Guid.NewGuid().ToString()).MayShowChain(view, TestContext.Current.CancellationToken);
 
-        mine.Value.ShouldBeTrue();
-        other.Value.ShouldBeFalse();
+        mine.ShouldHaveSucceeded().ShouldBeTrue();
+        other.ShouldHaveSucceeded().ShouldBeFalse();
         workspaces.VerifyNoOtherCalls();
         policy.VerifyNoOtherCalls();
     }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
@@ -37,13 +38,13 @@ public sealed class DataConfigurationRuleNamesTests
 
     private void Workspace(Guid id, string? name) =>
         _workspaces.Setup(w => w.Get(id, It.IsAny<CancellationToken>())).ReturnsAsync(name is null
-            ? GenericResult<IWorkspaceImplementationConfiguration>.Failure(DataOptionRulesLog.OwnerNotFound(NullLogger.Instance, "Workspace", id.ToString("D")))
-            : GenericResult<IWorkspaceImplementationConfiguration>.Success(new WorkspaceConfiguration { Id = id, Name = name }));
+            ? Failure.From(DataOptionRulesLog<DataConfigurationRuleNamesTests>.OwnerNotFound(NullLogger<DataConfigurationRuleNamesTests>.Instance, "Workspace", id.ToString("D")))
+            : Result<IWorkspaceImplementationConfiguration>.Succeeded(new WorkspaceConfiguration { Id = id, Name = name }));
 
     private void User(Guid id, string? name) =>
         _users.Setup(u => u.Get(id, It.IsAny<CancellationToken>())).ReturnsAsync(name is null
-            ? GenericResult<string>.Failure(DataOptionRulesLog.UserNotFound(NullLogger.Instance, id.ToString("D")))
-            : GenericResult<string>.Success(name));
+            ? Failure.From(DataOptionRulesLog<DataConfigurationRuleNamesTests>.UserNotFound(NullLogger<DataConfigurationRuleNamesTests>.Instance, id.ToString("D")))
+            : Result<string>.Succeeded(name));
 
     [Fact]
     public async Task EachDistinctUserIsReadOnceAndNamed()
@@ -53,9 +54,9 @@ public sealed class DataConfigurationRuleNamesTests
 
         var names = await Names().Users([Dana, Lee, Dana, Dana], TestContext.Current.CancellationToken);
 
-        names.IsSuccess.ShouldBeTrue(names.CurrentMessage);
-        names.Value![Dana].ShouldBe("Dana");
-        names.Value[Lee].ShouldBe("Lee");
+        names.HasSucceeded(out var namesValue).ShouldBeTrue(names.CurrentMessage);
+        namesValue![Dana].ShouldBe("Dana");
+        namesValue[Lee].ShouldBe("Lee");
         _users.Verify(u => u.Get(Dana, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -85,12 +86,12 @@ public sealed class DataConfigurationRuleNamesTests
     {
         _organizations
             .Setup(o => o.Get(Org, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == Org && o.Name == "Sports")));
+            .ReturnsAsync(Result<IOrganizationImplementationConfiguration>.Succeeded(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == Org && o.Name == "Sports")));
 
         var names = await Names().Owners("Organization", [Org, Org], TestContext.Current.CancellationToken);
 
-        names.IsSuccess.ShouldBeTrue(names.CurrentMessage);
-        names.Value![Org].ShouldBe("Sports");
+        names.HasSucceeded(out var namesValue).ShouldBeTrue(names.CurrentMessage);
+        namesValue![Org].ShouldBe("Sports");
         _organizations.Verify(o => o.Get(Org, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -99,7 +100,7 @@ public sealed class DataConfigurationRuleNamesTests
     {
         _organizations
             .Setup(o => o.Get(Org, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == Org)));
+            .ReturnsAsync(Result<IOrganizationImplementationConfiguration>.Succeeded(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == Org)));
 
         var names = await Names().Owners("Organization", [Org], TestContext.Current.CancellationToken);
 
@@ -114,8 +115,8 @@ public sealed class DataConfigurationRuleNamesTests
 
         var names = await Names().Owners("Workspace", [Org, Org], TestContext.Current.CancellationToken);
 
-        names.IsSuccess.ShouldBeTrue(names.CurrentMessage);
-        names.Value![Org].ShouldBe("Scouting");
+        names.HasSucceeded(out var namesValue).ShouldBeTrue(names.CurrentMessage);
+        namesValue![Org].ShouldBe("Scouting");
         _workspaces.Verify(w => w.Get(Org, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -127,6 +128,30 @@ public sealed class DataConfigurationRuleNamesTests
         var names = await Names().Owners("Workspace", [Org], TestContext.Current.CancellationToken);
 
         names.Messages.Select(m => m.Code).ShouldContain("DATA-31688");
+    }
+
+    [Fact]
+    public async Task AWorkspaceProviderThatAnswersNothingIsNotFound()
+    {
+        _workspaces.Setup(w => w.Get(Org, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.NoValue());
+
+        var names = await Names().Owners("Workspace", [Org], TestContext.Current.CancellationToken);
+
+        names.Messages.Select(m => m.Code).ShouldContain("DATA-31688");
+    }
+
+    // FDW-10708: a read that failed is not an owner that is not there.
+    [Fact]
+    public async Task AnOwnerWhoseReadFailsFailsWithTheReadsOwnMessageAndIsNeverAnsweredAsNotFound()
+    {
+        _workspaces.Setup(w => w.Get(Org, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Result<IWorkspaceImplementationConfiguration>)Failure.From(new GenericMessage("the workspaces cannot be read")));
+
+        var names = await Names().Owners("Workspace", [Org], TestContext.Current.CancellationToken);
+
+        names.IsFailure.ShouldBeTrue();
+        names.Messages.Select(m => m.Message).ShouldContain("the workspaces cannot be read");
+        names.Messages.Select(m => m.Code).ShouldNotContain("DATA-31688");
     }
 
     [Fact]
@@ -155,15 +180,15 @@ public sealed class DataConfigurationRuleNamesTests
         _tenant.Setup(t => t.TenantId).Returns(Tenant);
         _holders
             .Setup(h => h.Get("datastores:write", Tenant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<Guid>>.Success([Dana, Lee]));
+            .ReturnsAsync(Result<IReadOnlyList<Guid>>.Succeeded([Dana, Lee]));
         User(Dana, "Dana");
         User(Lee, "Lee");
 
         var custodians = await Names().Custodians(TestContext.Current.CancellationToken);
 
-        custodians.IsSuccess.ShouldBeTrue(custodians.CurrentMessage);
-        custodians.Value![Dana].ShouldBe("Dana");
-        custodians.Value[Lee].ShouldBe("Lee");
+        custodians.HasSucceeded(out var custodiansValue).ShouldBeTrue(custodians.CurrentMessage);
+        custodiansValue![Dana].ShouldBe("Dana");
+        custodiansValue[Lee].ShouldBe("Lee");
     }
 
     // A caller with no tenant is answered by the platform's holders, the other scope the holders directory declares.
@@ -173,13 +198,13 @@ public sealed class DataConfigurationRuleNamesTests
         _tenant.Setup(t => t.TenantId).Returns((Guid?)null);
         _holders
             .Setup(h => h.GetOnPlatform("datastores:write", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<Guid>>.Success([Dana]));
+            .ReturnsAsync(Result<IReadOnlyList<Guid>>.Succeeded([Dana]));
         User(Dana, "Dana");
 
         var custodians = await Names().Custodians(TestContext.Current.CancellationToken);
 
-        custodians.IsSuccess.ShouldBeTrue(custodians.CurrentMessage);
-        custodians.Value.ShouldNotBeNull().Keys.ShouldBe([Dana]);
+        custodians.HasSucceeded(out var custodiansValue).ShouldBeTrue(custodians.CurrentMessage);
+        custodiansValue.ShouldNotBeNull().Keys.ShouldBe([Dana]);
     }
 
     [Fact]
@@ -188,7 +213,7 @@ public sealed class DataConfigurationRuleNamesTests
         _tenant.Setup(t => t.TenantId).Returns(Tenant);
         _holders
             .Setup(h => h.Get("datastores:write", Tenant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<Guid>>.Failure(DataOptionRulesLog.UserNotFound(NullLogger.Instance, "holders")));
+            .ReturnsAsync(Failure.From(DataOptionRulesLog<DataConfigurationRuleNamesTests>.UserNotFound(NullLogger<DataConfigurationRuleNamesTests>.Instance, "holders")));
 
         var custodians = await Names().Custodians(TestContext.Current.CancellationToken);
 

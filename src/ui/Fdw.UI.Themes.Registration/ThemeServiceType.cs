@@ -44,7 +44,7 @@ public sealed class ThemeServiceType : SettingsServiceTypeBase
         Initialization((host, loggerFactory) =>
         {
             var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(SettingsServiceTypes.ConfigurationConnection, "Theme");
-            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            return !declared.IsSuccess ? declared.PassUp<IHost>() : Result<IHost>.Succeeded(host);
         });
 
         Registration((builder, loggerFactory) =>
@@ -69,7 +69,7 @@ public sealed class ThemeServiceType : SettingsServiceTypeBase
             });
             builder.Services.TryAddSingleton<IThemeConfigurationProvider>(sp => sp.GetRequiredService<ThemeConfigurationProvider>());
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

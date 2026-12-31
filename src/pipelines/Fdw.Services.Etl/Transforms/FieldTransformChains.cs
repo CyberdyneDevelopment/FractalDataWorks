@@ -1,3 +1,4 @@
+using Fdw.Services.Etl.Content;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -32,6 +33,7 @@ public static class FieldTransformChains
     /// <summary>
     /// Resolves the chains stated by the mappings of <paramref name="components"/>.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="components">The components whose mappings are searched; null for a graph with none.</param>
     /// <param name="transformations">The Transformation provider; needed only when some mapping states a chain.</param>
     /// <param name="logger">The logger the refusals are written to.</param>
@@ -40,91 +42,115 @@ public static class FieldTransformChains
     /// The resolved chains by mapping id (empty when no mapping states a chain), or the failure naming the component, the mapping
     /// and the step that could not be resolved.
     /// </returns>
-    public static async Task<IGenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<IFieldMappingTransformation>>>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<IReadOnlyDictionary<Guid, IReadOnlyList<IFieldMappingTransformation>>>> Resolve<TOwner>(
         IEnumerable<PipelineComponentConfiguration>? components,
         ITransformationConfigurationProvider? transformations,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
+        => ResolveStarted(components, transformations, logger, null, cancellationToken);
+
+    // The same, for a run that carries the content it was started with (FDW-11040): each transformation read is compared with it.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IReadOnlyDictionary<Guid, IReadOnlyList<IFieldMappingTransformation>>>> ResolveStarted<TOwner>(
+        IEnumerable<PipelineComponentConfiguration>? components,
+        ITransformationConfigurationProvider? transformations,
+        ILogger<TOwner> logger,
+        RunContentList? started,
+        CancellationToken cancellationToken)
     {
         var chains = new Dictionary<Guid, IReadOnlyList<IFieldMappingTransformation>>();
         foreach (var component in components ?? [])
         {
             foreach (var mapping in component.Fields.Where(mapping => mapping.TransformationChain.Count > 0))
             {
-                var chain = await ResolveMapping(component.Name, mapping, transformations, logger, cancellationToken).ConfigureAwait(false);
-                if (chain.IsFailure)
+                var chain = await ResolveMapping(component.Name, mapping, transformations, logger, started, cancellationToken).ConfigureAwait(false);
+                if (!chain.HasSucceeded(out var chainValue))
                 {
-                    return chain.ToNewResult<IReadOnlyDictionary<Guid, IReadOnlyList<IFieldMappingTransformation>>>();
+                    return chain.PassUp<IReadOnlyDictionary<Guid, IReadOnlyList<IFieldMappingTransformation>>>();
                 }
 
-                chains[mapping.Id] = chain.Value!;
+                chains[mapping.Id] = chainValue!;
             }
         }
 
-        FieldChainLog.ChainsResolved(logger, chains.Count, chains.Values.Sum(chain => chain.Count));
-        return GenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<IFieldMappingTransformation>>>.Success(chains);
+        FieldChainLog<TOwner>.ChainsResolved(logger, chains.Count, chains.Values.Sum(chain => chain.Count));
+        return Result<IReadOnlyDictionary<Guid, IReadOnlyList<IFieldMappingTransformation>>>.Succeeded(chains);
     }
 
-    private static async Task<IGenericResult<IReadOnlyList<IFieldMappingTransformation>>> ResolveMapping(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyList<IFieldMappingTransformation>>> ResolveMapping<TOwner>(
         string component,
         PipelineComponentFieldConfiguration mapping,
         ITransformationConfigurationProvider? transformations,
-        ILogger logger,
+        ILogger<TOwner> logger,
+        RunContentList? started,
         CancellationToken cancellationToken)
     {
         if (transformations is null)
         {
-            return GenericResult<IReadOnlyList<IFieldMappingTransformation>>.Failure(
-                FieldChainLog.TransformationProviderMissing(logger, component, mapping.TargetField));
+            return Failure.From(
+                FieldChainLog<TOwner>.TransformationProviderMissing(logger, component, mapping.TargetField));
         }
 
         var chain = new List<IFieldMappingTransformation>();
         foreach (var step in mapping.TransformationChain.OrderBy(step => step.Ordinal))
         {
-            var resolved = await ResolveStep(component, mapping, step, transformations, logger, cancellationToken).ConfigureAwait(false);
-            if (resolved.IsFailure)
+            var resolved = await ResolveStep(component, mapping, step, transformations, logger, started, cancellationToken).ConfigureAwait(false);
+            if (!resolved.HasSucceeded(out var resolvedValue))
             {
-                return resolved.ToNewResult<IReadOnlyList<IFieldMappingTransformation>>();
+                return resolved.PassUp<IReadOnlyList<IFieldMappingTransformation>>();
             }
 
-            chain.Add(resolved.Value!);
+            chain.Add(resolvedValue!);
         }
 
-        return GenericResult<IReadOnlyList<IFieldMappingTransformation>>.Success(chain);
+        return Result<IReadOnlyList<IFieldMappingTransformation>>.Succeeded(chain);
     }
 
-    private static async Task<IGenericResult<IFieldMappingTransformation>> ResolveStep(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IFieldMappingTransformation>> ResolveStep<TOwner>(
         string component,
         PipelineComponentFieldConfiguration mapping,
         PipelineComponentFieldTransformationConfiguration step,
         ITransformationConfigurationProvider transformations,
-        ILogger logger,
+        ILogger<TOwner> logger,
+        RunContentList? started,
         CancellationToken cancellationToken)
     {
         // Record-only: a chain uses the transformation's operations, not its description; it needs no DescriptionLanguage (FDW-10803). The level and caller are unchanged.
         // A failed read is passed up with its own code; only a transformation that is not there answers TransformationMissing (FDW-8952).
         var read = (await transformations.Get(step.TransformationId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false)).WhenAbsent(
-            () => GenericResult<ITransformationImplementationConfiguration>.Failure(
-                FieldChainLog.TransformationMissing(logger, component, mapping.TargetField, step.TransformationId)));
-        if (read.IsFailure)
+            () => Failure.From(
+                FieldChainLog<TOwner>.TransformationMissing(logger, component, mapping.TargetField, step.TransformationId)));
+        if (!read.HasSucceeded(out var readValue))
         {
-            return read.ToNewResult<IFieldMappingTransformation>();
+            return read.PassUp<IFieldMappingTransformation>();
         }
 
-        var found = read.Value!;
+        var found = readValue!;
+        if (started?.Holds(found, component, logger) is { IsSuccess: false } changed)
+        {
+            return changed.PassUp<IFieldMappingTransformation>();
+        }
+
         if (found is not IFieldTransformationConfiguration field)
         {
-            return GenericResult<IFieldMappingTransformation>.Failure(
-                FieldChainLog.TransformationNotFieldLevel(logger, component, mapping.TargetField, found.Name, found.Implementation));
+            return Failure.From(
+                FieldChainLog<TOwner>.TransformationNotFieldLevel(logger, component, mapping.TargetField, found.Name, found.Implementation));
         }
 
         if (TransformationTypes.ByName(field.TransformationType) is not FieldTransformationBase)
         {
-            return GenericResult<IFieldMappingTransformation>.Failure(
-                FieldChainLog.TransformationOperationUnknown(logger, component, mapping.TargetField, field.Name, field.TransformationType));
+            return Failure.From(
+                FieldChainLog<TOwner>.TransformationOperationUnknown(logger, component, mapping.TargetField, field.Name, field.TransformationType));
         }
 
         var parameters = field.Parameters.ToDictionary(parameter => parameter.Name, parameter => parameter.Value, StringComparer.Ordinal);
-        return GenericResult<IFieldMappingTransformation>.Success(new FieldMappingTransformation(field.TransformationType, step.Ordinal, parameters));
+        return Result<IFieldMappingTransformation>.Succeeded(new FieldMappingTransformation(field.TransformationType, step.Ordinal, parameters));
     }
 }

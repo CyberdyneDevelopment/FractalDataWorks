@@ -32,7 +32,7 @@ public sealed class ExecuteCalculationEndpointDataSetNameTests
     {
         var (endpoint, resolver) = Create();
         resolver.Setup(r => r.Resolve("AfcQuarterbacks", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ResolvedDataSet?>.Success(new ResolvedDataSet(Mock.Of<IDataSetImplementationConfiguration>(), null, "AfcPlayers", [])));
+            .ReturnsAsync(Result<ResolvedDataSet?>.Succeeded(new ResolvedDataSet(Mock.Of<IDataSetImplementationConfiguration>(), null, "AfcPlayers", [])));
 
         await endpoint.HandleAsync(Request("AfcQuarterbacks"), CancellationToken.None);
 
@@ -45,7 +45,7 @@ public sealed class ExecuteCalculationEndpointDataSetNameTests
     {
         var (endpoint, resolver) = Create();
         resolver.Setup(r => r.Resolve("Nothing", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ResolvedDataSet?>.Success(null));
+            .ReturnsAsync(Result<ResolvedDataSet?>.NoValue());
 
         await endpoint.HandleAsync(Request("Nothing"), CancellationToken.None);
 
@@ -57,7 +57,7 @@ public sealed class ExecuteCalculationEndpointDataSetNameTests
     {
         var (endpoint, resolver) = Create();
         resolver.Setup(r => r.Resolve("Both", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ResolvedDataSet?>.Failure(new GenericMessage("a data set and a view both have the name")));
+            .ReturnsAsync(Failure.From(new GenericMessage("a data set and a view both have the name")));
 
         await endpoint.HandleAsync(Request("Both"), CancellationToken.None);
 
@@ -76,7 +76,7 @@ public sealed class ExecuteCalculationEndpointDataSetNameTests
         resolver.Verify(r => r.Resolve(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    private sealed class ExecuteProbe(IDataSetResolver resolver) : ExecuteCalculationEndpointBase(NullLogger.Instance, resolver)
+    private sealed class ExecuteProbe(IDataSetResolver resolver) : ExecuteCalculationEndpointBase(NullLogger<ExecuteCalculationEndpointBase>.Instance, resolver)
     {
         protected override void ConfigureEndpoint()
         {

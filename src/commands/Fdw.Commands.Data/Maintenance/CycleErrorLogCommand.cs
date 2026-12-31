@@ -1,6 +1,7 @@
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Messages;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data;
 
@@ -23,6 +24,9 @@ public sealed class CycleErrorLogCommand : MaintenanceCommandBase
     public MaintainedObject? Procedure { get; }
 
     /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
     public override IGenericMessage? FirstProblem()
     {
         var incomplete = Procedure is null ? null : ObjectProblem(Procedure, "procedure");

@@ -39,7 +39,7 @@ public sealed class PipelineTriggerKeysTests
 
     public PipelineTriggerKeysTests()
     {
-        _settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(3600)));
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(3600)));
         var gateways = new Mock<IDataGatewayProvider>();
         gateways.Setup(provider => provider.ByName(It.IsAny<string>())).Returns(_gateway.Object);
         var accessor = new Mock<IAuthenticationContextAccessor>();
@@ -48,15 +48,15 @@ public sealed class PipelineTriggerKeysTests
         _keys = new PipelineTriggerKeys(services.GetRequiredService<IServiceScopeFactory>(), new FixedTime(Now), _pipelineRuns);
         _gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback((IDataCommand command, DataStoreTarget _, CancellationToken _) => _calls.Add(command))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
     }
 
     private void InsertRefusedAndRowIs(params EtlPipelineTriggerKeyRecord[] rows)
     {
         _gateway.Setup(g => g.Execute<int>(It.Is<IDataCommand>(c => c.GetType().Name.Contains("Insert")), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Failure(new GenericMessage("the key is taken")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the key is taken")));
         _gateway.Setup(g => g.Execute<IEnumerable<EtlPipelineTriggerKeyRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<EtlPipelineTriggerKeyRecord>>.Success(rows));
+            .ReturnsAsync(Result<IEnumerable<EtlPipelineTriggerKeyRecord>>.Succeeded(rows));
     }
 
     [Fact]
@@ -66,8 +66,8 @@ public sealed class PipelineTriggerKeysTests
     {
         var claim = await _keys.Claim(Tenant, Key, Now.AddMinutes(-1), TestContext.Current.CancellationToken);
 
-        claim.IsSuccess.ShouldBeTrue();
-        claim.Value.ShouldNotBeNull().IsNew.ShouldBeTrue();
+        claim.HasSucceeded(out var claimValue).ShouldBeTrue();
+        claimValue.ShouldNotBeNull().IsNew.ShouldBeTrue();
         _calls.Count.ShouldBe(2);
     }
 
@@ -81,9 +81,9 @@ public sealed class PipelineTriggerKeysTests
 
         var claim = await _keys.Claim(Tenant, Key, Now.AddMinutes(-1), TestContext.Current.CancellationToken);
 
-        claim.IsSuccess.ShouldBeTrue();
-        claim.Value.ShouldNotBeNull().IsNew.ShouldBeFalse();
-        claim.Value.ExecutionId.ShouldBe(run);
+        claim.HasSucceeded(out var claimValue).ShouldBeTrue();
+        claimValue.ShouldNotBeNull().IsNew.ShouldBeFalse();
+        claimValue.ExecutionId.ShouldBe(run);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class PipelineTriggerKeysTests
     [Trait("Category", "Etl")]
     public async Task WithNoRetentionSettingNoKeyIsClaimedAndNoNumberIsAssumed()
     {
-        _settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(0)));
+        _settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineTriggerKeyRetentionSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(0)));
 
         var claim = await _keys.Claim(Tenant, Key, Now.AddMinutes(-1), TestContext.Current.CancellationToken);
 
@@ -154,7 +154,7 @@ public sealed class PipelineTriggerKeysTests
     [Trait("Category", "Etl")]
     public async Task BindingARunToAKeyWithNoRowIsAFailure()
     {
-        _gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<int>.Success(0));
+        _gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<int>.Succeeded(0));
 
         var bound = await _keys.Bind(Tenant, Key, Guid.NewGuid(), TestContext.Current.CancellationToken);
 

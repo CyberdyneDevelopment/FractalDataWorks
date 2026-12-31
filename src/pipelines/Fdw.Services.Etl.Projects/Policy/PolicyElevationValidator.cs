@@ -27,7 +27,7 @@ namespace Fdw.Services.Etl.Projects.Policy;
 /// </remarks>
 public sealed class PolicyElevationValidator : IPolicyElevationValidator
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<PolicyElevationValidator> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PolicyElevationValidator"/> class.
@@ -38,7 +38,8 @@ public sealed class PolicyElevationValidator : IPolicyElevationValidator
     }
 
     /// <inheritdoc/>
-    public IGenericResult Validate(StageConfiguration stage, ExecutionPolicySnapshot parentEffective)
+    [ReturnsResultCodes(41008)]
+    public Result Validate(StageConfiguration stage, ExecutionPolicySnapshot parentEffective)
     {
         var violations = CollectViolations(
             stage.StepFailurePolicy,
@@ -50,15 +51,15 @@ public sealed class PolicyElevationValidator : IPolicyElevationValidator
             parentEffective);
 
         if (violations.Count == 0)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var message = string.Join("; ", violations);
-        return GenericResult.Failure(
-            ProjectConfigurationLog.PolicyElevationFailed(_logger, "Stage", stage.Name, message));
+        return Failure.From(ProjectConfigurationLog<PolicyElevationValidator>.PolicyElevationFailed(_logger, "Stage", stage.Name, message));
     }
 
     /// <inheritdoc/>
-    public IGenericResult Validate(StepConfiguration step, ExecutionPolicySnapshot parentEffective)
+    [ReturnsResultCodes(41008)]
+    public Result Validate(StepConfiguration step, ExecutionPolicySnapshot parentEffective)
     {
         var violations = CollectViolations(
             step.StepFailurePolicy,
@@ -70,11 +71,10 @@ public sealed class PolicyElevationValidator : IPolicyElevationValidator
             parentEffective);
 
         if (violations.Count == 0)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var message = string.Join("; ", violations);
-        return GenericResult.Failure(
-            ProjectConfigurationLog.PolicyElevationFailed(_logger, "Step", step.Name, message));
+        return Failure.From(ProjectConfigurationLog<PolicyElevationValidator>.PolicyElevationFailed(_logger, "Step", step.Name, message));
     }
 
     private static List<string> CollectViolations(

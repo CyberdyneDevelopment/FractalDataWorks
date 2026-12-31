@@ -32,27 +32,25 @@ public sealed class SortMembersTranslator : RoslynCommandTranslatorBase<SortMemb
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult<SortedMembersData>>> Translate(
+    [ReturnsResultCodes(31001, 31013, 91003, 91009)]
+    public override async Task<Result<MutationResult<SortedMembersData>>> Translate(
         SortMembersCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        SortMembersTranslatorLog.Sorting(Logger, command.FilePath, command.Line);
+        SortMembersTranslatorLog<RoslynCommandTranslatorBase>.Sorting(Logger, command.FilePath, command.Line);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<MutationResult<SortedMembersData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<MutationResult<SortedMembersData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var syntaxRoot = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
@@ -60,8 +58,7 @@ public sealed class SortMembersTranslator : RoslynCommandTranslatorBase<SortMemb
 
         if (syntaxRoot is null)
         {
-            return GenericResult<MutationResult<SortedMembersData>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         // Collect the type declarations to sort. If a position is supplied (Line >= 1),
@@ -79,8 +76,7 @@ public sealed class SortMembersTranslator : RoslynCommandTranslatorBase<SortMemb
 
             if (typeDecl is null)
             {
-                return GenericResult<MutationResult<SortedMembersData>>.Failure(
-                    RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"), Logger);
+                return Failure.From(RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"), Logger);
             }
 
             typeDecls.Add(typeDecl);
@@ -170,10 +166,9 @@ public sealed class SortMembersTranslator : RoslynCommandTranslatorBase<SortMemb
             SortedMembers = memberOrder
         };
 
-        SortMembersTranslatorLog.Sorted(Logger, command.FilePath, totalMembers, totalChangedTypes);
+        SortMembersTranslatorLog<RoslynCommandTranslatorBase>.Sorted(Logger, command.FilePath, totalMembers, totalChangedTypes);
 
-        return GenericResult<MutationResult<SortedMembersData>>.Success(
-            new MutationResult<SortedMembersData>(
+        return Result<MutationResult<SortedMembersData>>.Succeeded(new MutationResult<SortedMembersData>(
                 $"Sorted {totalMembers} members across {totalChangedTypes} changed type(s)",
                 newSolution,
                 fileChanges,

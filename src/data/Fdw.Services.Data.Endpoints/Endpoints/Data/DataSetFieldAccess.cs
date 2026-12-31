@@ -44,10 +44,11 @@ internal static class DataSetFieldAccess
     /// <param name="field">The field the route names.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success when the kind keeps field versions or states nothing about them; otherwise <c>DataSetFieldHistoryNotKept</c>.</returns>
-    internal static IGenericResult AllowHistory(IDataSetImplementationConfiguration dataSet, string field, ILogger logger) =>
+    [ReturnsResultCodes(21415)]
+    internal static Result AllowHistory(IDataSetImplementationConfiguration dataSet, string field, ILogger logger) =>
         Kept(dataSet.Implementation) is { FieldsHaveHistory: false }
-            ? GenericResult.Failure(DataServiceResultCodes.ByName("DataSetFieldHistoryNotKept"), logger, ResultDetails.Create("dataSet", dataSet.Name, "field", field))
-            : GenericResult.Success();
+            ? Failure.From(DataServiceResultCodes.ByName("DataSetFieldHistoryNotKept"), logger, ResultDetails.Create("dataSet", dataSet.Name, "field", field))
+            : Result.Succeeded();
 
     /// <summary>Whether a stand-in or a sample can be set on the fields of a kind: the kind's own answer, and yes for a kind that keeps the shared list (FDW-10240).</summary>
     /// <remarks>The one rule behind both refusals below and the <c>fieldsTakeStandIns</c> that <c>GET /datasets/types</c> answers, so the answer and the refusal cannot differ.</remarks>
@@ -60,17 +61,19 @@ internal static class DataSetFieldAccess
     /// <param name="field">The field the route names.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success when the kind takes stand-ins or states nothing about them; otherwise <c>DataSetFieldStandInsNotTaken</c>.</returns>
-    internal static IGenericResult AllowStandIns(IDataSetImplementationConfiguration dataSet, string field, ILogger logger) =>
+    [ReturnsResultCodes(21416)]
+    internal static Result AllowStandIns(IDataSetImplementationConfiguration dataSet, string field, ILogger logger) =>
         TakesStandIns(dataSet.Implementation)
-            ? GenericResult.Success()
-            : GenericResult.Failure(DataServiceResultCodes.ByName("DataSetFieldStandInsNotTaken"), logger, ResultDetails.Create("dataSet", dataSet.Name, "field", field));
+            ? Result.Succeeded()
+            : Failure.From(DataServiceResultCodes.ByName("DataSetFieldStandInsNotTaken"), logger, ResultDetails.Create("dataSet", dataSet.Name, "field", field));
 
     /// <summary>Refuses a route about the stand-ins or samples of a whole data set, which names no field, when the data set's kind takes none (FDW-5505).</summary>
     /// <param name="dataSet">The data set the route is about.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success when the kind takes stand-ins or states nothing about them; otherwise <c>DataSetStandInsNotTaken</c>.</returns>
-    internal static IGenericResult AllowStandIns(IDataSetImplementationConfiguration dataSet, ILogger logger) =>
+    [ReturnsResultCodes(21417)]
+    internal static Result AllowStandIns(IDataSetImplementationConfiguration dataSet, ILogger logger) =>
         TakesStandIns(dataSet.Implementation)
-            ? GenericResult.Success()
-            : GenericResult.Failure(DataServiceResultCodes.ByName("DataSetStandInsNotTaken"), logger, ResultDetails.Create("dataSet", dataSet.Name));
+            ? Result.Succeeded()
+            : Failure.From(DataServiceResultCodes.ByName("DataSetStandInsNotTaken"), logger, ResultDetails.Create("dataSet", dataSet.Name));
 }

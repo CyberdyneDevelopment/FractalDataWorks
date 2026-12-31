@@ -26,7 +26,7 @@ internal sealed class SecretManagerSlotValuesSteps : IDisposable
     private readonly (string Name, string? Value) _before = (Variable, Environment.GetEnvironmentVariable(Variable));
     private SlotSecretManagerConfiguration? _stored;
     private SlotSecretManagerConfiguration? _built;
-    private IGenericResult<ISecretManager>? _result;
+    private Result<ISecretManager>? _result;
 
     public SecretManagerSlotValuesSteps() => Environment.SetEnvironmentVariable(Variable, null);
 
@@ -55,12 +55,12 @@ internal sealed class SecretManagerSlotValuesSteps : IDisposable
     {
         var rows = new Mock<IDomainConfigurationProvider<ISecretManagerImplementationConfiguration>>();
         rows.Setup(r => r.Get(name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ISecretManagerImplementationConfiguration>.Success(Row()));
+            .ReturnsAsync(Result<ISecretManagerImplementationConfiguration>.Succeeded(Row()));
 
         var implementation = new Mock<IImplementationServiceProvider<ISecretManager, ISecretManagerImplementationConfiguration>>();
         implementation.Setup(i => i.Create(It.IsAny<ISecretManagerImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .Callback<ISecretManagerImplementationConfiguration, CancellationToken>((configuration, _) => _built = configuration.ShouldBeOfType<SlotSecretManagerConfiguration>())
-            .ReturnsAsync(GenericResult<ISecretManager>.Success(new Mock<ISecretManager>().Object));
+            .ReturnsAsync(Result<ISecretManager>.Succeeded(new Mock<ISecretManager>().Object));
 
         var domain = new SecretManagerProvider(NullLogger<SecretManagerProvider>.Instance, new SlotValues());
         domain.Register(rows.Object).IsSuccess.ShouldBeTrue();
@@ -92,5 +92,5 @@ internal sealed class SecretManagerSlotValuesSteps : IDisposable
 
     private SlotSecretManagerConfiguration Row() => _stored ?? throw new InvalidOperationException("The scenario states no row.");
 
-    private IGenericResult<ISecretManager> Result() => _result ?? throw new InvalidOperationException("The scenario reads the result before it resolved.");
+    private Result<ISecretManager> Result() => _result ?? throw new InvalidOperationException("The scenario reads the result before it resolved.");
 }

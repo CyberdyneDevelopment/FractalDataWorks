@@ -25,6 +25,8 @@ namespace Fdw.Services.Configuration;
 /// empty list. The descriptions domain, and every domain it reads to answer (settings, authentication), never implement this, as for the read observer.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IConfigurationChildReadObserver<in TImplementationConfiguration>
     where TImplementationConfiguration : IImplementationConfiguration
 {
@@ -34,5 +36,5 @@ public interface IConfigurationChildReadObserver<in TImplementationConfiguration
     /// <param name="children">The children read, in the order read; never empty. A child of a type the provider fills nothing on is left as read.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success once every child is filled; otherwise the failure that stopped it, and the read answers it.</returns>
-    Task<IGenericResult> ReadChildren<TChild>(Guid memberId, IReadOnlyList<TChild> children, CancellationToken cancellationToken = default);
+    Task<Result> ReadChildren<TChild>(Guid memberId, IReadOnlyList<TChild> children, CancellationToken cancellationToken = default);
 }

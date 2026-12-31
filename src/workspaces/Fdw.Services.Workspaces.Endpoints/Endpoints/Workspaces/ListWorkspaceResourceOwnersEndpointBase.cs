@@ -63,15 +63,17 @@ public abstract class ListWorkspaceResourceOwnersEndpointBase
         "Returns every workspace the caller may view that owns the resource: its id and name, and the id of its Owns row. A workspace the caller may not view is left out.";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<List<WorkspaceResourceOwnerDto>>> LoadItems(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<WorkspaceResourceOwnerDto>>> LoadItems(
         WorkspaceResourceOwnersRequest request, CancellationToken ct)
     {
-        WorkspaceResourceRoutesLog.ReadingOwners(Logger, request.ResourceType, request.ResourceId);
+        WorkspaceResourceRoutesLog<CrudListEndpointBase<WorkspaceResourceOwnersRequest, WorkspaceResourceOwnerDto>>.ReadingOwners(Logger, request.ResourceType, request.ResourceId);
 
         var kind = WorkspaceItemTypes.ByName(request.ResourceType);
         if (ReferenceEquals(kind, WorkspaceItemTypes.NotFound))
         {
-            return GenericResult<List<WorkspaceResourceOwnerDto>>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceItemTypeUnknown"), Logger,
                 ResultDetails.Create(
                     "name", request.ResourceId.ToString("D"),
@@ -80,45 +82,45 @@ public abstract class ListWorkspaceResourceOwnersEndpointBase
         }
 
         if (_authContext.Current is not { ActiveTenantId: { } tenantId })
-            return GenericResult<List<WorkspaceResourceOwnerDto>>.Failure(WorkspaceResourceRoutesLog.OwnersCallerHasNoTenant(Logger, kind.Name, request.ResourceId));
+            return Failure.From(WorkspaceResourceRoutesLog<CrudListEndpointBase<WorkspaceResourceOwnersRequest, WorkspaceResourceOwnerDto>>.OwnersCallerHasNoTenant(Logger, kind.Name, request.ResourceId));
 
         var owners = await _owners.Owners(kind.Name, request.ResourceId, tenantId, ct).ConfigureAwait(false);
-        if (owners.IsFailure) return owners.ToNewResult<List<WorkspaceResourceOwnerDto>>();
+        if (!owners.HasSucceeded(out var ownersValue) || ownersValue is null) return owners.PassUp<List<WorkspaceResourceOwnerDto>>();
 
-        var rows = owners.Value ?? [];
+        var rows = ownersValue;
         if (rows.Count == 0)
         {
-            WorkspaceResourceRoutesLog.OwnersListed(Logger, kind.Name, request.ResourceId, 0);
-            return GenericResult<List<WorkspaceResourceOwnerDto>>.Success([]);
+            WorkspaceResourceRoutesLog<CrudListEndpointBase<WorkspaceResourceOwnersRequest, WorkspaceResourceOwnerDto>>.OwnersListed(Logger, kind.Name, request.ResourceId, 0);
+            return Result<List<WorkspaceResourceOwnerDto>>.Succeeded([]);
         }
 
         // One level down: viewing is decided from a workspace's members. Read as the caller, so one it cannot see is absent from the set.
         var workspaces = await _workspaces.Get(
             [.. rows.Select(r => r.WorkspaceId).Distinct()], ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
-        if (workspaces.IsFailure) return workspaces.ToNewResult<List<WorkspaceResourceOwnerDto>>();
+        if (!workspaces.HasSucceeded(out var workspacesValue) || workspacesValue is null) return workspaces.PassUp<List<WorkspaceResourceOwnerDto>>();
 
-        var read = (workspaces.Value ?? []).ToDictionary(w => w.Id);
+        var read = workspacesValue.ToDictionary(w => w.Id);
         var answer = new List<WorkspaceResourceOwnerDto>();
         foreach (var row in rows)
         {
             if (!read.TryGetValue(row.WorkspaceId, out var workspace))
             {
-                WorkspaceResourceRoutesLog.OwnerLeftOut(Logger, kind.Name, request.ResourceId, row.WorkspaceId);
+                WorkspaceResourceRoutesLog<CrudListEndpointBase<WorkspaceResourceOwnersRequest, WorkspaceResourceOwnerDto>>.OwnerLeftOut(Logger, kind.Name, request.ResourceId, row.WorkspaceId);
                 continue;
             }
 
             var permitted = await _access.ItemAccess(workspace, ct).ConfigureAwait(false);
-            if (permitted.IsFailure || permitted.Value is not { } access || !access.On(kind.Name).MayView)
+            if (!permitted.HasSucceeded(out var permittedValue) || permittedValue is not { } access || !access.On(kind.Name).MayView)
             {
-                if (permitted.IsFailure && !WorkspaceAccessRefusals.Hides(permitted)) return permitted.ToNewResult<List<WorkspaceResourceOwnerDto>>();
-                WorkspaceResourceRoutesLog.OwnerLeftOut(Logger, kind.Name, request.ResourceId, row.WorkspaceId);
+                if (!permitted.IsSuccess && !WorkspaceAccessRefusals.Hides(permitted)) return permitted.PassUp<List<WorkspaceResourceOwnerDto>>();
+                WorkspaceResourceRoutesLog<CrudListEndpointBase<WorkspaceResourceOwnersRequest, WorkspaceResourceOwnerDto>>.OwnerLeftOut(Logger, kind.Name, request.ResourceId, row.WorkspaceId);
                 continue;
             }
 
             answer.Add(new WorkspaceResourceOwnerDto { WorkspaceId = workspace.Id, WorkspaceName = workspace.Name, AttachmentId = row.AttachmentId });
         }
 
-        WorkspaceResourceRoutesLog.OwnersListed(Logger, kind.Name, request.ResourceId, answer.Count);
-        return GenericResult<List<WorkspaceResourceOwnerDto>>.Success(answer);
+        WorkspaceResourceRoutesLog<CrudListEndpointBase<WorkspaceResourceOwnersRequest, WorkspaceResourceOwnerDto>>.OwnersListed(Logger, kind.Name, request.ResourceId, answer.Count);
+        return Result<List<WorkspaceResourceOwnerDto>>.Succeeded(answer);
     }
 }

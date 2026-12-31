@@ -23,7 +23,7 @@ public abstract class GetExecutionChildrenEndpointBase : Endpoint<ExecutionIdReq
     /// <summary>
     /// Initializes a new instance of the <see cref="GetExecutionChildrenEndpointBase"/> class.
     /// </summary>
-    protected GetExecutionChildrenEndpointBase(ILogger logger, IExecutionTracker tracker)
+    protected GetExecutionChildrenEndpointBase(ILogger<GetExecutionChildrenEndpointBase> logger, IExecutionTracker tracker)
     {
         EndpointLogger = logger;
         _tracker = tracker;
@@ -37,7 +37,7 @@ public abstract class GetExecutionChildrenEndpointBase : Endpoint<ExecutionIdReq
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetExecutionChildrenEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -63,23 +63,29 @@ public abstract class GetExecutionChildrenEndpointBase : Endpoint<ExecutionIdReq
 
         // First verify the execution exists
         var itemResult = await _tracker.GetItem(req.Id, ct).ConfigureAwait(false);
-        if (itemResult.IsFailure)
+        if (!itemResult.HasSucceeded(out var item))
         {
             OnExecutionNotFound(req.Id);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(itemResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (itemResult.Value == null)
+        if (item == null)
         {
             OnExecutionNotFound(req.Id);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.ExecutionChildrenExecutionNotFound(EndpointLogger, req.Id)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<GetExecutionChildrenEndpointBase>.ExecutionChildrenExecutionNotFound(EndpointLogger, req.Id)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var childrenResult = await _tracker.GetChildren(req.Id, ct).ConfigureAwait(false);
 
-        if (!childrenResult.IsSuccess)
+        if (childrenResult.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(childrenResult, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (!childrenResult.HasSucceeded(out var childrenResultValue))
         {
             var errorMessage = childrenResult.FailureReason().Message;
             OnChildrenFetchFailed(req.Id, errorMessage);
@@ -87,7 +93,7 @@ public abstract class GetExecutionChildrenEndpointBase : Endpoint<ExecutionIdReq
             return;
         }
 
-        var children = childrenResult.Value!;
+        var children = childrenResultValue!;
         OnChildrenRetrieved(req.Id, children.Count);
 
         var childDtos = children

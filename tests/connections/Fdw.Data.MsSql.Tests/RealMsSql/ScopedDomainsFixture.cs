@@ -19,7 +19,7 @@ public sealed class ScopedDomainsFixture : ScratchTablesFixture
 {
     internal const string StoreName = "PlatformConfiguration";
 
-    private static readonly string[] Schemas = ["conn", "data", "pipe", "transform", "catalog", "app", "workspace"];
+    private static readonly string[] Schemas = ["conn", "data", "pipe", "transform", "catalog", "app", "workspace", "workflow"];
 
     // Each table after the tables it refers to.
     private static readonly string[] Tables =
@@ -28,6 +28,7 @@ public sealed class ScopedDomainsFixture : ScratchTablesFixture
         "conn.SqliteConnectionConfiguration", "conn.SqliteConnectionProperty",
         "data.CompoundDataSetConfiguration", "data.FederatedDataSetConfiguration", "data.SimpleDataSetConfiguration",
         "data.DataSetAggregate", "data.DataSetField", "data.DataSetFilter", "data.DataSetKeyField", "data.DataSetSource", "data.DataSetFieldMapping", "data.DataSetFieldValueMap",
+        "transform.FilterTransformationConfiguration",
         "pipe.GraphPipelineConfiguration",
         "pipe.PipelineComponent", "pipe.PipelineDroppedOutput", "pipe.PipelineIntendedFlow", "pipe.PipelineLink", "pipe.PipelineOutput", "pipe.PipelineParameter", "pipe.PipelineVariable",
         "pipe.PipelineComponentColumn", "pipe.PipelineComponentField", "pipe.PipelineComponentParameter", "pipe.PipelineComponentSetting", "pipe.PipelineComponentSettingBinding",
@@ -36,6 +37,8 @@ public sealed class ScopedDomainsFixture : ScratchTablesFixture
         "pipe.PipelineTransformComputeOutput", "pipe.PipelineTransformComputeScalar", "pipe.PipelineTransformComputeTable", "pipe.PipelineTransformGroupByField",
         "pipe.PipelineTransformLookup", "pipe.PipelineTransformSortField",
         "app.TenantApp", "app.AppResource", "workspace.Workspace", "workspace.WorkspaceConfiguration", "workspace.WorkspaceResource", "workspace.WorkspaceItemType",
+        "workflow.Evaluation", "workflow.EvaluationRule", "workflow.EvaluationFilterGroup", "workflow.EvaluationFilterCondition",
+        "workflow.ScheduleFailsEvaluationConfiguration", "pipe.PipelineEvaluation", "pipe.PipelineComponentEvaluation",
     ];
 
     private IDataStore? _store;
@@ -71,10 +74,20 @@ public sealed class ScopedDomainsFixture : ScratchTablesFixture
                     owners = owners.Append(workspace);
                 }
 
+                // An evaluation's rules and links hold the Ids of what they hang from, not its row.
+                if (table is "PipelineEvaluation" or "PipelineComponentEvaluation")
+                    owners = [];
+                if (table is "EvaluationRule")
+                {
+                    var evaluation = Owned(table, "Evaluation_Logical", "EvaluationId");
+                    evaluation.IsOwner = true;
+                    owners = [evaluation];
+                }
+
                 containers.Add(await Container(tables.Key, table, [Key($"PK_{table}", "Physical", "RowId"), Key($"PK_{table}_Logical", "Logical", "Id"), .. owners]));
             }
 
-            paths.Add(new DataPathConfiguration { Name = tables.Key, Containers = containers });
+            paths.Add(new DataPathConfiguration { Name = tables.Key, PathValue = tables.Key, Containers = containers });
         }
 
         var builder = new UsersTableStoreBuilder();
@@ -88,8 +101,7 @@ public sealed class ScopedDomainsFixture : ScratchTablesFixture
         configured.IsSuccess.ShouldBeTrue(configured.CurrentMessage);
 
         var store = await builder.Build(TestContext.Current.CancellationToken);
-        store.IsSuccess.ShouldBeTrue(store.CurrentMessage);
-        _store = store.Value.ShouldNotBeNull();
+        _store = store.ShouldHaveSucceeded();
         return _store;
     }
 }

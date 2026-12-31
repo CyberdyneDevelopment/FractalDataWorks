@@ -26,7 +26,9 @@ public sealed class DeleteLoadStepCommandBuilder : LoadStepCommandBuilderBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<IReadOnlyList<IDataCommand>> Build(LoadCommandInput input)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<IReadOnlyList<IDataCommand>> Build(LoadCommandInput input)
     {
         var keys = LoadColumns.Keys(input.Row);
         var absentMode = IsAbsentMode(input.Row);
@@ -36,52 +38,57 @@ public sealed class DeleteLoadStepCommandBuilder : LoadStepCommandBuilderBase
             return Built();
         if (input.Rows.Count == 0)
             return absentMode
-                ? GenericResult<IReadOnlyList<IDataCommand>>.Failure(PipelineRunLog.AbsentSetEmpty(input.Logger, input.Owner))
+                ? Failure.From(PipelineRunLog<PipelineLoadExecutor>.AbsentSetEmpty(input.Logger, input.Owner))
                 : Built();
 
         var matched = LoadRows.Shape(input.Owner, input.Rows, keys, [], input.Logger);
-        if (matched.IsFailure)
-            return matched.ToNewResult<IReadOnlyList<IDataCommand>>();
+        if (!matched.HasSucceeded(out var matchedValue))
+            return matched.PassUp<IReadOnlyList<IDataCommand>>();
 
-        return absentMode ? Absent(input, keys, matched.Value!) : ByKey(input, keys, matched.Value!);
+        return absentMode ? Absent(input, keys, matchedValue!) : ByKey(input, keys, matchedValue!);
     }
 
     private static bool IsAbsentMode(PipelineLoadStepConfiguration row)
         => !string.IsNullOrWhiteSpace(row.SoftDeleteMode)
             && ReferenceEquals(Fdw.Commands.Data.SoftDeletes.SoftDeleteModes.ByName(row.SoftDeleteMode), Fdw.Commands.Data.SoftDeletes.SoftDeleteModes.AbsentFromSource);
 
-    private static IGenericResult<IReadOnlyList<IDataCommand>> Absent(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IReadOnlyList<IDataCommand>> Absent(
         LoadCommandInput input, IReadOnlyList<string> keys, List<IDictionary<string, object?>> keyRows)
     {
         var absent = new Fdw.Commands.Data.SoftDeletes.AbsentKeySet(
             keys, keyRows.Select(row => (IReadOnlyDictionary<string, object?>)new ReadOnlyDictionary<string, object?>(row)).ToList());
         var soft = LoadSoftDeletes.Create(input, LoadKind, absentAllowed: true, markerAllowed: true, absent);
-        return soft.IsFailure
-            ? soft.ToNewResult<IReadOnlyList<IDataCommand>>()
-            : Built(new DeleteCommand { SoftDelete = soft.Value });
+        return !soft.HasSucceeded(out var softValue)
+            ? soft.PassUp<IReadOnlyList<IDataCommand>>()
+            : Built(new DeleteCommand { SoftDelete = softValue });
     }
 
     // The whole batch is one set-based delete over its keys (FDW-4954); a soft delete flags the matched rows instead.
-    private static IGenericResult<IReadOnlyList<IDataCommand>> ByKey(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IReadOnlyList<IDataCommand>> ByKey(
         LoadCommandInput input, IReadOnlyList<string> keys, List<IDictionary<string, object?>> keyRows)
     {
         Fdw.Commands.Data.SoftDeletes.SoftDeleteOptions? options = null;
         if (!string.IsNullOrWhiteSpace(input.Row.SoftDeleteMode))
         {
             var soft = LoadSoftDeletes.Create(input, LoadKind, absentAllowed: true, markerAllowed: true, absent: null);
-            if (soft.IsFailure)
-                return soft.ToNewResult<IReadOnlyList<IDataCommand>>();
-            options = soft.Value;
+            if (!soft.HasSucceeded(out var softValue))
+                return soft.PassUp<IReadOnlyList<IDataCommand>>();
+            options = softValue;
         }
 
         var present = LoadKeyFilters.KeysPresent(input.Owner, keys, keyRows, input.Logger);
-        if (present.IsFailure)
-            return present.ToNewResult<IReadOnlyList<IDataCommand>>();
+        if (!present.IsSuccess)
+            return present.PassUp<IReadOnlyList<IDataCommand>>();
 
         var bulk = new Fdw.Commands.Data.Deletes.BulkDeleteOptions(keys);
+        // The command layer's own coded message is the cause, passed up whole; the load's message after it says where (FDW-6952).
         var problem = bulk.FirstProblem();
         return problem is not null
-            ? GenericResult<IReadOnlyList<IDataCommand>>.Failure(PipelineRunLog.LoadOptionsRefused(input.Logger, input.Owner, LoadKind, problem.Message))
+            ? Failure.From(problem).Caused(PipelineRunLog<PipelineLoadExecutor>.LoadOptionsRefused(input.Logger, input.Owner, LoadKind))
             : Built(new BulkDeleteCommand<IDictionary<string, object?>>(keyRows, bulk) { SoftDelete = options, UnmatchedKeySample = input.UnmatchedKeySample });
     }
 

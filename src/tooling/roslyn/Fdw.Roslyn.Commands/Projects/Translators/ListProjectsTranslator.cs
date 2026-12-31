@@ -29,12 +29,13 @@ public sealed class ListProjectsTranslator : RoslynCommandTranslatorBase<ListPro
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<QueryResult<ProjectListResult>>> Translate(
+    [ReturnsResultCodes]
+    public override Task<Result<QueryResult<ProjectListResult>>> Translate(
         ListProjectsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        ListProjectsTranslatorLog.Listing(Logger);
+        ListProjectsTranslatorLog<RoslynCommandTranslatorBase>.Listing(Logger);
 
         var projects = solution.Projects
             .Select(p => new ProjectSummary(
@@ -51,8 +52,8 @@ public sealed class ListProjectsTranslator : RoslynCommandTranslatorBase<ListPro
             $"Found {projects.Count} projects",
             result);
 
-        ListProjectsTranslatorLog.Listed(Logger, projects.Count);
+        ListProjectsTranslatorLog<RoslynCommandTranslatorBase>.Listed(Logger, projects.Count);
 
-        return Task.FromResult(GenericResult<QueryResult<ProjectListResult>>.Success(queryResult));
+        return Task.FromResult(Result<QueryResult<ProjectListResult>>.Succeeded(queryResult));
     }
 }

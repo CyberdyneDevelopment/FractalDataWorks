@@ -29,17 +29,8 @@ namespace Fdw.Services.Settings;
 /// </remarks>
 public static class ConfigurationCreateDefaults
 {
-    /// <summary>
-    /// The 1.8.0 synchronous form of <c>Fill</c>, kept in 1.x for a caller with no awaited context (FDW-9091). It blocks a thread on the settings store: it calls the
-    /// awaited overload with <see cref="CancellationToken.None"/> and waits for it, so it answers what the awaited form answers. A request, hosted-service or pipeline path
-    /// must not call it: await the overload that takes a <see cref="CancellationToken"/> and pass the caller's token. Removed in 2.0 (FDW-9110).
-    /// </summary>
-#pragma warning disable VSTHRD002 // Why: the 1.8.0 synchronous form, kept for consumers that cannot await; a released public member is not retired in a 1.x release, so it is removed in 2.0 (FDW-9110) and callers await the overload that takes a CancellationToken (FDW-9091).
-    public static IGenericResult<JsonObject> Fill(JsonObject body, Type configurationType, IServiceType? option, Func<string, bool> isStated, Lazy<IEffectiveSettingsProvider> settings, Guid? tenantId, string ownerKind, string ownerName, ILogger logger)
-        => Fill(body, configurationType, option, isStated, settings, tenantId, ownerKind, ownerName, logger, CancellationToken.None).GetAwaiter().GetResult();
-#pragma warning restore VSTHRD002
-
     /// <summary>Fills the omitted defaultable members of <paramref name="body"/> in place.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="body">The create request's configuration body.</param>
     /// <param name="configurationType">The configuration type the body binds to; its properties carry the attributes.</param>
     /// <param name="option">The service type being created: its host override or declared tuning default
@@ -52,7 +43,9 @@ public static class ConfigurationCreateDefaults
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">Cancels the read of the settings.</param>
     /// <returns>The body with every defaultable member stated, or the first refusal.</returns>
-    public static async Task<IGenericResult<JsonObject>> Fill(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<JsonObject>> Fill<TOwner>(
         JsonObject body,
         Type configurationType,
         IServiceType? option,
@@ -61,7 +54,7 @@ public static class ConfigurationCreateDefaults
         Guid? tenantId,
         string ownerKind,
         string ownerName,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         foreach (var property in configurationType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
@@ -71,13 +64,13 @@ public static class ConfigurationCreateDefaults
 
             // A choice only the caller makes has no default: refuse the body that leaves it out (FDW-3823).
             if (property.GetCustomAttribute<CallerChoiceAttribute>() is not null)
-                return GenericResult<JsonObject>.Failure(InstanceDefaultLog.ChoiceNotStated(logger, ownerKind, ownerName, property.Name));
+                return Failure.From(InstanceDefaultLog<TOwner>.ChoiceNotStated(logger, ownerKind, ownerName, property.Name));
 
             // A default resolved where the service is built is not written into the row (FDW-4904): the factory takes the type's default as the
             // host resolved it at registration, so a later registration override reaches this row too.
             if (property.GetCustomAttribute<ResolvedAtUseAttribute>() is not null)
             {
-                InstanceDefaultLog.LeftForUse(logger, ownerKind, ownerName, property.Name);
+                InstanceDefaultLog<TOwner>.LeftForUse(logger, ownerKind, ownerName, property.Name);
                 continue;
             }
 
@@ -86,7 +79,7 @@ public static class ConfigurationCreateDefaults
             if (option is not null && ServiceTypeDefaults.TryResolve(option, property.Name, out var carried) && carried is not null)
             {
                 body[JsonNamingPolicy.CamelCase.ConvertName(property.Name)] = JsonSerializer.SerializeToNode(carried);
-                InstanceDefaultLog.TakenFromType(logger, ownerKind, ownerName, property.Name, option.Name);
+                InstanceDefaultLog<TOwner>.TakenFromType(logger, ownerKind, ownerName, property.Name, option.Name);
                 continue;
             }
 
@@ -94,14 +87,14 @@ public static class ConfigurationCreateDefaults
                 continue;
 
             var value = await Read(property, declared.Setting, option?.Name, settings, tenantId, ownerKind, ownerName, logger, cancellationToken).ConfigureAwait(false);
-            if (value.IsFailure)
-                return value.ToNewResult<JsonObject>();
+            if (!value.HasSucceeded(out var valueValue))
+                return value.PassUp<JsonObject>();
 
-            body[JsonNamingPolicy.CamelCase.ConvertName(property.Name)] = value.Value;
-            InstanceDefaultLog.Taken(logger, ownerKind, ownerName, property.Name, declared.Setting);
+            body[JsonNamingPolicy.CamelCase.ConvertName(property.Name)] = valueValue;
+            InstanceDefaultLog<TOwner>.Taken(logger, ownerKind, ownerName, property.Name, declared.Setting);
         }
 
-        return GenericResult<JsonObject>.Success(body);
+        return Result<JsonObject>.Succeeded(body);
     }
 
     /// <summary>Whether <paramref name="body"/> states <paramref name="property"/>: it carries the member, by any casing, with a value.</summary>
@@ -113,30 +106,31 @@ public static class ConfigurationCreateDefaults
         return body.Any(member => member.Value is not null && string.Equals(member.Key, property, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static async Task<IGenericResult<JsonNode?>> Read(
-        PropertyInfo property, string setting, string? typeName, Lazy<IEffectiveSettingsProvider> settings, Guid? tenantId, string ownerKind, string ownerName, ILogger logger,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<JsonNode?>> Read<TOwner>(
+        PropertyInfo property, string setting, string? typeName, Lazy<IEffectiveSettingsProvider> settings, Guid? tenantId, string ownerKind, string ownerName, ILogger<TOwner> logger,
         CancellationToken cancellationToken)
     {
         var type = property.PropertyType.WithoutNullable();
         if (type == typeof(string))
         {
             var text = await InstanceDefault.ResolveTextForType(null, settings, setting, typeName, tenantId, ownerKind, ownerName, property.Name, logger, cancellationToken).ConfigureAwait(false);
-            return text.IsFailure ? text.ToNewResult<JsonNode?>() : GenericResult<JsonNode?>.Success(JsonValue.Create(text.Value));
+            return !text.HasSucceeded(out var textValue) ? text.PassUp<JsonNode?>() : (JsonValue.Create(textValue)) is { } found ? Result<JsonNode?>.Succeeded(found) : Result<JsonNode?>.NoValue();
         }
 
         if (type == typeof(int))
         {
-            var number = await InstanceDefault.ResolveForType<int>(null, settings, setting, typeName, tenantId, ownerKind, ownerName, property.Name, logger, cancellationToken).ConfigureAwait(false);
-            return number.IsFailure ? number.ToNewResult<JsonNode?>() : GenericResult<JsonNode?>.Success(JsonValue.Create(number.Value));
+            var number = await InstanceDefault.ResolveForType<int, TOwner>(null, settings, setting, typeName, tenantId, ownerKind, ownerName, property.Name, logger, cancellationToken).ConfigureAwait(false);
+            return !number.HasSucceeded(out var numberValue) ? number.PassUp<JsonNode?>() : Result<JsonNode?>.Succeeded(JsonValue.Create(numberValue));
         }
 
         if (type == typeof(bool))
         {
-            var flag = await InstanceDefault.ResolveForType<bool>(null, settings, setting, typeName, tenantId, ownerKind, ownerName, property.Name, logger, cancellationToken).ConfigureAwait(false);
-            return flag.IsFailure ? flag.ToNewResult<JsonNode?>() : GenericResult<JsonNode?>.Success(JsonValue.Create(flag.Value));
+            var flag = await InstanceDefault.ResolveForType<bool, TOwner>(null, settings, setting, typeName, tenantId, ownerKind, ownerName, property.Name, logger, cancellationToken).ConfigureAwait(false);
+            return !flag.HasSucceeded(out var flagValue) ? flag.PassUp<JsonNode?>() : Result<JsonNode?>.Succeeded(JsonValue.Create(flagValue));
         }
 
-        return GenericResult<JsonNode?>.Failure(
-            InstanceDefaultLog.TypeUnsupported(logger, ownerKind, ownerName, property.Name, setting, type.Name));
+        return Failure.From(InstanceDefaultLog<TOwner>.TypeUnsupported(logger, ownerKind, ownerName, property.Name, setting, type.Name));
     }
 }

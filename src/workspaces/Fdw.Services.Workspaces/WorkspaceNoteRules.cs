@@ -22,21 +22,22 @@ public static class WorkspaceNoteRules
     /// <param name="kindName">The kind the note names.</param>
     /// <param name="logger">The logger the refusal is recorded with.</param>
     /// <returns>Success with the kind; <c>WorkspaceNoteKindNotStated</c> when none is named; <c>WorkspaceNoteKindUnknown</c> when it is not a <see cref="WorkspaceNoteKinds"/> option.</returns>
-    public static IGenericResult<IWorkspaceNoteKind> Kind(string workspaceName, string? kindName, ILogger logger)
+    [ReturnsResultCodeRange(20013, 20014)]
+    public static Result<IWorkspaceNoteKind> Kind(string workspaceName, string? kindName, ILogger logger)
     {
         if (string.IsNullOrWhiteSpace(kindName))
         {
-            return GenericResult<IWorkspaceNoteKind>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceNoteKindNotStated"), logger,
                 ResultDetails.Create("name", workspaceName, "kinds", KindNames()));
         }
 
         var kind = WorkspaceNoteKinds.ByName(kindName);
         return ReferenceEquals(kind, WorkspaceNoteKinds.NotFound)
-            ? GenericResult<IWorkspaceNoteKind>.Failure(
+            ? Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceNoteKindUnknown"), logger,
                 ResultDetails.Create("name", workspaceName, "kind", kindName, "kinds", KindNames()))
-            : GenericResult<IWorkspaceNoteKind>.Success(kind);
+            : Result<IWorkspaceNoteKind>.Succeeded(kind);
     }
 
     /// <summary>Decides whether a note's parent is as its kind requires.</summary>
@@ -51,35 +52,37 @@ public static class WorkspaceNoteRules
     /// Success; <c>WorkspaceNoteParentRequired</c> or <c>WorkspaceNoteParentNotAllowed</c> as the kind decides; <c>WorkspaceChildNotFound</c> when this workspace holds
     /// no such note (a note of another workspace is told from none by nobody); <c>WorkspaceNoteParentMismatch</c> when the parent is about another subject.
     /// </returns>
-    public static IGenericResult Parent(
+    [ReturnsResultCodes(30000)]
+    [ReturnsResultCodeRange(20016, 20018)]
+    public static Result Parent(
         string workspaceName, IWorkspaceNoteKind kind, Guid? parentNoteId, INoteImplementationConfiguration? parent, string subjectKind, Guid subjectId, ILogger logger)
     {
         if (!kind.NeedsParent)
         {
             return parentNoteId is { } unwanted
-                ? GenericResult.Failure(
+                ? Failure.From(
                     WorkspacesResultCodes.ByName("WorkspaceNoteParentNotAllowed"), logger,
                     ResultDetails.Create("name", workspaceName, "kind", kind.Name, "parentNoteId", unwanted))
-                : GenericResult.Success();
+                : Result.Succeeded();
         }
 
         if (parentNoteId is not { } parentId)
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceNoteParentRequired"), logger,
                 ResultDetails.Create("name", workspaceName, "kind", kind.Name));
         }
 
         if (parent is null)
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceChildNotFound"), logger,
                 ResultDetails.Create("name", workspaceName, "kind", "note", "id", parentId));
         }
 
         return string.Equals(parent.SubjectType, subjectKind, StringComparison.Ordinal) && parent.SubjectId == subjectId
-            ? GenericResult.Success()
-            : GenericResult.Failure(
+            ? Result.Succeeded()
+            : Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceNoteParentMismatch"), logger,
                 ResultDetails.Create("name", workspaceName, "subjectKind", subjectKind, "subjectId", subjectId)
                     .With("parentNoteId", parentId)
@@ -93,10 +96,11 @@ public static class WorkspaceNoteRules
     /// <param name="kind">The note's kind.</param>
     /// <param name="logger">The logger the refusal is recorded with.</param>
     /// <returns>Success, or <c>WorkspaceNoteCannotBeAnswered</c> when the note's kind is not a question.</returns>
-    public static IGenericResult Answerable(string workspaceName, Guid noteId, IWorkspaceNoteKind kind, ILogger logger) =>
+    [ReturnsResultCodes(20019)]
+    public static Result Answerable(string workspaceName, Guid noteId, IWorkspaceNoteKind kind, ILogger logger) =>
         kind.CanBeAnswered
-            ? GenericResult.Success()
-            : GenericResult.Failure(
+            ? Result.Succeeded()
+            : Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceNoteCannotBeAnswered"), logger,
                 ResultDetails.Create("name", workspaceName, "noteId", noteId, "kind", kind.Name));
 }

@@ -35,13 +35,14 @@ public sealed class SkipAndContinueMode : ErrorHandlingModeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult> HandleError(
+    [ReturnsResultCodes]
+    public override Task<Result> HandleError(
         Exception error,
         IOrchestrationStepExecutionContext context,
         CancellationToken cancellationToken = default)
     {
-        ErrorHandlingLogger.StepFailedSkipAndContinue(
-            NullLogger.Instance, context.StepId, error.Message);
-        return Task.FromResult<IGenericResult>(GenericResult.Success());
+        ErrorHandlingLogger<SkipAndContinueMode>.StepFailedSkipAndContinue(
+            NullLogger<SkipAndContinueMode>.Instance, context.StepId, error.Message);
+        return Task.FromResult<Result>(Result.Succeeded());
     }
 }

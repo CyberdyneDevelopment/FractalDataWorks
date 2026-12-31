@@ -20,7 +20,7 @@ public sealed class CapabilityRefusalTests
 
         var result = await model.Reply(WithImage(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.Select(m => m.Code).ShouldContain("LANGUAGEMODELS-21003");
         model.Calls.ShouldBe(0);
     }
@@ -32,7 +32,7 @@ public sealed class CapabilityRefusalTests
 
         var result = await model.Reply(WithImage(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         model.Calls.ShouldBe(1);
     }
 
@@ -43,7 +43,7 @@ public sealed class CapabilityRefusalTests
 
         var result = await model.Reply(WithWebSearch(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.Select(m => m.Code).ShouldContain("LANGUAGEMODELS-21003");
         model.Calls.ShouldBe(0);
     }
@@ -56,7 +56,7 @@ public sealed class CapabilityRefusalTests
 
         var result = await model.Reply(request, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         model.Calls.ShouldBe(0);
     }
 
@@ -67,7 +67,7 @@ public sealed class CapabilityRefusalTests
 
         var result = await model.Reply(TestRequests.Text("Medium"), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         model.Calls.ShouldBe(0);
     }
 }

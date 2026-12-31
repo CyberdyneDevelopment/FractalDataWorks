@@ -10,6 +10,7 @@ using Fdw.Commands.Data;
 using Fdw.Conventions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions;
@@ -66,7 +67,8 @@ public sealed class LookupTransformType : TransformTypeBase
     public override IReadOnlyList<StageMember> Members => OwnedMembers;
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IDictionary<string, object?>>> Transform(
+    [ReturnsResultCodes(61003, 61008)]
+    public override Task<Result<IDictionary<string, object?>>> Transform(
         IDictionary<string, object?> input,
         IGenericConfiguration configuration,
         ITransformContext context,
@@ -74,14 +76,12 @@ public sealed class LookupTransformType : TransformTypeBase
     {
         if (configuration is not PipelineTransformConfiguration config)
         {
-            return Task.FromResult(GenericResult<IDictionary<string, object?>>.Failure(
-                EtlLog.WrongConfigurationType(context.Logger, "Lookup", configuration.GetType().Name)));
+            return Task.FromResult<Result<IDictionary<string, object?>>>(Failure.From(EtlLog<LookupTransformType>.WrongConfigurationType(context.Logger.ForOwner<LookupTransformType>(), "Lookup", configuration.GetType().Name)));
         }
 
         if (config.Lookups.Count == 0)
         {
-            return Task.FromResult(GenericResult<IDictionary<string, object?>>.Failure(
-                EtlLog.LookupParamsMissing(context.Logger, config.Name)));
+            return Task.FromResult<Result<IDictionary<string, object?>>>(Failure.From(EtlLog<LookupTransformType>.LookupParamsMissing(context.Logger.ForOwner<LookupTransformType>(), config.Name)));
         }
 
         var output = new Dictionary<string, object?>(input, StringComparer.OrdinalIgnoreCase);
@@ -90,12 +90,14 @@ public sealed class LookupTransformType : TransformTypeBase
             EnrichFromCache(output, group.Key, group, context, input);
         }
 
-        return Task.FromResult(GenericResult<IDictionary<string, object?>>.Success(output));
+        return Task.FromResult(Result<IDictionary<string, object?>>.Succeeded(output));
     }
 
     /// <inheritdoc />
     [ConventionOverride(MaxCyclomaticComplexity = 18)] // FDW013: explicit structural validation + per-group preload + per-record enrichment branches
-    public override async Task<IGenericResult<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IEnumerable<IDictionary<string, object?>>>> TransformBatch(
         IEnumerable<IDictionary<string, object?>> inputs,
         IGenericConfiguration configuration,
         ITransformContext context,
@@ -103,29 +105,26 @@ public sealed class LookupTransformType : TransformTypeBase
     {
         if (configuration is not PipelineTransformConfiguration config)
         {
-            return GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                EtlLog.WrongConfigurationType(context.Logger, "Lookup", configuration.GetType().Name));
+            return Failure.From(EtlLog<LookupTransformType>.WrongConfigurationType(context.Logger.ForOwner<LookupTransformType>(), "Lookup", configuration.GetType().Name));
         }
 
         if (config.Lookups.Count == 0)
         {
-            return GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                EtlLog.LookupParamsMissing(context.Logger, config.Name));
+            return Failure.From(EtlLog<LookupTransformType>.LookupParamsMissing(context.Logger.ForOwner<LookupTransformType>(), config.Name));
         }
 
         foreach (var lookup in config.Lookups)
         {
             if (LookupJoinTypes.ByName(lookup.JoinType) == LookupJoinTypes.NotFound)
             {
-                return GenericResult<IEnumerable<IDictionary<string, object?>>>.Failure(
-                    EtlLog.UnknownJoinType(context.Logger, lookup.JoinType, config.Name));
+                return Failure.From(EtlLog<LookupTransformType>.UnknownJoinType(context.Logger.ForOwner<LookupTransformType>(), lookup.JoinType, config.Name));
             }
         }
 
         var inputList = inputs.ToList();
         if (inputList.Count == 0)
         {
-            return GenericResult<IEnumerable<IDictionary<string, object?>>>.Success(inputList);
+            return Result<IEnumerable<IDictionary<string, object?>>>.Succeeded(inputList);
         }
 
         var groups = config.Lookups.GroupBy(CacheKey, StringComparer.Ordinal).ToList();
@@ -133,7 +132,7 @@ public sealed class LookupTransformType : TransformTypeBase
         var preloaded = await Preload(groups, inputList, context, config.Name, cancellationToken).ConfigureAwait(false);
         if (!preloaded.IsSuccess)
         {
-            return preloaded.ToNewResult<IEnumerable<IDictionary<string, object?>>>();
+            return preloaded.PassUp<IEnumerable<IDictionary<string, object?>>>();
         }
 
         var results = new List<IDictionary<string, object?>>();
@@ -148,15 +147,17 @@ public sealed class LookupTransformType : TransformTypeBase
             results.Add(output);
         }
 
-        return GenericResult<IEnumerable<IDictionary<string, object?>>>.Success(results);
+        return Result<IEnumerable<IDictionary<string, object?>>>.Succeeded(results);
     }
 
     /// <inheritdoc />
-    public override IGenericResult MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger)
+    [ReturnsResultCodes(61003)]
+    [ReturnsResultCodeRange(61008, 61009)]
+    public override Result MapSpecToConfiguration(ITransformOperationSpec spec, IGenericConfiguration target, ILogger logger)
     {
         if (target is not PipelineTransformConfiguration config)
         {
-            return GenericResult.Failure(EtlLog.WrongConfigurationType(logger, spec.Name, target.GetType().Name));
+            return Failure.From(EtlLog<LookupTransformType>.WrongConfigurationType(logger.ForOwner<LookupTransformType>(), spec.Name, target.GetType().Name));
         }
 
         var lookup = spec.Lookup;
@@ -166,12 +167,12 @@ public sealed class LookupTransformType : TransformTypeBase
             string.IsNullOrWhiteSpace(lookup.SourceKeyField) ||
             lookup.LookupColumns.Count == 0)
         {
-            return GenericResult.Failure(EtlLog.LookupParamsMissing(logger, spec.Name));
+            return Failure.From(EtlLog<LookupTransformType>.LookupParamsMissing(logger.ForOwner<LookupTransformType>(), spec.Name));
         }
 
         if (LookupJoinTypes.ByName(lookup.JoinType) == LookupJoinTypes.NotFound)
         {
-            return GenericResult.Failure(EtlLog.UnknownJoinType(logger, lookup.JoinType, spec.Name));
+            return Failure.From(EtlLog<LookupTransformType>.UnknownJoinType(logger.ForOwner<LookupTransformType>(), lookup.JoinType, spec.Name));
         }
 
         config.Lookups = lookup.LookupColumns
@@ -190,8 +191,8 @@ public sealed class LookupTransformType : TransformTypeBase
             })
             .ToList();
 
-        EtlLog.TransformSpecMapped(logger, spec.Name, spec.OperationType);
-        return GenericResult.Success();
+        EtlLog<LookupTransformType>.TransformSpecMapped(logger.ForOwner<LookupTransformType>(), spec.Name, spec.OperationType);
+        return Result.Succeeded();
     }
 
     // A lookup reads exactly one place (FDW-1269): a data set, or a data store container named by its store, path and container together.
@@ -251,7 +252,9 @@ public sealed class LookupTransformType : TransformTypeBase
 
     // A lookup that cannot load its reference data cannot tell a missing key from a key it never looked up, so the
     // stage fails: StageRunner.RunBatch returns the first stage failure and the run stops with the reason.
-    private static async Task<IGenericResult> Preload(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> Preload(
         List<IGrouping<string, PipelineTransformLookupConfiguration>> groups,
         List<IDictionary<string, object?>> inputList,
         ITransformContext context,
@@ -260,7 +263,7 @@ public sealed class LookupTransformType : TransformTypeBase
     {
         if (context.DataGateway is not IDataGateway gateway)
         {
-            return GenericResult.Failure(EtlLog.LookupGatewayMissing(context.Logger, transformName));
+            return Failure.From(EtlLog<LookupTransformType>.LookupGatewayMissing(context.Logger.ForOwner<LookupTransformType>(), transformName));
         }
 
         foreach (var group in groups)
@@ -272,10 +275,12 @@ public sealed class LookupTransformType : TransformTypeBase
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private static async Task<IGenericResult> PreloadGroup(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> PreloadGroup(
         IDataGateway gateway,
         string cacheKey,
         PipelineTransformLookupConfiguration sample,
@@ -295,32 +300,39 @@ public sealed class LookupTransformType : TransformTypeBase
 
         if (keysToLookup.Count == 0)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var batchResult = await PerformBatchLookup(gateway, sample, keysToLookup!, context.Logger, cancellationToken).ConfigureAwait(false);
-        if (!batchResult.IsSuccess)
+        if (batchResult.IsCancelled)
         {
-            return GenericResult.Failure(EtlLog.LookupPreloadFailed(
-                context.Logger, transformName, SourceName(sample),
-                string.Join("; ", batchResult.Messages.Select(message => message.Message))));
+            return batchResult.WithoutValue();
         }
 
-        foreach (var kvp in batchResult.Value!)
+        if (!batchResult.HasSucceeded(out var batch))
+        {
+            return batchResult.Caused(EtlLog<LookupTransformType>.LookupPreloadFailed(
+                context.Logger.ForOwner<LookupTransformType>(), transformName, SourceName(sample),
+                string.Join("; ", batchResult.Messages.Select(message => message.Message)))).PassUp();
+        }
+
+        foreach (var kvp in batch!)
         {
             recordCache.TryAdd(kvp.Key, kvp.Value);
         }
 
-        foreach (var missed in keysToLookup.OfType<string>().Where(key => !batchResult.Value.ContainsKey(key)))
+        foreach (var missed in keysToLookup.OfType<string>().Where(key => !batch.ContainsKey(key)))
         {
             missCache.TryAdd(missed, 0);
         }
 
-        EtlLog.LookupBatchPreloaded(context.Logger, transformName, batchResult.Value!.Count, SourceName(sample));
-        return GenericResult.Success();
+        EtlLog<LookupTransformType>.LookupBatchPreloaded(context.Logger.ForOwner<LookupTransformType>(), transformName, batch!.Count, SourceName(sample));
+        return Result.Succeeded();
     }
 
-    private static async Task<IGenericResult<Dictionary<string, IReadOnlyDictionary<string, object?>>>> PerformBatchLookup(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<Dictionary<string, IReadOnlyDictionary<string, object?>>>> PerformBatchLookup(
         IDataGateway gateway,
         PipelineTransformLookupConfiguration lookup,
         List<string> keyValues,
@@ -350,13 +362,13 @@ public sealed class LookupTransformType : TransformTypeBase
                 : await gateway.Execute<IEnumerable<Dictionary<string, object?>>>(
                     queryCommand, new DataSetTarget(lookup.LookupDataSet), cancellationToken).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
-                return result.ToNewResult<Dictionary<string, IReadOnlyDictionary<string, object?>>>();
+                return result.PassUp<Dictionary<string, IReadOnlyDictionary<string, object?>>>();
             }
 
             var lookupResults = new Dictionary<string, IReadOnlyDictionary<string, object?>>(StringComparer.OrdinalIgnoreCase);
-            foreach (var record in result.Value!)
+            foreach (var record in resultValue!)
             {
                 if (record.TryGetValue(lookup.LookupKeyField, out var key) && key != null)
                 {
@@ -364,13 +376,11 @@ public sealed class LookupTransformType : TransformTypeBase
                 }
             }
 
-            return GenericResult<Dictionary<string, IReadOnlyDictionary<string, object?>>>.Success(lookupResults);
+            return Result<Dictionary<string, IReadOnlyDictionary<string, object?>>>.Succeeded(lookupResults);
         }
         catch (Exception ex)
         {
-            return GenericResult<Dictionary<string, IReadOnlyDictionary<string, object?>>>.Failure(
-                EtlResultCodes.ByName("BatchLookupOperationFailed"),
-                logger,
+            return Failure.From(EtlResultCodes.ByName("BatchLookupOperationFailed"), logger,
                 ResultDetails.Create().With("Message", ex.Message));
         }
     }

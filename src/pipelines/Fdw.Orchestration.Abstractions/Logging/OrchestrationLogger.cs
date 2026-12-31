@@ -16,8 +16,9 @@ namespace Fdw.Orchestration.Abstractions.Logging;
 /// - 5060-5079: Resilience events
 /// - 5080-5099: State management events
 /// </remarks>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("ORCH")]
-public static partial class OrchestrationLogger
+public static partial class OrchestrationLogger<T>
 {
     // Orchestration Execution Events: 5000-5019
 
@@ -34,7 +35,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Information,
         Message = "Orchestration started: ExecutionId={executionId}, OrchestrationId={orchestrationId}, Name={orchestrationName}")]
     public static partial IGenericMessage OrchestrationStarted(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string orchestrationId,
         string orchestrationName);
@@ -53,7 +54,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Information,
         Message = "Orchestration completed: ExecutionId={executionId}, Status={status}, Duration={duration}, StepsCompleted={stepsCompleted}")]
     public static partial IGenericMessage OrchestrationCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string status,
         TimeSpan duration,
@@ -72,9 +73,9 @@ public static partial class OrchestrationLogger
     [MessageLogging(
         EventId = 91000,
         Level = LogLevel.Error,
-        Message = "Orchestration failed: ExecutionId={executionId}, OrchestrationId={orchestrationId}, StepId={stepId}, Error={errorMessage}")]
+        Message = "Orchestration failed: ExecutionId={executionId}, OrchestrationId={orchestrationId}, StepId={stepId}, Error={errorMessage}", ClientMessage = "Orchestration failed: ExecutionId={executionId}, OrchestrationId={orchestrationId}, StepId={stepId}")]
     public static partial IGenericMessage OrchestrationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception? exception,
         string executionId,
         string orchestrationId,
@@ -91,9 +92,9 @@ public static partial class OrchestrationLogger
     [MessageLogging(
         EventId = 11002,
         Level = LogLevel.Warning,
-        Message = "Orchestration cancelled: ExecutionId={executionId}, OrchestrationId={orchestrationId}")]
+        Message = "Orchestration cancelled: ExecutionId={executionId}, OrchestrationId={orchestrationId}", ClientMessage = "Orchestration cancelled: ExecutionId={executionId}, OrchestrationId={orchestrationId}")]
     public static partial IGenericMessage OrchestrationCancelled(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string orchestrationId);
 
@@ -110,7 +111,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Information,
         Message = "Orchestration paused: ExecutionId={executionId}, OrchestrationId={orchestrationId}, CurrentStep={currentStepId}")]
     public static partial IGenericMessage OrchestrationPaused(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string orchestrationId,
         string? currentStepId);
@@ -128,7 +129,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Information,
         Message = "Orchestration resumed: ExecutionId={executionId}, OrchestrationId={orchestrationId}, ResumeStep={resumeStepId}")]
     public static partial IGenericMessage OrchestrationResumed(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string orchestrationId,
         string? resumeStepId);
@@ -147,7 +148,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Debug,
         Message = "Orchestration progress: ExecutionId={executionId}, CurrentStep={currentStepId}, Progress={stepsCompleted}/{totalSteps}")]
     public static partial IGenericMessage OrchestrationProgress(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string currentStepId,
         int stepsCompleted,
@@ -169,7 +170,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Information,
         Message = "Step started: ExecutionId={executionId}, StepId={stepId}, StepName={stepName}, Attempt={attemptNumber}")]
     public static partial IGenericMessage StepStarted(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string stepId,
         string stepName,
@@ -188,7 +189,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Information,
         Message = "Step completed: ExecutionId={executionId}, StepId={stepId}, Duration={duration}")]
     public static partial IGenericMessage StepCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string stepId,
         TimeSpan duration);
@@ -206,9 +207,9 @@ public static partial class OrchestrationLogger
     [MessageLogging(
         EventId = 91001,
         Level = LogLevel.Error,
-        Message = "Step failed: ExecutionId={executionId}, StepId={stepId}, Attempt={attemptNumber}, Error={errorMessage}")]
+        Message = "Step failed: ExecutionId={executionId}, StepId={stepId}, Attempt={attemptNumber}, Error={errorMessage}", ClientMessage = "Step failed: ExecutionId={executionId}, StepId={stepId}, Attempt={attemptNumber}")]
     public static partial IGenericMessage StepFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception? exception,
         string executionId,
         string stepId,
@@ -226,9 +227,9 @@ public static partial class OrchestrationLogger
     [MessageLogging(
         EventId = 91002,
         Level = LogLevel.Warning,
-        Message = "Step skipped: ExecutionId={executionId}, StepId={stepId}, Reason={reason}")]
+        Message = "Step skipped: ExecutionId={executionId}, StepId={stepId}, Reason={reason}", ClientMessage = "Step skipped: ExecutionId={executionId}, StepId={stepId}")]
     public static partial IGenericMessage StepSkipped(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string stepId,
         string reason);
@@ -246,9 +247,9 @@ public static partial class OrchestrationLogger
     [MessageLogging(
         EventId = 81000,
         Level = LogLevel.Warning,
-        Message = "Step retrying: ExecutionId={executionId}, StepId={stepId}, NextAttempt={attemptNumber}, Delay={delay}, Reason={reason}")]
+        Message = "Step retrying: ExecutionId={executionId}, StepId={stepId}, NextAttempt={attemptNumber}, Delay={delay}, Reason={reason}", ClientMessage = "Step retrying: ExecutionId={executionId}, StepId={stepId}, NextAttempt={attemptNumber}, Delay={delay}")]
     public static partial IGenericMessage StepRetrying(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string stepId,
         int attemptNumber,
@@ -269,7 +270,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Debug,
         Message = "Cache hit: Key={cacheKey}, CacheType={cacheType}")]
     public static partial IGenericMessage CacheHit(
-        ILogger logger,
+        ILogger<T> logger,
         string cacheKey,
         string cacheType);
 
@@ -285,7 +286,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Debug,
         Message = "Cache miss: Key={cacheKey}, CacheType={cacheType}")]
     public static partial IGenericMessage CacheMiss(
-        ILogger logger,
+        ILogger<T> logger,
         string cacheKey,
         string cacheType);
 
@@ -302,7 +303,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Debug,
         Message = "Cache set: Key={cacheKey}, CacheType={cacheType}, Expiration={expiration}")]
     public static partial IGenericMessage CacheSet(
-        ILogger logger,
+        ILogger<T> logger,
         string cacheKey,
         string cacheType,
         TimeSpan? expiration);
@@ -320,7 +321,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Debug,
         Message = "Cache evicted: Key={cacheKey}, CacheType={cacheType}, Reason={reason}")]
     public static partial IGenericMessage CacheEvicted(
-        ILogger logger,
+        ILogger<T> logger,
         string cacheKey,
         string cacheType,
         string reason);
@@ -340,7 +341,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Debug,
         Message = "Resilience pipeline activated: ExecutionId={executionId}, StepId={stepId}, PipelineType={pipelineType}")]
     public static partial IGenericMessage ResiliencePipelineActivated(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string stepId,
         string pipelineType);
@@ -356,9 +357,9 @@ public static partial class OrchestrationLogger
     [MessageLogging(
         EventId = 81001,
         Level = LogLevel.Warning,
-        Message = "Circuit breaker opened: ExecutionId={executionId}, StepId={stepId}, Duration={duration}")]
+        Message = "Circuit breaker opened: ExecutionId={executionId}, StepId={stepId}, Duration={duration}", ClientMessage = "Circuit breaker opened: ExecutionId={executionId}, StepId={stepId}, Duration={duration}")]
     public static partial IGenericMessage CircuitBreakerOpened(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string stepId,
         TimeSpan duration);
@@ -375,7 +376,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Information,
         Message = "Circuit breaker closed: ExecutionId={executionId}, StepId={stepId}")]
     public static partial IGenericMessage CircuitBreakerClosed(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string stepId);
 
@@ -389,9 +390,9 @@ public static partial class OrchestrationLogger
     [MessageLogging(
         EventId = 61000,
         Level = LogLevel.Error,
-        Message = "No step executor is registered, so step '{stepId}' of execution {executionId} was not run and fails. Register an IOrchestrationStepExecutor or run steps with a derived executor")]
+        Message = "No step executor is registered, so step '{stepId}' of execution {executionId} was not run and fails. Register an IOrchestrationStepExecutor or run steps with a derived executor", ClientMessage = "No step executor is registered, so step '{stepId}' of execution {executionId} was not run and fails. Register an IOrchestrationStepExecutor or run steps with a derived executor")]
     public static partial IGenericMessage NoStepExecutorFound(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string stepId);
 
@@ -407,7 +408,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Information,
         Message = "Cancellation requested: ExecutionId={executionId}, OrchestrationId={orchestrationId}")]
     public static partial IGenericMessage CancellationRequested(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string orchestrationId);
 
@@ -420,9 +421,9 @@ public static partial class OrchestrationLogger
     [MessageLogging(
         EventId = 31000,
         Level = LogLevel.Error,
-        Message = "Execution {executionId} not found")]
+        Message = "Execution {executionId} not found", ClientMessage = "Execution {executionId} not found")]
     public static partial IGenericMessage ExecutionNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId);
 
     // State Management Events: 5080-5099
@@ -440,7 +441,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Debug,
         Message = "State checkpointed: ExecutionId={executionId}, CheckpointId={checkpointId}, StepId={stepId}")]
     public static partial IGenericMessage StateCheckpointed(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string checkpointId,
         string stepId);
@@ -458,7 +459,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Information,
         Message = "State restored: ExecutionId={executionId}, CheckpointId={checkpointId}, ResumeStep={resumeStepId}")]
     public static partial IGenericMessage StateRestored(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string checkpointId,
         string resumeStepId);
@@ -475,9 +476,9 @@ public static partial class OrchestrationLogger
     [MessageLogging(
         EventId = 41000,
         Level = LogLevel.Error,
-        Message = "State restoration failed: ExecutionId={executionId}, CheckpointId={checkpointId}, Error={errorMessage}")]
+        Message = "State restoration failed: ExecutionId={executionId}, CheckpointId={checkpointId}, Error={errorMessage}", ClientMessage = "State restoration failed: ExecutionId={executionId}, CheckpointId={checkpointId}")]
     public static partial IGenericMessage StateRestorationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception? exception,
         string executionId,
         string checkpointId,
@@ -493,9 +494,9 @@ public static partial class OrchestrationLogger
     [MessageLogging(
         EventId = 21000,
         Level = LogLevel.Error,
-        Message = "Step '{stepId}' retries but does not state how many times: its configuration is not an OrchestrationStepConfiguration with MaxRetries. ExecutionId={executionId}")]
+        Message = "Step '{stepId}' retries but does not state how many times: its configuration is not an OrchestrationStepConfiguration with MaxRetries. ExecutionId={executionId}", ClientMessage = "Step '{stepId}' retries but does not state how many times: its configuration is not an OrchestrationStepConfiguration with MaxRetries. ExecutionId={executionId}")]
     public static partial IGenericMessage StepRetryCountNotStated(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string stepId);
 
@@ -511,7 +512,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Information,
         Message = "Step '{stepId}' is not cached: the execution has no active tenant to key its result under. ExecutionId={executionId}")]
     public static partial IGenericMessage StepCacheKeyTenantNotStated(
-        ILogger logger,
+        ILogger<T> logger,
         string executionId,
         string stepId);
 
@@ -529,7 +530,7 @@ public static partial class OrchestrationLogger
         Level = LogLevel.Information,
         Message = "Step '{stepId}' is not cached: its input has no JSON form to hash ({errorMessage}). ExecutionId={executionId}")]
     public static partial IGenericMessage StepCacheKeyInputNotKeyable(
-        ILogger logger,
+        ILogger<T> logger,
         Exception? exception,
         string executionId,
         string stepId,

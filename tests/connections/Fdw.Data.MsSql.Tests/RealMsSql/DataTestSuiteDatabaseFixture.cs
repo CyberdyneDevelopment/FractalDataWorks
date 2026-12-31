@@ -47,6 +47,7 @@ public sealed class DataTestSuiteDatabaseFixture : ScratchTablesFixture
                 new DataPathConfiguration
                 {
                     Name = Schema,
+                    PathValue = Schema,
                     Containers =
                     [
                         await Container(Schema, "DataTestSuite", Key("PK_DataTestSuite", "Physical", "RowId"), Key("PK_DataTestSuite_Logical", "Logical", "Id")),
@@ -61,6 +62,7 @@ public sealed class DataTestSuiteDatabaseFixture : ScratchTablesFixture
                 new DataPathConfiguration
                 {
                     Name = "ops",
+                    PathValue = "ops",
                     Containers =
                     [
                         await Container("ops", "ExecutionItem", Key("PK_ops_ExecutionItem", "Physical", "RowId"), Key("UQ_ops_ExecutionItem_Id", "Logical", "Id")),
@@ -73,7 +75,7 @@ public sealed class DataTestSuiteDatabaseFixture : ScratchTablesFixture
 
         var store = await builder.Build(TestContext.Current.CancellationToken);
         store.IsSuccess.ShouldBeTrue(store.CurrentMessage);
-        return store.Value.ShouldNotBeNull();
+        return store.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     // The run record has no copy in the framework: its tables are read from the databases repository the run names.

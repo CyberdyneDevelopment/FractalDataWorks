@@ -9,8 +9,9 @@ namespace Fdw.Web.RestEndpoints.Logging;
 /// MessageLogging for ETag caching operations.
 /// EventId range: 8030-8034
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("RESTENDPOINTS")]
-public static partial class ETagLogger
+public static partial class ETagLogger<T>
 {
     /// <summary>
     /// Logs when an ETag query starts for a container.
@@ -24,7 +25,7 @@ public static partial class ETagLogger
         Level = LogLevel.Trace,
         Message = "Querying ETag for container '{containerName}' on connection '{connectionName}'")]
     public static partial IGenericMessage ETagQueryStarted(
-        ILogger logger,
+        ILogger<T> logger,
         string containerName,
         string connectionName);
 
@@ -34,15 +35,17 @@ public static partial class ETagLogger
     /// <param name="logger">The logger instance to write to.</param>
     /// <param name="containerName">The container that was queried.</param>
     /// <param name="connectionName">The connection name used for the query.</param>
+    /// <param name="reason">Why the query failed.</param>
     /// <returns>A generic message containing the trace information.</returns>
     [MessageLogging(
         EventId = 11001,
         Level = LogLevel.Error,
-        Message = "ETag query returned non-success for container '{containerName}' on connection '{connectionName}'")]
+        Message = "ETag query returned non-success for container '{containerName}' on connection '{connectionName}': {reason}")]
     public static partial IGenericMessage ETagQueryFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string containerName,
-        string connectionName);
+        string connectionName,
+        string reason);
 
     /// <summary>
     /// Logs when no RowId is found in the container (empty table or no RowId column).
@@ -55,7 +58,7 @@ public static partial class ETagLogger
         Level = LogLevel.Trace,
         Message = "No RowId found in container '{containerName}', skipping ETag")]
     public static partial IGenericMessage ETagNoRowId(
-        ILogger logger,
+        ILogger<T> logger,
         string containerName);
 
     /// <summary>
@@ -70,7 +73,7 @@ public static partial class ETagLogger
         Level = LogLevel.Trace,
         Message = "ETag computed for container '{containerName}': {etag}")]
     public static partial IGenericMessage ETagComputed(
-        ILogger logger,
+        ILogger<T> logger,
         string containerName,
         string etag);
 
@@ -87,7 +90,7 @@ public static partial class ETagLogger
         Level = LogLevel.Error,
         Message = "ETag query error for container '{containerName}' on connection '{connectionName}'")]
     public static partial IGenericMessage ETagQueryError(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string containerName,
         string connectionName);

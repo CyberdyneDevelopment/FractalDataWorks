@@ -1,5 +1,6 @@
 using Fdw.Collections;
 using Fdw.Messages;
+using Fdw.Results;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 
@@ -16,5 +17,7 @@ public interface ISqliteErrorHandler : ITypeOption<int, SqliteErrorHandlerBase>
     /// <param name="exception">The error of the database.</param>
     /// <param name="connectionName">The name of the connection.</param>
     /// <returns>The message for the failure.</returns>
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(60000, 119999)]
     IGenericMessage CreateFailureMessage(ILogger logger, SqliteException exception, string connectionName);
 }

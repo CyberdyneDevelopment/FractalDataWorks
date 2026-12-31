@@ -19,6 +19,8 @@ public sealed class ConnectionMapKind : MapKindOptionBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<int?>> Count(MapCountProviders providers, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<int?>> Count(MapCountProviders providers, ILogger logger, CancellationToken cancellationToken = default)
         => MapSummaryReader.Total(providers.Connections, cancellationToken);
 }

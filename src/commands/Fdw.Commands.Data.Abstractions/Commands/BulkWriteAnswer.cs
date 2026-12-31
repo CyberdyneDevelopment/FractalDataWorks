@@ -30,28 +30,29 @@ public sealed record BulkWriteAnswer(long RowsAffected, long UnmatchedKeys, IRea
     /// <param name="sets">The result sets, in the order the batch selected them.</param>
     /// <param name="sampleLimit">The most keys the command asked for.</param>
     /// <returns>The answer, or why the sets cannot be one.</returns>
-    public static IGenericResult<BulkWriteAnswer> From(string commandType, IReadOnlyList<IReadOnlyList<IReadOnlyDictionary<string, object?>>> sets, int sampleLimit)
+    [ReturnsResultCodeRange(21003, 21008)]
+    public static Result<BulkWriteAnswer> From(string commandType, IReadOnlyList<IReadOnlyList<IReadOnlyDictionary<string, object?>>> sets, int sampleLimit)
     {
-        var logger = NullLogger.Instance;
+        var logger = NullLogger<BulkWriteAnswer>.Instance;
         if (sets.Count != 2)
-            return GenericResult<BulkWriteAnswer>.Failure(BulkWriteAnswerLog.SetsNotTwo(logger, commandType, sets.Count));
+            return Failure.From(BulkWriteAnswerLog<BulkWriteAnswer>.SetsNotTwo(logger, commandType, sets.Count));
         if (sets[0].Count != 1)
-            return GenericResult<BulkWriteAnswer>.Failure(BulkWriteAnswerLog.SummaryNotOneRow(logger, commandType, sets[0].Count));
+            return Failure.From(BulkWriteAnswerLog<BulkWriteAnswer>.SummaryNotOneRow(logger, commandType, sets[0].Count));
 
         var summary = sets[0][0];
         if (!TryCount(summary, AffectedColumn, out var affected))
-            return GenericResult<BulkWriteAnswer>.Failure(BulkWriteAnswerLog.SummaryColumnUnreadable(logger, commandType, AffectedColumn));
+            return Failure.From(BulkWriteAnswerLog<BulkWriteAnswer>.SummaryColumnUnreadable(logger, commandType, AffectedColumn));
         if (!TryCount(summary, UnmatchedColumn, out var unmatched))
-            return GenericResult<BulkWriteAnswer>.Failure(BulkWriteAnswerLog.SummaryColumnUnreadable(logger, commandType, UnmatchedColumn));
+            return Failure.From(BulkWriteAnswerLog<BulkWriteAnswer>.SummaryColumnUnreadable(logger, commandType, UnmatchedColumn));
         if (unmatched < 0 || affected < 0)
-            return GenericResult<BulkWriteAnswer>.Failure(BulkWriteAnswerLog.CountNegative(logger, commandType, affected, unmatched));
+            return Failure.From(BulkWriteAnswerLog<BulkWriteAnswer>.CountNegative(logger, commandType, affected, unmatched));
 
         var keys = sets[1];
         if (keys.Count > sampleLimit)
-            return GenericResult<BulkWriteAnswer>.Failure(BulkWriteAnswerLog.SampleOverLimit(logger, commandType, keys.Count, sampleLimit));
+            return Failure.From(BulkWriteAnswerLog<BulkWriteAnswer>.SampleOverLimit(logger, commandType, keys.Count, sampleLimit));
         return keys.Count > unmatched
-            ? GenericResult<BulkWriteAnswer>.Failure(BulkWriteAnswerLog.SampleOverCount(logger, commandType, keys.Count, unmatched))
-            : GenericResult<BulkWriteAnswer>.Success(new BulkWriteAnswer(affected, unmatched, keys));
+            ? Failure.From(BulkWriteAnswerLog<BulkWriteAnswer>.SampleOverCount(logger, commandType, keys.Count, unmatched))
+            : Result<BulkWriteAnswer>.Succeeded(new BulkWriteAnswer(affected, unmatched, keys));
     }
 
     private static bool TryCount(IReadOnlyDictionary<string, object?> row, string column, out long count)

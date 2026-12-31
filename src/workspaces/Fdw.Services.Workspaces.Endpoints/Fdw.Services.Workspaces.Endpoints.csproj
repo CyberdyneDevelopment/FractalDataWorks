@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <RootNamespace>Fdw.Services.Workspaces.Endpoints</RootNamespace>
     <AssemblyName>Fdw.Services.Workspaces.Endpoints</AssemblyName>
     <Nullable>enable</Nullable>

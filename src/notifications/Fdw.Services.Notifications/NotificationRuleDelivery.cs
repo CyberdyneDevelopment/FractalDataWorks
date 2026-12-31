@@ -22,6 +22,7 @@ public static class NotificationRuleDelivery
     /// <summary>
     /// Sends the notification through the rule.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="provider">Resolves the rule's notification service by name.</param>
     /// <param name="rules">Reads the tenant of the rule.</param>
     /// <param name="rule">The notification rule to send through.</param>
@@ -32,42 +33,108 @@ public static class NotificationRuleDelivery
     /// Success when the service accepted the notification; otherwise a failure naming what was unusable, and NoRecipients, with nothing sent,
     /// when the service's channel needs a recipient and neither the rule nor the notification names one.
     /// </returns>
-    public static async Task<IGenericResult> Deliver(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Deliver<TOwner>(
         INotificationServiceProvider provider,
         INotificationRuleConfigurationProvider rules,
         INotificationRuleImplementationConfiguration rule,
         RuleNotification notification,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
+    {
+        var usable = await Usable(provider, rules, rule, logger, cancellationToken).ConfigureAwait(false);
+        return usable.HasSucceeded(out var sender) && sender is not null
+            ? await Send(sender, rule, notification, logger, cancellationToken).ConfigureAwait(false)
+            : usable.PassUp();
+    }
+
+    /// <summary>
+    /// Sends the notification through the rule when the rule can tell somebody by itself. A rule may exist only for a sender that brings the
+    /// recipients or the payload with it, such as a pipeline's Send step; what is told to every rule passes over such a rule.
+    /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
+    /// <param name="provider">Resolves the rule's notification service by name.</param>
+    /// <param name="rules">Reads the tenant of the rule.</param>
+    /// <param name="rule">The notification rule to send through.</param>
+    /// <param name="notification">The notification to send.</param>
+    /// <param name="logger">The logger the failures write to.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>
+    /// <see langword="true"/> when the service accepted the notification; <see langword="false"/>, with nothing sent, when the channel needs a
+    /// recipient and there is none, or the service sends only payloads it handles and the notification has none of them; otherwise the failures
+    /// of <see cref="Deliver"/>.
+    /// </returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<bool>> DeliverIfAddressed<TOwner>(
+        INotificationServiceProvider provider,
+        INotificationRuleConfigurationProvider rules,
+        INotificationRuleImplementationConfiguration rule,
+        RuleNotification notification,
+        ILogger<TOwner> logger,
+        CancellationToken cancellationToken = default)
+    {
+        var usable = await Usable(provider, rules, rule, logger, cancellationToken).ConfigureAwait(false);
+        if (!usable.HasSucceeded(out var sender) || sender is null)
+            return usable.PassUp<bool>();
+
+        if (!Addressed(sender.Service, rule, notification))
+            return Result<bool>.Succeeded(false);
+
+        var sent = await Send(sender, rule, notification, logger, cancellationToken).ConfigureAwait(false);
+        return sent.IsSuccess ? Result<bool>.Succeeded(true) : sent.PassUp<bool>();
+    }
+
+    private static bool Addressed(INotificationService service, INotificationRuleImplementationConfiguration rule, RuleNotification notification)
+    {
+        if (service is IPayloadOnlyNotificationService payloads && (notification.Payload is not { } payload || !payloads.Handles(payload.TypeName)))
+            return false;
+
+        return service.Channel is not { RequiresRecipients: true } || Recipients(rule, notification).Count > 0;
+    }
+
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<RuleSender>> Usable<TOwner>(
+        INotificationServiceProvider provider,
+        INotificationRuleConfigurationProvider rules,
+        INotificationRuleImplementationConfiguration rule,
+        ILogger<TOwner> logger,
+        CancellationToken cancellationToken)
     {
         if (!NotificationRuleSeverities.TryPriority(rule.Severity, out var priorityName))
         {
-            return GenericResult.Failure(
-                NotificationResultCodes.ByName("RuleSeverityInvalid"),
-                logger,
-                ResultDetails.Create().With("RuleName", rule.Name).With("Severity", rule.Severity));
+            return Failure.From(NotificationResultCodes.ByName("RuleSeverityInvalid"), logger, ResultDetails.Create().With("RuleName", rule.Name).With("Severity", rule.Severity));
         }
 
         var owner = await rules.TenantOf(rule.Id, cancellationToken).ConfigureAwait(false);
-        if (owner.IsFailure)
+        if (!owner.HasSucceeded(out var tenant))
+            return owner.PassUp<RuleSender>();
+
+        var serviceResult = (await provider.GetInTenant(rule.NotificationServiceName, tenant, cancellationToken).ConfigureAwait(false)).NoValueWhenMissing();
+        if (!serviceResult.HasSucceeded(out var serviceResultValue))
+            return serviceResult.PassUp<RuleSender>();
+
+        if (serviceResultValue is not INotificationService service)
         {
-            return owner;
+            return Failure.From(NotificationResultCodes.ByName("ChannelNotFound"),
+                logger, ResultDetails.Create().With("ChannelName", rule.NotificationServiceName));
         }
 
-        var serviceResult = await provider.GetInTenant(rule.NotificationServiceName, owner.Value, cancellationToken).ConfigureAwait(false);
-        if (!serviceResult.IsSuccess || serviceResult.Value is not INotificationService service)
-        {
-            return GenericResult.Failure(
-                NotificationResultCodes.ByName("ChannelNotFound"),
-                logger,
-                ResultDetails.Create().With("ChannelName", rule.NotificationServiceName));
-        }
+        return Result<RuleSender>.Succeeded(new RuleSender(service, priorityName));
+    }
 
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> Send<TOwner>(
+        RuleSender sender, INotificationRuleImplementationConfiguration rule, RuleNotification notification, ILogger<TOwner> logger, CancellationToken cancellationToken)
+    {
+        var service = sender.Service;
         var recipients = Recipients(rule, notification);
         if (recipients.Count == 0 && service.Channel is { RequiresRecipients: true })
         {
-            return GenericResult.Failure(
-                NotificationResultCodes.ByName("NoRecipients"),
+            return Failure.From(NotificationResultCodes.ByName("NoRecipients"),
                 logger,
                 ResultDetails.Create().With("RuleName", rule.Name).With("ChannelName", rule.NotificationServiceName));
         }
@@ -80,7 +147,7 @@ public static class NotificationRuleDelivery
                     recipients: recipients,
                     subject: notification.Subject,
                     message: notification.Message,
-                    priority: NotificationPriorities.ByName(priorityName),
+                    priority: NotificationPriorities.ByName(sender.PriorityName),
                     payload: payload,
                     metadata: notification.Metadata,
                     correlationId: notification.CorrelationId),
@@ -91,20 +158,21 @@ public static class NotificationRuleDelivery
                     recipients: recipients,
                     subject: notification.Subject,
                     message: notification.Message,
-                    priority: NotificationPriorities.ByName(priorityName),
+                    priority: NotificationPriorities.ByName(sender.PriorityName),
                     metadata: notification.Metadata,
                     correlationId: notification.CorrelationId),
                 cancellationToken).ConfigureAwait(false);
-        if (sendResult.IsFailure)
+        if (sendResult.IsCancelled)
+            return sendResult.WithoutValue();
+
+        if (!sendResult.HasSucceeded(out _))
         {
-            return GenericResult.Failure(
-                NotificationResultCodes.ByName("SendFailed"),
-                logger,
-                ResultDetails.Create().With("Message", sendResult.CurrentMessage));
+            return sendResult.Chain(NotificationResultCodes.ByName("SendFailed"),
+                logger, ResultDetails.Create().With("Message", sendResult.CurrentMessage)).PassUp();
         }
 
-        RuleNotificationLog.RuleNotificationSent(logger, rule.Name, rule.NotificationServiceName);
-        return GenericResult.Success();
+        RuleNotificationLog<TOwner>.RuleNotificationSent(logger, rule.Name, rule.NotificationServiceName);
+        return Result.Succeeded();
     }
 
     private static List<string> Recipients(INotificationRuleImplementationConfiguration rule, RuleNotification notification)
@@ -115,4 +183,7 @@ public static class NotificationRuleDelivery
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
+
+    // What a rule sends through: its notification service, and the priority its severity stands for.
+    private sealed record RuleSender(INotificationService Service, string PriorityName);
 }

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
 using Fdw.Data.Transformations.Configuration;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Clients.Models;
@@ -36,7 +37,7 @@ public abstract class ListTransformationsEndpointBase : CrudPageEndpointBase<ITr
         ITransformationConfigurationProvider transformations, IEffectiveSettingsProvider settings) : base(logger)
     {
         _transformations = transformations;
-        _context = new TransformationKindContext(settings, logger);
+        _context = new TransformationKindContext(settings, logger.ForOwner<TransformationKindContext>());
     }
 
     /// <inheritdoc/>
@@ -58,16 +59,20 @@ public abstract class ListTransformationsEndpointBase : CrudPageEndpointBase<ITr
     protected override bool Searchable => true;
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<ConfigurationPage<ITransformationImplementationConfiguration>>> LoadPage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ConfigurationPage<ITransformationImplementationConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
-        FieldMappingTransformationEndpointLog.ListingTransformations(Logger);
+        FieldMappingTransformationEndpointLog<CrudPageEndpointBase<ITransformationImplementationConfiguration, TransformationPayload>>.ListingTransformations(Logger);
         return _transformations.Get(
             new DomainQuery(Search.IdFilter(nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
             ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, ct);
     }
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult<TransformationPayload>> ToSummary(ITransformationImplementationConfiguration item, CancellationToken ct)
-        => GenericResult<TransformationPayload>.Success(await TransformationEndpointSupport.ToSummary(item, _context, ct).ConfigureAwait(false));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<TransformationPayload>> ToSummary(ITransformationImplementationConfiguration item, CancellationToken ct)
+        => TransformationEndpointSupport.ToSummary(item, _context, ct);
 }

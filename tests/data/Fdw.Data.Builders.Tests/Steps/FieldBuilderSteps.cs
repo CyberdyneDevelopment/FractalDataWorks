@@ -12,7 +12,7 @@ internal sealed class FieldBuilderSteps
 
     public FieldBuilderSteps(BuilderScenario scenario) => _scenario = scenario;
 
-    private DataSetFieldConfiguration Built => _scenario.FieldResult.ShouldNotBeNull().Value!;
+    private DataSetFieldConfiguration Built => _scenario.FieldResult.ShouldNotBeNull().ShouldHaveSucceeded()!;
 
     [Given("a field builder with the name {string}, the .NET type int and marked as optional")]
     public void AValidFieldBuilder(string name) =>
@@ -142,7 +142,7 @@ internal sealed class FieldBuilderSteps
     {
         foreach (var row in table.Rows)
         {
-            _scenario.BuiltFields[row["field"]].Value!.IsNullable.ShouldBe(string.Equals(row["may hold no value"], "yes", StringComparison.Ordinal));
+            _scenario.BuiltFields[row["field"]].ShouldHaveSucceeded()!.IsNullable.ShouldBe(string.Equals(row["may hold no value"], "yes", StringComparison.Ordinal));
         }
     }
 

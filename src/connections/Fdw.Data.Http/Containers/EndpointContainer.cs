@@ -40,7 +40,7 @@ public sealed class EndpointContainer : IStorageContainer
     public const string FlattenNestedObjectsKey = "FlattenNestedObjects";
 
     /// <summary>
-    /// Metadata key: separator character for flattened field names (default ".").
+    /// Metadata key: separator character for flattened field names.
     /// Value type: string.
     /// </summary>
     public const string FlattenSeparatorKey = "FlattenSeparator";
@@ -59,18 +59,19 @@ public sealed class EndpointContainer : IStorageContainer
     /// Null means rows are at the JSON root.
     /// </param>
     /// <param name="flattenNestedObjects">
-    /// When true, nested JSON objects are flattened into dot-notation fields.
+    /// When true, nested JSON objects are flattened into dot-notation fields; null takes the container type's default.
     /// Corresponds to <see cref="FlattenNestedObjectsKey"/> metadata entry.
     /// </param>
     /// <param name="flattenSeparator">
-    /// Separator character for flattened field names. Default is ".".
+    /// Separator character for flattened field names; null takes the container type's default.
     /// Corresponds to <see cref="FlattenSeparatorKey"/> metadata entry.
     /// </param>
     /// <returns>
     /// The container, or a failure carrying <c>EndpointContainerTypeNotRegistered</c> when ContainerTypes holds no Endpoint option: a
     /// container is never built with the NotFound sentinel as its type.
     /// </returns>
-    public static IGenericResult<EndpointContainer> Create(
+    [ReturnsResultCodes(60001)]
+    public static Result<EndpointContainer> Create(
         string name,
         HttpPath path,
         IContainerSchema schema,
@@ -78,16 +79,15 @@ public sealed class EndpointContainer : IStorageContainer
         string[] httpMethods,
         ILogger logger,
         string? recordSelector = null,
-        bool flattenNestedObjects = false,
-        string flattenSeparator = ".")
+        bool? flattenNestedObjects = null,
+        string? flattenSeparator = null)
     {
-        var containerType = ContainerTypes.ByName("Endpoint");
-        return ReferenceEquals(containerType, ContainerTypes.NotFound)
-            ? GenericResult<EndpointContainer>.Failure(
-                DataHttpResultCodes.ByName("EndpointContainerTypeNotRegistered"), logger,
-                ResultDetails.Create().With("ContainerName", name))
-            : GenericResult<EndpointContainer>.Success(new EndpointContainer(
-                name, path, schema, format, httpMethods, containerType, recordSelector, flattenNestedObjects, flattenSeparator));
+        return ContainerTypes.ByName("Endpoint") is EndpointContainerType containerType
+            ? Result<EndpointContainer>.Succeeded(new EndpointContainer(
+                name, path, schema, format, httpMethods, containerType, recordSelector,
+                flattenNestedObjects ?? containerType.DefaultFlattenNestedObjects,
+                flattenSeparator ?? containerType.DefaultFlattenSeparator))
+            : Failure.From(DataHttpResultCodes.ByName("EndpointContainerTypeNotRegistered"), logger, ResultDetails.Create().With("ContainerName", name));
     }
 
     private EndpointContainer(

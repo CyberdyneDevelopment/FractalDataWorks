@@ -48,7 +48,7 @@ public sealed class GraphDataSetRoundTripTests
         GraphDataSetDefinitions.Body(graph, request.Components, request.Links, NullLogger.Instance).IsSuccess.ShouldBeTrue();
         GraphDataSetDefinitions.FieldsOut(graph, request.FieldsOutComponent, request.FieldsOutOutput, NullLogger.Instance).IsSuccess.ShouldBeTrue();
         (await GraphDataSetDefinitions.Intents(
-            graph, request.IntendedSources, new Mock<IDataSetConfigurationProvider>().Object, GraphDataSetStamp.Checking, NullLogger.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+            graph, request.IntendedSources, new Mock<IDataSetConfigurationProvider>().Object, GraphDataSetStamp.Checking, NullLogger<GraphDataSetRoundTripTests>.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         return graph;
     }
 
@@ -131,8 +131,8 @@ public sealed class GraphDataSetRoundTripTests
         (caching.Enabled, caching.DurationMinutes, caching.KeyPattern).ShouldBe((true, 5, "gas-{day}"));
         (sent.ClassificationId, sent.Version, sent.RecordTypeName).ShouldBe((2, "1.2.0", "GasPriceRow"));
         var mapped = DataSetQueryHelper.MapCaching(sent.Caching, GraphDataSetConfiguration.ImplementationName, new DataSetRequestValues("GasPrices", NullLogger.Instance));
-        mapped.IsSuccess.ShouldBeTrue();
-        var kept = mapped.Value.ShouldNotBeNull();
+        mapped.HasSucceeded(out var mappedValue).ShouldBeTrue();
+        var kept = mappedValue.ShouldNotBeNull();
         (kept.Enabled, kept.DurationMinutes, kept.KeyPattern).ShouldBe((true, 5, "gas-{day}"));
     }
 

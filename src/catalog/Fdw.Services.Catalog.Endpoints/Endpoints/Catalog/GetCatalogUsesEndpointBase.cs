@@ -1,3 +1,4 @@
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using System.Linq;
 using System.Threading;
@@ -31,7 +32,7 @@ public abstract class GetCatalogUsesEndpointBase : Endpoint<CatalogUsesRequest, 
     /// <param name="transformations">Supplies the transformations, so a tool's transformation id has a name.</param>
     /// <param name="terms">Supplies the glossary terms.</param>
     protected GetCatalogUsesEndpointBase(
-        ILogger logger,
+        ILogger<GetCatalogUsesEndpointBase> logger,
         IDataSetConfigurationProvider dataSets,
         IPipelineConfigurationProvider pipelines,
         ICalculationConfigurationProvider calculations,
@@ -68,34 +69,35 @@ public abstract class GetCatalogUsesEndpointBase : Endpoint<CatalogUsesRequest, 
     /// <summary>Answers one where-used question.</summary>
     public override async Task HandleAsync(CatalogUsesRequest req, CancellationToken ct)
     {
-        var refusal = Refusal(req, Logger);
+        var refusal = Refusal(req, Logger.ForOwner<GetCatalogUsesEndpointBase>());
         if (refusal is not null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(refusal), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(refusal), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var kind = CatalogKinds.All[CatalogKinds.IndexOf(req.Kind!)];
         var direction = CatalogUsesDirections.Of(req.Direction)!;
         var found = await _uses.Run(kind, req.Name!.Trim(), req.Parents.Where(parent => !string.IsNullOrWhiteSpace(parent)).ToList(), direction, ct).ConfigureAwait(false);
-        if (found.IsFailure)
+        if (!found.HasSucceeded(out var foundValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(found, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(found.Value!, ct).ConfigureAwait(false);
+        await Send.OkAsync(foundValue!, ct).ConfigureAwait(false);
     }
 
     // What the request got wrong, as the coded message of its reason; null when it is complete.
-    private static IGenericMessage? Refusal(CatalogUsesRequest req, ILogger logger)
+    [ReturnsResultCodeRange(20003, 20005)]
+    private static IGenericMessage? Refusal(CatalogUsesRequest req, ILogger<GetCatalogUsesEndpointBase> logger)
     {
         if (string.IsNullOrWhiteSpace(req.Kind) || CatalogKinds.IndexOf(req.Kind) < 0)
-            return CatalogAnswerLog.GetCatalogUsesKindNotOffered(logger, string.Join(", ", CatalogKinds.All));
+            return CatalogAnswerLog<GetCatalogUsesEndpointBase>.GetCatalogUsesKindNotOffered(logger, string.Join(", ", CatalogKinds.All));
         if (string.IsNullOrWhiteSpace(req.Name))
-            return CatalogAnswerLog.GetCatalogUsesNameRequired(logger);
+            return CatalogAnswerLog<GetCatalogUsesEndpointBase>.GetCatalogUsesNameRequired(logger);
         return CatalogUsesDirections.Of(req.Direction) is null
-            ? CatalogAnswerLog.GetCatalogUsesDirectionNotOffered(logger, string.Join(", ", CatalogUsesDirections.All))
+            ? CatalogAnswerLog<GetCatalogUsesEndpointBase>.GetCatalogUsesDirectionNotOffered(logger, string.Join(", ", CatalogUsesDirections.All))
             : null;
     }
 }

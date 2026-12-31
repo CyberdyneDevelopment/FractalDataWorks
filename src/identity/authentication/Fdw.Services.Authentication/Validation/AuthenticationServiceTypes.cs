@@ -84,13 +84,13 @@ public partial class AuthenticationServiceTypes : ServiceTypeCollectionBase<Auth
                 ?? NullLogger<AuthenticationServiceTypes>.Instance;
 
             var registered = collectOptions(builder, loggerFactory);
-            if (registered.IsFailure)
+            if (!registered.HasSucceeded(out _))
                 return registered;
 
             if (Options.Length == 0)
             {
-                AuthenticationValidationLog.NoMechanismsRegistered(log);
-                return GenericResult<IHostApplicationBuilder>.Success(builder);
+                AuthenticationValidationLog<AuthenticationServiceTypes>.NoMechanismsRegistered(log);
+                return Result<IHostApplicationBuilder>.Succeeded(builder);
             }
 
             // Declared here, where it is registered, not in the static constructor: a host with no authentication option returns above without
@@ -125,7 +125,7 @@ public partial class AuthenticationServiceTypes : ServiceTypeCollectionBase<Auth
             // CsrfProtection column at it is a configuration change, not a redeploy.
             builder.Services.AddAntiforgery(options => options.HeaderName = AntiforgeryHeaderName);
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         // Initialize and not Register: the entries are read through a gateway, which exists only once
@@ -137,11 +137,11 @@ public partial class AuthenticationServiceTypes : ServiceTypeCollectionBase<Auth
                 ?? NullLogger<AuthenticationServiceTypes>.Instance;
 
             var initialized = initializeOptions(host, hostLoggerFactory);
-            if (initialized.IsFailure)
+            if (!initialized.HasSucceeded(out _))
                 return initialized;
 
             if (Options.Length == 0)
-                return GenericResult<IHost>.Success(host);
+                return Result<IHost>.Succeeded(host);
 
             var services = host.Services;
 
@@ -150,7 +150,7 @@ public partial class AuthenticationServiceTypes : ServiceTypeCollectionBase<Auth
             // the deny-everywhere principal and returns nothing -- the host then cannot see its own
             // declared authentication services. Scoping it here rather than in the host keeps the
             // window to the one statement that needs it, and means no host has to know to do it.
-            IGenericResult<IReadOnlyList<IAuthenticationServiceImplementationConfiguration>> declared;
+            Result<IReadOnlyList<IAuthenticationServiceImplementationConfiguration>> declared;
             using (new SystemAuthenticationContextScope(
                 services.GetRequiredService<IAuthenticationContextAccessor>()))
             {
@@ -163,19 +163,18 @@ public partial class AuthenticationServiceTypes : ServiceTypeCollectionBase<Auth
 #pragma warning restore VSTHRD002
             }
 
-            if (!declared.IsSuccess || declared.Value is null)
-                return declared.ToNewResult<IHost>();
+            if (!declared.HasSucceeded(out var declaredValue) || declaredValue is null)
+                return declared.PassUp<IHost>();
 
             var bindings = services.GetRequiredService<AuthenticationSchemeBindings>();
 
-            foreach (var entry in declared.Value)
+            foreach (var entry in declaredValue)
             {
                 if (!entry.Enabled)
                     continue;
 
                 if (entry.Name is not { Length: > 0 } serviceName)
-                    return GenericResult<IHost>.Failure(
-                        AuthenticationValidationLog.EntryMissingName(log, "(unnamed)"));
+                    return Failure.From(AuthenticationValidationLog<AuthenticationServiceTypes>.EntryMissingName(log, "(unnamed)"));
 
                 // Which option serves this row is the row's own Implementation -- the same name the
                 // option registered its implementation provider under, stamped onto the row by the
@@ -186,27 +185,25 @@ public partial class AuthenticationServiceTypes : ServiceTypeCollectionBase<Auth
                 // section no matter how correctly it was configured.
                 if (ByName(entry.Implementation) is not AuthenticationServiceTypeBase option
                     || option == NotFound)
-                    return GenericResult<IHost>.Failure(
-                        AuthenticationValidationLog.NoOptionForImplementation(
+                    return Failure.From(AuthenticationValidationLog<AuthenticationServiceTypes>.NoOptionForImplementation(
                             log, serviceName, entry.Implementation));
 
                 var kind = option.Name;
 
                 var binding = option.TakeScheme(entry, services.GetRequiredService<IAuthenticationSchemeProvider>(), services, hostLoggerFactory);
-                if (!binding.IsSuccess || binding.Value is null)
-                    return binding.ToNewResult<IHost>();
+                if (!binding.HasSucceeded(out var bindingValue) || bindingValue is null)
+                    return binding.PassUp<IHost>();
 
-                bindings.Add(binding.Value);
-                AuthenticationValidationLog.SchemeRegistered(
-                    log, binding.Value.ServiceName, kind, binding.Value.SchemeName, binding.Value.Issuer);
+                bindings.Add(bindingValue);
+                AuthenticationValidationLog<AuthenticationServiceTypes>.SchemeRegistered(
+                    log, bindingValue.ServiceName, kind, bindingValue.SchemeName, bindingValue.Issuer);
             }
 
             if (bindings.Count == 0)
-                return GenericResult<IHost>.Failure(
-                    AuthenticationValidationLog.NoAuthenticationServicesDeclared(log, "AuthenticationServices"));
+                return Failure.From(AuthenticationValidationLog<AuthenticationServiceTypes>.NoAuthenticationServicesDeclared(log, "AuthenticationServices"));
 
-            AuthenticationValidationLog.RoutingRegistered(log, bindings.Count, IssuerSchemeSelector.SchemeName);
-            return GenericResult<IHost>.Success(host);
+            AuthenticationValidationLog<AuthenticationServiceTypes>.RoutingRegistered(log, bindings.Count, IssuerSchemeSelector.SchemeName);
+            return Result<IHost>.Succeeded(host);
         });
     }
 

@@ -18,9 +18,10 @@ public sealed class BoundWorkspaceReadinessClass : WorkspaceReadinessClassBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult Tally(WorkspaceReadinessResponse response, ICollection<string> blocked, string dataSetName, ILogger logger)
+    [ReturnsResultCodes]
+    public override Result Tally(WorkspaceReadinessResponse response, ICollection<string> blocked, string dataSetName, ILogger logger)
     {
         response.Bound++;
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

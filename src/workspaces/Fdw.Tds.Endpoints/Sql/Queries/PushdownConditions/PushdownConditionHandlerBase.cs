@@ -18,7 +18,9 @@ public abstract class PushdownConditionHandlerBase : TypeOptionBase<PushdownCond
     }
 
     /// <inheritdoc/>
-    public abstract IGenericResult<QueryFilterNode> Translate(BooleanExpression condition, SqlTable table, string qualifier, SqlScope scope);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<QueryFilterNode> Translate(BooleanExpression condition, SqlTable table, string qualifier, SqlScope scope);
 }
 
 /// <summary>The base of a handler of one parsed condition type.</summary>
@@ -35,7 +37,9 @@ public abstract class PushdownConditionHandlerBase<TCondition> : PushdownConditi
     }
 
     /// <inheritdoc/>
-    public sealed override IGenericResult<QueryFilterNode> Translate(BooleanExpression condition, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public sealed override Result<QueryFilterNode> Translate(BooleanExpression condition, SqlTable table, string qualifier, SqlScope scope)
         => Handle((TCondition)condition, table, qualifier, scope);
 
     /// <summary>Translates a condition of this handler's type.</summary>
@@ -44,5 +48,7 @@ public abstract class PushdownConditionHandlerBase<TCondition> : PushdownConditi
     /// <param name="qualifier">The alias or name the query qualifies the table's columns by.</param>
     /// <param name="scope">The scope its values are evaluated in.</param>
     /// <returns>The filter tree, or the refusal.</returns>
-    protected abstract IGenericResult<QueryFilterNode> Handle(TCondition condition, SqlTable table, string qualifier, SqlScope scope);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected abstract Result<QueryFilterNode> Handle(TCondition condition, SqlTable table, string qualifier, SqlScope scope);
 }

@@ -24,7 +24,8 @@ public sealed class TenantScope : ConfigurationScopeBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IFilterNode>> Members<TImplementationConfiguration>(
+    [ReturnsResultCodes]
+    public override Task<Result<IFilterNode>> Members<TImplementationConfiguration>(
         IDomainConfigurationProvider<TImplementationConfiguration> domain, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult<IFilterNode>>(GenericResult<IFilterNode>.Success(MemberScope.OfTenant(_tenantId)));
+        => Task.FromResult<Result<IFilterNode>>(Result<IFilterNode>.Succeeded(MemberScope.OfTenant(_tenantId)));
 }

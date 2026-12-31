@@ -42,30 +42,30 @@ internal sealed class InMemoryStepClaims : IPipelineStepClaims
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<StepClaim>> Claim(Guid tenantId, Guid claimRootId, string component, int iteration, Guid executionId, CancellationToken cancellationToken = default)
+    public Task<Result<StepClaim>> Claim(Guid tenantId, Guid claimRootId, string component, int iteration, Guid executionId, CancellationToken cancellationToken = default)
     {
         lock (_gate)
         {
             if (_rows.TryGetValue((tenantId, claimRootId, component, iteration), out var found))
             {
-                return Task.FromResult(GenericResult<StepClaim>.Success(new StepClaim(found.Id, false, found.Execution, found.Outcome)));
+                return Task.FromResult(Result<StepClaim>.Succeeded(new StepClaim(found.Id, false, found.Execution, found.Outcome)));
             }
 
             var row = new Row(Guid.NewGuid(), executionId, null);
             _rows[(tenantId, claimRootId, component, iteration)] = row;
             Made.Add((claimRootId, component, iteration, executionId));
-            return Task.FromResult(GenericResult<StepClaim>.Success(new StepClaim(row.Id, true, executionId, null)));
+            return Task.FromResult(Result<StepClaim>.Succeeded(new StepClaim(row.Id, true, executionId, null)));
         }
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Record(Guid tenantId, Guid claimId, string outcome, CancellationToken cancellationToken = default)
+    public Task<Result> Record(Guid tenantId, Guid claimId, string outcome, CancellationToken cancellationToken = default)
     {
         lock (_gate)
         {
             if (RecordFails)
             {
-                return Task.FromResult<IGenericResult>(GenericResult.Failure(new Fdw.Messages.GenericMessage("the store is down")));
+                return Task.FromResult<Result>(Failure.From(new Fdw.Messages.GenericMessage("the store is down")));
             }
 
             foreach (var key in _rows.Keys.ToList())
@@ -76,7 +76,7 @@ internal sealed class InMemoryStepClaims : IPipelineStepClaims
                 }
             }
 
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
     }
 

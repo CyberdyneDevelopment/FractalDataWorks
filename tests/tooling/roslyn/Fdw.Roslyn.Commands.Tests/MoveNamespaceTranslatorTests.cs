@@ -50,8 +50,8 @@ public class Consumer
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<MoveNamespaceData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<MoveNamespaceData>>();
 
         mutation.Data.DocumentsChanged.ShouldBe(2);
         mutation.Data.ConsumerImpact.ShouldContain("CONSUMER-BREAKING");
@@ -115,8 +115,8 @@ public class Consumer
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var preview = result.Value.ShouldBeOfType<QueryResult<MoveNamespaceData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var preview = resultValue.ShouldBeOfType<QueryResult<MoveNamespaceData>>();
 
         // The handler records the ledger only when IsMutation is true AND NewSolution is non-null.
         preview.IsMutation.ShouldBeFalse();
@@ -144,8 +144,8 @@ public class Consumer
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldBeOfType<QueryResult<MoveNamespaceData>>().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldBeOfType<QueryResult<MoveNamespaceData>>().Data;
 
         data.TypeOptionIdsChanged.ShouldBe(1);
         data.ConsumerImpact.ShouldContain("FNV-1a Id");

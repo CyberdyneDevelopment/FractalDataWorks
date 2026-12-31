@@ -1,5 +1,6 @@
 using Fdw.Collections;
 using Fdw.Messages;
+using Fdw.Results;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
@@ -16,5 +17,7 @@ public interface IPostgreSqlErrorHandler : ITypeOption<int, PostgreSqlErrorHandl
     /// <param name="exception">The error of the server.</param>
     /// <param name="commandText">The SQL command text that failed.</param>
     /// <returns>The message for the failure.</returns>
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(60000, 119999)]
     IGenericMessage CreateFailureMessage(ILogger logger, PostgresException exception, string commandText);
 }

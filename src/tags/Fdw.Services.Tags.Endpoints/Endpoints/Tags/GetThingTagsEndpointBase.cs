@@ -34,7 +34,7 @@ public abstract class GetThingTagsEndpointBase : Endpoint<ThingTagsRequest, List
     public override async Task HandleAsync(ThingTagsRequest req, CancellationToken ct)
     {
         var outcome = await _tags.TagsOf(req.Kind, req.ThingId, ct).ConfigureAwait(false);
-        if (outcome.IsFailure || outcome.Value is not { } found)
+        if (!outcome.HasSucceeded(out var outcomeValue) || outcomeValue is not { } found)
         {
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(outcome, HttpContext);
             await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);

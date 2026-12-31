@@ -8,8 +8,9 @@ namespace Fdw.Services.Connections.MsSql.Logging;
 /// MessageLogging for the MsSql data-store type registration.
 /// EventId range: 5253-5259
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("MSSQL")]
-public static partial class MsSqlDataStoreTypeLog
+public static partial class MsSqlDataStoreTypeLog<T>
 {
     /// <summary>
     /// Logs that the MsSql data-store factory and typed config provider were registered.
@@ -21,7 +22,7 @@ public static partial class MsSqlDataStoreTypeLog
         EventId = 11037,
         Level = LogLevel.Information,
         Message = "MsSql data-store type '{dataStoreTypeName}' registered factory and typed config provider")]
-    public static partial IGenericMessage RegistrationCompleted(ILogger logger, string dataStoreTypeName);
+    public static partial IGenericMessage RegistrationCompleted(ILogger<T> logger, string dataStoreTypeName);
 
     /// <summary>
     /// Logs that the MsSql data-store factory registration returned a failure result.
@@ -34,5 +35,5 @@ public static partial class MsSqlDataStoreTypeLog
         EventId = 61002,
         Level = LogLevel.Warning,
         Message = "MsSql data-store type '{dataStoreTypeName}' factory registration returned failure: {message}")]
-    public static partial IGenericMessage FactoryRegistrationFailed(ILogger logger, string dataStoreTypeName, string? message);
+    public static partial IGenericMessage FactoryRegistrationFailed(ILogger<T> logger, string dataStoreTypeName, string? message);
 }

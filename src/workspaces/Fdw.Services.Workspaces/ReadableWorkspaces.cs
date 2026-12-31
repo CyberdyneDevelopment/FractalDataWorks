@@ -22,13 +22,15 @@ public static class ReadableWorkspaces
     /// <param name="access">Decides whether the caller may read each one.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The readable workspaces, or the failure reading them.</returns>
-    public static async Task<IGenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>> Get(
         IWorkspaceConfigurationProvider workspaces,
         IWorkspaceAccessPolicy access,
         CancellationToken cancellationToken = default)
     {
         var all = await workspaces.Get(cancellationToken).ConfigureAwait(false);
-        if (all.IsFailure || all.Value is not { } candidates)
+        if (!all.HasSucceeded(out var allValue) || allValue is not { } candidates)
             return all;
 
         var readable = new List<IWorkspaceImplementationConfiguration>();
@@ -37,10 +39,10 @@ public static class ReadableWorkspaces
             var permitted = await access.MayReadItems(workspace, "DataSet", cancellationToken).ConfigureAwait(false);
             if (permitted.IsSuccess)
                 readable.Add(workspace);
-            else if (WorkspaceAccessRefusals.IsUndetermined(permitted))
-                return permitted.ToNewResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>();
+            else if (!WorkspaceAccessRefusals.IsRefusal(permitted))
+                return permitted.PassUp<IReadOnlyList<IWorkspaceImplementationConfiguration>>();
         }
 
-        return GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(readable);
+        return Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Succeeded(readable);
     }
 }

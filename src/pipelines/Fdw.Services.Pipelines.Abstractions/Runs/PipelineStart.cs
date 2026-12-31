@@ -1,3 +1,4 @@
+using Fdw.Services.Pipelines.Abstractions.Content;
 using System;
 using System.Collections.Generic;
 
@@ -103,4 +104,7 @@ public sealed record PipelineStart
     /// can only be the parent's or earlier, and its steps are counted against the parent's.
     /// </summary>
     public PipelineRunTimeAndStepLimits? ParentLimits { get; init; }
+
+    /// <summary>The content the run's rights were given for.</summary>
+    public IReadOnlyList<RunContentEntry>? Content { get; init; }
 }

@@ -28,12 +28,12 @@ internal sealed class SqlTranslatorProxy : SqlDataCommandTranslatorBase<object>
 {
     public SqlTranslatorProxy() : base("TestProxy", "Fake") { }
 
-    public override Task<IGenericResult<object>> Translate(
+    public override Task<Result<object>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
         CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<object>.Success(new object()));
+        => Task.FromResult(Result<object>.Succeeded(new object()));
 
     // ── Exposed protected statics ───────────────────────────────────────────
 
@@ -65,8 +65,11 @@ internal sealed class SqlTranslatorProxy : SqlDataCommandTranslatorBase<object>
         string now,
         string? filterPredicate,
         Action<string, object?> addParameter,
-        ILogger logger)
+        ILogger<SqlTranslatorProxy> logger)
         => BuildSoftDeleteUpdate(table, dialect, options, container, now, filterPredicate, addParameter, logger);
+
+    public static Fdw.Messages.IGenericMessage? ExposeSoftDeleteProblem(SoftDeleteOptions options, IStorageContainer container, ISqlDialect dialect)
+        => SoftDeleteProblem(options, container, dialect, Microsoft.Extensions.Logging.Abstractions.NullLogger<SqlDataCommandTranslatorBase<object>>.Instance);
 
     public static void ExposeRefuseSoftDeleteOnUpdate(IDataCommand command, IStorageContainer container)
         => RefuseSoftDeleteOnUpdate(command, container);

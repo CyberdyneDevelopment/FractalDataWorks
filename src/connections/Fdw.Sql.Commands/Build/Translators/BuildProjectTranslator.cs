@@ -16,11 +16,12 @@ public sealed class BuildProjectTranslator : SqlCommandTranslatorBase<BuildProje
 {
     public BuildProjectTranslator() : base("BuildProject", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(BuildProjectCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(BuildProjectCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<BuildProjectTranslator>.Instance;
-        BuildProjectTranslatorLog.Translating(logger, nameof(BuildProjectCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(BuildProjectTranslatorLog.NotYetImplemented(logger, nameof(BuildProjectCommand))));
+        BuildProjectTranslatorLog<BuildProjectTranslator>.Translating(logger, nameof(BuildProjectCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(BuildProjectTranslatorLog<BuildProjectTranslator>.NotYetImplemented(logger, nameof(BuildProjectCommand))));
     }
 }

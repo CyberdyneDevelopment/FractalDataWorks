@@ -16,21 +16,25 @@ namespace Fdw.Services.Etl.Pipelines.Loads;
 public static class PipelineParameterCheck
 {
     /// <summary>Checks the supplied values against the declarations.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="declared">The pipeline's declared parameters, or <see langword="null"/> when it declares none.</param>
     /// <param name="supplied">The values supplied, or <see langword="null"/> when none are.</param>
     /// <param name="logger">The logger the refusals are written to.</param>
     /// <returns>Success, or a failure whose message names the parameter and the reason.</returns>
-    public static IGenericResult Check(
+    [ReturnsResultCodes(20253, 90002, 91010)]
+    [ReturnsResultCodeRange(20001, 20002)]
+    [ReturnsResultCodeRange(20201, 20204)]
+    public static Result Check<TOwner>(
         IList<PipelineParameterDeclaration>? declared,
         IList<PipelineParameterValue>? supplied,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var rows = declared is null ? null : (IReadOnlyList<IPipelineRunParameter>)[.. declared.Select(ToRow)];
         var values = supplied is null
             ? []
             : (IReadOnlyList<KeyValuePair<string, string>>)[.. supplied.Select(v => new KeyValuePair<string, string>(v.Name, v.Value))];
         var resolved = PipelineRunParameterValues.Resolve(rows, values, logger);
-        return resolved.IsFailure ? resolved : GenericResult.Success();
+        return !resolved.HasSucceeded(out _) ? resolved.PassUp() : Result.Succeeded();
     }
 
     // The graph's parameter record, because it is the one that states a list (FDW-1745); the old run-parameter row cannot.

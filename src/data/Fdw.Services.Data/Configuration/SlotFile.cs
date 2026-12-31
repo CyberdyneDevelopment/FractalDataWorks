@@ -47,10 +47,12 @@ public sealed class SlotFile
         => Environment.GetEnvironmentVariable(EnvironmentVariableName) is { Length: > 0 } declared ? declared : null;
 
     /// <summary>Reads and flattens the slot file at <paramref name="filePath"/>.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="filePath">The path <c>APP_SLOT_FILE</c> names.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The values the file states, or why it cannot be read.</returns>
-    public static IGenericResult<SlotFile> Read(string filePath, ILogger logger)
+    [ReturnsResultCodeRange(61110, 61112)]
+    public static Result<SlotFile> Read<TOwner>(string filePath, ILogger<TOwner> logger)
     {
         string text;
         try
@@ -59,7 +61,7 @@ public sealed class SlotFile
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            return GenericResult<SlotFile>.Failure(SlotFileLog.Unreadable(logger, filePath, ex.Message));
+            return Failure.From(SlotFileLog<TOwner>.Unreadable(logger, filePath, ex.Message));
         }
 
         JsonDocument document;
@@ -69,20 +71,20 @@ public sealed class SlotFile
         }
         catch (JsonException ex)
         {
-            return GenericResult<SlotFile>.Failure(SlotFileLog.NotAJsonObject(logger, filePath, ex.Message));
+            return Failure.From(SlotFileLog<TOwner>.NotAJsonObject(logger, filePath, ex.Message));
         }
 
         using (document)
         {
             if (document.RootElement.ValueKind != JsonValueKind.Object)
-                return GenericResult<SlotFile>.Failure(SlotFileLog.NotAJsonObject(logger, filePath, $"the top-level value is a {document.RootElement.ValueKind}"));
+                return Failure.From(SlotFileLog<TOwner>.NotAJsonObject(logger, filePath, $"the top-level value is a {document.RootElement.ValueKind}"));
 
             var values = new Dictionary<string, string>(StringComparer.Ordinal);
             if (Flatten(document.RootElement, string.Empty, values) is { } twice)
-                return GenericResult<SlotFile>.Failure(SlotFileLog.NameStatedTwice(logger, filePath, twice));
+                return Failure.From(SlotFileLog<TOwner>.NameStatedTwice(logger, filePath, twice));
 
-            SlotFileLog.Read(logger, filePath, values.Count);
-            return GenericResult<SlotFile>.Success(new SlotFile(filePath, values));
+            SlotFileLog<TOwner>.Read(logger, filePath, values.Count);
+            return Result<SlotFile>.Succeeded(new SlotFile(filePath, values));
         }
     }
 

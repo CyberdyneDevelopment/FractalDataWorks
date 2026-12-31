@@ -17,7 +17,7 @@ public sealed class DenyAllPolicy : PathAuthorizationPolicyBase
     public DenyAllPolicy() : base("DenyAll") { }
 
     /// <inheritdoc />
-    public override IGenericResult<IPathAuthorizationDecision> Evaluate(string canonicalAddress, IRequestContext context)
-        => GenericResult<IPathAuthorizationDecision>.Success(
-            PathAuthorizationDecision.Deny(Name, "DenyAll policy: no access permitted."));
+    [ReturnsResultCodes]
+    public override Result<IPathAuthorizationDecision> Evaluate(string canonicalAddress, IRequestContext context)
+        => Result<IPathAuthorizationDecision>.Succeeded(PathAuthorizationDecision.Deny(Name, "DenyAll policy: no access permitted."));
 }

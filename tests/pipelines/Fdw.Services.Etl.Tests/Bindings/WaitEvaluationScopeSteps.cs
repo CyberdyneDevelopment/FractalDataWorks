@@ -48,9 +48,9 @@ internal sealed class WaitEvaluationScopeSteps
     // Records the tenant the ambient accessor holds at the moment each call is made, and which instance made it.
     private sealed class Probe(IAuthenticationContextAccessor accessor, Calls calls) : IEvaluations<RunQueue>
     {
-        public Task<IGenericResult<IReadOnlyCollection<Guid>>> AttachedAmong(
+        public Task<Result<IReadOnlyCollection<Guid>>> AttachedAmong(
             IEvaluationSubjectKind attachedAt, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<IReadOnlyCollection<Guid>>>(GenericResult<IReadOnlyCollection<Guid>>.Success(subjectIds));
+            Task.FromResult<Result<IReadOnlyCollection<Guid>>>(Result<IReadOnlyCollection<Guid>>.Succeeded(subjectIds));
 
         private readonly int _instance = calls.NextInstance();
 
@@ -62,26 +62,26 @@ internal sealed class WaitEvaluationScopeSteps
             }
         }
 
-        public Task<IGenericResult<EvaluationReport>> Judge(RunQueue subject, CancellationToken cancellationToken = default)
+        public Task<Result<EvaluationReport>> Judge(RunQueue subject, CancellationToken cancellationToken = default)
         {
             Record("Judge");
-            return Task.FromResult(GenericResult<EvaluationReport>.Success(new EvaluationReport(0, [], [])));
+            return Task.FromResult(Result<EvaluationReport>.Succeeded(new EvaluationReport(0, [], [])));
         }
 
-        public Task<IGenericResult<EvaluationReport>> Judge(RunQueue subject, IReadOnlyList<Evaluation<RunQueue>> evaluations, CancellationToken cancellationToken = default) =>
+        public Task<Result<EvaluationReport>> Judge(RunQueue subject, IReadOnlyList<Evaluation<RunQueue>> evaluations, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<IGenericResult<IReadOnlyList<Evaluation<RunQueue>>>> Attached(
+        public Task<Result<IReadOnlyList<Evaluation<RunQueue>>>> Attached(
             RunQueue subject, IEvaluationSubjectKind attachedAt, Guid attachedTo, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<IGenericResult<IReadOnlyList<EvaluationMatch>>> Holds(RunQueue subject, CancellationToken cancellationToken = default)
+        public Task<Result<IReadOnlyList<EvaluationMatch>>> Holds(RunQueue subject, CancellationToken cancellationToken = default)
         {
             Record("Holds");
-            return Task.FromResult(GenericResult<IReadOnlyList<EvaluationMatch>>.Success([]));
+            return Task.FromResult(Result<IReadOnlyList<EvaluationMatch>>.Succeeded([]));
         }
 
-        public Task<IGenericResult<IReadOnlyList<EvaluationMatch>>> Holds(RunQueue subject, IReadOnlyList<Evaluation<RunQueue>> evaluations, CancellationToken cancellationToken = default) =>
+        public Task<Result<IReadOnlyList<EvaluationMatch>>> Holds(RunQueue subject, IReadOnlyList<Evaluation<RunQueue>> evaluations, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
 

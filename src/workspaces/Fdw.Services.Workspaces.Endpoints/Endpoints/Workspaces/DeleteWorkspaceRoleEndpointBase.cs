@@ -44,7 +44,7 @@ public abstract class DeleteWorkspaceRoleEndpointBase : Endpoint<WorkspaceRoleRe
     public override async Task HandleAsync(WorkspaceRoleRequest req, CancellationToken ct)
     {
         var removed = await _contents.RemoveRole(req.Name, req.Role, ct).ConfigureAwait(false);
-        if (removed.IsFailure)
+        if (!removed.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(removed, HttpContext)).ConfigureAwait(false);
             return;

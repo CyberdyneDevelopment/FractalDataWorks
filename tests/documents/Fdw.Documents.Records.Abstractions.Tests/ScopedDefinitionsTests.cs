@@ -49,8 +49,8 @@ public sealed class ScopedDefinitionsTests
     private static EffectiveDefinition<DocumentType> InForce(IReadOnlyList<DocumentType> rows, Guid? organization = null)
     {
         var effective = ScopedDefinitions.Effective(rows, Rayburn, organization ?? Finance, "Contract", NullLogger.Instance);
-        effective.IsSuccess.ShouldBeTrue(effective.CurrentMessage);
-        return effective.Value.ShouldNotBeNull();
+        effective.HasSucceeded(out var effectiveValue).ShouldBeTrue(effective.CurrentMessage);
+        return effectiveValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public sealed class ScopedDefinitionsTests
 
         var all = ScopedDefinitions.All(rows, Rayburn, Finance, NullLogger.Instance);
 
-        all.IsSuccess.ShouldBeTrue(all.CurrentMessage);
-        all.Value.ShouldNotBeNull().Select(effective => effective.Definition.Name).ShouldBe(FinanceSees, ignoreOrder: true);
+        all.HasSucceeded(out var allValue).ShouldBeTrue(all.CurrentMessage);
+        allValue.ShouldNotBeNull().Select(effective => effective.Definition.Name).ShouldBe(FinanceSees, ignoreOrder: true);
     }
 }

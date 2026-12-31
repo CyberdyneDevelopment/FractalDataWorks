@@ -46,25 +46,29 @@ public abstract class DeleteConnectionEndpointBase : CrudDeleteEndpointBase<Conn
     protected override string GetResourceIdentifier(ConnectionNameRequest request) => request.Name;
 
     /// <summary>Checks whether the connection exists before attempting deletion.</summary>
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(ConnectionNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(ConnectionNameRequest request, CancellationToken ct)
     {
         var existingResult = await _connectionProvider.Get(request.Name, ct).ConfigureAwait(false);
-        return existingResult.IsFailure ? existingResult.ToNewResult<bool>() : GenericResult<bool>.Success(existingResult.Value is not null);
+        return !existingResult.HasSucceeded(out var existing) ? existingResult.PassUp<bool>() : Result<bool>.Succeeded(existing is not null);
     }
 
     /// <summary>Soft-deletes the connection aggregate, then deletes the secrets it owned.</summary>
-    protected override async Task<IGenericResult> Delete(ConnectionNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Delete(ConnectionNameRequest request, CancellationToken ct)
     {
         var existing = await _connectionProvider.Get(request.Name, ct).ConfigureAwait(false);
-        if (existing.IsFailure)
-            return existing;
-        if (existing.Value is null)
-            return GenericResult.Failure(ConnectionEndpointLog.ConnectionNotFound(_logger, request.Name));
+        if (!existing.HasSucceeded(out var existingValue))
+            return existing.PassUp();
+        if (existingValue is null)
+            return Failure.From(ConnectionEndpointLog<DeleteConnectionEndpointBase>.ConnectionNotFound(_logger, request.Name));
 
         // The connection owns the secrets its credentials name (FDW-1202): they are read before the delete and removed after it.
         return await ConnectionCredentialStore.DeleteConnection(
-            ConnectionTypes.ByName(existing.Value.Implementation),
-            existing.Value,
+            ConnectionTypes.ByName(existingValue.Implementation),
+            existingValue,
             token => _connectionProvider.Delete(request.Name, token),
             HttpContext.RequestServices,
             _logger,

@@ -5,6 +5,7 @@ using Fdw.Collections.Attributes;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Data.Options;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Results.Abstractions;
@@ -25,11 +26,12 @@ public sealed class LevelNotFoundDataOptionPathProblem : DataOptionPathProblemBa
     }
 
     /// <inheritdoc />
+    [ReturnsResultCodeRange(31682, 31683)]
     public override IGenericMessage Message(ILogger logger, IResultDetails details, IReadOnlyList<string> path, string text)
     {
         var level = details.GetValue<int>("Level");
         return level == 1
-            ? DataOptionRulesLog.PathRootNotFound(logger, details.GetValue<string>("Name")!, nameof(Fdw.Data.Options.DataConfigurationRules))
-            : DataOptionRulesLog.PathSegmentNotFound(logger, level, details.GetValue<string>("Name")!, details.GetValue<string>("Known")!);
+            ? DataOptionRulesLog<LevelNotFoundDataOptionPathProblem>.PathRootNotFound(logger.ForOwner<LevelNotFoundDataOptionPathProblem>(), details.GetValue<string>("Name")!, nameof(Fdw.Data.Options.DataConfigurationRules))
+            : DataOptionRulesLog<LevelNotFoundDataOptionPathProblem>.PathSegmentNotFound(logger.ForOwner<LevelNotFoundDataOptionPathProblem>(), level, details.GetValue<string>("Name")!, details.GetValue<string>("Known")!);
     }
 }

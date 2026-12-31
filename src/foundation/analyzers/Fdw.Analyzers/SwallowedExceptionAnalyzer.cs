@@ -15,7 +15,7 @@ namespace Fdw.Analyzers;
 /// <description>
 /// FDW022 — the caught exception is neither observed (the exception variable is never referenced)
 /// nor rethrown, so the failure is silently swallowed. This is the complement to FDW014: FDW014
-/// only inspects the returned <c>IGenericResult</c> of result-returning methods, whereas FDW022
+/// only inspects the returned result of result-returning methods, whereas FDW022
 /// fires on any method (including <c>void</c>/<c>Task</c>) when the exception object itself is lost.
 /// </description>
 /// </item>
@@ -52,7 +52,7 @@ public sealed class SwallowedExceptionAnalyzer : DiagnosticAnalyzer
         Category,
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "Fdw convention: catch, log AND return. A catch block that does not reference the caught exception and does not rethrow silently discards the failure. Pass the exception into a MessageLogging method / GenericResult.Failure, or rethrow.");
+        description: "Fdw convention: catch, log AND return. A catch block that does not reference the caught exception and does not rethrow silently discards the failure. Pass the exception into a MessageLogging method / Failure.From, or rethrow.");
 
     private static readonly DiagnosticDescriptor BroadCatchRule = new(
         BroadCatchDiagnosticId,

@@ -47,7 +47,7 @@ public sealed class ODataUpdateTranslatorGapTests
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields ?? []);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields ?? []);
 
         // A container states its primary key in Keys (FDW-6309).
         var metadata = new Dictionary<string, object>();
@@ -85,7 +85,7 @@ public sealed class ODataUpdateTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public sealed class ODataUpdateTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -120,8 +120,8 @@ public sealed class ODataUpdateTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Customers/55");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldBe("/Customers/55");
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class ODataUpdateTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -205,8 +205,8 @@ public sealed class ODataUpdateTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert - should prefer filter ID over entity property
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Customers/42");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldBe("/Customers/42");
     }
 
     [Fact]
@@ -250,7 +250,7 @@ public sealed class ODataUpdateTranslatorGapTests
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldBe("/Customers/33");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldBe("/Customers/33");
     }
 }

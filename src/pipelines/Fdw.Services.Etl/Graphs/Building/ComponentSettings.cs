@@ -105,6 +105,7 @@ public static class ComponentSettings
     /// Gives a builder the value of a setting its component type declares that no column holds (FDW-6133), the counterpart of reading a column with
     /// <see cref="ScalarSetting"/>.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="component">The stored component.</param>
     /// <param name="kind">The component's type.</param>
     /// <param name="name">The setting's name, as the component type declares it.</param>
@@ -113,61 +114,67 @@ public static class ComponentSettings
     /// The value, or the refusal that says why there is none: ComponentSettingUndeclared, ComponentSettingHeldOnComponent, ComponentSettingDataTypeMissing,
     /// ComponentSettingNotStated or ComponentSettingValueUnreadable.
     /// </returns>
-    public static IGenericResult<ComponentSettingValue> Declared(PipelineComponentConfiguration component, IComponentType kind, string name, ILogger logger)
+    [ReturnsResultCodes(20370, 30371)]
+    [ReturnsResultCodeRange(60370, 60372)]
+    public static Result<ComponentSettingValue> Declared<TOwner>(PipelineComponentConfiguration component, IComponentType kind, string name, ILogger<TOwner> logger)
     {
         var setting = kind.Settings.FirstOrDefault(member => string.Equals(member.Name, name, StringComparison.OrdinalIgnoreCase));
         if (setting is null)
         {
-            return GenericResult<ComponentSettingValue>.Failure(GraphLog.ComponentSettingUndeclared(logger, component.Name, kind.Name, name));
+            return Failure.From(GraphLog<TOwner>.ComponentSettingUndeclared(logger, component.Name, kind.Name, name));
         }
 
         if (!ComponentSettingBindings.IsDeclared(kind, setting))
         {
-            return GenericResult<ComponentSettingValue>.Failure(GraphLog.ComponentSettingHeldOnComponent(logger, component.Name, kind.Name, setting.Name));
+            return Failure.From(GraphLog<TOwner>.ComponentSettingHeldOnComponent(logger, component.Name, kind.Name, setting.Name));
         }
 
         if (setting.DataType is not { } type)
         {
-            return GenericResult<ComponentSettingValue>.Failure(GraphLog.ComponentSettingDataTypeMissing(logger, component.Name, kind.Name, setting.Name));
+            return Failure.From(GraphLog<TOwner>.ComponentSettingDataTypeMissing(logger, component.Name, kind.Name, setting.Name));
         }
 
         var stored = component.DeclaredSettings.FirstOrDefault(row => string.Equals(row.SettingName, setting.Name, StringComparison.OrdinalIgnoreCase));
         return stored is null
-            ? GenericResult<ComponentSettingValue>.Failure(GraphLog.ComponentSettingNotStated(logger, component.Name, kind.Name, setting.Name))
+            ? Failure.From(GraphLog<TOwner>.ComponentSettingNotStated(logger, component.Name, kind.Name, setting.Name))
             : DeclaredValue(component, kind, setting, type, stored.ValueText, logger);
     }
 
     /// <summary>Lists every declared setting of the given component types that states no data type (FDW-6133), checked when the host starts.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="kinds">The component types.</param>
     /// <param name="logger">The logger each one is written to.</param>
     /// <returns>One ComponentSettingDataTypeNotDeclared for each component type and setting; empty when every declared setting states its type.</returns>
-    public static IReadOnlyList<IGenericMessage> DataTypesNotDeclared(IEnumerable<IComponentType> kinds, ILogger logger) =>
+    public static IReadOnlyList<IGenericMessage> DataTypesNotDeclared<TOwner>(IEnumerable<IComponentType> kinds, ILogger<TOwner> logger) =>
         [.. kinds.SelectMany(kind => kind.Settings
             .Where(setting => setting.DataType is null && ComponentSettingBindings.IsDeclared(kind, setting))
-            .Select(setting => GraphLog.ComponentSettingDataTypeNotDeclared(logger, kind.Name, setting.Name)))];
+            .Select(setting => GraphLog<TOwner>.ComponentSettingDataTypeNotDeclared(logger, kind.Name, setting.Name)))];
 
-    private static IGenericResult<ComponentSettingValue> DeclaredValue(
-        PipelineComponentConfiguration component, IComponentType kind, StageMember setting, IDataType type, string text, ILogger logger)
+    [ReturnsResultCodes(20370)]
+    private static Result<ComponentSettingValue> DeclaredValue<TOwner>(
+        PipelineComponentConfiguration component, IComponentType kind, StageMember setting, IDataType type, string text, ILogger<TOwner> logger)
     {
         if (setting.ReadsWhenStepRuns && VariableText.Names(text).Count > 0)
         {
-            return GenericResult<ComponentSettingValue>.Success(new ComponentSettingValue(component.Name, setting.Name, type, text));
+            return Result<ComponentSettingValue>.Succeeded(new ComponentSettingValue(component.Name, setting.Name, type, text));
         }
 
         return type.Reads(text, out var value)
-            ? GenericResult<ComponentSettingValue>.Success(new ComponentSettingValue(setting.Name, value))
-            : GenericResult<ComponentSettingValue>.Failure(GraphLog.ComponentSettingValueUnreadable(logger, component.Name, kind.Name, setting.Name, text, type.Name));
+            ? Result<ComponentSettingValue>.Succeeded(new ComponentSettingValue(setting.Name, value))
+            : Failure.From(GraphLog<TOwner>.ComponentSettingValueUnreadable(logger, component.Name, kind.Name, setting.Name, text, type.Name));
     }
 
     /// <summary>Checks a component's settings against its kind.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="component">The stored component.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the first refusal: an unknown kind, a required setting left out, or a setting the kind does not take.</returns>
-    public static IGenericResult Check(PipelineComponentConfiguration component, ILogger logger)
+    [ReturnsResultCodes(20956)]
+    public static Result Check<TOwner>(PipelineComponentConfiguration component, ILogger<TOwner> logger)
     {
         var problems = Problems(component);
         return problems.Count == 0
-            ? GenericResult.Success()
-            : GenericResult.Failure(GraphLog.ComponentInvalid(logger, component.Name, component.ComponentType, problems[0].Reason));
+            ? Result.Succeeded()
+            : Failure.From(GraphLog<TOwner>.ComponentInvalid(logger, component.Name, component.ComponentType, problems[0].Reason));
     }
 }

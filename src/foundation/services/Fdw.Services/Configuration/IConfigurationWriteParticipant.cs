@@ -24,6 +24,8 @@ namespace Fdw.Services.Configuration;
 /// from the public interface keeps one registry: the domain holds providers by this type and its read
 /// paths are unaffected.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 internal interface IConfigurationWriteParticipant<TContract> : IImplementationConfigurationProvider<TContract>
     where TContract : IImplementationConfiguration
 {
@@ -42,7 +44,7 @@ internal interface IConfigurationWriteParticipant<TContract> : IImplementationCo
     /// <param name="unit">The unit of work the domain provider opened.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The key values of the version retired and of the row written, or the failure that stopped it.</returns>
-    Task<IGenericResult<ConfigurationWriteResult>> Save(
+    Task<Result<ConfigurationWriteResult>> Save(
         TContract record,
         IDataContainer domain,
         IReadOnlyDictionary<string, object?> domainKeyValues,
@@ -55,7 +57,7 @@ internal interface IConfigurationWriteParticipant<TContract> : IImplementationCo
     /// <param name="unit">The unit of work the domain provider opened.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success, or the failure that stopped it.</returns>
-    Task<IGenericResult> Delete(
+    Task<Result> Delete(
         IDataContainer domain,
         IReadOnlyDictionary<string, object?> domainKeyValues,
         ConfigurationWriteScope unit,

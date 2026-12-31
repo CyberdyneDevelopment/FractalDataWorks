@@ -14,15 +14,17 @@ public static class SqlConditionals
     /// <param name="expression">The expression as parsed.</param>
     /// <param name="scope">What it is evaluated against.</param>
     /// <returns>The chosen value, or the refusal.</returns>
-    public static IGenericResult<object?> Searched(SearchedCaseExpression expression, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<object?> Searched(SearchedCaseExpression expression, SqlScope scope)
     {
         foreach (var when in expression.WhenClauses)
         {
             var holds = SqlPredicates.Evaluate(when.WhenExpression, scope);
-            if (holds.IsFailure)
-                return holds.ToNewResult<object?>();
+            if (!holds.HasSucceeded(out var holdsValue))
+                return holds.PassUp<object?>();
 
-            if (holds.Value == true)
+            if (holdsValue == true)
                 return SqlExpressions.Evaluate(when.ThenExpression, scope);
         }
 
@@ -33,19 +35,21 @@ public static class SqlConditionals
     /// <param name="expression">The expression as parsed.</param>
     /// <param name="scope">What it is evaluated against.</param>
     /// <returns>The chosen value, or the refusal.</returns>
-    public static IGenericResult<object?> Simple(SimpleCaseExpression expression, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<object?> Simple(SimpleCaseExpression expression, SqlScope scope)
     {
         var input = SqlExpressions.Evaluate(expression.InputExpression, scope);
-        if (input.IsFailure)
+        if (!input.HasSucceeded(out var inputValue))
             return input;
 
         foreach (var when in expression.WhenClauses)
         {
             var candidate = SqlExpressions.Evaluate(when.WhenExpression, scope);
-            if (candidate.IsFailure)
+            if (!candidate.HasSucceeded(out var candidateValue))
                 return candidate;
 
-            if (Same(input.Value, candidate.Value))
+            if (Same(inputValue, candidateValue))
                 return SqlExpressions.Evaluate(when.ThenExpression, scope);
         }
 
@@ -56,50 +60,58 @@ public static class SqlConditionals
     /// <param name="expression">The expression as parsed.</param>
     /// <param name="scope">What it is evaluated against.</param>
     /// <returns>The value, NULL when every argument is, or the refusal.</returns>
-    public static IGenericResult<object?> Coalesce(CoalesceExpression expression, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<object?> Coalesce(CoalesceExpression expression, SqlScope scope)
     {
         foreach (var candidate in expression.Expressions)
         {
             var value = SqlExpressions.Evaluate(candidate, scope);
-            if (value.IsFailure || value.Value is not null)
+            if (!value.HasSucceeded(out var valueValue) || valueValue is not null)
                 return value;
         }
 
-        return GenericResult<object?>.Success(null);
+        return Result<object?>.NoValue();
     }
 
     /// <summary>Evaluates NULLIF: NULL when its arguments are equal, else the first.</summary>
     /// <param name="expression">The expression as parsed.</param>
     /// <param name="scope">What it is evaluated against.</param>
     /// <returns>The value, or the refusal.</returns>
-    public static IGenericResult<object?> NullIf(NullIfExpression expression, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<object?> NullIf(NullIfExpression expression, SqlScope scope)
     {
         var first = SqlExpressions.Evaluate(expression.FirstExpression, scope);
-        if (first.IsFailure)
+        if (!first.HasSucceeded(out var firstValue))
             return first;
 
         var second = SqlExpressions.Evaluate(expression.SecondExpression, scope);
-        if (second.IsFailure)
+        if (!second.HasSucceeded(out var secondValue))
             return second;
 
-        return Same(first.Value, second.Value) ? GenericResult<object?>.Success(null) : first;
+        return Same(firstValue, secondValue) ? Result<object?>.NoValue() : first;
     }
 
     /// <summary>Evaluates IIF(condition, then, else).</summary>
     /// <param name="expression">The expression as parsed.</param>
     /// <param name="scope">What it is evaluated against.</param>
     /// <returns>The chosen value, or the refusal.</returns>
-    public static IGenericResult<object?> IIf(IIfCall expression, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<object?> IIf(IIfCall expression, SqlScope scope)
     {
         var holds = SqlPredicates.Evaluate(expression.Predicate, scope);
-        if (holds.IsFailure)
-            return holds.ToNewResult<object?>();
+        if (!holds.HasSucceeded(out var holdsValue))
+            return holds.PassUp<object?>();
 
-        return SqlExpressions.Evaluate(holds.Value == true ? expression.ThenExpression : expression.ElseExpression, scope);
+        return SqlExpressions.Evaluate(holdsValue == true ? expression.ThenExpression : expression.ElseExpression, scope);
     }
 
-    private static IGenericResult<object?> Else(ScalarExpression? otherwise, SqlScope scope)
-        => otherwise is null ? GenericResult<object?>.Success(null) : SqlExpressions.Evaluate(otherwise, scope);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<object?> Else(ScalarExpression? otherwise, SqlScope scope)
+        => otherwise is null ? Result<object?>.NoValue() : SqlExpressions.Evaluate(otherwise, scope);
 
     // Equal, and neither NULL: a NULL equals nothing, not even another NULL.
     private static bool Same(object? left, object? right)

@@ -41,15 +41,17 @@ public static class DiscoveredContainers
     /// The containers in the order of <paramref name="specs"/>, a success with one warning for each foreign key whose target the
     /// discovery did not read, or the refusal when a key names a column its container does not have.
     /// </returns>
-    public static IGenericResult<IReadOnlyList<IDataContainer>> Assemble(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<IReadOnlyList<IDataContainer>> Assemble(
         IReadOnlyList<DiscoveredContainerSpec> specs,
         DiscoveredKeyMessages messages)
     {
         var primaryKeyType = KeyTypes.ByName(PrimaryKeyTypeName);
         var foreignKeyType = KeyTypes.ByName(ForeignKeyTypeName);
         if (ReferenceEquals(primaryKeyType, KeyTypes.NotFound) || ReferenceEquals(foreignKeyType, KeyTypes.NotFound))
-            return GenericResult<IReadOnlyList<IDataContainer>>.Failure(DiscoveredContainersLog.KeyTypeNotRegistered(
-                NullLogger.Instance,
+            return Failure.From(DiscoveredContainersLog<DiscoveredContainerSpec>.KeyTypeNotRegistered(
+                NullLogger<DiscoveredContainerSpec>.Instance,
                 ReferenceEquals(primaryKeyType, KeyTypes.NotFound) ? PrimaryKeyTypeName : ForeignKeyTypeName));
 
         var fieldsBySpec = specs.Select(spec => (IReadOnlyList<IDataField>)[.. spec.Fields.Select((field, index) => new DiscoveredDataField(field, index + 1))]).ToList();
@@ -63,7 +65,7 @@ public static class DiscoveredContainers
         {
             var keys = KeysOf(specs[i], fieldsBySpec[i], bare, (KeyTypeBase)primaryKeyType, (KeyTypeBase)foreignKeyType, messages, warnings, out var refused);
             if (refused is not null)
-                return GenericResult<IReadOnlyList<IDataContainer>>.Failure(refused);
+                return Failure.From(refused);
 
             keysBySpec.Add(keys);
         }
@@ -74,8 +76,8 @@ public static class DiscoveredContainers
             containers.Add(Build(specs[i], fieldsBySpec[i], keysBySpec[i], referencing[(specs[i].SchemaName, specs[i].Name)]));
 
         return warnings.Count == 0
-            ? GenericResult<IReadOnlyList<IDataContainer>>.Success(containers)
-            : GenericResult<IReadOnlyList<IDataContainer>>.Success(containers, ResultStatuses.ByName("SuccessWithWarnings"), warnings.ToArray());
+            ? Result<IReadOnlyList<IDataContainer>>.Succeeded(containers)
+            : Result<IReadOnlyList<IDataContainer>>.Succeeded(containers, ResultStatuses.ByName("SuccessWithWarnings"), warnings.ToArray());
     }
 
     /// <summary>
@@ -84,15 +86,17 @@ public static class DiscoveredContainers
     /// </summary>
     /// <param name="assembled">The result of <see cref="Assemble"/>.</param>
     /// <returns>The same containers as <see cref="IStorageContainer"/>, with the messages and status of <paramref name="assembled"/>.</returns>
-    public static IGenericResult<IReadOnlyList<IStorageContainer>> AsStorageContainers(IGenericResult<IReadOnlyList<IDataContainer>> assembled)
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(assembled))]
+    public static Result<IReadOnlyList<IStorageContainer>> AsStorageContainers(Result<IReadOnlyList<IDataContainer>> assembled)
     {
-        if (assembled.IsFailure || assembled.Value is not { } containers)
-            return assembled.ToNewResult<IReadOnlyList<IStorageContainer>>();
+        if (assembled is not Success<IReadOnlyList<IDataContainer>> success)
+            return assembled.PassUp<IReadOnlyList<IStorageContainer>>();
 
-        IReadOnlyList<IStorageContainer> storage = containers;
-        return assembled.Messages.Count == 0
-            ? GenericResult<IReadOnlyList<IStorageContainer>>.Success(storage)
-            : GenericResult<IReadOnlyList<IStorageContainer>>.Success(storage, assembled.Status, assembled.Messages.ToArray());
+        IReadOnlyList<IStorageContainer> storage = success.Value;
+        return success.Messages.Count == 0
+            ? Result<IReadOnlyList<IStorageContainer>>.Succeeded(storage)
+            : Result<IReadOnlyList<IStorageContainer>>.Succeeded(storage, success.Status, [.. success.Messages]);
     }
 
     /// <summary>
@@ -101,27 +105,27 @@ public static class DiscoveredContainers
     /// <param name="assembled">The result of <see cref="AsStorageContainers"/>.</param>
     /// <param name="warnings">The warnings the kind's discovery returned with its success; none leaves the result as it is.</param>
     /// <returns>A refusal as it is; otherwise a success with the warnings of the assembly followed by <paramref name="warnings"/>.</returns>
-    public static IGenericResult<IReadOnlyList<IStorageContainer>> WithWarnings(
-        IGenericResult<IReadOnlyList<IStorageContainer>> assembled,
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(assembled))]
+    public static Result<IReadOnlyList<IStorageContainer>> WithWarnings(
+        Result<IReadOnlyList<IStorageContainer>> assembled,
         IReadOnlyList<IGenericMessage> warnings)
     {
-        if (assembled.IsFailure || assembled.Value is not { } containers || warnings.Count == 0)
+        if (!assembled.HasSucceeded(out var assembledValue) || assembledValue is not { } containers || warnings.Count == 0)
             return assembled;
 
-        return GenericResult<IReadOnlyList<IStorageContainer>>.Success(
-            containers,
-            ResultStatuses.ByName("SuccessWithWarnings"),
-            [.. assembled.Messages, .. warnings]);
+        return Result<IReadOnlyList<IStorageContainer>>.Succeeded(containers, ResultStatuses.ByName("SuccessWithWarnings"), [.. assembled.Messages, .. warnings]);
     }
 
-    private static IGenericResult<IReadOnlyList<ReferencingKeyBinding>> NoReferencingKeys()
-        => GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success([]);
+    [ReturnsResultCodes]
+    private static Result<IReadOnlyList<ReferencingKeyBinding>> NoReferencingKeys()
+        => Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded([]);
 
     private static DataContainer Build(
         DiscoveredContainerSpec spec,
         IReadOnlyList<IDataField> fields,
         IReadOnlyList<IContainerKey> keys,
-        IGenericResult<IReadOnlyList<ReferencingKeyBinding>> referencingKeys)
+        Result<IReadOnlyList<ReferencingKeyBinding>> referencingKeys)
         => new(
             spec.Name,
             spec.SchemaName,
@@ -200,7 +204,7 @@ public static class DiscoveredContainers
     }
 
     // The inbound foreign keys of each container: every key that names it as its target, with the container that holds the key.
-    private static Dictionary<(string Schema, string Name), IGenericResult<IReadOnlyList<ReferencingKeyBinding>>> ReferencingKeysByContainer(
+    private static Dictionary<(string Schema, string Name), Result<IReadOnlyList<ReferencingKeyBinding>>> ReferencingKeysByContainer(
         IReadOnlyList<DiscoveredContainerSpec> specs,
         List<IReadOnlyList<IContainerKey>> keysBySpec,
         Dictionary<(string Schema, string Name), IDataContainer> bare)
@@ -216,6 +220,6 @@ public static class DiscoveredContainers
 
         return inbound.ToDictionary(
             entry => entry.Key,
-            entry => (IGenericResult<IReadOnlyList<ReferencingKeyBinding>>)GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success(entry.Value));
+            entry => Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded(entry.Value));
     }
 }

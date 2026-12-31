@@ -16,6 +16,8 @@ namespace Fdw.Data.Abstractions;
 /// </list>
 /// State is determined at runtime from property presence, not from an explicit discriminator property.
 /// </remarks>
+[ReturnsResultCodeRange(30000, 39999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IDataSet : IDataNode
 {
     /// <summary>
@@ -51,5 +53,5 @@ public interface IDataSet : IDataNode
     /// Success with the matching <see cref="IDataField"/>, or Failure when no field with
     /// <paramref name="name"/> exists. Callers MUST check <c>IsSuccess</c> before using <c>.Value</c>.
     /// </returns>
-    IGenericResult<IDataField> Field(string name);
+    Result<IDataField> Field(string name);
 }

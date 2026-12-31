@@ -26,7 +26,7 @@ public sealed class SettingsClientType : ApiClientTypeBase<SettingsApiClient>
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -36,7 +36,7 @@ public sealed class SettingsClientType : ApiClientTypeBase<SettingsApiClient>
                 var logger = sp.GetService<ILogger<SettingsApiClient>>() ?? NullLogger<SettingsApiClient>.Instance;
                 return new SettingsApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

@@ -36,13 +36,14 @@ public sealed class RetryWithBackoffMode : ErrorHandlingModeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult> HandleError(
+    [ReturnsResultCodes(91002)]
+    public override Task<Result> HandleError(
         Exception error,
         IOrchestrationStepExecutionContext context,
         CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IGenericResult>(
-            GenericResult.Failure(ErrorHandlingLogger.StepAttemptFailed(
-                NullLogger.Instance, context.StepId, context.AttemptNumber, error.Message)));
+        return Task.FromResult<Result>(
+            Failure.From(ErrorHandlingLogger<RetryWithBackoffMode>.StepAttemptFailed(
+                NullLogger<RetryWithBackoffMode>.Instance, context.StepId, context.AttemptNumber, error.Message)));
     }
 }

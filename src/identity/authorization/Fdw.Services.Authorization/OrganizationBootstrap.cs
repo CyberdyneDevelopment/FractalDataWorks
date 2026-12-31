@@ -46,99 +46,105 @@ public sealed class OrganizationBootstrap : IOrganizationBootstrap
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<OrganizationRoleView>>> CopyRoles(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<OrganizationRoleView>>> CopyRoles(
         Guid tenantId, Guid fromOrganizationId, Guid toOrganizationId, CancellationToken cancellationToken = default)
     {
         var read = await _roles.Of(fromOrganizationId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } templates)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } templates)
         {
-            return read.ToNewResult<IReadOnlyList<OrganizationRoleView>>();
+            return read.PassUp<IReadOnlyList<OrganizationRoleView>>();
         }
 
         if (templates.Count == 0)
         {
-            return GenericResult<IReadOnlyList<OrganizationRoleView>>.Failure(OrganizationBootstrapLog.NothingToCopy(_logger, fromOrganizationId));
+            return Failure.From(OrganizationBootstrapLog<OrganizationBootstrap>.NothingToCopy(_logger, fromOrganizationId));
         }
 
         // Why every role is judged before any is written: a refusal must leave the new organization with no roles at all.
         foreach (var template in templates)
         {
             var allowed = _grantRule.CanDefine(PermissionsOf(template), tenantId);
-            if (allowed.IsFailure)
+            if (!allowed.IsSuccess)
             {
-                return allowed.ToNewResult<IReadOnlyList<OrganizationRoleView>>();
+                return allowed.PassUp<IReadOnlyList<OrganizationRoleView>>();
             }
         }
 
         var copied = await _roles.Copy(templates, toOrganizationId, cancellationToken).ConfigureAwait(false);
-        if (copied.IsFailure)
+        if (!copied.IsSuccess)
         {
-            return copied.ToNewResult<IReadOnlyList<OrganizationRoleView>>();
+            return copied.PassUp<IReadOnlyList<OrganizationRoleView>>();
         }
 
-        OrganizationBootstrapLog.RolesCopied(_logger, fromOrganizationId, toOrganizationId, templates.Count);
-        return GenericResult<IReadOnlyList<OrganizationRoleView>>.Success([.. templates.Select(ViewOf)]);
+        OrganizationBootstrapLog<OrganizationBootstrap>.RolesCopied(_logger, fromOrganizationId, toOrganizationId, templates.Count);
+        return Result<IReadOnlyList<OrganizationRoleView>>.Succeeded([.. templates.Select(ViewOf)]);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<OrganizationMemberChange>> GiveRole(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<OrganizationMemberChange>> GiveRole(
         Guid tenantId, Guid organizationId, Guid userId, string roleName, CancellationToken cancellationToken = default)
     {
         var read = await _roles.Of(organizationId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } roles)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } roles)
         {
-            return read.ToNewResult<OrganizationMemberChange>();
+            return read.PassUp<OrganizationMemberChange>();
         }
 
         var role = roles.FirstOrDefault(candidate => string.Equals(candidate.RoleName, roleName, StringComparison.OrdinalIgnoreCase));
         if (role is null)
         {
-            return GenericResult<OrganizationMemberChange>.Failure(OrganizationAccessLog.RoleNotFound(_logger, organizationId, roleName));
+            return Failure.From(OrganizationAccessLog<OrganizationBootstrap>.RoleNotFound(_logger, organizationId, roleName));
         }
 
         var permissions = PermissionsOf(role);
         var allowed = _grantRule.CanDefine(permissions, tenantId);
-        if (allowed.IsFailure)
+        if (!allowed.IsSuccess)
         {
-            return allowed.ToNewResult<OrganizationMemberChange>();
+            return allowed.PassUp<OrganizationMemberChange>();
         }
 
         var replaced = await _access.Replace(userId, tenantId, organizationId, role.RoleName, permissions, cancellationToken).ConfigureAwait(false);
-        if (replaced.IsFailure)
+        if (!replaced.IsSuccess)
         {
-            return replaced.ToNewResult<OrganizationMemberChange>();
+            return replaced.PassUp<OrganizationMemberChange>();
         }
 
-        OrganizationAccessLog.MemberGiven(_logger, userId, role.RoleName, organizationId);
-        return GenericResult<OrganizationMemberChange>.Success(new OrganizationMemberChange(null, role.RoleName));
+        OrganizationAccessLog<OrganizationBootstrap>.MemberGiven(_logger, userId, role.RoleName, organizationId);
+        return Result<OrganizationMemberChange>.Succeeded(new OrganizationMemberChange(null, role.RoleName));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Clear(Guid tenantId, Guid organizationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Clear(Guid tenantId, Guid organizationId, CancellationToken cancellationToken = default)
     {
         var members = await _access.Members(tenantId, organizationId, cancellationToken).ConfigureAwait(false);
-        if (members.IsFailure || members.Value is not { } rows)
+        if (!members.HasSucceeded(out var membersValue) || membersValue is not { } rows)
         {
-            return members;
+            return members.PassUp();
         }
 
         foreach (var userId in rows.Select(row => row.UserId).Distinct())
         {
             var cleared = await _access.Clear(userId, tenantId, organizationId, cancellationToken).ConfigureAwait(false);
-            if (cleared.IsFailure)
+            if (!cleared.IsSuccess)
             {
                 return cleared;
             }
         }
 
         var removed = await _roles.Remove(organizationId, cancellationToken).ConfigureAwait(false);
-        if (removed.IsFailure)
+        if (!removed.IsSuccess)
         {
             return removed;
         }
 
-        OrganizationBootstrapLog.Cleared(_logger, organizationId);
-        return GenericResult.Success();
+        OrganizationBootstrapLog<OrganizationBootstrap>.Cleared(_logger, organizationId);
+        return Result.Succeeded();
     }
 
     private static IReadOnlyList<string> PermissionsOf(IOrganizationRoleImplementationConfiguration role)

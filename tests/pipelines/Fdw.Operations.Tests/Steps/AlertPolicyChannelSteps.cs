@@ -28,7 +28,7 @@ internal sealed class AlertPolicyChannelSteps
 
     private readonly NotificationChannelRows _rows = new();
     private readonly Mock<IDescriptionWriter> _writer = new();
-    private IGenericResult? _saved;
+    private Result? _saved;
 
     [Given("the stored channel {string} of {string}")]
     public void TheStoredChannel(string channel, string tenant) => _rows.Channel(channel, Tenants[tenant]);
@@ -50,14 +50,14 @@ internal sealed class AlertPolicyChannelSteps
     [Then("the Alert policy is taken")]
     public void ThePolicyIsTaken()
     {
-        var saved = Assert.IsAssignableFrom<IGenericResult>(_saved);
+        var saved = Assert.IsAssignableFrom<Result>(_saved);
         Assert.True(saved.IsSuccess, saved.CurrentMessage);
     }
 
     [Then("the Alert policy is refused with {string}, saying {string}, and is not described")]
     public void ThePolicyIsRefused(string code, string words)
     {
-        var saved = Assert.IsAssignableFrom<IGenericResult>(_saved);
+        var saved = Assert.IsAssignableFrom<Result>(_saved);
         Assert.True(saved.IsFailure);
         Assert.Equal(code, Assert.IsAssignableFrom<IResultCode>(saved.Code).Name);
         Assert.Contains(words, saved.CurrentMessage ?? string.Empty, StringComparison.Ordinal);
@@ -70,7 +70,7 @@ internal sealed class AlertPolicyChannelSteps
         _writer
             .Setup(w => w.Describe(
                 "Policy", "Text", policy.Id, policy.Name, It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         await using var unit = await _rows.Unit(TestContext.Current.CancellationToken);
         _saved = await new PolicyConfigurationProvider(
             NullLogger<PolicyConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "workflow", "Policy",

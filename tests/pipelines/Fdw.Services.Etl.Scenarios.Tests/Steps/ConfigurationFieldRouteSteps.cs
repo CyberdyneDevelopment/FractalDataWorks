@@ -121,7 +121,7 @@ internal sealed class ConfigurationFieldRouteSteps(ScenarioState state)
                 return JsonValue.Create(ScenarioHost.Required(ScenarioHost.ChannelVariable));
             }
 
-            if (text.StartsWith('@') && _made.TryGetValue(text[1..], out var made))
+            if (text.AsSpan().StartsWith('@') && _made.TryGetValue(text[1..], out var made))
             {
                 return JsonValue.Create(made.Id.ToString());
             }

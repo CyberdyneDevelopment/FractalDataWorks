@@ -28,7 +28,7 @@ public sealed class DataOptionContext
         string? value,
         bool isActive,
         IReadOnlyList<string> values,
-        ILogger? logger = null)
+        ILogger<DataOptionContext>? logger = null)
     {
         DataStoreName = dataStoreName;
         ContainerName = containerName;
@@ -38,7 +38,7 @@ public sealed class DataOptionContext
         Value = value;
         IsActive = isActive;
         Values = values;
-        Logger = logger ?? NullLogger.Instance;
+        Logger = logger ?? NullLogger<DataOptionContext>.Instance;
     }
 
     /// <summary>Gets the name of the data store that holds the column's container.</summary>
@@ -66,5 +66,5 @@ public sealed class DataOptionContext
     public IReadOnlyList<string> Values { get; }
 
     /// <summary>Gets the logger the option writes to.</summary>
-    public ILogger Logger { get; }
+    public ILogger<DataOptionContext> Logger { get; }
 }

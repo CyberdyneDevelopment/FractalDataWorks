@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Settings;
 using Moq;
@@ -23,17 +24,17 @@ internal sealed class UnstatedSettingsProvider : LookupOrFallbackDefaultValuePro
     protected override object GetFallbackDefaultValue(Type type, Mock mock)
     {
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Task<>) && type.GetGenericArguments()[0] is { IsGenericType: true } answer
-            && answer.GetGenericTypeDefinition() == typeof(IGenericResult<>) && answer.GetGenericArguments()[0].IsGenericType
+            && answer.GetGenericTypeDefinition() == typeof(Result<>) && answer.GetGenericArguments()[0].IsGenericType
             && answer.GetGenericArguments()[0].GetGenericTypeDefinition() == typeof(StatedSetting<>))
         {
             return typeof(Task).GetMethod(nameof(Task.FromResult))!.MakeGenericMethod(answer).Invoke(null, [GetFallbackDefaultValue(answer, mock)])!;
         }
 
-        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IGenericResult<>) && type.GetGenericArguments()[0] is { IsGenericType: true } stated
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Result<>) && type.GetGenericArguments()[0] is { IsGenericType: true } stated
             && stated.GetGenericTypeDefinition() == typeof(StatedSetting<>))
         {
             var nothing = stated.GetProperty(nameof(StatedSetting<int>.Nothing))!.GetValue(null);
-            return typeof(GenericResult<>).MakeGenericType(stated).GetMethod(nameof(GenericResult.Success), [stated])!.Invoke(null, [nothing])!;
+            return typeof(Result<>).MakeGenericType(stated).GetMethod(nameof(Result.Succeeded), [stated, typeof(IGenericMessage[])])!.Invoke(null, [nothing, (IGenericMessage[])[]])!;
         }
 
         return type.IsValueType ? Activator.CreateInstance(type)! : null!;

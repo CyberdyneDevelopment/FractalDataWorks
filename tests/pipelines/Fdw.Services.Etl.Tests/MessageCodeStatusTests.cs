@@ -19,26 +19,26 @@ public sealed class MessageCodeStatusTests
     private static int StatusOf(IGenericMessage message)
     {
         var code = message.Code.ShouldNotBeNull();
-        return ResultCategories.ById(int.Parse(code[(code.LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
+        return ResultCategories.ById(int.Parse(code[(code.AsSpan().LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void ARunRowTheStoreWouldNotTakeAnswersBadGateway()
-        => StatusOf(PipelineRunStartLog.RunRowNotWritten(NullLogger.Instance, "p", Guid.Empty, "timeout")).ShouldBe(502);
+        => StatusOf(PipelineRunStartLog<MessageCodeStatusTests>.RunRowNotWritten(NullLogger<MessageCodeStatusTests>.Instance, "p", Guid.Empty, "timeout")).ShouldBe(502);
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AFlowSourceThatCouldNotBeReadAnswersBadGateway()
-        => StatusOf(FlowLog.SourceReadFailed(NullLogger.Instance, "src", 0, "timeout")).ShouldBe(502);
+        => StatusOf(FlowLog<MessageCodeStatusTests>.SourceReadFailed(NullLogger<MessageCodeStatusTests>.Instance, "src", 0, "timeout")).ShouldBe(502);
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AComputeRunWithoutAGatewayAnswersServerError()
-        => StatusOf(ComputeSetLog.NoGateway(NullLogger.Instance, "stage", "ds")).ShouldBe(500);
+        => StatusOf(ComputeSetLog<MessageCodeStatusTests>.NoGateway(NullLogger<MessageCodeStatusTests>.Instance, "stage", "ds")).ShouldBe(500);
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AnUnnamedOperationalConnectionAnswersServerError()
-        => StatusOf(PipelineFailureRuleLog.OperationalConnectionNotNamed(NullLogger.Instance, "p")).ShouldBe(500);
+        => StatusOf(PipelineFailureRuleLog<MessageCodeStatusTests>.OperationalConnectionNotNamed(NullLogger<MessageCodeStatusTests>.Instance, "p")).ShouldBe(500);
 }

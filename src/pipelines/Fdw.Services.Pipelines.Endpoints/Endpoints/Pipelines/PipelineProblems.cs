@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Fdw.Results;
+using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 
 namespace Fdw.Services.Pipelines.Endpoints;
@@ -14,7 +15,7 @@ public static class PipelineProblems
     /// <param name="refusal">The failure the stage mapper returned.</param>
     /// <param name="whilst">What the server was doing, for a refusal that gave no reason.</param>
     /// <returns>A problem on the stage whose path the refusal carries, or on the pipeline's stages as a whole when it carries none.</returns>
-    public static PipelineProblem OfStageRefusal(IGenericResult refusal, string whilst)
+    public static PipelineProblem OfStageRefusal(Result refusal, string whilst)
     {
         var reason = ReasonOf(refusal.CurrentMessage, whilst);
         var joined = refusal.Details?.GetValue<string>(PipelineStagePath.DetailKey);
@@ -41,6 +42,12 @@ public static class PipelineProblems
     /// <returns>The problem.</returns>
     public static PipelineProblem OfPipeline(string? field, string reason) =>
         new() { Stage = null, Field = field, Reason = reason };
+
+    /// <summary>Builds the problem of a graph draft that could not be read.</summary>
+    /// <param name="graph">The refused read.</param>
+    /// <returns>The problem, placed on the graph as a whole.</returns>
+    public static GraphProblemPayload OfUnreadGraph(Result<GraphPipelineConfiguration> graph) =>
+        new() { Path = [], Reason = ReasonOf(graph.CurrentMessage, "reading the graph") };
 
     /// <summary>The reason to give for a failed check: its own message, or an honest statement that the server gave none.</summary>
     /// <param name="message">The failure's message, or <see langword="null"/> when it has none.</param>

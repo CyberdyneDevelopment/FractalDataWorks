@@ -78,7 +78,7 @@ public abstract class CrudListEndpoint<TSummary> : EndpointWithoutRequest<List<T
 {
     // Abstract - you must implement:
     protected abstract string ResourceName { get; }
-    protected abstract Task<IGenericResult<List<TSummary>>> LoadItems(CancellationToken ct);
+    protected abstract Task<Result<List<TSummary>>> LoadItems(CancellationToken ct);
 
     // Virtual - override to customize:
     protected virtual string ReadPolicy => $"fdw:{ResourceName}:read";
@@ -87,7 +87,7 @@ public abstract class CrudListEndpoint<TSummary> : EndpointWithoutRequest<List<T
     protected virtual string EndpointDescription => ...;
     protected virtual void ConfigureEndpoint() { }
     protected virtual async Task SendListResponse(List<TSummary> items, CancellationToken ct) { ... }
-    protected virtual async Task SendErrorResponse(IGenericResult result, CancellationToken ct) { ... }
+    protected virtual async Task SendErrorResponse(Result result, CancellationToken ct) { ... }
 }
 ```
 
@@ -102,7 +102,7 @@ public abstract class CrudGetEndpoint<TRequest, TDetail> : Endpoint<TRequest, TD
 {
     // Abstract - you must implement:
     protected abstract string ResourceName { get; }
-    protected abstract Task<IGenericResult<TDetail?>> FindByIdentifier(TRequest request, CancellationToken ct);
+    protected abstract Task<Result<TDetail?>> FindByIdentifier(TRequest request, CancellationToken ct);
     protected abstract string GetResourceIdentifier(TRequest request);
 
     // Virtual hooks for logging:
@@ -126,13 +126,13 @@ public abstract class CrudCreateEndpoint<TCreateRequest, TDetail> : Endpoint<TCr
     // Abstract - you must implement:
     protected abstract string ResourceName { get; }
     protected abstract string GetResourceName(TCreateRequest request);
-    protected abstract Task<IGenericResult<bool>> CheckExists(TCreateRequest request, CancellationToken ct);
-    protected abstract Task<IGenericResult<TDetail>> Create(TCreateRequest request, CancellationToken ct);
+    protected abstract Task<Result<bool>> CheckExists(TCreateRequest request, CancellationToken ct);
+    protected abstract Task<Result<TDetail>> Create(TCreateRequest request, CancellationToken ct);
 
     // Virtual - override for custom behavior:
     protected virtual string WritePolicy => $"fdw:{ResourceName}:write";
-    protected virtual Task<IGenericResult> ValidateCreate(TCreateRequest request, CancellationToken ct)
-        => Task.FromResult<IGenericResult>(GenericResult.Success());
+    protected virtual Task<Result> ValidateCreate(TCreateRequest request, CancellationToken ct)
+        => Task.FromResult<Result>(Result.Succeeded());
     protected virtual async Task SendCreatedResponse(TDetail detail, CancellationToken ct) { ... }
 
     // Virtual hooks:
@@ -156,12 +156,12 @@ public abstract class CrudUpdateEndpoint<TUpdateRequest, TDetail> : Endpoint<TUp
     // Abstract:
     protected abstract string ResourceName { get; }
     protected abstract string GetResourceIdentifier(TUpdateRequest request);
-    protected abstract Task<IGenericResult<TDetail?>> FindForUpdate(TUpdateRequest request, CancellationToken ct);
-    protected abstract Task<IGenericResult<TDetail>> PerformUpdate(TUpdateRequest request, TDetail existing, CancellationToken ct);
+    protected abstract Task<Result<TDetail?>> FindForUpdate(TUpdateRequest request, CancellationToken ct);
+    protected abstract Task<Result<TDetail>> PerformUpdate(TUpdateRequest request, TDetail existing, CancellationToken ct);
 
     // Virtual:
     protected virtual HttpVerb UpdateVerb => HttpVerb.PUT;  // Or PATCH
-    protected virtual Task<IGenericResult> ValidateUpdate(TUpdateRequest request, TDetail existing, CancellationToken ct) { ... }
+    protected virtual Task<Result> ValidateUpdate(TUpdateRequest request, TDetail existing, CancellationToken ct) { ... }
     protected virtual void OnBeforeUpdate(string identifier) { }
     protected virtual void OnNotFound(string identifier) { }
     protected virtual void OnAfterUpdate(string identifier) { }
@@ -179,12 +179,12 @@ public abstract class CrudDeleteEndpoint<TRequest> : Endpoint<TRequest, object>
     // Abstract:
     protected abstract string ResourceName { get; }
     protected abstract string GetResourceIdentifier(TRequest request);
-    protected abstract Task<IGenericResult<bool>> CheckExistsForDelete(TRequest request, CancellationToken ct);
-    protected abstract Task<IGenericResult> PerformDelete(TRequest request, CancellationToken ct);
+    protected abstract Task<Result<bool>> CheckExistsForDelete(TRequest request, CancellationToken ct);
+    protected abstract Task<Result> PerformDelete(TRequest request, CancellationToken ct);
 
     // Virtual:
     protected virtual string DeletePolicy => $"fdw:{ResourceName}:delete";
-    protected virtual Task<IGenericResult> ValidateDelete(TRequest request, CancellationToken ct) { ... }
+    protected virtual Task<Result> ValidateDelete(TRequest request, CancellationToken ct) { ... }
     protected virtual void OnBeforeDelete(string identifier) { }
     protected virtual void OnNotFound(string identifier) { }
     protected virtual void OnAfterDelete(string identifier) { }
@@ -230,13 +230,13 @@ public abstract class ListConnectionsEndpointBase : CrudListEndpoint<ConnectionS
 
     protected override string ResourceName => "connections";
 
-    protected override Task<IGenericResult<List<ConnectionSummaryDto>>> LoadItems(CancellationToken ct)
+    protected override Task<Result<List<ConnectionSummaryDto>>> LoadItems(CancellationToken ct)
     {
         var items = _configurations.CurrentValue
             .Where(config => !string.IsNullOrWhiteSpace(config.Name) && ...)
             .Select(MapToSummary)
             .ToList();
-        return Task.FromResult(GenericResult<List<ConnectionSummaryDto>>.Success(items));
+        return Task.FromResult(Result<List<ConnectionSummaryDto>>.Succeeded(items));
     }
 
     protected virtual ConnectionSummaryDto MapToSummary(ConnectionConfiguration config) { ... }
@@ -261,7 +261,7 @@ public abstract class GetConnectionEndpointBase<TConfig> : CrudGetEndpoint<Conne
     protected override string ResourceName => "connections";
     protected override string GetResourceIdentifier(ConnectionNameRequest request) => request.Name;
 
-    protected override Task<IGenericResult<ConnectionDetailDto?>> FindByIdentifier(
+    protected override Task<Result<ConnectionDetailDto?>> FindByIdentifier(
         ConnectionNameRequest request, CancellationToken ct) { ... }
 
     protected abstract ConnectionDetailDto MapToDetail(TConfig config);

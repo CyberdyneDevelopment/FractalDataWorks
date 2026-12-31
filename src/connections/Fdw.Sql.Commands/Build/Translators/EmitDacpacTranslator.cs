@@ -16,11 +16,12 @@ public sealed class EmitDacpacTranslator : SqlCommandTranslatorBase<EmitDacpacCo
 {
     public EmitDacpacTranslator() : base("EmitDacpac", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(EmitDacpacCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(EmitDacpacCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<EmitDacpacTranslator>.Instance;
-        EmitDacpacTranslatorLog.Translating(logger, nameof(EmitDacpacCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(EmitDacpacTranslatorLog.NotYetImplemented(logger, nameof(EmitDacpacCommand))));
+        EmitDacpacTranslatorLog<EmitDacpacTranslator>.Translating(logger, nameof(EmitDacpacCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(EmitDacpacTranslatorLog<EmitDacpacTranslator>.NotYetImplemented(logger, nameof(EmitDacpacCommand))));
     }
 }

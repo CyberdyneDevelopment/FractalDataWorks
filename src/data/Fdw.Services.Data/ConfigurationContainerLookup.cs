@@ -19,16 +19,16 @@ namespace Fdw.Services.Data;
 /// </remarks>
 public class ConfigurationContainerLookup : IConfigurationContainerLookup
 {
-    private readonly Func<IReadOnlyList<IDataStore>> _dataStores;
+    private readonly Func<Result<IReadOnlyList<IDataStore>>> _dataStores;
     private readonly ILogger<ConfigurationContainerLookup> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ConfigurationContainerLookup"/> class.
     /// </summary>
-    /// <param name="dataStores">The lazy ctrl-tier data store tree built at startup.</param>
+    /// <param name="dataStores">Gives the declared data stores, or the failure of a gateway that cannot be had.</param>
     /// <param name="logger">Logger for diagnostics.</param>
     public ConfigurationContainerLookup(
-        Func<IReadOnlyList<IDataStore>> dataStores,
+        Func<Result<IReadOnlyList<IDataStore>>> dataStores,
         ILogger<ConfigurationContainerLookup>? logger = null)
     {
         _dataStores = dataStores;
@@ -36,11 +36,17 @@ public class ConfigurationContainerLookup : IConfigurationContainerLookup
     }
 
     /// <inheritdoc />
-    public IGenericResult<IDataContainer> Get(string configTypeName)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IDataContainer> Get(string configTypeName)
     {
-        ConfigurationContainerLookupLog.LookupStarted(_logger, configTypeName);
+        ConfigurationContainerLookupLog<ConfigurationContainerLookup>.LookupStarted(_logger, configTypeName);
 
-        foreach (var store in _dataStores())
+        var stores = _dataStores();
+        if (!stores.HasSucceeded(out var storesValue) || storesValue is null)
+            return stores.PassUp<IDataContainer>();
+
+        foreach (var store in storesValue)
         {
             foreach (var path in store.Paths)
             {
@@ -48,38 +54,49 @@ public class ConfigurationContainerLookup : IConfigurationContainerLookup
                 {
                     if (string.Equals(container.Name, configTypeName, StringComparison.OrdinalIgnoreCase))
                     {
-                        ConfigurationContainerLookupLog.ContainerResolved(
+                        ConfigurationContainerLookupLog<ConfigurationContainerLookup>.ContainerResolved(
                             _logger, configTypeName, store.Name, path.Name);
-                        return GenericResult<IDataContainer>.Success(container);
+                        return Result<IDataContainer>.Succeeded(container);
                     }
                 }
             }
         }
 
-        return GenericResult<IDataContainer>.Failure(
-            ConfigurationContainerLookupLog.ContainerNotFound(_logger, configTypeName));
+        return Failure.From(ConfigurationContainerLookupLog<ConfigurationContainerLookup>.ContainerNotFound(_logger, configTypeName));
     }
 
     /// <inheritdoc />
-    public IReadOnlyList<IDataContainer> All()
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IReadOnlyList<IDataContainer>> All()
     {
+        var stores = _dataStores();
+        if (!stores.HasSucceeded(out var storesValue) || storesValue is null)
+            return stores.PassUp<IReadOnlyList<IDataContainer>>();
+
         var result = new List<IDataContainer>();
-        foreach (var store in _dataStores())
+        foreach (var store in storesValue)
         {
             foreach (var path in store.Paths)
             {
                 result.AddRange(path.Containers);
             }
         }
-        ConfigurationContainerLookupLog.AllResult(_logger, result.Count);
-        return result;
+        ConfigurationContainerLookupLog<ConfigurationContainerLookup>.AllResult(_logger, result.Count);
+        return Result<IReadOnlyList<IDataContainer>>.Succeeded(result);
     }
 
     /// <inheritdoc />
-    public IReadOnlyList<IDataContainer> ByCategory(string sectionPath)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<IReadOnlyList<IDataContainer>> ByCategory(string sectionPath)
     {
+        var stores = _dataStores();
+        if (!stores.HasSucceeded(out var storesValue) || storesValue is null)
+            return stores.PassUp<IReadOnlyList<IDataContainer>>();
+
         var result = new List<IDataContainer>();
-        foreach (var store in _dataStores())
+        foreach (var store in storesValue)
         {
             foreach (var path in store.Paths)
             {
@@ -92,7 +109,7 @@ public class ConfigurationContainerLookup : IConfigurationContainerLookup
             }
         }
 
-        ConfigurationContainerLookupLog.ByCategoryResult(_logger, sectionPath, result.Count);
-        return result;
+        ConfigurationContainerLookupLog<ConfigurationContainerLookup>.ByCategoryResult(_logger, sectionPath, result.Count);
+        return Result<IReadOnlyList<IDataContainer>>.Succeeded(result);
     }
 }

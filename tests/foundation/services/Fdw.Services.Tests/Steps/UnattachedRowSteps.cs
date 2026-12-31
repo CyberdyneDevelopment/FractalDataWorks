@@ -38,8 +38,8 @@ internal sealed class UnattachedRowSteps
     public async Task WholeList()
     {
         var read = await Store().Provider.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.Whole, TestContext.Current.CancellationToken);
-        _scenario.Answer = read;
-        if (read.IsSuccess) _scenario.Names.AddRange(read.Value!.Select(member => member.Name));
+        _scenario.Answer = read.WithoutValue();
+        if (read.HasSucceeded(out var readValue)) _scenario.Names.AddRange(readValue!.Select(member => member.Name));
     }
 
     [When("the members are read as a page")]
@@ -47,8 +47,8 @@ internal sealed class UnattachedRowSteps
     {
         var page = await Store().Provider.Get(
             new DomainQuery(null, null, 0, EveryRow, false, null), ConfigurationLevels.RecordOnly, ConfigurationReadOptions.Whole, TestContext.Current.CancellationToken);
-        _scenario.Answer = page;
-        if (page.IsFailure || page.Value is not { } read) return;
+        _scenario.Answer = page.WithoutValue();
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } read) return;
 
         await foreach (var member in read.Items.WithCancellation(TestContext.Current.CancellationToken))
             _scenario.Names.Add(member.Name);
@@ -59,16 +59,16 @@ internal sealed class UnattachedRowSteps
     {
         var read = await Store().Provider.ReadEvery(
             new System.Collections.Generic.List<Guid>(), null, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.Whole, TestContext.Current.CancellationToken);
-        _scenario.Answer = read;
-        if (read.IsSuccess) _scenario.Names.AddRange(read.Value!.Select(member => member.Name));
+        _scenario.Answer = read.WithoutValue();
+        if (read.HasSucceeded(out var readValue)) _scenario.Names.AddRange(readValue!.Select(member => member.Name));
     }
 
     [When("the members are read by skip and take")]
     public async Task SkipAndTake()
     {
         var page = await Store().Provider.Get(0, EveryRow, ConfigurationLevels.RecordOnly, TestContext.Current.CancellationToken);
-        _scenario.Answer = page;
-        if (page.IsFailure || page.Value is not { } read) return;
+        _scenario.Answer = page.WithoutValue();
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } read) return;
 
         await foreach (var member in read.Items.WithCancellation(TestContext.Current.CancellationToken))
             _scenario.Names.Add(member.Name);
@@ -81,20 +81,20 @@ internal sealed class UnattachedRowSteps
     public async Task ByIds()
     {
         var read = await Store().Provider.Get(Store().Ids, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.Whole, TestContext.Current.CancellationToken);
-        _scenario.Answer = read;
-        if (read.IsSuccess) _scenario.Names.AddRange(read.Value!.Select(member => member.Name).OrderBy(name => name, StringComparer.Ordinal));
+        _scenario.Answer = read.WithoutValue();
+        if (read.HasSucceeded(out var readValue)) _scenario.Names.AddRange(readValue!.Select(member => member.Name).OrderBy(name => name, StringComparer.Ordinal));
     }
 
     [When("the members are read as a find")]
     public async Task Found()
     {
         var read = await Store().Provider.Find<IPagedMemberConfiguration>(_ => true, TestContext.Current.CancellationToken);
-        _scenario.Answer = read;
-        if (read.IsSuccess) _scenario.Names.AddRange(read.Value!.Select(member => member.Name));
+        _scenario.Answer = read.WithoutValue();
+        if (read.HasSucceeded(out var readValue)) _scenario.Names.AddRange(readValue!.Select(member => member.Name));
     }
 
     [When("{string} is read by its name")]
-    public async Task ByName(string name) => _scenario.Answer = await Store().Provider.Get(name, TestContext.Current.CancellationToken);
+    public async Task ByName(string name) => _scenario.Answer = (await Store().Provider.Get(name, TestContext.Current.CancellationToken)).WithoutValue();
 
     [Then("the read holds {string}")]
     public void Holds(string names)

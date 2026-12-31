@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
@@ -34,7 +35,7 @@ public abstract class NewWebhookSecretEndpointBase : Endpoint<WebhookNameRequest
         IPipelineConfigurationProvider pipelines,
         IRoleGrants grants)
     {
-        _triggers = new WebhookTriggers(provider, pipelines, new RunRoleAuthority(grants), logger);
+        _triggers = new WebhookTriggers(provider, pipelines, new RunRoleAuthority(grants), logger.ForOwner<WebhookTriggers>());
     }
 
     /// <inheritdoc />
@@ -58,7 +59,7 @@ public abstract class NewWebhookSecretEndpointBase : Endpoint<WebhookNameRequest
     public override async Task HandleAsync(WebhookNameRequest req, CancellationToken ct)
     {
         var made = await _triggers.NewSecret(new ClaimsPrincipalAuthenticationContext(User), req.Name, ct).ConfigureAwait(false);
-        if (made.IsSuccess && made.Value is { } payload)
+        if (made.HasSucceeded(out var madeValue) && madeValue is { } payload)
         {
             await Send.OkAsync(payload, ct).ConfigureAwait(false);
             return;

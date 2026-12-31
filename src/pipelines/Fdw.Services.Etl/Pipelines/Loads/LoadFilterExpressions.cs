@@ -35,13 +35,16 @@ public static class LoadFilterExpressions
     private static readonly Regex DateStart = new(@"^\d{4}-\d{2}-\d{2}", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture | RegexOptions.Compiled, TimeSpan.FromSeconds(1));
 
     /// <summary>Reads a filter expression.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="owner">What the expression belongs to, for the refusal message.</param>
     /// <param name="text">The expression text, with any run parameter references already resolved.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The filter expression, or a failure saying what could not be read.</returns>
-    public static IGenericResult<IFilterExpression> Parse(string owner, string text, ILogger logger) => Parse(owner, text, PlainNamesOnly, logger);
+    [ReturnsResultCodes(20216)]
+    public static Result<IFilterExpression> Parse<TOwner>(string owner, string text, ILogger<TOwner> logger) => Parse(owner, text, PlainNamesOnly, logger);
 
     /// <summary>Reads a filter expression over fields the caller knows, whose names may hold characters a plain name does not, such as a dot.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="owner">What the expression belongs to, for the refusal message.</param>
     /// <param name="text">The expression text, with any run parameter references already resolved.</param>
     /// <param name="fields">The names of the fields. A name that is not plain is read only when it is one of them.</param>
@@ -51,12 +54,13 @@ public static class LoadFilterExpressions
     /// Why the caller gives the names and the pattern is not widened (FDW-10305): in a filter that reaches a container, a dot parts the container from its
     /// column, so a dotted name nobody declared could read another column than the one meant.
     /// </remarks>
-    public static IGenericResult<IFilterExpression> Parse(string owner, string text, IReadOnlySet<string> fields, ILogger logger)
+    [ReturnsResultCodes(20216)]
+    public static Result<IFilterExpression> Parse<TOwner>(string owner, string text, IReadOnlySet<string> fields, ILogger<TOwner> logger)
     {
         var (node, problem) = Node(text, fields);
         return node is null
-            ? GenericResult<IFilterExpression>.Failure(PipelineRunLog.FilterExpressionInvalid(logger, owner, problem!))
-            : GenericResult<IFilterExpression>.Success(new FilterExpression { Root = node });
+            ? Failure.From(PipelineRunLog<TOwner>.FilterExpressionInvalid(logger, owner, problem!))
+            : Result<IFilterExpression>.Succeeded(new FilterExpression { Root = node });
     }
 
     private static (IFilterNode? Node, string? Problem) Node(string text, IReadOnlySet<string> fields)

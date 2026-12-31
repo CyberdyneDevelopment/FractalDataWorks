@@ -91,7 +91,10 @@ public sealed class QualityInReferenceSetEvaluationType
 
     /// <inheritdoc/>
     /// <remarks>Values is stated as the allowed values themselves (FDW-9546), each a child row of its own; a replace keeps the Id of a value it keeps (KeepChildren).</remarks>
-    protected override IGenericResult ReadMember(QualityInReferenceSetEvaluationConfiguration configuration, EvaluationConfigurationField field, JsonElement value, string evaluation, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result ReadMember(QualityInReferenceSetEvaluationConfiguration configuration, EvaluationConfigurationField field, JsonElement value, string evaluation, ILogger logger)
     {
         if (!string.Equals(field.Name, nameof(QualityInReferenceSetEvaluationConfiguration.Values), StringComparison.Ordinal))
         {
@@ -99,19 +102,22 @@ public sealed class QualityInReferenceSetEvaluationType
         }
 
         var values = ReadTexts(field, value, evaluation, logger);
-        if (values.IsFailure || values.Value is not { } texts)
+        if (!values.HasSucceeded(out var textsValue) || textsValue is not { } texts)
         {
-            return values;
+            return values.PassUp();
         }
 
         configuration.Values = [.. texts.Select(text => new QualityInReferenceSetEvaluationValueConfiguration { Id = Guid.CreateVersion7(), Value = text })];
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
     /// <remarks>Values is written as the allowed values, as a request states them.</remarks>
-    protected override IGenericResult<JsonNode?> WriteMember(QualityInReferenceSetEvaluationConfiguration configuration, EvaluationConfigurationField field, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result<JsonNode?> WriteMember(QualityInReferenceSetEvaluationConfiguration configuration, EvaluationConfigurationField field, ILogger logger)
         => string.Equals(field.Name, nameof(QualityInReferenceSetEvaluationConfiguration.Values), StringComparison.Ordinal)
-            ? GenericResult<JsonNode?>.Success(new JsonArray([.. configuration.Values.Select(allowed => JsonValue.Create(allowed.Value))]))
+            ? Result<JsonNode?>.Succeeded(new JsonArray([.. configuration.Values.Select(allowed => JsonValue.Create(allowed.Value))]))
             : base.WriteMember(configuration, field, logger);
 }

@@ -53,25 +53,23 @@ public abstract class PreviewStandInEndpointBase : Endpoint<PreviewStandInReques
     public override async Task HandleAsync(PreviewStandInRequest req, CancellationToken ct)
     {
         var count = req.Count is > 0 and <= 100 ? req.Count : 5;
-        StandInEndpointLog.PreviewingStandIn(_logger, req.Name, req.Field, req.Strategy, count);
+        StandInEndpointLog<PreviewStandInEndpointBase>.PreviewingStandIn(_logger, req.Name, req.Field, req.Strategy, count);
 
         if (ReferenceEquals(StandInStrategies.ByName(req.Strategy), StandInStrategies.NotFound))
         {
-            await SendError(GenericResult.Failure(
-                DataSetsResultCodes.ByName("StandInStrategyInvalid"), _logger,
-                ResultDetails.Create("name", $"{req.Name}.{req.Field}", "strategy", req.Strategy)), ct).ConfigureAwait(false);
+            await SendError(Failure.From(DataSetsResultCodes.ByName("StandInStrategyInvalid"), _logger, ResultDetails.Create("name", $"{req.Name}.{req.Field}", "strategy", req.Strategy)), ct).ConfigureAwait(false);
             return;
         }
 
         var validated = StandInParameterValidator.Validate(req.Name, req.Field, req.Strategy, req, _logger);
-        if (validated.IsFailure) { await SendError(validated, ct).ConfigureAwait(false); return; }
+        if (!validated.IsSuccess) { await SendError(validated, ct).ConfigureAwait(false); return; }
 
         var resolved = await DataSetFieldResolver.Resolve(_dataSets, req.Name, req.Field, DataSetFieldAccess.AllowStandIns, _logger, ct).ConfigureAwait(false);
-        if (resolved.IsFailure) { await SendError(resolved, ct).ConfigureAwait(false); return; }
-        if (resolved.Value is null)
+        if (!resolved.HasSucceeded(out var resolvedValue)) { await SendError(resolved.PassUp(), ct).ConfigureAwait(false); return; }
+        if (resolvedValue is null)
         {
-            StandInEndpointLog.FieldNotFound(_logger, req.Name, req.Field);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(StandInEndpointLog.PreviewStandInStandinNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            StandInEndpointLog<PreviewStandInEndpointBase>.FieldNotFound(_logger, req.Name, req.Field);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(StandInEndpointLog<PreviewStandInEndpointBase>.PreviewStandInStandinNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -79,23 +77,23 @@ public abstract class PreviewStandInEndpointBase : Endpoint<PreviewStandInReques
         if (string.Equals(req.Strategy, "DrawFromDataSet", System.StringComparison.Ordinal) && req.SourceFieldId is { } sourceFieldId)
         {
             var gateway = _configurationGateways.Get(_dataSets.DataStoreName);
-            if (gateway.IsFailure) { await SendError(gateway, ct).ConfigureAwait(false); return; }
+            if (!gateway.HasSucceeded(out var gatewayValue)) { await SendError(gateway.PassUp(), ct).ConfigureAwait(false); return; }
 
             var drawn = await DataSetSampleReader.DistinctValuesForField(
-                gateway.Value!, _dataSets.DataStoreName, _dataSets.PathName, sourceFieldId, ct).ConfigureAwait(false);
-            if (drawn.IsFailure) { await SendError(drawn, ct).ConfigureAwait(false); return; }
-            candidates = drawn.Value;
+                gatewayValue!, _dataSets.DataStoreName, _dataSets.PathName, sourceFieldId, ct).ConfigureAwait(false);
+            if (!drawn.HasSucceeded(out var drawnValue)) { await SendError(drawn.PassUp(), ct).ConfigureAwait(false); return; }
+            candidates = drawnValue;
         }
 
         var values = StandInValueGenerator.Generate(req, count, _logger, candidates);
-        if (values.IsFailure) { await SendError(values, ct).ConfigureAwait(false); return; }
+        if (!values.HasSucceeded(out var valuesValue)) { await SendError(values.PassUp(), ct).ConfigureAwait(false); return; }
 
-        await Send.OkAsync(new PreviewStandInResponse { Strategy = req.Strategy, Values = values.Value! }, ct).ConfigureAwait(false);
+        await Send.OkAsync(new PreviewStandInResponse { Strategy = req.Strategy, Values = valuesValue! }, ct).ConfigureAwait(false);
     }
 
-    private async Task SendError(IGenericResult result, CancellationToken ct)
+    private async Task SendError(Result result, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
+        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct).ConfigureAwait(false);
     }
 }

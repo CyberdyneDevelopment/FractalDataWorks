@@ -27,23 +27,22 @@ public sealed class RetentionPoliciesTests
     private static readonly RetentionTables Tables = new("PlatformConfiguration", "tenant", "RetentionPolicy", "LegalHold");
 
     private static (RetentionPolicies Service, Mock<IConfigurationGateway> Gateway) Create(
-        IGenericResult<RetentionOffer>? offers = null, params string[] existingTypes)
+        Result<RetentionOffer>? offers = null, params string[] existingTypes)
     {
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<RetentionPolicyRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<RetentionPolicyRow>>.Success(
-                [.. existingTypes.Select(type => new RetentionPolicyRow
+            .ReturnsAsync(Result<IEnumerable<RetentionPolicyRow>>.Succeeded([.. existingTypes.Select(type => new RetentionPolicyRow
                 {
                     Id = Guid.NewGuid(), TenantId = Tenant, OrganizationId = Finance, DocumentType = type, PeriodYears = 3, StartField = "SignedDate", EndAction = "Delete",
                 })]));
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var documents = RetentionTestScope.Documents();
-        if (offers is not null)
+        if (offers is { } offered)
         {
-            documents.Setup(d => d.Offers(Tenant, Finance, It.IsAny<CancellationToken>())).ReturnsAsync(offers);
+            documents.Setup(d => d.Offers(Tenant, Finance, It.IsAny<CancellationToken>())).ReturnsAsync(offered);
         }
 
         return (new RetentionPolicies(gateways.Object, Tables, RetentionTestScope.Scope(true).Object, documents.Object, NullLogger<RetentionPolicies>.Instance), gateway);
@@ -60,9 +59,9 @@ public sealed class RetentionPoliciesTests
 
         var set = await service.Set(Finance, new NewRetentionPolicy("Contract", 7, 0, 0, "SignedDate", "Delete"), TestContext.Current.CancellationToken);
 
-        set.IsSuccess.ShouldBeTrue();
-        set.Value!.Years.ShouldBe(7);
-        set.Value.StartField.ShouldBe("SignedDate");
+        set.HasSucceeded(out var setValue).ShouldBeTrue();
+        setValue!.Years.ShouldBe(7);
+        setValue.StartField.ShouldBe("SignedDate");
         Writes(gateway, Times.Once());
     }
 
@@ -75,8 +74,8 @@ public sealed class RetentionPoliciesTests
 
         var set = await service.Set(Finance, new NewRetentionPolicy("contract", 5, 0, 0, "SignedDate", "Archive"), TestContext.Current.CancellationToken);
 
-        set.IsSuccess.ShouldBeTrue();
-        set.Value!.Id.ShouldBe(before.Value![0].Id);
+        set.HasSucceeded(out var setValue).ShouldBeTrue();
+        setValue!.Id.ShouldBe(before.ShouldHaveSucceeded()![0].Id);
         Writes(gateway, Times.Once());
     }
 
@@ -127,7 +126,7 @@ public sealed class RetentionPoliciesTests
     public async Task AGatewayThatIsDownFailsLoudAndWritesNothing()
     {
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Failure(new GenericMessage("the configuration gateway is down")));
+        gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(Failure.From(new GenericMessage("the configuration gateway is down")));
         var service = new RetentionPolicies(gateways.Object, Tables, RetentionTestScope.Scope(true).Object, RetentionTestScope.Documents().Object, NullLogger<RetentionPolicies>.Instance);
 
         var set = await service.Set(Finance, new NewRetentionPolicy("Contract", 7, 0, 0, "SignedDate", "Delete"), TestContext.Current.CancellationToken);
@@ -159,7 +158,7 @@ public sealed class RetentionPoliciesTests
 
         var set = await service.Set(Finance, new NewRetentionPolicy("Contract", 7, 0, 0, "signeddate", "archive"), TestContext.Current.CancellationToken);
 
-        set.IsSuccess.ShouldBeTrue();
+        set.HasSucceeded(out _).ShouldBeTrue();
         Writes(gateway, Times.Once());
     }
 
@@ -167,7 +166,7 @@ public sealed class RetentionPoliciesTests
     [Trait("Priority", "P0")]
     public async Task AnApplicationThatCannotSayWhatItOffersFailsTheSetLoudAndWritesNothing()
     {
-        var (service, gateway) = Create(offers: GenericResult<RetentionOffer>.Failure(new GenericMessage("the store is down")));
+        var (service, gateway) = Create(offers: Failure.From(new GenericMessage("the store is down")));
 
         var set = await service.Set(Finance, new NewRetentionPolicy("Contract", 7, 0, 0, "SignedDate", "Delete"), TestContext.Current.CancellationToken);
 

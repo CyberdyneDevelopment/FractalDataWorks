@@ -12,6 +12,7 @@ namespace Fdw.Services.Abstractions.Tests;
 /// applies, else the declared default; a flag stated as neither true nor false refuses and names the key. Each test uses its own option type,
 /// because overrides are held per type for the process.
 /// </summary>
+[Collection(ServicesAbstractionsDeclaredDefaultsCollection.Name)]
 [Trait("Priority", "P0")]
 [Trait("Category", "CoreFramework")]
 public sealed class DeclaredSettingConfiguredFlagAndNameTests
@@ -61,19 +62,19 @@ public sealed class DeclaredSettingConfiguredFlagAndNameTests
     [Fact]
     public void TheDeclaredFlagAppliesWhenTheHostStatesNone()
     {
-        var resolved = DeclaredSetting.ConfiguredFlag(Builder(FlagField, null), Section, new DeclaringType(), FlagField, null);
+        var resolved = DeclaredSetting.ConfiguredFlag<DeclaredSettingConfiguredFlagAndNameTests>(Builder(FlagField, null), Section, new DeclaringType(), FlagField, null);
 
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value.ShouldBeTrue();
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        resolvedValue.ShouldBeTrue();
     }
 
     [Fact]
     public void AFlagTheHostStatesWins()
     {
-        var resolved = DeclaredSetting.ConfiguredFlag(Builder(FlagField, "false"), Section, new DeclaringType(), FlagField, null);
+        var resolved = DeclaredSetting.ConfiguredFlag<DeclaredSettingConfiguredFlagAndNameTests>(Builder(FlagField, "false"), Section, new DeclaringType(), FlagField, null);
 
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value.ShouldBeFalse();
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        resolvedValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -81,15 +82,15 @@ public sealed class DeclaredSettingConfiguredFlagAndNameTests
     {
         ServiceTypeDefaults.Override(new FlagOverriddenType(), FlagField, false);
 
-        var resolved = DeclaredSetting.ConfiguredFlag(Builder(FlagField, null), Section, new FlagOverriddenType(), FlagField, null);
+        var resolved = DeclaredSetting.ConfiguredFlag<DeclaredSettingConfiguredFlagAndNameTests>(Builder(FlagField, null), Section, new FlagOverriddenType(), FlagField, null);
 
-        resolved.Value.ShouldBeFalse();
+        resolved.ShouldHaveSucceeded().ShouldBeFalse();
     }
 
     [Fact]
     public void AFlagStatedAsNeitherTrueNorFalseIsRefusedNamingTheKey()
     {
-        var resolved = DeclaredSetting.ConfiguredFlag(Builder(FlagField, "yes"), Section, new DeclaringType(), FlagField, null);
+        var resolved = DeclaredSetting.ConfiguredFlag<DeclaredSettingConfiguredFlagAndNameTests>(Builder(FlagField, "yes"), Section, new DeclaringType(), FlagField, null);
 
         resolved.IsSuccess.ShouldBeFalse();
         resolved.Messages.ShouldContain(m => m.Code == "ABSTRACTIONS3-61047");
@@ -99,8 +100,8 @@ public sealed class DeclaredSettingConfiguredFlagAndNameTests
     [Fact]
     public void TheDeclaredNameAppliesWhenTheHostStatesNoneAndAStatedOneWins()
     {
-        DeclaredSetting.ConfiguredName(Builder(NameField, null), Section, new DeclaringType(), NameField, null).Value.ShouldBe("Optimized");
-        DeclaredSetting.ConfiguredName(Builder(NameField, "Sequential"), Section, new DeclaringType(), NameField, null).Value.ShouldBe("Sequential");
+        DeclaredSetting.ConfiguredName<DeclaredSettingConfiguredFlagAndNameTests>(Builder(NameField, null), Section, new DeclaringType(), NameField, null).ShouldHaveSucceeded().ShouldBe("Optimized");
+        DeclaredSetting.ConfiguredName<DeclaredSettingConfiguredFlagAndNameTests>(Builder(NameField, "Sequential"), Section, new DeclaringType(), NameField, null).ShouldHaveSucceeded().ShouldBe("Sequential");
     }
 
     [Fact]
@@ -108,13 +109,13 @@ public sealed class DeclaredSettingConfiguredFlagAndNameTests
     {
         ServiceTypeDefaults.Override(new NameOverriddenType(), NameField, "Parallel");
 
-        DeclaredSetting.ConfiguredName(Builder(NameField, null), Section, new NameOverriddenType(), NameField, null).Value.ShouldBe("Parallel");
+        DeclaredSetting.ConfiguredName<DeclaredSettingConfiguredFlagAndNameTests>(Builder(NameField, null), Section, new NameOverriddenType(), NameField, null).ShouldHaveSucceeded().ShouldBe("Parallel");
     }
 
     [Fact]
     public void ANameNoOneDeclaresIsRefused()
     {
-        var resolved = DeclaredSetting.ConfiguredName(Builder(NameField, null), Section, new DeclaresNothingType(), NameField, null);
+        var resolved = DeclaredSetting.ConfiguredName<DeclaredSettingConfiguredFlagAndNameTests>(Builder(NameField, null), Section, new DeclaresNothingType(), NameField, null);
 
         resolved.IsSuccess.ShouldBeFalse();
         resolved.Messages.ShouldContain(m => m.Code == "ABSTRACTIONS3-61048");

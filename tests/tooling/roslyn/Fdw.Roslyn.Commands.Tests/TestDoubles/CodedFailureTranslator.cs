@@ -28,13 +28,11 @@ public sealed class CodedFailureTranslator : RoslynCommandTranslatorBase<FakeRos
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<FakeCommandResult>> Translate(
+    public override Task<Result<FakeCommandResult>> Translate(
         FakeRoslynCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        return Task.FromResult(GenericResult<FakeCommandResult>.Failure(
-            RoslynResultCodes.ByName(FailureCode),
-            ResultDetails.Create().With("Message", "nothing matched")));
+        return Task.FromResult<Result<FakeCommandResult>>(Failure.From(RoslynResultCodes.ByName(FailureCode), ResultDetails.Create().With("Message", "nothing matched")));
     }
 }

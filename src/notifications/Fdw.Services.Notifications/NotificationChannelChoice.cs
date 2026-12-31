@@ -41,20 +41,23 @@ public static class NotificationChannelChoice
         };
 
     /// <summary>Chooses among the candidate rows.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="rows">The rows <see cref="Candidates"/> selected.</param>
     /// <param name="name">The channel's name.</param>
     /// <param name="tenantId">The tenant.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The channel's Id; <c>ChannelNotInTenant</c> when there is no row; <c>ConfigurationNameAmbiguous</c> when the platform shares more than one.</returns>
-    public static IGenericResult<Guid> Choose(IReadOnlyList<ConfigurationRow> rows, string name, Guid tenantId, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<Guid> Choose<TOwner>(IReadOnlyList<ConfigurationRow> rows, string name, Guid tenantId, ILogger<TOwner> logger)
     {
         var own = rows.Where(row => row.Identifier(TenantColumn) == tenantId).ToList();
         var candidates = own.Count > 0 ? own : rows;
         return candidates.Count switch
         {
-            0 => NotInTenant<Guid>(name, tenantId, logger),
-            1 when candidates[0].Identifier(IdColumn) is { } id => GenericResult<Guid>.Success(id),
-            _ => GenericResult<Guid>.Failure(
+            0 => NotInTenant<Guid, TOwner>(name, tenantId, logger),
+            1 when candidates[0].Identifier(IdColumn) is { } id => Result<Guid>.Succeeded(id),
+            _ => Failure.From(
                 ServicesResultCodes.ByName("ConfigurationNameAmbiguous"),
                 logger,
                 ResultDetails.Create("type", nameof(INotificationImplementationConfiguration), "name", name, "count", candidates.Count)
@@ -63,6 +66,7 @@ public static class NotificationChannelChoice
     }
 
     /// <summary>Checks, inside the unit of a write, that the tenant of the row that was written can use each channel it states.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="unit">The unit of work of the write.</param>
     /// <param name="holder">The container of the row that states the channels.</param>
     /// <param name="holderId">The row's durable Id.</param>
@@ -71,82 +75,93 @@ public static class NotificationChannelChoice
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success when each one is there; otherwise the refusal of <see cref="Choose"/>, or the failure of a read.</returns>
     /// <remarks>The tenant is read from the row, because the database sets it.</remarks>
-    public static async Task<IGenericResult> Check(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Check<TOwner>(
         ConfigurationWriteScope unit,
         DataStoreTarget holder,
         Guid holderId,
         IReadOnlyCollection<string> channels,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         if (channels.Count == 0)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var owner = await TenantOf(unit, holder, holderId, logger, cancellationToken).ConfigureAwait(false);
-        if (owner.IsFailure)
+        if (!owner.HasSucceeded(out var tenant))
         {
-            return owner;
+            return owner.PassUp();
         }
 
         foreach (var channel in channels.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            var rows = await Rows(unit, new DataStoreTarget(holder.DataStore, PathName, ContainerName), Candidates(channel, owner.Value), cancellationToken).ConfigureAwait(false);
-            if (rows.IsFailure)
+            var rows = await Rows(unit, new DataStoreTarget(holder.DataStore, PathName, ContainerName), Candidates(channel, tenant), cancellationToken).ConfigureAwait(false);
+            if (!rows.HasSucceeded(out var found) || found is null)
             {
-                return rows;
+                return rows.PassUp();
             }
 
-            var chosen = Choose(rows.Value!, channel, owner.Value, logger);
-            if (chosen.IsFailure)
+            var chosen = Choose(found, channel, tenant, logger);
+            if (!chosen.IsSuccess)
             {
-                return chosen;
+                return chosen.PassUp();
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>The refusal of a name that neither the tenant nor the platform has a channel of.</summary>
     /// <typeparam name="T">The value of the refused answer.</typeparam>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="name">The channel's name.</param>
     /// <param name="tenantId">The tenant.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns><c>ChannelNotInTenant</c>.</returns>
-    internal static IGenericResult<T> NotInTenant<T>(string name, Guid tenantId, ILogger logger)
-        => GenericResult<T>.Failure(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static Result<T> NotInTenant<T, TOwner>(string name, Guid tenantId, ILogger<TOwner> logger)
+        => Failure.From(
             NotificationResultCodes.ByName("ChannelNotInTenant"),
             logger,
             ResultDetails.Create("ChannelName", name, "TenantId", tenantId));
 
-    private static async Task<IGenericResult<Guid>> TenantOf(
-        ConfigurationWriteScope unit, DataStoreTarget holder, Guid holderId, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<Guid>> TenantOf<TOwner>(
+        ConfigurationWriteScope unit, DataStoreTarget holder, Guid holderId, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var rows = await Rows(unit, holder, Equal(IdColumn, holderId), cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure)
+        if (!rows.HasSucceeded(out var found))
         {
-            return rows.ToNewResult<Guid>();
+            return rows.PassUp<Guid>();
         }
 
-        if (rows.Value is not [var row, ..])
+        if (found is not [var row, ..])
         {
             return NoTenant(ServicesResultCodes.ByName("CitedMemberTenantNotStated"), holder, holderId, "no current row has the id", logger);
         }
 
         return row.Identifier(TenantColumn) is { } tenant
-            ? GenericResult<Guid>.Success(tenant)
+            ? Result<Guid>.Succeeded(tenant)
             : NoTenant(ServicesResultCodes.ByName("CitedMemberTenantUnavailable"), holder, holderId, "the row states no tenant", logger);
     }
 
-    private static IGenericResult<Guid> NoTenant(IResultCode code, DataStoreTarget holder, Guid holderId, string reason, ILogger logger)
-        => GenericResult<Guid>.Failure(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Result<Guid> NoTenant<TOwner>(IResultCode code, DataStoreTarget holder, Guid holderId, string reason, ILogger<TOwner> logger)
+        => Failure.From(
             code,
             logger,
             ResultDetails.Create("id", holderId, "container", string.Concat(holder.Path, ".", holder.Container), "reason", reason));
 
     // The current rows a condition selects, read on the connection of the unit, which holds the locks of the write.
-    private static async Task<IGenericResult<IReadOnlyList<ConfigurationRow>>> Rows(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyList<ConfigurationRow>>> Rows(
         ConfigurationWriteScope unit, DataStoreTarget target, IFilterNode condition, CancellationToken cancellationToken)
     {
         var read = await unit.Read<IEnumerable<Dictionary<string, object?>>>(
@@ -159,9 +174,9 @@ public static class NotificationChannelChoice
             },
             target,
             cancellationToken).ConfigureAwait(false);
-        return read.IsSuccess && read.Value is { } rows
-            ? GenericResult<IReadOnlyList<ConfigurationRow>>.Success([.. rows.Select(row => new ConfigurationRow(row))])
-            : read.ToNewResult<IReadOnlyList<ConfigurationRow>>();
+        return read.HasSucceeded(out var rows) && rows is not null
+            ? Result<IReadOnlyList<ConfigurationRow>>.Succeeded([.. rows.Select(row => new ConfigurationRow(row))])
+            : read.PassUp<IReadOnlyList<ConfigurationRow>>();
     }
 
     private static FilterCondition Equal(string property, object value)

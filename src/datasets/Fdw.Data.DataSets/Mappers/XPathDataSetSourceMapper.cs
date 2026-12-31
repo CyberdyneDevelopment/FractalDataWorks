@@ -24,7 +24,7 @@ namespace Fdw.Data.DataSets;
 [TypeOption(typeof(DataSetSourceMapperTypes), "XPath")]
 public sealed class XPathDataSetSourceMapper : DataSetSourceMapperTypeBase
 {
-    private static readonly ILogger Logger = NullLogger.Instance;
+    private static readonly ILogger<XPathDataSetSourceMapper> Logger = NullLogger<XPathDataSetSourceMapper>.Instance;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="XPathDataSetSourceMapper"/> class.
@@ -39,7 +39,11 @@ public sealed class XPathDataSetSourceMapper : DataSetSourceMapperTypeBase
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<IReadOnlyList<Dictionary<string, object?>>>> MapRecords(
+    [ReturnsResultCodes(31001)]
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override async Task<Result<IReadOnlyList<Dictionary<string, object?>>>> MapRecords(
         DataSetSourceMapperContext context,
         CancellationToken cancellationToken = default)
     {
@@ -50,8 +54,7 @@ public sealed class XPathDataSetSourceMapper : DataSetSourceMapperTypeBase
         }
         catch (Exception ex)
         {
-            return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Failure(
-                DataSetSourceMapperLog.PayloadParseFailed(Logger, Name, ex.Message));
+            return Failure.From(DataSetSourceMapperLog<XPathDataSetSourceMapper>.PayloadParseFailed(Logger, Name, ex.Message));
         }
 
         StripNamespaces(root);
@@ -67,8 +70,7 @@ public sealed class XPathDataSetSourceMapper : DataSetSourceMapperTypeBase
         }
         catch (Exception ex)
         {
-            return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Failure(
-                DataSetSourceMapperLog.RecordSelectorFailed(Logger, context.RecordSelector, Name, ex.Message));
+            return Failure.From(DataSetSourceMapperLog<XPathDataSetSourceMapper>.RecordSelectorFailed(Logger, context.RecordSelector, Name, ex.Message));
         }
 
         var orderedMappings = context.FieldMappings
@@ -98,51 +100,69 @@ public sealed class XPathDataSetSourceMapper : DataSetSourceMapperTypeBase
                 }
                 catch (Exception ex)
                 {
-                    return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Failure(
-                        DataSetSourceMapperLog.FieldExtractionFailed(Logger, mapping.PhysicalFieldName, logicalName, Name, ex.Message));
+                    return Failure.From(DataSetSourceMapperLog<XPathDataSetSourceMapper>.FieldExtractionFailed(Logger, mapping.PhysicalFieldName, logicalName, Name, ex.Message));
                 }
 
-                // Apply transform chain (ascending ordinal order)
-                foreach (var step in mapping.Transformations.OrderBy(s => s.Ordinal))
+                var transformed = await ApplyTransforms(record, mapping, cancellationToken).ConfigureAwait(false);
+                if (!transformed.IsSuccess)
                 {
-                    var typeOption = TransformationTypes.ByName(step.TransformType);
-                    if (typeOption == TransformationTypes.NotFound)
-                    {
-                        return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Failure(
-                            DataSetSourceMapperLog.TransformTypeNotFound(Logger, step.TransformType, logicalName));
-                    }
-
-                    if (typeOption is not FieldTransformationBase fieldTransformer)
-                    {
-                        return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Failure(
-                            DataSetSourceMapperLog.TransformTypeNotFieldTransformer(Logger, step.TransformType, logicalName));
-                    }
-
-                    var transformContext = new TransformationContext
-                    {
-                        OperatingDate = DateOnly.FromDateTime(DateTime.UtcNow),
-                        ExecutionTimestamp = DateTimeOffset.UtcNow,
-                        CurrentRecord = record,
-                        Parameters = step.Parameters,
-                        CancellationToken = cancellationToken
-                    };
-
-                    var stepResult = await fieldTransformer.Transform(record[logicalName], transformContext, cancellationToken).ConfigureAwait(false);
-                    if (!stepResult.IsSuccess)
-                    {
-                        return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Failure(
-                            DataSetSourceMapperLog.TransformStepFailed(Logger, step.TransformType, step.Ordinal, logicalName,
-                                stepResult.FailureReason().Message));
-                    }
-
-                    record[logicalName] = stepResult.Value;
+                    return transformed.PassUp<IReadOnlyList<Dictionary<string, object?>>>();
                 }
             }
 
             records.Add(record);
         }
 
-        return GenericResult<IReadOnlyList<Dictionary<string, object?>>>.Success(records);
+        return Result<IReadOnlyList<Dictionary<string, object?>>>.Succeeded(records);
+    }
+
+    // The transform chain of one mapping, in ascending ordinal order, applied to the record's value of the field: split out of MapRecords to keep
+    // it under FDW007's complexity limit (build list r300). A non-success is handed back whole; MapRecords passes it up.
+    [ReturnsResultCodes(31001)]
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static async Task<Result> ApplyTransforms(Dictionary<string, object?> record, SourceFieldMapping mapping, CancellationToken cancellationToken)
+    {
+        var logicalName = mapping.LogicalFieldName;
+        foreach (var step in mapping.Transformations.OrderBy(s => s.Ordinal))
+        {
+            var typeOption = TransformationTypes.ByName(step.TransformType);
+            if (typeOption == TransformationTypes.NotFound)
+            {
+                return Failure.From(DataSetSourceMapperLog<XPathDataSetSourceMapper>.TransformTypeNotFound(Logger, step.TransformType, logicalName));
+            }
+
+            if (typeOption is not FieldTransformationBase fieldTransformer)
+            {
+                return Failure.From(DataSetSourceMapperLog<XPathDataSetSourceMapper>.TransformTypeNotFieldTransformer(Logger, step.TransformType, logicalName));
+            }
+
+            var transformContext = new TransformationContext
+            {
+                OperatingDate = DateOnly.FromDateTime(DateTime.UtcNow),
+                ExecutionTimestamp = DateTimeOffset.UtcNow,
+                CurrentRecord = record,
+                Parameters = step.Parameters,
+                CancellationToken = cancellationToken
+            };
+
+            var stepResult = await fieldTransformer.Transform(record[logicalName], transformContext, cancellationToken).ConfigureAwait(false);
+            // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+            if (stepResult.IsCancelled)
+            {
+                return stepResult.WithoutValue();
+            }
+
+            if (!stepResult.HasSucceeded(out var stepResultValue))
+            {
+                return stepResult.Caused(DataSetSourceMapperLog<XPathDataSetSourceMapper>.TransformStepFailed(Logger, step.TransformType, step.Ordinal, logicalName, (stepResult.IsFailure ? stepResult.FailureReason().Message : stepResult.CurrentMessage ?? string.Empty))).WithoutValue();
+            }
+
+            record[logicalName] = stepResultValue;
+        }
+
+        return Result.Succeeded();
     }
 
     /// <summary>

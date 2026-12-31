@@ -1,3 +1,4 @@
+using Fdw.MessageLogging;
 using Fdw.Services.Etl.Graphs;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -55,7 +56,7 @@ public class PipelineLineageProjectionTests
             Component("c", "DataSetDestination", dataSet: "OrderSummary"),
             Component("d", "ContainerDestination", store: "Warehouse", container: "orders_out"));
 
-        var record = PipelineLineageProjection.From(configuration, _logger.Object);
+        var record = PipelineLineageProjection.From(configuration, _logger.Object.ForOwner<PipelineLineageProjectionTests>());
 
         record.Id.ShouldBe(configuration.Id);
         record.Implementation.ShouldBe("Graph");
@@ -72,7 +73,7 @@ public class PipelineLineageProjectionTests
     {
         var configuration = new GraphPipelineConfiguration { Id = System.Guid.NewGuid(), Name = "Empty", Implementation = "Graph" };
 
-        var record = PipelineLineageProjection.From(configuration, _logger.Object);
+        var record = PipelineLineageProjection.From(configuration, _logger.Object.ForOwner<PipelineLineageProjectionTests>());
 
         record.Uses.ShouldBeEmpty();
         record.DataSetsRead.ShouldBeEmpty();
@@ -89,13 +90,13 @@ public class PipelineLineageProjectionTests
             Implementation = "SomeOtherKind"
         };
 
-        var record = PipelineLineageProjection.From(configuration, _logger.Object);
+        var record = PipelineLineageProjection.From(configuration, _logger.Object.ForOwner<PipelineLineageProjectionTests>());
 
         record.Name.ShouldBe("NonEtlPipeline");
         record.Id.ShouldBe(configuration.Id);
         record.Implementation.ShouldBe("SomeOtherKind");
         record.Uses.ShouldBeEmpty();
         record.IsEnabled.ShouldBeFalse();
-        VerifyLogged(LogLevel.Debug, 31002, Times.Once());
+        VerifyLogged(LogLevel.Debug, 11592, Times.Once());
     }
 }

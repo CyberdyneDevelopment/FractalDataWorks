@@ -36,7 +36,7 @@ public sealed class PipelineRunTimeLimitTests
         using var run = Handle(new PipelineRunControl(), stopping.Token);
         var request = Request(30);
 
-        using var limit = PipelineRunTimeLimit.Arm(run, request, TimeSpan.FromMilliseconds(50), NullLogger.Instance);
+        using var limit = PipelineRunTimeLimit.Arm(run, request, TimeSpan.FromMilliseconds(50), NullLogger<PipelineRequestProcessor>.Instance);
         await Task.WhenAny(Task.Delay(Timeout.Infinite, run.Token), Task.Delay(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
         run.Token.IsCancellationRequested.ShouldBeTrue();
@@ -53,7 +53,7 @@ public sealed class PipelineRunTimeLimitTests
         using var stopping = new CancellationTokenSource();
         using var run = Handle(new PipelineRunControl(), stopping.Token);
 
-        using var limit = PipelineRunTimeLimit.Arm(run, Request(null), NullLogger.Instance);
+        using var limit = PipelineRunTimeLimit.Arm(run, Request(null), NullLogger<PipelineRequestProcessor>.Instance);
         await Task.Delay(150, TestContext.Current.CancellationToken);
 
         run.Token.IsCancellationRequested.ShouldBeFalse();
@@ -67,7 +67,7 @@ public sealed class PipelineRunTimeLimitTests
     {
         using var stopping = new CancellationTokenSource();
         using var run = Handle(new PipelineRunControl(), stopping.Token);
-        var limit = PipelineRunTimeLimit.Arm(run, Request(30), TimeSpan.FromMilliseconds(100), NullLogger.Instance);
+        var limit = PipelineRunTimeLimit.Arm(run, Request(30), TimeSpan.FromMilliseconds(100), NullLogger<PipelineRequestProcessor>.Instance);
 
         limit.Dispose();
         await Task.Delay(300, TestContext.Current.CancellationToken);

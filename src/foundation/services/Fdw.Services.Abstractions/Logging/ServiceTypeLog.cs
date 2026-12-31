@@ -9,8 +9,9 @@ namespace Fdw.ServiceTypes.Logging;
 /// Static logger class for ServiceType registration operations.
 /// Uses MessageLogging source generator for high-performance structured logging.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("ABSTRACTIONS3")]
-public static partial class ServiceTypeLog
+public static partial class ServiceTypeLog<T>
 {
     // ═══════════════════════════════════════════════════════════════════════════
     // Collection-Level Events (8001-8020)
@@ -24,7 +25,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{collectionName}] Starting Register with {count} service type(s)")]
     public static partial IGenericMessage RegisterStarting(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         int count);
 
@@ -36,7 +37,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{collectionName}] Completed Register - {count} service type(s) registered")]
     public static partial IGenericMessage RegisterCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         int count);
 
@@ -48,7 +49,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{collectionName}] Starting Configure with {count} service type(s)")]
     public static partial IGenericMessage ConfigureStarting(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         int count);
 
@@ -60,7 +61,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{collectionName}] Completed Configure - {count} service type(s) configured")]
     public static partial IGenericMessage ConfigureCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         int count);
 
@@ -72,7 +73,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{collectionName}] Starting Initialize with {count} service type(s)")]
     public static partial IGenericMessage InitializeStarting(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         int count);
 
@@ -84,7 +85,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{collectionName}] Completed Initialize - {count} factory(s) initialized")]
     public static partial IGenericMessage InitializeCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         int count);
 
@@ -96,7 +97,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{collectionName}] RegisterMember called for '{serviceTypeName}' (pending count: {pendingCount})")]
     public static partial IGenericMessage RegisterMemberCalled(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string serviceTypeName,
         int pendingCount);
@@ -109,7 +110,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{collectionName}] Collection freezing with {count} service type(s)")]
     public static partial IGenericMessage CollectionFreezing(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         int count);
 
@@ -121,7 +122,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{collectionName}] Collection frozen with {count} service type(s): {typeNames}")]
     public static partial IGenericMessage CollectionFrozen(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         int count,
         string typeNames);
@@ -134,7 +135,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Warning,
         Message = "[{collectionName}] RegisterMember rejected for '{serviceTypeName}' - collection is frozen")]
     public static partial IGenericMessage RegisterMemberRejected(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string serviceTypeName);
 
@@ -146,7 +147,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{collectionName}] Skipping duplicate registration for '{serviceTypeName}'")]
     public static partial IGenericMessage DuplicateRegistrationSkipped(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string serviceTypeName);
 
@@ -162,7 +163,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{serviceTypeName}] Registering required services")]
     public static partial IGenericMessage RegisteringRequiredServices(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceTypeName);
 
     /// <summary>
@@ -173,7 +174,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{serviceTypeName}] Registered required services (factory: {factoryTypeName})")]
     public static partial IGenericMessage RequiredServicesRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceTypeName,
         string factoryTypeName);
 
@@ -185,7 +186,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{serviceTypeName}] Configuring from section '{sectionName}'")]
     public static partial IGenericMessage ConfiguringServiceType(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceTypeName,
         string sectionName);
 
@@ -197,7 +198,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{serviceTypeName}] Configuration bound from section '{sectionName}'")]
     public static partial IGenericMessage ServiceTypeConfigured(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceTypeName,
         string sectionName);
 
@@ -209,7 +210,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] Registering '{serviceTypeName}' factory with {providerTypeName}")]
     public static partial IGenericMessage RegisteringFactory(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string serviceTypeName,
         string providerTypeName);
@@ -222,7 +223,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{collectionName}] Registered '{serviceTypeName}' - factory: {factoryTypeName}")]
     public static partial IGenericMessage FactoryRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string serviceTypeName,
         string factoryTypeName);
@@ -240,7 +241,7 @@ public static partial class ServiceTypeLog
         Message = "[{serviceTypeName}] Failed to register required services: {error}",
         TypeCode = new[] { 'S', 'E', 'R', 'V', 'I', 'C', 'E', 'T', 'Y', 'P', 'E' })]
     public static partial IGenericMessage RegistrationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceTypeName,
         string error);
 
@@ -252,7 +253,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{serviceTypeName}] Exception during service registration")]
     public static partial IGenericMessage RegistrationException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string serviceTypeName);
 
@@ -264,7 +265,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{serviceTypeName}] Failed to bind configuration from section '{sectionName}': {error}")]
     public static partial IGenericMessage ConfigurationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceTypeName,
         string sectionName,
         string error);
@@ -277,7 +278,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{serviceTypeName}] Exception during configuration binding from section '{sectionName}'")]
     public static partial IGenericMessage ConfigurationException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string serviceTypeName,
         string sectionName);
@@ -290,7 +291,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{serviceTypeName}] Failed to register factory: {error}")]
     public static partial IGenericMessage FactoryRegistrationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceTypeName,
         string error);
 
@@ -302,7 +303,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{serviceTypeName}] Exception during factory registration")]
     public static partial IGenericMessage FactoryRegistrationException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string serviceTypeName);
 
@@ -314,7 +315,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{serviceTypeName}] Failed to resolve factory '{factoryTypeName}' from DI container")]
     public static partial IGenericMessage FactoryResolutionFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceTypeName,
         string factoryTypeName);
 
@@ -326,7 +327,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Warning,
         Message = "[{serviceTypeName}] No configuration section found at '{sectionName}'")]
     public static partial IGenericMessage ConfigurationSectionNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceTypeName,
         string sectionName);
 
@@ -342,7 +343,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{serviceTypeName}] Type details - Section: {sectionName}, Factory: {factoryTypeName}, Category: {category}")]
     public static partial IGenericMessage ServiceTypeDetails(
-        ILogger logger,
+        ILogger<T> logger,
         string serviceTypeName,
         string sectionName,
         string factoryTypeName,
@@ -356,7 +357,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{collectionName}] Collection state - Frozen: {isFrozen}, Count: {count}")]
     public static partial IGenericMessage CollectionState(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         bool isFrozen,
         int count);
@@ -369,7 +370,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{collectionName}] Registration order: {order}")]
     public static partial IGenericMessage RegistrationOrder(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string order);
 
@@ -387,7 +388,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] Configuring type option '{serviceTypeName}'")]
     public static partial IGenericMessage TypeOptionConfiguring(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string serviceTypeName);
 
@@ -399,7 +400,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] Configure starting for type option '{serviceTypeName}' (section: {sectionName})")]
     public static partial IGenericMessage TypeOptionConfigureStarting(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string serviceTypeName,
         string sectionName);
@@ -412,7 +413,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] Configure completed for type option '{serviceTypeName}'")]
     public static partial IGenericMessage TypeOptionConfigureCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string serviceTypeName);
 
@@ -424,7 +425,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] Register starting for type option '{serviceTypeName}'")]
     public static partial IGenericMessage TypeOptionRegisterStarting(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string serviceTypeName);
 
@@ -436,7 +437,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] Register completed for type option '{serviceTypeName}'")]
     public static partial IGenericMessage TypeOptionRegisterCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string serviceTypeName);
 
@@ -448,7 +449,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] RegisterFactory starting for type option '{serviceTypeName}'")]
     public static partial IGenericMessage TypeOptionRegisterFactoryStarting(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string serviceTypeName);
 
@@ -460,7 +461,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] RegisterFactory completed for type option '{serviceTypeName}'")]
     public static partial IGenericMessage TypeOptionRegisterFactoryCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string serviceTypeName);
 
@@ -472,7 +473,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] Type option '{serviceTypeName}' binding configuration - Section: '{sectionName}', ConfigType: {configurationType}")]
     public static partial IGenericMessage TypeOptionBindingConfiguration(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string serviceTypeName,
         string sectionName,
@@ -486,7 +487,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] Type option '{serviceTypeName}' found {count} configuration instance(s)")]
     public static partial IGenericMessage TypeOptionConfigurationInstancesFound(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string serviceTypeName,
         int count);
@@ -499,7 +500,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] Configuration instance: Name='{configName}', Type='{serviceTypeName}'")]
     public static partial IGenericMessage ConfigurationInstanceDetails(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string configName,
         string serviceTypeName);
@@ -512,7 +513,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] Creating provider '{providerType}'")]
     public static partial IGenericMessage CreatingProvider(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string providerType);
 
@@ -524,7 +525,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] Provider '{providerType}' created successfully")]
     public static partial IGenericMessage ProviderCreated(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string providerType);
 
@@ -536,7 +537,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] Resolving provider '{providerInterface}' from DI")]
     public static partial IGenericMessage ResolvingProviderFromDI(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string providerInterface);
 
@@ -548,7 +549,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] Looking up type by name: '{typeName}'")]
     public static partial IGenericMessage LookingUpByName(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string typeName);
 
@@ -560,7 +561,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] Looking up type by ID: '{typeId}'")]
     public static partial IGenericMessage LookingUpById(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string typeId);
 
@@ -576,7 +577,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{domainName}] Factory registered for type '{typeName}'")]
     public static partial IGenericMessage ProviderFactoryRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName,
         string typeName);
 
@@ -588,7 +589,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{domainName}] Getting service for type '{serviceType}'")]
     public static partial IGenericMessage GettingServiceByType(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName,
         string serviceType);
 
@@ -600,7 +601,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{domainName}] Creating service with factory '{factoryType}'")]
     public static partial IGenericMessage CreatingServiceWithFactory(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName,
         string factoryType);
 
@@ -612,7 +613,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{domainName}] Getting service by name: '{configurationName}'")]
     public static partial IGenericMessage GettingServiceByName(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName,
         string configurationName);
 
@@ -624,7 +625,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{domainName}] Configuration loaded for '{configurationName}', type: '{serviceType}'")]
     public static partial IGenericMessage ConfigurationLoaded(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName,
         string configurationName,
         string serviceType);
@@ -637,7 +638,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{domainName}] Cleared {count} cached configuration(s)")]
     public static partial IGenericMessage UserCacheCleared(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName,
         int count);
 
@@ -649,7 +650,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{domainName}] Cast succeeded to '{targetType}'")]
     public static partial IGenericMessage CastSucceeded(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName,
         string targetType);
 
@@ -661,7 +662,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Warning,
         Message = "[{domainName}] Cast failed - expected: '{expectedType}', actual: '{actualType}'")]
     public static partial IGenericMessage CastFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName,
         string expectedType,
         string actualType);
@@ -674,7 +675,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{domainName}] Factory registration failed: type name is null or empty")]
     public static partial IGenericMessage FactoryRegistrationFailedNullTypeName(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName);
 
     /// <summary>
@@ -685,7 +686,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{domainName}] Factory registration failed for '{typeName}': factory is null")]
     public static partial IGenericMessage FactoryRegistrationFailedNullFactory(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName,
         string typeName);
 
@@ -697,7 +698,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{domainName}] Service type is required but was not specified in configuration")]
     public static partial IGenericMessage ServiceTypeRequired(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName);
 
     /// <summary>
@@ -708,7 +709,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{domainName}] No factory registered for type: '{typeName}'")]
     public static partial IGenericMessage NoFactoryRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName,
         string typeName);
 
@@ -720,7 +721,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{domainName}] Configuration not found: '{configurationName}'. It does not exist, or it is a Restricted or system-tenant row, which only the system tenant can read.")]
     public static partial IGenericMessage ConfigurationNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName,
         string configurationName);
 
@@ -732,7 +733,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{domainName}] Configuration load failed for '{configurationName}' (type: '{typeName}')")]
     public static partial IGenericMessage ConfigurationLoadFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName,
         string configurationName,
         string typeName);
@@ -745,7 +746,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{domainName}] Error getting service by name: '{configurationName}'")]
     public static partial IGenericMessage GetServiceByNameFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string domainName,
         string configurationName);
@@ -758,7 +759,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Warning,
         Message = "[{domainName}] Get by ID not implemented: {configurationId}")]
     public static partial IGenericMessage GetByIdNotImplemented(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName,
         int configurationId);
 
@@ -790,7 +791,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{collectionName}] {phase} (collection #{sequence}) running the DEFAULT implementation — see {documentation}")]
     public static partial IGenericMessage CollectionPhaseDefault(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string phase,
         int sequence,
@@ -804,7 +805,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{collectionName}] {phase} (collection #{sequence}) running a CUSTOM implementation — see {documentation}")]
     public static partial IGenericMessage CollectionPhaseCustom(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string phase,
         int sequence,
@@ -818,7 +819,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{collectionName}] {phase} (collection #{sequence}) completed successfully over {optionCount} option(s)")]
     public static partial IGenericMessage CollectionPhaseSucceeded(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string phase,
         int sequence,
@@ -850,7 +851,7 @@ public static partial class ServiceTypeLog
             + "Reference the implementation (or its .Registration package) from the entry point and "
             + "the count here will be non-zero.")]
     public static partial IGenericMessage CollectionPhaseNoOptions(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string phase,
         int sequence);
@@ -868,13 +869,13 @@ public static partial class ServiceTypeLog
     /// this exists to distinguish from.
     /// </remarks>
     [MessageLogging(
-        EventId = 62011,
+        EventId = 11066,
         Level = LogLevel.Information,
         Message = "[{collectionName}] {phase} (collection #{sequence}) has no native members by design -- "
             + "this collection's real membership is tracked by a sibling collection its phases read "
             + "from instead.")]
     public static partial IGenericMessage CollectionPhaseMembersElsewhere(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string phase,
         int sequence);
@@ -887,7 +888,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{optionName}] {phase} (option #{ordinal} in {collectionName}) running a CUSTOM implementation — see {documentation}")]
     public static partial IGenericMessage OptionPhaseCustom(
-        ILogger logger,
+        ILogger<T> logger,
         string optionName,
         string phase,
         int ordinal,
@@ -910,7 +911,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{optionName}] {phase} segment #{position} of {segmentCount} running — installed by {origin}")]
     public static partial IGenericMessage PhaseSegmentRunning(
-        ILogger logger,
+        ILogger<T> logger,
         string optionName,
         string phase,
         int position,
@@ -926,7 +927,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{optionName}] {phase} segment #{position} of {segmentCount} completed — installed by {origin}")]
     public static partial IGenericMessage PhaseSegmentSucceeded(
-        ILogger logger,
+        ILogger<T> logger,
         string optionName,
         string phase,
         int position,
@@ -941,7 +942,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{optionName}] {phase} (option #{ordinal} in {collectionName}) completed successfully")]
     public static partial IGenericMessage OptionPhaseSucceeded(
-        ILogger logger,
+        ILogger<T> logger,
         string optionName,
         string phase,
         int ordinal,
@@ -956,7 +957,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{collectionName}] {phase} (collection #{sequence}) FAILED while running the {implementation} implementation")]
     public static partial IGenericMessage CollectionPhaseFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string collectionName,
         string phase,
@@ -984,7 +985,7 @@ public static partial class ServiceTypeLog
             + "and no further domain ran. The host cannot start with a partially registered platform. "
             + "The reason is in that domain's own failure result: {reason}")]
     public static partial IGenericMessage PlatformPhaseStopped(
-        ILogger logger,
+        ILogger<T> logger,
         string phase,
         string categoryName,
         int position,
@@ -1008,7 +1009,26 @@ public static partial class ServiceTypeLog
             + "The run continues so every failing domain is reported, and {phase} will "
             + "return a failure once it completes.")]
     public static partial IGenericMessage PlatformPhaseDomainFailed(
-        ILogger logger,
+        ILogger<T> logger,
+        string phase,
+        string categoryName,
+        int position,
+        int total,
+        string reason);
+
+    /// <summary>
+    /// Logs that one domain's phase was cancelled, while the run continues to the next.
+    /// </summary>
+    /// <remarks>
+    /// A cancel is not a failure (FDW-6067): it is not named among the failing domains, and the phase returns the cancel whole.
+    /// </remarks>
+    [MessageLogging(
+        EventId = 11067,
+        Level = LogLevel.Warning,
+        Message = "Platform {phase} was cancelled at domain '{categoryName}' (entry {position} of {total}): {reason}. "
+            + "The run continues, and {phase} will return the cancel once it completes.")]
+    public static partial IGenericMessage PlatformPhaseDomainCancelled(
+        ILogger<T> logger,
         string phase,
         string categoryName,
         int position,
@@ -1024,7 +1044,7 @@ public static partial class ServiceTypeLog
         Message = "Platform {phase} completed with {failed} of {total} domain(s) failing: {categoryNames}. "
             + "Each failure is logged above with its own reason.")]
     public static partial IGenericMessage PlatformPhaseCompletedWithFailures(
-        ILogger logger,
+        ILogger<T> logger,
         string phase,
         int failed,
         int total,
@@ -1039,7 +1059,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{optionName}] {phase} (option #{ordinal} in {collectionName}) FAILED while running the {implementation} implementation")]
     public static partial IGenericMessage OptionPhaseFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string optionName,
         string phase,
@@ -1056,7 +1076,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{optionName}] {phase} (option #{ordinal} in {collectionName}) returned a failure: {reason}")]
     public static partial IGenericMessage OptionPhaseReportedFailure(
-        ILogger logger,
+        ILogger<T> logger,
         string optionName,
         string phase,
         int ordinal,
@@ -1071,7 +1091,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{collectionName}] {phase} stopped at option '{optionName}', which returned a failure: {reason}")]
     public static partial IGenericMessage CollectionPhaseStopped(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string phase,
         string optionName,
@@ -1091,7 +1111,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Warning,
         Message = "A {commandType} command was dispatched to {serviceTypeName}, which declares no service to run it")]
     public static partial IGenericMessage NoServiceToExecute(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType,
         string serviceTypeName);
 
@@ -1110,7 +1130,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{optionName}] {phase} was handed a null body by {setter}; the existing body is unchanged")]
     public static partial IGenericMessage PhaseBodyNull(
-        ILogger logger,
+        ILogger<T> logger,
         string optionName,
         string phase,
         string setter);
@@ -1158,7 +1178,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] declared its domain provider for DI service type '{providerServiceType}'; construction deferred to first scope")]
     public static partial IGenericMessage DomainProviderDeclared(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string providerServiceType);
 
@@ -1171,7 +1191,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] constructing domain provider '{providerType}' for this scope")]
     public static partial IGenericMessage DomainProviderConstructing(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string providerType);
 
@@ -1184,7 +1204,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{collectionName}] options collected: {count} option(s) — [{optionNames}]")]
     public static partial IGenericMessage DomainOptionsCollected(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         int count,
         string optionNames);
@@ -1198,7 +1218,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Debug,
         Message = "[{collectionName}] domain provider '{providerType}' took '{configurationProviderType}' as its configuration source")]
     public static partial IGenericMessage DomainConfigurationSourceAttached(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string providerType,
         string configurationProviderType);
@@ -1217,7 +1237,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Information,
         Message = "[{collectionName}] registered: {count} service option(s) — [{optionNames}]; consumers reach them through '{providerServiceType}'")]
     public static partial IGenericMessage DomainRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         int count,
         string optionNames,
@@ -1236,7 +1256,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "{declaringType} registered factory '{factoryType}' for service option '{optionName}' with the live domain provider")]
     public static partial IGenericMessage OptionFactoryRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string declaringType,
         string optionName,
         string factoryType);
@@ -1258,7 +1278,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Warning,
         Message = "[{collectionName}] registered '{providerServiceType}' but collected ZERO options — the provider is resolvable and can create nothing. Reference the package(s) declaring this domain's [Implementation] types.")]
     public static partial IGenericMessage DomainRegisteredWithNoOptions(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string providerServiceType);
 
@@ -1280,7 +1300,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "[{collectionName}] domain provider '{providerType}' refused '{configurationProviderType}' as its configuration source: {reason}")]
     public static partial IGenericMessage DomainConfigurationSourceRejected(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string providerType,
         string configurationProviderType,
@@ -1305,7 +1325,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Critical,
         Message = "[{collectionName}] no '{configurationProviderType}' is registered, so domain provider '{providerType}' has NO configuration source — every lookup by name on this domain fails for the life of this scope.")]
     public static partial IGenericMessage DomainHasNoConfigurationSource(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string providerType,
         string configurationProviderType);
@@ -1323,7 +1343,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "{declaringType} could not register factory '{factoryType}' for service option '{optionName}': {reason}. '{optionName}' will not be creatable.")]
     public static partial IGenericMessage OptionFactoryRegistrationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string declaringType,
         string optionName,
         string factoryType,
@@ -1347,7 +1367,7 @@ public static partial class ServiceTypeLog
             + "A singleton lives for the whole process, so it would keep the first scope's instance for every later caller. Make the singleton scoped, or give it a provider that "
             + "creates the service fresh on every call.")]
     public static partial IGenericMessage SingletonTakesScopedService(
-        ILogger logger,
+        ILogger<T> logger,
         string singletonService,
         string implementation,
         string dependencyService,
@@ -1363,7 +1383,7 @@ public static partial class ServiceTypeLog
             + "A singleton lives for the whole process, so it would keep the one instance it was given and the transient lifetime would never apply. Register the service as a singleton "
             + "if it holds no state, make the singleton transient or scoped, or give it a provider that builds the service fresh on every call.")]
     public static partial IGenericMessage SingletonTakesTransientService(
-        ILogger logger,
+        ILogger<T> logger,
         string singletonService,
         string implementation,
         string dependencyService,
@@ -1377,7 +1397,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Critical,
         Message = "The host's service provider was not built to validate service lifetimes: PlatformServices.Configure did not run on its builder. "
             + "Call PlatformServices.Configure before Register so ValidateScopes and ValidateOnBuild are on in every environment.")]
-    public static partial IGenericMessage ContainerValidationNotConfigured(ILogger logger);
+    public static partial IGenericMessage ContainerValidationNotConfigured(ILogger<T> logger);
 
     /// <summary>
     /// Logs that a singleton registration could not be resolved from the built provider.
@@ -1387,7 +1407,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Critical,
         Message = "Singleton service '{service}' could not be resolved from the built provider: {reason}")]
     public static partial IGenericMessage SingletonCannotBeResolved(
-        ILogger logger,
+        ILogger<T> logger,
         string service,
         string reason);
 
@@ -1399,7 +1419,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Critical,
         Message = "The registrations hold {count} singleton(s) that depend on a scoped or transient service; each is named above. The host does not start until they are cleared.")]
     public static partial IGenericMessage ServiceLifetimeFindings(
-        ILogger logger,
+        ILogger<T> logger,
         int count);
 
     /// <summary>
@@ -1411,7 +1431,7 @@ public static partial class ServiceTypeLog
         Message = "The registrations hold {count} singleton(s) that depend on a scoped or transient service; each is named above. The host starts anyway because "
             + "PlatformServices.LifetimeFindingsFailStartup was set to false before Register.")]
     public static partial IGenericMessage ServiceLifetimeFindingsTolerated(
-        ILogger logger,
+        ILogger<T> logger,
         int count);
 
     /// <summary>
@@ -1423,7 +1443,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Critical,
         Message = "The {typeName} type declares no default in whole seconds for {field}; declare one in the type's DeclaredDefaults or state it with ServiceTypeDefaults.Override before Register")]
     public static partial IGenericMessage DeclaredSecondsNotDeclared(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName,
         string field);
 
@@ -1435,7 +1455,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Critical,
         Message = "The {typeName} type's default for {field} is {seconds} seconds; it must be at least one second")]
     public static partial IGenericMessage DeclaredSecondsNotPositive(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName,
         string field,
         int seconds);
@@ -1449,7 +1469,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "The {typeName} configuration states {field} as {seconds} seconds; it must be at least one second, or left out to take the type's default")]
     public static partial IGenericMessage StatedSecondsNotPositive(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName,
         string field,
         int seconds);
@@ -1460,7 +1480,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Critical,
         Message = "The {typeName} type declares no whole-number default for {field}; declare one in the type's DeclaredDefaults or state it with ServiceTypeDefaults.Override before Register")]
     public static partial IGenericMessage DeclaredCountNotDeclared(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName,
         string field);
 
@@ -1470,7 +1490,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Critical,
         Message = "The {typeName} type's default for {field} is {value}; it must be at least one")]
     public static partial IGenericMessage DeclaredCountNotPositive(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName,
         string field,
         int value);
@@ -1481,7 +1501,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Critical,
         Message = "The {typeName} type declares no true-or-false default for {field}; declare one in the type's DeclaredDefaults or state it with ServiceTypeDefaults.Override before Register")]
     public static partial IGenericMessage DeclaredFlagNotDeclared(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName,
         string field);
 
@@ -1491,7 +1511,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "The {typeName} configuration states {field} as {value}; it must be at least one, or left out to take the type's default")]
     public static partial IGenericMessage StatedCountNotPositive(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName,
         string field,
         int value);
@@ -1502,7 +1522,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "The host's configuration states {key} as '{text}' for the {typeName} type; it must be a whole number of at least one, or left out to take the type's default")]
     public static partial IGenericMessage StatedCountNotANumber(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName,
         string key,
         string text);
@@ -1513,7 +1533,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Critical,
         Message = "The {typeName} type's default for the limit {field} is {value}; it must be zero (no limit) or more")]
     public static partial IGenericMessage DeclaredLimitNegative(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName,
         string field,
         long value);
@@ -1524,7 +1544,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "The host's configuration states {key} as {value} for the {typeName} type; it must be zero (no limit) or more, or left out to take the type's default")]
     public static partial IGenericMessage StatedLimitNegative(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName,
         string key,
         long value);
@@ -1535,7 +1555,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "The host's configuration states {key} as '{text}' for the {typeName} type; it must be a whole number, zero meaning no limit, or left out to take the type's default")]
     public static partial IGenericMessage StatedLimitNotANumber(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName,
         string key,
         string text);
@@ -1546,7 +1566,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Error,
         Message = "The host's configuration states {key} as '{text}' for the {typeName} type; it must be true or false, or left out to take the type's default")]
     public static partial IGenericMessage StatedFlagNotTrueOrFalse(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName,
         string key,
         string text);
@@ -1557,7 +1577,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Critical,
         Message = "The {typeName} type declares no name default for {field}; declare one in the type's DeclaredDefaults or state it with ServiceTypeDefaults.Override before Register")]
     public static partial IGenericMessage DeclaredNameNotDeclared(
-        ILogger logger,
+        ILogger<T> logger,
         string typeName,
         string field);
 
@@ -1565,12 +1585,12 @@ public static partial class ServiceTypeLog
     /// Logs a domain configuration provider a collection declared to attach at start (FDW-8314) that the built host has no registration for.
     /// </summary>
     [MessageLogging(
-        EventId = 11066,
+        EventId = 62015,
         Level = LogLevel.Critical,
         Message = "[{collectionName}] declares that it builds the domain provider '{service}', which the host has no registration for, so the host does not start",
         ClientMessage = "A domain the host declares is not registered, so the host does not start")]
     public static partial IGenericMessage DomainProviderNotRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string service);
 
@@ -1579,12 +1599,12 @@ public static partial class ServiceTypeLog
     /// because a service it needs is not registered.
     /// </summary>
     [MessageLogging(
-        EventId = 11067,
+        EventId = 62016,
         Level = LogLevel.Critical,
         Message = "[{collectionName}] could not build the domain provider '{service}' at start: {reason}. The host does not start",
         ClientMessage = "A domain the host declares could not be built, so the host does not start")]
     public static partial IGenericMessage DomainProviderCannotBeBuilt(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string service,
         string reason);
@@ -1593,12 +1613,12 @@ public static partial class ServiceTypeLog
     /// Logs a service declared to attach at start (FDW-8314) whose registration does not build a domain configuration provider.
     /// </summary>
     [MessageLogging(
-        EventId = 11068,
+        EventId = 62014,
         Level = LogLevel.Critical,
         Message = "[{collectionName}] declares '{service}' to attach at start, but its registration builds '{builtType}', which is not a domain configuration provider. The host does not start",
         ClientMessage = "A service the host declares as a domain is not one, so the host does not start")]
     public static partial IGenericMessage DeclaredServiceNotADomainProvider(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string service,
         string builtType);
@@ -1611,7 +1631,7 @@ public static partial class ServiceTypeLog
         Level = LogLevel.Trace,
         Message = "[{collectionName}] built the domain provider '{service}' at start; every implementation it attached was accepted")]
     public static partial IGenericMessage DomainProviderAttachedAtStart(
-        ILogger logger,
+        ILogger<T> logger,
         string collectionName,
         string service);
 }

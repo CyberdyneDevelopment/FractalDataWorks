@@ -13,33 +13,37 @@ namespace Fdw.ServiceTypes;
 /// Base interface for Fdw service providers.
 /// Use when you need to get any service without knowing the specific TService type.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDomainServiceProvider
 {
     /// <summary>Gets a service instance by configuration name.</summary>
-    Task<IGenericResult<T>> Get<T>(string name, CancellationToken cancellationToken = default) where T : IGenericService;
+    Task<Result<T>> Get<T>(string name, CancellationToken cancellationToken = default) where T : IGenericService;
 
     /// <summary>Gets a service instance by configuration ID.</summary>
-    Task<IGenericResult<T>> Get<T>(Guid id, CancellationToken cancellationToken = default) where T : IGenericService;
+    Task<Result<T>> Get<T>(Guid id, CancellationToken cancellationToken = default) where T : IGenericService;
 
     /// <summary>Gets all service instances.</summary>
-    Task<IGenericResult<IReadOnlyList<T>>> Get<T>(CancellationToken cancellationToken = default) where T : IGenericService;
+    Task<Result<IReadOnlyList<T>>> Get<T>(CancellationToken cancellationToken = default) where T : IGenericService;
 }
 
 /// <summary>
 /// Strongly-typed service provider interface.
 /// </summary>
 /// <typeparam name="TService">The type of service this provider manages.</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDomainServiceProvider<TService> : IDomainServiceProvider
     where TService : IGenericService
 {
     /// <summary>Gets a service instance by configuration name.</summary>
-    Task<IGenericResult<TService>> Get(string name, CancellationToken cancellationToken = default);
+    Task<Result<TService>> Get(string name, CancellationToken cancellationToken = default);
 
     /// <summary>Gets a service instance by configuration ID.</summary>
-    Task<IGenericResult<TService>> Get(Guid id, CancellationToken cancellationToken = default);
+    Task<Result<TService>> Get(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>Gets all service instances.</summary>
-    Task<IGenericResult<IReadOnlyList<TService>>> Get(CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<TService>>> Get(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets a service instance built from the supplied configuration. No name/id lookup is
@@ -47,7 +51,7 @@ public interface IDomainServiceProvider<TService> : IDomainServiceProvider
     /// selects the factory directly. A null configuration or missing Implementation is a
     /// structured failure, never a fallback.
     /// </summary>
-    Task<IGenericResult<TService>> Get(IGenericConfiguration configuration, CancellationToken cancellationToken = default);
+    Task<Result<TService>> Get(IGenericConfiguration configuration, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -78,7 +82,10 @@ public interface IDomainServiceProvider<TService, TConfiguration> : IDomainServi
     /// framework is — so a domain provider never resolves anything itself and needs no container of
     /// its own; the closure the caller hands in is the only place <c>IServiceProvider</c> appears.
     /// </remarks>
-    IGenericResult Register(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result Register(
         string implementation,
         Func<IImplementationServiceProvider<TService, TConfiguration>> implementationProviderFactory);
     /// <summary>
@@ -88,7 +95,10 @@ public interface IDomainServiceProvider<TService, TConfiguration> : IDomainServi
     /// <see cref="IDomainConfiguration.Implementation"/>.
     /// </summary>
     /// <param name="domainConfigurationProvider">The parent configuration provider.</param>
-    IGenericResult Register(IDomainConfigurationProvider<TConfiguration> domainConfigurationProvider);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result Register(IDomainConfigurationProvider<TConfiguration> domainConfigurationProvider);
 
 }
 

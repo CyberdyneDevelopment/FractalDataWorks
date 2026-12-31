@@ -5,8 +5,9 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Sql.Commands.Logging;
 
 /// <summary>Message logging for <see cref="Fdw.Sql.Commands.Workspace.Translators.GetWorkspaceInfoTranslator"/>.</summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("SQL")]
-public static partial class GetWorkspaceInfoTranslatorLog
+public static partial class GetWorkspaceInfoTranslatorLog<T>
 {
     /// <summary>Logs translator entry.</summary>
     [MessageLogging(
@@ -14,7 +15,7 @@ public static partial class GetWorkspaceInfoTranslatorLog
         Level = LogLevel.Trace,
         Message = "GetWorkspaceInfoTranslator translating GetWorkspaceInfoCommand")]
     public static partial IGenericMessage Translating(
-        ILogger logger);
+        ILogger<T> logger);
 
     /// <summary>Logs a successfully assembled workspace summary.</summary>
     [MessageLogging(
@@ -22,7 +23,7 @@ public static partial class GetWorkspaceInfoTranslatorLog
         Level = LogLevel.Information,
         Message = "GetWorkspaceInfoTranslator: workspace '{projectPath}' has {scriptCount} script(s), HasBaseline={hasBaseline}")]
     public static partial IGenericMessage WorkspaceSummarized(
-        ILogger logger,
+        ILogger<T> logger,
         string projectPath,
         int scriptCount,
         bool hasBaseline);

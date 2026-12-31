@@ -10,8 +10,9 @@ namespace Fdw.Services.Etl.Logging;
 /// Every log message is returned in the result AND logged.
 /// EventId range: 8101-8199
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("ETL")]
-public static partial class EtlLog
+public static partial class EtlLog<T>
 {
     // ═══════════════════════════════════════════════════════════════════════════
     // Provider Events (8101-8110)
@@ -25,7 +26,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Getting pipeline by name '{pipelineName}'")]
     public static partial IGenericMessage GettingPipelineByName(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName);
 
     /// <summary>
@@ -36,7 +37,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Getting pipeline by configuration for type '{pipelineType}'")]
     public static partial IGenericMessage GettingPipeline(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineType);
 
     /// <summary>
@@ -47,7 +48,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Getting pipeline with context for type '{pipelineType}'")]
     public static partial IGenericMessage GettingPipelineWithContext(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineType);
 
     /// <summary>
@@ -58,7 +59,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Pipeline configuration loaded: '{pipelineName}' (type: {pipelineType})")]
     public static partial IGenericMessage PipelineConfigurationLoaded(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string pipelineType);
 
@@ -70,7 +71,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Pipeline factory registered for type '{pipelineType}'")]
     public static partial IGenericMessage FactoryRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineType);
 
     /// <summary>
@@ -81,7 +82,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Creating pipeline '{pipelineName}' with factory '{factoryName}'")]
     public static partial IGenericMessage CreatingPipelineWithFactory(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string factoryName);
 
@@ -93,7 +94,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Pipeline configuration cache cleared ({count} entries removed)")]
     public static partial IGenericMessage CacheCleared(
-        ILogger logger,
+        ILogger<T> logger,
         int count);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -108,7 +109,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Pipeline execution started: '{pipelineName}' (ExecutionId: {executionId})")]
     public static partial IGenericMessage ExecutionStarted(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         Guid executionId);
 
@@ -120,7 +121,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Pipeline execution completed: '{pipelineName}' (ExecutionId: {executionId}, Records: {recordCount}, Duration: {durationMs}ms)")]
     public static partial IGenericMessage ExecutionCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         Guid executionId,
         int recordCount,
@@ -134,7 +135,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Extract phase started for '{pipelineName}'")]
     public static partial IGenericMessage ExtractStarted(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName);
 
     /// <summary>
@@ -145,7 +146,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Extract phase completed: {recordCount} records extracted in {durationMs}ms")]
     public static partial IGenericMessage ExtractCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         int recordCount,
         double durationMs);
 
@@ -157,7 +158,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Transform phase started with {transformCount} transforms")]
     public static partial IGenericMessage TransformStarted(
-        ILogger logger,
+        ILogger<T> logger,
         int transformCount);
 
     /// <summary>
@@ -168,7 +169,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Transform phase completed: {recordCount} records transformed in {durationMs}ms")]
     public static partial IGenericMessage TransformCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         int recordCount,
         double durationMs);
 
@@ -180,7 +181,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Load phase started for '{pipelineName}'")]
     public static partial IGenericMessage LoadStarted(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName);
 
     /// <summary>
@@ -191,7 +192,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Load phase completed: {recordCount} records loaded in {durationMs}ms")]
     public static partial IGenericMessage LoadCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         int recordCount,
         double durationMs);
 
@@ -207,7 +208,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Applying transform '{transformName}' (type: {transformType})")]
     public static partial IGenericMessage ApplyingTransform(
-        ILogger logger,
+        ILogger<T> logger,
         string transformName,
         string transformType);
 
@@ -219,7 +220,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Transform '{transformName}' completed: {inputCount} → {outputCount} records")]
     public static partial IGenericMessage TransformApplied(
-        ILogger logger,
+        ILogger<T> logger,
         string transformName,
         int inputCount,
         int outputCount);
@@ -232,7 +233,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Transform type registered: '{transformType}'")]
     public static partial IGenericMessage TransformTypeRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string transformType);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -245,9 +246,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 31000,
         Level = LogLevel.Error,
-        Message = "Pipeline configuration not found: '{pipelineName}'")]
+        Message = "Pipeline configuration not found: '{pipelineName}'", ClientMessage = "Pipeline configuration not found: '{pipelineName}'")]
     public static partial IGenericMessage PipelineConfigurationNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName);
 
     /// <summary>
@@ -256,9 +257,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 61000,
         Level = LogLevel.Error,
-        Message = "Failed to load configuration for pipeline '{pipelineName}' (type: {pipelineType})")]
+        Message = "Failed to load configuration for pipeline '{pipelineName}' (type: {pipelineType})", ClientMessage = "Failed to load configuration for pipeline '{pipelineName}' (type: {pipelineType})")]
     public static partial IGenericMessage ConfigurationLoadFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string pipelineType);
 
@@ -268,9 +269,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 61001,
         Level = LogLevel.Error,
-        Message = "No factory registered for pipeline type '{pipelineType}'")]
+        Message = "No factory registered for pipeline type '{pipelineType}'", ClientMessage = "No factory registered for pipeline type '{pipelineType}'")]
     public static partial IGenericMessage NoFactoryRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineType);
 
     /// <summary>
@@ -279,9 +280,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 91000,
         Level = LogLevel.Error,
-        Message = "Failed to create pipeline '{pipelineName}': {error}")]
+        Message = "Failed to create pipeline '{pipelineName}': {error}", ClientMessage = "Failed to create pipeline '{pipelineName}'")]
     public static partial IGenericMessage PipelineCreationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string error);
 
@@ -291,9 +292,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 91001,
         Level = LogLevel.Error,
-        Message = "Pipeline execution failed: '{pipelineName}' (ExecutionId: {executionId}) - {error}")]
+        Message = "Pipeline execution failed: '{pipelineName}' (ExecutionId: {executionId}) - {error}", ClientMessage = "Pipeline execution failed: '{pipelineName}' (ExecutionId: {executionId})")]
     public static partial IGenericMessage ExecutionFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         Guid executionId,
         string error);
@@ -304,9 +305,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 91002,
         Level = LogLevel.Error,
-        Message = "Exception during pipeline operation for '{pipelineName}'")]
+        Message = "Exception during pipeline operation for '{pipelineName}'", ClientMessage = "Exception during pipeline operation for '{pipelineName}'")]
     public static partial IGenericMessage GetPipelineByNameException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string pipelineName);
 
@@ -316,9 +317,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 71000,
         Level = LogLevel.Error,
-        Message = "Extract phase failed for '{pipelineName}': {error}")]
+        Message = "Extract phase failed for '{pipelineName}': {error}", ClientMessage = "Extract phase failed for '{pipelineName}'")]
     public static partial IGenericMessage ExtractFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string error);
 
@@ -328,9 +329,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 71001,
         Level = LogLevel.Error,
-        Message = "Extract phase failed for '{pipelineName}'")]
+        Message = "Extract phase failed for '{pipelineName}'", ClientMessage = "Extract phase failed for '{pipelineName}'")]
     public static partial IGenericMessage ExtractFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception ex,
         string pipelineName);
 
@@ -340,9 +341,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 91003,
         Level = LogLevel.Error,
-        Message = "Transform phase failed for '{pipelineName}' at transform '{transformName}': {error}")]
+        Message = "Transform phase failed for '{pipelineName}' at transform '{transformName}': {error}", ClientMessage = "Transform phase failed for '{pipelineName}' at transform '{transformName}'")]
     public static partial IGenericMessage TransformFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string transformName,
         string error);
@@ -353,9 +354,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 91004,
         Level = LogLevel.Error,
-        Message = "Transform phase failed for '{pipelineName}'")]
+        Message = "Transform phase failed for '{pipelineName}'", ClientMessage = "Transform phase failed for '{pipelineName}'")]
     public static partial IGenericMessage TransformFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception ex,
         string pipelineName);
 
@@ -365,9 +366,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 71002,
         Level = LogLevel.Error,
-        Message = "Load phase failed for '{pipelineName}': {error}")]
+        Message = "Load phase failed for '{pipelineName}': {error}", ClientMessage = "Load phase failed for '{pipelineName}'")]
     public static partial IGenericMessage LoadFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string error);
 
@@ -377,9 +378,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 71003,
         Level = LogLevel.Error,
-        Message = "Load phase failed for '{pipelineName}'")]
+        Message = "Load phase failed for '{pipelineName}'", ClientMessage = "Load phase failed for '{pipelineName}'")]
     public static partial IGenericMessage LoadFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception ex,
         string pipelineName);
 
@@ -389,9 +390,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 91005,
         Level = LogLevel.Warning,
-        Message = "Record processing failed in pipeline '{pipelineName}': {error}")]
+        Message = "Record processing failed in pipeline '{pipelineName}': {error}", ClientMessage = "Record processing failed in pipeline '{pipelineName}'")]
     public static partial IGenericMessage RecordProcessingFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string error);
 
@@ -407,7 +408,7 @@ public static partial class EtlLog
         Level = LogLevel.Trace,
         Message = "Pipeline '{pipelineName}' loading {recordCount} records via HTTP record writer to connection '{connectionName}'")]
     public static partial IGenericMessage LoadingViaHttpRecordWriter(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         int recordCount,
         string connectionName);
@@ -420,7 +421,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Pipeline '{pipelineName}' loaded {recordCount} records via HTTP record writer to connection '{connectionName}'")]
     public static partial IGenericMessage LoadViaHttpRecordWriterCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         int recordCount,
         string connectionName);
@@ -431,9 +432,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 71004,
         Level = LogLevel.Error,
-        Message = "Pipeline '{pipelineName}' failed to load records via HTTP record writer to connection '{connectionName}': {error}")]
+        Message = "Pipeline '{pipelineName}' failed to load records via HTTP record writer to connection '{connectionName}': {error}", ClientMessage = "Pipeline '{pipelineName}' failed to load records via HTTP record writer to connection '{connectionName}'")]
     public static partial IGenericMessage LoadViaHttpRecordWriterFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string connectionName,
         string error);
@@ -445,9 +446,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 61002,
         Level = LogLevel.Error,
-        Message = "Pipeline '{pipelineName}' destination connection '{connectionName}' does not support a known write capability")]
+        Message = "Pipeline '{pipelineName}' destination connection '{connectionName}' does not support a known write capability", ClientMessage = "Pipeline '{pipelineName}' destination connection '{connectionName}' does not support a known write capability")]
     public static partial IGenericMessage DestinationConnectionTypeUnsupported(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string connectionName);
 
@@ -463,7 +464,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Pipeline '{pipelineName}' configuration - Type: {pipelineType}, Source: {source}, Destination: {destination}")]
     public static partial IGenericMessage PipelineConfigurationDetails(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string pipelineType,
         string source,
@@ -477,7 +478,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Execution metrics for '{pipelineName}' - Extracted: {extracted}, Transformed: {transformed}, Loaded: {loaded}, Failed: {failed}")]
     public static partial IGenericMessage ExecutionMetrics(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         int extracted,
         int transformed,
@@ -492,7 +493,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Processing batch {batchNumber} of {totalBatches} ({recordCount} records)")]
     public static partial IGenericMessage ProcessingBatch(
-        ILogger logger,
+        ILogger<T> logger,
         int batchNumber,
         int totalBatches,
         int recordCount);
@@ -505,7 +506,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Pipeline provider state - Factories: {factoryCount}, Cached: {cachedCount}")]
     public static partial IGenericMessage ProviderState(
-        ILogger logger,
+        ILogger<T> logger,
         int factoryCount,
         int cachedCount);
 
@@ -513,11 +514,11 @@ public static partial class EtlLog
     /// Logs when generic command execution is attempted on a pipeline.
     /// </summary>
     [MessageLogging(
-        EventId = 41000,
+        EventId = 90004,
         Level = LogLevel.Warning,
-        Message = "Pipeline '{pipelineName}' does not support generic command execution. Use Execute method instead")]
+        Message = "Pipeline '{pipelineName}' does not support generic command execution. Use Execute method instead", ClientMessage = "Pipeline '{pipelineName}' does not support generic command execution. Use Execute method instead")]
     public static partial IGenericMessage CommandExecutionNotSupported(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName);
 
     /// <summary>
@@ -526,9 +527,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 91006,
         Level = LogLevel.Error,
-        Message = "Unhandled exception during execution of pipeline '{pipelineName}' (ExecutionId: {executionId})")]
+        Message = "Unhandled exception during execution of pipeline '{pipelineName}' (ExecutionId: {executionId})", ClientMessage = "Unhandled exception during execution of pipeline '{pipelineName}' (ExecutionId: {executionId})")]
     public static partial IGenericMessage ExecutionException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string pipelineName,
         Guid executionId);
@@ -539,9 +540,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 91007,
         Level = LogLevel.Error,
-        Message = "Calculation failed for field '{outputField}'")]
+        Message = "Calculation failed for field '{outputField}'", ClientMessage = "Calculation failed for field '{outputField}'")]
     public static partial IGenericMessage CalculationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string outputField);
 
@@ -555,9 +556,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 91014,
         Level = LogLevel.Error,
-        Message = "Division by zero in the calculation for field '{outputField}': the divisor of expression '{expression}' is zero")]
+        Message = "Division by zero in the calculation for field '{outputField}': the divisor of expression '{expression}' is zero", ClientMessage = "Division by zero in the calculation for field '{outputField}'")]
     public static partial IGenericMessage DivisionByZero(
-        ILogger logger,
+        ILogger<T> logger,
         string outputField,
         string expression);
 
@@ -573,7 +574,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Pipeline execution request enqueued: '{pipelineName}' ({executionId})")]
     public static partial IGenericMessage ExecutionEnqueued(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         Guid executionId);
 
@@ -583,9 +584,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 81000,
         Level = LogLevel.Warning,
-        Message = "Pipeline execution queue full, rejecting request for: '{pipelineName}'")]
+        Message = "Pipeline execution queue full, rejecting request for: '{pipelineName}'", ClientMessage = "Pipeline execution queue full, rejecting request for: '{pipelineName}'")]
     public static partial IGenericMessage ExecutionQueueFull(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName);
 
     /// <summary>
@@ -596,7 +597,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Pipeline execution dequeued: '{pipelineName}' ({executionId})")]
     public static partial IGenericMessage ExecutionDequeued(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         Guid executionId);
 
@@ -608,7 +609,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Pipeline execution scope created: {executionId}")]
     public static partial IGenericMessage ExecutionScopeCreated(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId);
 
     /// <summary>
@@ -617,9 +618,22 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 91008,
         Level = LogLevel.Error,
-        Message = "Pipeline execution failed in background: '{pipelineName}' ({executionId}): {error}")]
+        Message = "Pipeline execution failed in background: '{pipelineName}' ({executionId}): {code}", ClientMessage = "Pipeline execution failed in background: '{pipelineName}' ({executionId})")]
     public static partial IGenericMessage ExecutionFailedInBackground(
-        ILogger logger,
+        ILogger<T> logger,
+        string pipelineName,
+        Guid executionId,
+        string code);
+
+    /// <summary>
+    /// Logs the words of a failed background execution at Debug: they can quote what the run was given.
+    /// </summary>
+    [MessageLogging(
+        EventId = 91017,
+        Level = LogLevel.Debug,
+        Message = "Pipeline execution of '{pipelineName}' ({executionId}) failed: {error}", ClientMessage = "Pipeline execution of '{pipelineName}' ({executionId}) failed")]
+    public static partial IGenericMessage ExecutionFailedSaying(
+        ILogger<T> logger,
         string pipelineName,
         Guid executionId,
         string error);
@@ -632,7 +646,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Pipeline background executor started")]
     public static partial IGenericMessage BackgroundExecutorStarted(
-        ILogger logger);
+        ILogger<T> logger);
 
     /// <summary>
     /// Logs when the pipeline background executor stops (graceful shutdown).
@@ -642,7 +656,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Pipeline background executor stopping, draining queue")]
     public static partial IGenericMessage BackgroundExecutorStopping(
-        ILogger logger);
+        ILogger<T> logger);
 
     /// <summary>
     /// Logs when a pipeline execution is cancelled during host shutdown.
@@ -652,7 +666,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Pipeline execution cancelled during shutdown: '{pipelineName}' ({executionId})")]
     public static partial IGenericMessage ExecutionCancelledDuringShutdown(
-        ILogger logger,
+        ILogger<T> logger,
         Exception ex,
         string pipelineName,
         Guid executionId);
@@ -663,9 +677,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 91009,
         Level = LogLevel.Error,
-        Message = "Unhandled exception in background executor for '{pipelineName}' ({executionId})")]
+        Message = "Unhandled exception in background executor for '{pipelineName}' ({executionId})", ClientMessage = "Unhandled exception in background executor for '{pipelineName}' ({executionId})")]
     public static partial IGenericMessage ExecutionExceptionInBackground(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string pipelineName,
         Guid executionId);
@@ -682,7 +696,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "TEST MODE: Skipping write for task '{taskName}' — would write {rowCount} row(s)")]
     public static partial IGenericMessage TestModeWriteSkipped(
-        ILogger logger,
+        ILogger<T> logger,
         string taskName,
         int rowCount);
 
@@ -694,7 +708,7 @@ public static partial class EtlLog
         Level = LogLevel.Trace,
         Message = "Test controller registered for execution {executionId}")]
     public static partial IGenericMessage TestControllerRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId);
 
     /// <summary>
@@ -705,7 +719,7 @@ public static partial class EtlLog
         Level = LogLevel.Trace,
         Message = "Test controller unregistered for execution {executionId}")]
     public static partial IGenericMessage TestControllerUnregistered(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId);
 
     /// <summary>
@@ -716,7 +730,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Test execution paused: {executionId}")]
     public static partial IGenericMessage TestExecutionPaused(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId);
 
     /// <summary>
@@ -727,7 +741,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Test execution resumed: {executionId}")]
     public static partial IGenericMessage TestExecutionResumed(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId);
 
     /// <summary>
@@ -738,7 +752,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Test execution step issued: {executionId}")]
     public static partial IGenericMessage TestExecutionStepped(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId);
 
     /// <summary>
@@ -749,7 +763,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Test execution aborted: {executionId}")]
     public static partial IGenericMessage TestExecutionAborted(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -762,9 +776,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 21000,
         Level = LogLevel.Error,
-        Message = "Source kind is required for pipeline '{pipelineName}' but was not set")]
+        Message = "Source kind is required for pipeline '{pipelineName}' but was not set", ClientMessage = "Source kind is required for pipeline '{pipelineName}' but was not set")]
     public static partial IGenericMessage SourceKindRequired(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName);
 
     /// <summary>
@@ -773,9 +787,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 21001,
         Level = LogLevel.Error,
-        Message = "Destination kind is required for pipeline '{pipelineName}' but was not set")]
+        Message = "Destination kind is required for pipeline '{pipelineName}' but was not set", ClientMessage = "Destination kind is required for pipeline '{pipelineName}' but was not set")]
     public static partial IGenericMessage DestinationKindRequired(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName);
 
     /// <summary>
@@ -784,9 +798,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 21002,
         Level = LogLevel.Error,
-        Message = "Unknown source kind '{kind}' for pipeline '{pipelineName}'")]
+        Message = "Unknown source kind '{kind}' for pipeline '{pipelineName}'", ClientMessage = "Unknown source kind '{kind}' for pipeline '{pipelineName}'")]
     public static partial IGenericMessage UnknownSourceKind(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string kind);
 
@@ -796,9 +810,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 21003,
         Level = LogLevel.Error,
-        Message = "Unknown destination kind '{kind}' for pipeline '{pipelineName}'")]
+        Message = "Unknown destination kind '{kind}' for pipeline '{pipelineName}'", ClientMessage = "Unknown destination kind '{kind}' for pipeline '{pipelineName}'")]
     public static partial IGenericMessage UnknownDestinationKind(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string kind);
 
@@ -810,7 +824,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Extracting from connection '{connectionName}', container '{containerPath}' for pipeline '{pipelineName}'")]
     public static partial IGenericMessage ExtractingFromConnection(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string connectionName,
         string containerPath);
@@ -823,7 +837,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Loading to connection '{connectionName}', container '{containerPath}' for pipeline '{pipelineName}'")]
     public static partial IGenericMessage LoadingToConnection(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string connectionName,
         string containerPath);
@@ -844,9 +858,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 91010,
         Level = LogLevel.Error,
-        Message = "State transition to '{toState}' failed for execution {executionId}: {message}")]
+        Message = "State transition to '{toState}' failed for execution {executionId}: {message}", ClientMessage = "State transition to '{toState}' failed for execution {executionId}")]
     public static partial IGenericMessage StateTransitionStepFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         string toState,
         string? message);
@@ -858,9 +872,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 91011,
         Level = LogLevel.Error,
-        Message = "Cancellation Complete failed for execution {executionId}: {message}")]
+        Message = "Cancellation Complete failed for execution {executionId}: {message}", ClientMessage = "Cancellation Complete failed for execution {executionId}")]
     public static partial IGenericMessage CancellationCompleteFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         string? message);
 
@@ -871,9 +885,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 91012,
         Level = LogLevel.Error,
-        Message = "Metrics update failed for execution {executionId}: {message}")]
+        Message = "Metrics update failed for execution {executionId}: {message}", ClientMessage = "Metrics update failed for execution {executionId}")]
     public static partial IGenericMessage MetricsUpdateFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         string? message);
 
@@ -884,9 +898,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 61171,
         Level = LogLevel.Error,
-        Message = "The metrics row of execution {executionId} is not written: the host names no operational store, because its PipelineRuns row (hst.PipelineRuns, named for the host) is missing")]
+        Message = "The metrics row of execution {executionId} is not written: the host names no operational store, because its PipelineRuns row (hst.PipelineRuns, named for the host) is missing", ClientMessage = "The metrics row of execution {executionId} is not written: the host names no operational store, because its PipelineRuns row (hst.PipelineRuns, named for the host) is missing")]
     public static partial IGenericMessage MetricsRowStoreNotNamed(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId);
 
     /// <summary>
@@ -896,9 +910,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 91013,
         Level = LogLevel.Error,
-        Message = "Execution tracker Complete failed for execution {executionId}: {message}")]
+        Message = "Execution tracker Complete failed for execution {executionId}: {message}", ClientMessage = "Execution tracker Complete failed for execution {executionId}")]
     public static partial IGenericMessage CompletionRecordFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         string? message);
 
@@ -916,7 +930,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Mapped transform spec '{name}' ({operationType}) to typed config")]
     public static partial IGenericMessage TransformSpecMapped(
-        ILogger logger,
+        ILogger<T> logger,
         string name,
         string operationType);
 
@@ -928,7 +942,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Transform step '{name}' ({operationType}) starting over {inCount} rows")]
     public static partial IGenericMessage TransformStepStarted(
-        ILogger logger,
+        ILogger<T> logger,
         string name,
         string operationType,
         int inCount);
@@ -941,7 +955,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Transform step '{name}' produced {outCount} rows (in {inCount})")]
     public static partial IGenericMessage TransformStepCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string name,
         int outCount,
         int inCount);
@@ -954,7 +968,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Aggregate '{name}' grouped {inCount} to {groupCount} on [{groupByFields}]")]
     public static partial IGenericMessage AggregateGrouped(
-        ILogger logger,
+        ILogger<T> logger,
         string name,
         int inCount,
         int groupCount,
@@ -968,7 +982,7 @@ public static partial class EtlLog
         Level = LogLevel.Debug,
         Message = "Lookup '{name}' preloaded {keyCount} keys from {source}")]
     public static partial IGenericMessage LookupBatchPreloaded(
-        ILogger logger,
+        ILogger<T> logger,
         string name,
         int keyCount,
         string source);
@@ -983,7 +997,7 @@ public static partial class EtlLog
         Message = "Aggregate '{name}' has no group-by fields and/or aggregations",
         ClientMessage = "Aggregate '{name}' has no group-by fields and/or aggregations")]
     public static partial IGenericMessage AggregateParamsMissing(
-        ILogger logger,
+        ILogger<T> logger,
         string name);
 
     /// <summary>
@@ -996,7 +1010,7 @@ public static partial class EtlLog
         Message = "Lookup '{name}' missing connection/dataset/keys or lookup columns",
         ClientMessage = "Lookup '{name}' missing connection/dataset/keys or lookup columns")]
     public static partial IGenericMessage LookupParamsMissing(
-        ILogger logger,
+        ILogger<T> logger,
         string name);
 
     /// <summary>
@@ -1009,7 +1023,7 @@ public static partial class EtlLog
         Message = "Calculate '{name}' has no computed columns",
         ClientMessage = "Calculate '{name}' has no computed columns")]
     public static partial IGenericMessage CalculationParamsMissing(
-        ILogger logger,
+        ILogger<T> logger,
         string name);
 
     /// <summary>
@@ -1022,7 +1036,7 @@ public static partial class EtlLog
         Message = "Filter '{name}' has no filter expression",
         ClientMessage = "Filter '{name}' has no filter expression")]
     public static partial IGenericMessage FilterExpressionMissing(
-        ILogger logger,
+        ILogger<T> logger,
         string name);
 
     /// <summary>
@@ -1034,7 +1048,7 @@ public static partial class EtlLog
         Message = "Unknown transform type '{operationType}'",
         ClientMessage = "Unknown transform type '{operationType}'")]
     public static partial IGenericMessage UnknownTransformType(
-        ILogger logger,
+        ILogger<T> logger,
         string operationType);
 
     /// <summary>
@@ -1046,7 +1060,7 @@ public static partial class EtlLog
         Message = "Unknown aggregate function '{function}' on '{name}'",
         ClientMessage = "Unknown aggregate function '{function}' on '{name}'")]
     public static partial IGenericMessage UnknownAggregateFunction(
-        ILogger logger,
+        ILogger<T> logger,
         string function,
         string name);
 
@@ -1060,7 +1074,7 @@ public static partial class EtlLog
         Message = "Transform '{name}' received configuration of type '{actual}'",
         ClientMessage = "Transform '{name}' received configuration of type '{actual}'")]
     public static partial IGenericMessage WrongConfigurationType(
-        ILogger logger,
+        ILogger<T> logger,
         string name,
         string actual);
 
@@ -1070,9 +1084,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 11053,
         Level = LogLevel.Error,
-        Message = "Map '{name}' has no field mappings")]
+        Message = "Map '{name}' has no field mappings", ClientMessage = "Map '{name}' has no field mappings")]
     public static partial IGenericMessage MapFieldMappingsMissing(
-        ILogger logger,
+        ILogger<T> logger,
         string name);
 
     /// <summary>
@@ -1084,7 +1098,7 @@ public static partial class EtlLog
         Message = "Unknown lookup join type '{joinType}' on '{name}'",
         ClientMessage = "Unknown lookup join type '{joinType}' on '{name}'")]
     public static partial IGenericMessage UnknownJoinType(
-        ILogger logger,
+        ILogger<T> logger,
         string joinType,
         string name);
 
@@ -1098,7 +1112,7 @@ public static partial class EtlLog
         Message = "Lookup '{name}' could not preload from {source}: {error}",
         ClientMessage = "Lookup '{name}' could not preload from {source}")]
     public static partial IGenericMessage LookupPreloadFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string name,
         string source,
         string error);
@@ -1112,7 +1126,7 @@ public static partial class EtlLog
         Message = "Lookup '{name}' has no data gateway on its transform context, so its reference data cannot be preloaded",
         ClientMessage = "Lookup '{name}' has no data gateway on its transform context, so its reference data cannot be preloaded")]
     public static partial IGenericMessage LookupGatewayMissing(
-        ILogger logger,
+        ILogger<T> logger,
         string name);
 
 
@@ -1126,7 +1140,7 @@ public static partial class EtlLog
         Message = "Transform '{name}' is set-based and cannot run per-record; the engine must call TransformBatch",
         ClientMessage = "Transform '{name}' is set-based and cannot run per-record; the engine must call TransformBatch")]
     public static partial IGenericMessage TransformRequiresBatchExecution(
-        ILogger logger,
+        ILogger<T> logger,
         string name);
 
     /// <summary>
@@ -1143,7 +1157,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Execution {executionId} (tenant {tenantId}) elevated to the system authentication context; reads are not tenant-scoped")]
     public static partial IGenericMessage ExecutionElevatedToSystemContext(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         Guid? tenantId);
 
@@ -1154,7 +1168,7 @@ public static partial class EtlLog
         Level = LogLevel.Information,
         Message = "Execution {executionId} of pipeline {pipelineId} acts as its tenant run in tenant {tenantId} with roles {roles}")]
     public static partial IGenericMessage ExecutionActingAsTenantRun(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         Guid pipelineId,
         Guid tenantId,
@@ -1164,9 +1178,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 21004,
         Level = LogLevel.Warning,
-        Message = "Execution {executionId} of pipeline '{pipelineName}' names no tenant, so it has no tenant run to act as")]
+        Message = "Execution {executionId} of pipeline '{pipelineName}' names no tenant, so it has no tenant run to act as", ClientMessage = "Execution {executionId} of pipeline '{pipelineName}' names no tenant, so it has no tenant run to act as")]
     public static partial IGenericMessage ExecutionRefusedNoTenant(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         string pipelineName);
 
@@ -1174,9 +1188,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 21005,
         Level = LogLevel.Warning,
-        Message = "Execution {executionId} of pipeline '{pipelineName}' was refused: its run roles could not be resolved: {reason}")]
+        Message = "Execution {executionId} of pipeline '{pipelineName}' was refused: its run roles could not be resolved: {reason}", ClientMessage = "Execution {executionId} of pipeline '{pipelineName}' was refused: its run roles could not be resolved")]
     public static partial IGenericMessage ExecutionRefusedRunRoles(
-        ILogger logger,
+        ILogger<T> logger,
         Guid? executionId,
         string pipelineName,
         string? reason);
@@ -1185,9 +1199,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 20998,
         Level = LogLevel.Warning,
-        Message = "Pipeline '{pipelineName}' holds script text in {components}, and saving a script needs the {permission} permission, which the data engineer role has")]
+        Message = "Pipeline '{pipelineName}' holds script text in {components}, and saving a script needs the {permission} permission, which the data engineer role has", ClientMessage = "Pipeline '{pipelineName}' holds script text in {components}, and saving a script needs the {permission} permission, which the data engineer role has")]
     public static partial IGenericMessage GraphScriptsNotPermitted(
-        ILogger logger,
+        ILogger<T> logger,
         string pipelineName,
         string components,
         string permission);
@@ -1196,9 +1210,9 @@ public static partial class EtlLog
     [MessageLogging(
         EventId = 71314,
         Level = LogLevel.Error,
-        Message = "The organization that owns pipeline {pipelineId} could not be read for execution {executionId}, so its live events go to no organization group: {reason}")]
+        Message = "The organization that owns pipeline {pipelineId} could not be read for execution {executionId}, so its live events go to no organization group: {reason}", ClientMessage = "The organization that owns pipeline {pipelineId} could not be read for execution {executionId}, so its live events go to no organization group")]
     public static partial IGenericMessage OwningOrgNotRead(
-        ILogger logger,
+        ILogger<T> logger,
         Guid pipelineId,
         Guid executionId,
         string? reason);

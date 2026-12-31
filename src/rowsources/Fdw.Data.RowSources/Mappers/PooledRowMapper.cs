@@ -48,14 +48,14 @@ public sealed class PooledRowMapper : IRowMapper
     {
         var sw = Stopwatch.StartNew();
 
-        RowSourceLog.MapperInitializing(_logger, "Pooled", container.Schema.Fields.Count);
+        RowSourceLog<PooledRowMapper>.MapperInitializing(_logger, "Pooled", container.Schema.Fields.Count);
 
         // Create a temporary source just for schema discovery
         // This will be populated with actual ordinals when MapRow is first called
         _context = null;
 
         sw.Stop();
-        RowSourceLog.MapperInitialized(_logger, "Pooled", sw.Elapsed.TotalMilliseconds);
+        RowSourceLog<PooledRowMapper>.MapperInitialized(_logger, "Pooled", sw.Elapsed.TotalMilliseconds);
     }
 
     /// <summary>
@@ -68,12 +68,12 @@ public sealed class PooledRowMapper : IRowMapper
     {
         var sw = Stopwatch.StartNew();
 
-        RowSourceLog.MapperInitializing(_logger, "Pooled", container.Schema.Fields.Count);
+        RowSourceLog<PooledRowMapper>.MapperInitializing(_logger, "Pooled", container.Schema.Fields.Count);
 
         _context = RowMappingContext.Create(source, container, _converterCollection, _logger);
 
         sw.Stop();
-        RowSourceLog.MapperInitialized(_logger, "Pooled", sw.Elapsed.TotalMilliseconds);
+        RowSourceLog<PooledRowMapper>.MapperInitialized(_logger, "Pooled", sw.Elapsed.TotalMilliseconds);
     }
 
     /// <inheritdoc />

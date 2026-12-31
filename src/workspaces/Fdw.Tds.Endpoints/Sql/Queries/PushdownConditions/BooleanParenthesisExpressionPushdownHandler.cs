@@ -18,6 +18,8 @@ public sealed class BooleanParenthesisExpressionPushdownHandler : PushdownCondit
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<QueryFilterNode> Handle(BooleanParenthesisExpression condition, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result<QueryFilterNode> Handle(BooleanParenthesisExpression condition, SqlTable table, string qualifier, SqlScope scope)
         => PushdownFilter.Translate(condition.Expression, table, qualifier, scope);
 }

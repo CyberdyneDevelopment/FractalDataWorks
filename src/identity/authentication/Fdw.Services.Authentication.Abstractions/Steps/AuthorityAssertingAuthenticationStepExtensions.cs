@@ -20,7 +20,9 @@ public static class AuthorityAssertingAuthenticationStepExtensions
     /// <param name="configuration">The step row's Configuration column; null when the row carries none.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The step's answer.</returns>
-    public static Task<IGenericResult<IReadOnlyList<string>>> ProvableMethods(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<IReadOnlyList<string>>> ProvableMethods(
         this IAuthorityAssertingAuthenticationStep step, string? configuration, CancellationToken cancellationToken = default)
         => step is IConfiguredAuthorityAssertingAuthenticationStep configured
             ? configured.ProvableMethods(configuration, cancellationToken)

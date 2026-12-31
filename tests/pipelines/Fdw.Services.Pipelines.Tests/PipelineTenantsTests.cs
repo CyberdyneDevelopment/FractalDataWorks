@@ -40,8 +40,8 @@ public sealed class PipelineTenantsTests
 
         var read = await Reading(store.Gateways).Of(Pipeline, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBe(Guid.Parse(tenant));
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldBe(Guid.Parse(tenant));
         store.Queries.ShouldHaveSingleItem().ShouldBe("Pipeline");
     }
 
@@ -102,10 +102,10 @@ public sealed class PipelineTenantsTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Failure(failure));
+            .ReturnsAsync(Failure.From(failure));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(p => p.KeyChunkSize).Returns(1000);
-        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
 
         var read = await Reading(gateways.Object).Of(Pipeline, TestContext.Current.CancellationToken);
 

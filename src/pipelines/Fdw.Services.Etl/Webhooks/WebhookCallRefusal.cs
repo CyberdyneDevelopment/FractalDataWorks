@@ -12,6 +12,7 @@ public static class WebhookCallRefusal
     /// <param name="reason">Why the call is refused.</param>
     /// <param name="logger">The logger the refusal writes its line to.</param>
     /// <returns>The failure.</returns>
-    public static IGenericResult<TValue> Of<TValue>(string reason, ILogger logger) =>
-        GenericResult<TValue>.Failure(EtlResultCodes.ByName("InvalidWebhookCall"), logger, ResultDetails.Create("Reason", reason));
+    [ReturnsResultCodes(20993)]
+    public static Result<TValue> Of<TValue>(string reason, ILogger logger) =>
+        Failure.From(EtlResultCodes.ByName("InvalidWebhookCall"), logger, ResultDetails.Create("Reason", reason));
 }

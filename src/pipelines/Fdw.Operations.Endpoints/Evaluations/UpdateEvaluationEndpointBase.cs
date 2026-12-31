@@ -47,59 +47,63 @@ public abstract class UpdateEvaluationEndpointBase : CrudUpdateEndpointBase<Eval
     protected override string GetResourceIdentifier(EvaluationPayload request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<EvaluationPayload?>> FindForUpdate(EvaluationPayload request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<EvaluationPayload?>> FindForUpdate(EvaluationPayload request, CancellationToken ct)
     {
         var found = await EvaluationReads.Find(_evaluations, request.Name, Logger, ct).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } evaluation)
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } evaluation)
         {
             return found;
         }
 
         var allowed = await EvaluationAccess.Require(HttpContext, evaluation.Type, EvaluationPermissions.Write, Logger).ConfigureAwait(false);
-        return allowed.IsFailure ? allowed.ToNewResult<EvaluationPayload?>() : found;
+        return allowed.IsSuccess ? found : allowed.PassUp<EvaluationPayload?>();
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<EvaluationPayload>> Update(EvaluationPayload request, EvaluationPayload existing, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<EvaluationPayload>> Update(EvaluationPayload request, EvaluationPayload existing, CancellationToken ct)
     {
         if (!string.Equals(request.Type, existing.Type, StringComparison.Ordinal))
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 OperationsResultCodes.ByName("ImplementationChangeRefused"),
                 Logger,
-                ResultDetails.Create().With("Name", request.Name).With("Type", existing.Type).With("RequestedType", request.Type)).ToNewResult<EvaluationPayload>();
+                ResultDetails.Create().With("Name", request.Name).With("Type", existing.Type).With("RequestedType", request.Type));
         }
 
         var stored = await _evaluations.Get(request.Name, ct).ConfigureAwait(false);
-        if (stored.IsFailure || stored.Value is null)
+        if (!stored.HasSucceeded(out var storedValue) || storedValue is null)
         {
-            return stored.IsFailure
-                ? stored.ToNewResult<EvaluationPayload>()
+            return !stored.IsSuccess
+                ? stored.PassUp<EvaluationPayload>()
                 : EvaluationRefusal.Of<EvaluationPayload>(request.Name, "it was deleted while the request was handled", Logger);
         }
 
-        var built = EvaluationMapper.ToConfiguration(request, stored.Value.Id, Logger);
-        if (built.IsFailure || built.Value is not { } configuration)
+        var built = EvaluationMapper.ToConfiguration(request, storedValue.Id, Logger);
+        if (!built.HasSucceeded(out var builtValue) || builtValue is not { } configuration)
         {
-            return built.ToNewResult<EvaluationPayload>();
+            return built.PassUp<EvaluationPayload>();
         }
 
         // A child row the replace keeps (an allowed value) keeps its Id, and so its description (FDW-9497).
         if (EvaluationTypes.ByName(configuration.Implementation) is IDescribesItsChildren children)
         {
-            children.KeepChildren(configuration, stored.Value);
+            children.KeepChildren(configuration, storedValue);
         }
 
         var checkedSave = await EvaluationSaveChecks.Check(configuration, _policies, _evaluators, HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
-        if (checkedSave.IsFailure)
+        if (!checkedSave.IsSuccess)
         {
-            return checkedSave.ToNewResult<EvaluationPayload>();
+            return checkedSave.PassUp<EvaluationPayload>();
         }
 
-        EvaluationEndpointLog.Replacing(Logger, request.Name, request.Rules.Count);
+        EvaluationEndpointLog<CrudUpdateEndpointBase<EvaluationPayload, EvaluationPayload>>.Replacing(Logger, request.Name, request.Rules.Count);
         var saved = await _evaluations.Update(configuration, EvaluationDomain.Name, configuration.Implementation, request.Name, ct).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<EvaluationPayload>()
+        return !saved.IsSuccess
+            ? saved.PassUp<EvaluationPayload>()
             : await EvaluationReads.Read(_evaluations, request.Name, Logger, ct).ConfigureAwait(false);
     }
 }

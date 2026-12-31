@@ -42,7 +42,7 @@ public sealed class ReadDataOptionsTests
         return variables;
     }
 
-    private static Task<IGenericResult> Run(FlowReadDataOptions step, FlowVariables variables) =>
+    private static Task<Result> Run(FlowReadDataOptions step, FlowVariables variables) =>
         step.Run(GraphTestKit.StepContext(variables, new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
 
     private static object? Kept(FlowVariables variables)
@@ -424,7 +424,7 @@ public sealed class ReadDataOptionsTests
 
         var built = GraphFlowBuilder.Build(graph, GraphTestKit.Context(graph, new ScriptingGateway([])));
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out _).ShouldBeTrue(built.CurrentMessage);
     }
 
     [Fact]
@@ -443,7 +443,7 @@ public sealed class ReadDataOptionsTests
     {
         var graph = Graph(Stored(resultVariable: "Nowhere"));
 
-        var problems = GraphComponentValidator.Problems(graph, [], NullLogger.Instance).Select(problem => problem.Reason).ToList();
+        var problems = GraphComponentValidator.Problems(graph, [], NullLogger<ReadDataOptionsTests>.Instance).Select(problem => problem.Reason).ToList();
 
         problems.ShouldContain(reason => reason.Contains("Nowhere", System.StringComparison.Ordinal));
     }
@@ -453,7 +453,7 @@ public sealed class ReadDataOptionsTests
     {
         var graph = Graph(Stored(maxRows: 0));
 
-        var problems = GraphComponentValidator.Problems(graph, [], NullLogger.Instance).Select(problem => problem.Reason).ToList();
+        var problems = GraphComponentValidator.Problems(graph, [], NullLogger<ReadDataOptionsTests>.Instance).Select(problem => problem.Reason).ToList();
 
         problems.ShouldContain(reason => reason.Contains("not at least one", System.StringComparison.Ordinal));
     }
@@ -463,10 +463,10 @@ public sealed class ReadDataOptionsTests
     {
         var graph = Graph(Stored());
 
-        var uses = GraphPipelineUses.Of(graph, new Dictionary<string, object?>(), NullLogger.Instance);
+        var uses = GraphPipelineUses.Of(graph, new Dictionary<string, object?>(), NullLogger<ReadDataOptionsTests>.Instance);
 
-        uses.IsSuccess.ShouldBeTrue(uses.CurrentMessage);
-        var use = uses.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        uses.HasSucceeded(out var usesValue).ShouldBeTrue(uses.CurrentMessage);
+        var use = usesValue.ShouldNotBeNull().ShouldHaveSingleItem();
         use.Relation.ShouldBe(PipelineUseRelations.Reads);
         use.Kind.ShouldBe(PipelineUseKinds.DataStore);
         use.Name.ShouldBe("Settings");
@@ -484,11 +484,11 @@ public sealed class ReadDataOptionsTests
 
         public string Name { get; }
 
-        public Task<IGenericResult> Run(FlowStepContext context, System.Threading.CancellationToken cancellationToken = default)
+        public Task<Result> Run(FlowStepContext context, System.Threading.CancellationToken cancellationToken = default)
         {
             context.Variables.TryGet("Batch", out var batch);
             _batches.Add(((IEnumerable<object?>)batch!).Select(item => (string)item!).ToList());
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
     }
 }

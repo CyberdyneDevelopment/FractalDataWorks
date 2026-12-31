@@ -4,7 +4,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.SecretManagers;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Abstractions.Authentication;
 using Fdw.Services.Connections.Endpoints.Logging;
@@ -54,6 +56,7 @@ public static class ConnectionCredentialStore
     /// Readies a connection's credentials for a save: refuses a request that names where they are stored, then stores
     /// the values it sent (<see cref="Store"/>).
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="connectionType">The connection's type.</param>
     /// <param name="before">The connection's credential slots before the request, or <see langword="null"/> for a new connection.</param>
     /// <param name="connection">The connection's configuration as the request leaves it; its credential references are changed in place.</param>
@@ -63,55 +66,58 @@ public static class ConnectionCredentialStore
     /// <param name="logger">The calling endpoint's logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>What was stored and what it replaced, or the refusal.</returns>
-    public static async Task<IGenericResult<ConnectionCredentialWrite>> Prepare(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<ConnectionCredentialWrite>> Prepare<TOwner>(
         IConnectionType connectionType,
         ConnectionCredentialSlots? before,
         IConnectionImplementationConfiguration connection,
         IDictionary<string, string>? credentials,
         bool callerIsPlatformAdmin,
         IServiceProvider services,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         var references = RefuseCallerReferences(connectionType, before, connection, callerIsPlatformAdmin, logger);
-        if (references.IsFailure)
-            return references.ToNewResult<ConnectionCredentialWrite>();
+        if (!references.IsSuccess)
+            return references.PassUp<ConnectionCredentialWrite>();
 
         var external = await CheckExternal(
             connectionType, before, connection, credentials, callerIsPlatformAdmin, services, logger, cancellationToken).ConfigureAwait(false);
-        if (external.IsFailure)
-            return external.ToNewResult<ConnectionCredentialWrite>();
+        if (!external.IsSuccess)
+            return external.PassUp<ConnectionCredentialWrite>();
 
         var stored = await Store(connectionType, connection, credentials, services, logger, cancellationToken).ConfigureAwait(false);
-        if (stored.IsFailure)
-            return stored;
+        if (!stored.HasSucceeded(out var storedValue))
+            return stored.PassUp<ConnectionCredentialWrite>();
 
         // Secrets the connection named before but names no more (a method that carries fewer credentials, or none) are
         // retired with the ones the new values replace.
         var dropped = Dropped(connectionType, before, connection, logger);
-        if (dropped.IsFailure)
+        if (!dropped.HasSucceeded(out var droppedValue))
         {
             // The connection is not saved, so nothing names the secrets just written.
-            await Retire(stored.Value!.Written, connection.Name, services, logger, cancellationToken).ConfigureAwait(false);
-            return dropped.ToNewResult<ConnectionCredentialWrite>();
+            await Retire(storedValue!.Written, connection.Name, services, logger, cancellationToken).ConfigureAwait(false);
+            return dropped.PassUp<ConnectionCredentialWrite>();
         }
 
-        return GenericResult<ConnectionCredentialWrite>.Success(stored.Value!.AlsoRetiring(dropped.Value!));
+        return Result<ConnectionCredentialWrite>.Succeeded(storedValue!.AlsoRetiring(droppedValue!));
     }
 
     // An administrator may name where credentials are kept, but never in the platform's own minted form: the store deletes
     // minted secrets when a connection stops naming them, and a name in that form could be another connection's. A minted
     // name the connection already had is its own and stays.
-    private static IGenericResult RefuseMintedName(
+    [ReturnsResultCodes(20014)]
+    private static Result RefuseMintedName(
         ConnectionCredentialSlots? before, ConnectionCredentialSlots after, string connectionName, ILogger logger)
     {
         var reserved = after.References.Values.FirstOrDefault(
             reference => !string.IsNullOrEmpty(reference) && ConnectionCredentialSecretName.IsMinted(reference!)
                          && before?.References.Values.Contains(reference, StringComparer.Ordinal) != true);
         if (reserved is null)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
-        return GenericResult.Failure(
+        return Failure.From(
             ConnectionsResultCodes.ByName("ExternalSecretNameReserved"), logger,
             ResultDetails.Create("name", connectionName, "secret", reserved));
     }
@@ -123,36 +129,41 @@ public static class ConnectionCredentialStore
     // What the request does about credentials kept outside the platform (FDW-1327): a caller who is not an administrator may
     // not send values for them; an administrator who names where they are kept sends no values with it, and what is named
     // is checked to be readable before anything is saved.
-    private static async Task<IGenericResult> CheckExternal(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> CheckExternal<TOwner>(
         IConnectionType connectionType,
         ConnectionCredentialSlots? before,
         IConnectionImplementationConfiguration connection,
         IDictionary<string, string>? credentials,
         bool callerIsPlatformAdmin,
         IServiceProvider services,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken)
     {
         var sentValues = credentials is { Count: > 0 };
         if (sentValues && !callerIsPlatformAdmin && before is not null && IsExternal(before))
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 ConnectionsResultCodes.ByName("CredentialsManagedExternally"), logger, ResultDetails.Create("name", connection.Name));
         }
 
         var named = NamesWhereKept(connectionType, before, connection, logger);
-        if (named.IsFailure || !named.Value)
-            return named;
+        if (!named.HasSucceeded(out var namedValue))
+            return named.PassUp();
+
+        if (!namedValue)
+            return Result.Succeeded();
 
         // An administrator named where the credentials are kept: that is the whole request about them. Values with it would
         // be written to the platform's store under names it mints and the connection pointed away again.
         if (sentValues)
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 ConnectionsResultCodes.ByName("CredentialReferenceAndValue"), logger, ResultDetails.Create("name", connection.Name));
         }
 
-        return await VerifyExternal(connectionType, connection, services, logger, cancellationToken).ConfigureAwait(false);
+        return await VerifyExternal(connectionType, connection, callerIsPlatformAdmin, services, logger, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -175,7 +186,10 @@ public static class ConnectionCredentialStore
     /// kept externally. Naming one is a platform administrator's alone, because whoever can name the secret can make
     /// the connection read any secret the platform holds.
     /// </remarks>
-    public static IGenericResult RefuseCallerReferences(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result RefuseCallerReferences(
         IConnectionType connectionType,
         ConnectionCredentialSlots? before,
         IConnectionImplementationConfiguration after,
@@ -183,23 +197,23 @@ public static class ConnectionCredentialStore
         ILogger logger)
     {
         var slots = connectionType.CredentialSlots(after, logger);
-        if (slots.IsFailure)
-            return slots;
+        if (!slots.HasSucceeded(out var slotsValue))
+            return slots.PassUp();
 
-        if (!callerIsPlatformAdmin && ChangesExternal(before, slots.Value!))
+        if (!callerIsPlatformAdmin && ChangesExternal(before, slotsValue!))
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 ConnectionsResultCodes.ByName("CredentialsManagedExternally"), logger, ResultDetails.Create("name", after.Name));
         }
 
-        var chosen = ChosenByCaller(before, slots.Value!);
+        var chosen = ChosenByCaller(before, slotsValue!);
         if (chosen is null)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         if (callerIsPlatformAdmin)
-            return RefuseMintedName(before, slots.Value!, after.Name, logger);
+            return RefuseMintedName(before, slotsValue!, after.Name, logger);
 
-        return GenericResult.Failure(
+        return Failure.From(
             ConnectionsResultCodes.ByName("CredentialReferenceReserved"), logger,
             ResultDetails.Create("name", after.Name, "property", chosen));
     }
@@ -207,6 +221,7 @@ public static class ConnectionCredentialStore
     /// <summary>
     /// Stores the credential values a request sent and points the connection at them; a request that sends none stores nothing.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="connectionType">The connection's type.</param>
     /// <param name="connection">The connection's configuration; its credential references are changed in place.</param>
     /// <param name="credentials">The values the request sent, keyed by credential field, or <see langword="null"/> when it sent none.</param>
@@ -217,45 +232,47 @@ public static class ConnectionCredentialStore
     /// What was stored and what it replaced, for <see cref="Retire"/> to clean up after the save; or a refusal saying
     /// which fields were wrong, or that no credential secret manager is configured.
     /// </returns>
-    public static async Task<IGenericResult<ConnectionCredentialWrite>> Store(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<ConnectionCredentialWrite>> Store<TOwner>(
         IConnectionType connectionType,
         IConnectionImplementationConfiguration connection,
         IDictionary<string, string>? credentials,
         IServiceProvider services,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         var slots = connectionType.CredentialSlots(connection, logger);
-        if (slots.IsFailure)
-            return slots.ToNewResult<ConnectionCredentialWrite>();
+        if (!slots.HasSucceeded(out var slotsValue))
+            return slots.PassUp<ConnectionCredentialWrite>();
 
-        var existing = slots.Value!;
+        var existing = slotsValue!;
         if (credentials is null || credentials.Count == 0)
-            return GenericResult<ConnectionCredentialWrite>.Success(ConnectionCredentialWrite.Nothing);
+            return Result<ConnectionCredentialWrite>.Succeeded(ConnectionCredentialWrite.Nothing);
 
         var supplied = CheckFields(connection, existing, credentials, logger);
-        if (supplied.IsFailure)
-            return supplied.ToNewResult<ConnectionCredentialWrite>();
+        if (!supplied.HasSucceeded(out var suppliedValue))
+            return supplied.PassUp<ConnectionCredentialWrite>();
 
         var manager = await CredentialManager(services, logger, cancellationToken).ConfigureAwait(false);
-        if (manager.IsFailure)
-            return manager.ToNewResult<ConnectionCredentialWrite>();
+        if (!manager.HasSucceeded(out var managerValue))
+            return manager.PassUp<ConnectionCredentialWrite>();
 
-        var (managerName, secretManager) = manager.Value;
-        var written = await Write(secretManager, supplied.Value!, logger, connection.Name, cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure)
-            return written.ToNewResult<ConnectionCredentialWrite>();
+        var (managerName, secretManager) = managerValue;
+        var written = await Write(secretManager, suppliedValue!, logger, connection.Name, cancellationToken).ConfigureAwait(false);
+        if (!written.HasSucceeded(out var writtenValue))
+            return written.PassUp<ConnectionCredentialWrite>();
 
-        var keys = written.Value!;
+        var keys = writtenValue!;
         var bound = connectionType.BindCredentials(connection, managerName, keys, logger);
-        if (bound.IsFailure)
+        if (!bound.IsSuccess)
         {
             await Delete(secretManager, keys.Values, connection.Name, logger, cancellationToken).ConfigureAwait(false);
-            return bound.ToNewResult<ConnectionCredentialWrite>();
+            return bound.PassUp<ConnectionCredentialWrite>();
         }
 
-        ConnectionEndpointLog.CredentialsStored(logger, connection.Name, keys.Count);
-        return GenericResult<ConnectionCredentialWrite>.Success(new ConnectionCredentialWrite(
+        ConnectionEndpointLog<TOwner>.CredentialsStored(logger, connection.Name, keys.Count);
+        return Result<ConnectionCredentialWrite>.Succeeded(new ConnectionCredentialWrite(
             keys.Values.Select(key => new StoredSecret(managerName, key)).ToList(),
             Named(existing, keys.Keys)));
     }
@@ -265,6 +282,7 @@ public static class ConnectionCredentialStore
     /// Only secrets the store minted are deleted (<see cref="ConnectionCredentialSecretName.IsMinted"/>); any other name is a
     /// secret someone else keeps, and it is logged and left (FDW-1206).
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="secrets">The secrets to delete.</param>
     /// <param name="connectionName">The connection they belonged to, for the log.</param>
     /// <param name="services">The request's services, for the secret managers.</param>
@@ -275,11 +293,11 @@ public static class ConnectionCredentialStore
     /// A secret that cannot be deleted is logged and left: the connection no longer names it, so it is never read again,
     /// and failing the request after the connection was saved would report a save that happened as one that did not.
     /// </remarks>
-    public static async Task Retire(
+    public static async Task Retire<TOwner>(
         IReadOnlyList<StoredSecret> secrets,
         string connectionName,
         IServiceProvider services,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         if (secrets.Count == 0)
@@ -289,19 +307,20 @@ public static class ConnectionCredentialStore
         foreach (var group in MintedOnly(secrets, connectionName, logger).GroupBy(secret => secret.SecretManagerName, StringComparer.Ordinal))
         {
             var manager = await provider.Resolve(services.GetRequiredService<IAuthenticationContextAccessor>(), group.Key, cancellationToken).ConfigureAwait(false);
-            if (manager.IsFailure || manager.Value is null)
+            if (!manager.HasSucceeded(out var managerValue) || managerValue is null)
             {
-                ConnectionEndpointLog.CredentialSecretManagerUnavailable(logger, connectionName, group.Key);
+                // The save or the delete is already answered, so what stays behind is logged for an operator.
+                manager.PassUp().LogAndEnd(reason => ConnectionEndpointLog<TOwner>.CredentialSecretManagerUnavailable(logger, connectionName, group.Key, reason.Message));
                 continue;
             }
 
-            await Delete(manager.Value, group.Select(secret => secret.SecretKey), connectionName, logger, cancellationToken).ConfigureAwait(false);
+            await Delete(managerValue, group.Select(secret => secret.SecretKey), connectionName, logger, cancellationToken).ConfigureAwait(false);
         }
     }
 
     // The secrets the store may delete: the ones it minted. A name the store did not mint is a secret someone else keeps and
     // the connection only points at; it is logged and left, here at the one place every secret delete passes through.
-    private static List<StoredSecret> MintedOnly(IReadOnlyList<StoredSecret> secrets, string connectionName, ILogger logger)
+    private static List<StoredSecret> MintedOnly<TOwner>(IReadOnlyList<StoredSecret> secrets, string connectionName, ILogger<TOwner> logger)
     {
         var minted = new List<StoredSecret>(secrets.Count);
         foreach (var secret in secrets)
@@ -309,7 +328,7 @@ public static class ConnectionCredentialStore
             if (ConnectionCredentialSecretName.IsMinted(secret.SecretKey))
                 minted.Add(secret);
             else
-                ConnectionEndpointLog.CredentialLeftAlone(logger, connectionName, secret.SecretManagerName, secret.SecretKey);
+                ConnectionEndpointLog<TOwner>.CredentialLeftAlone(logger, connectionName, secret.SecretManagerName, secret.SecretKey);
         }
 
         return minted;
@@ -323,19 +342,23 @@ public static class ConnectionCredentialStore
     /// <param name="connection">The connection as stored.</param>
     /// <param name="logger">The calling endpoint's logger.</param>
     /// <returns>The secrets, none when the connection names none; or the refusal when its credentials cannot be determined.</returns>
-    public static IGenericResult<IReadOnlyList<StoredSecret>> Owned(IConnectionType connectionType, IConnectionImplementationConfiguration connection, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<IReadOnlyList<StoredSecret>> Owned(IConnectionType connectionType, IConnectionImplementationConfiguration connection, ILogger logger)
     {
         var slots = connectionType.CredentialSlots(connection, logger);
-        if (slots.IsFailure)
-            return slots.ToNewResult<IReadOnlyList<StoredSecret>>();
+        if (!slots.HasSucceeded(out var slotsValue))
+            return slots.PassUp<IReadOnlyList<StoredSecret>>();
 
-        return GenericResult<IReadOnlyList<StoredSecret>>.Success(Named(slots.Value!, slots.Value!.Fields));
+        return Result<IReadOnlyList<StoredSecret>>.Succeeded(Named(slotsValue!, slotsValue!.Fields));
     }
 
     /// <summary>
     /// Deletes a connection together with the secrets it owns: the secrets are read first, the connection is deleted, and
     /// the secrets are deleted only once the connection is gone (FDW-1202).
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="connectionType">The connection's type.</param>
     /// <param name="connection">The connection as stored, read before the delete.</param>
     /// <param name="deleteConnection">Deletes the connection itself.</param>
@@ -348,21 +371,25 @@ public static class ConnectionCredentialStore
     /// a live connection pointing at nothing. A secret that cannot be deleted is logged by <see cref="Retire"/> and left;
     /// the connection is gone, so nothing reads it again, and failing a delete that happened would report it as one that did not.
     /// </remarks>
-    public static async Task<IGenericResult> DeleteConnection(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    [ReturnsCodesOfArgument(nameof(deleteConnection))]
+    public static async Task<Result> DeleteConnection<TOwner>(
         IConnectionType connectionType,
         IConnectionImplementationConfiguration connection,
-        Func<CancellationToken, Task<IGenericResult>> deleteConnection,
+        Func<CancellationToken, Task<Result>> deleteConnection,
         IServiceProvider services,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         var owned = Owned(connectionType, connection, logger);
-        if (owned.IsFailure)
-            return owned;
+        if (!owned.HasSucceeded(out var ownedValue))
+            return owned.PassUp();
 
         var deleted = await deleteConnection(cancellationToken).ConfigureAwait(false);
         if (deleted.IsSuccess)
-            await Retire(owned.Value!, connection.Name, services, logger, cancellationToken).ConfigureAwait(false);
+            await Retire(ownedValue!, connection.Name, services, logger, cancellationToken).ConfigureAwait(false);
 
         return deleted;
     }
@@ -402,7 +429,8 @@ public static class ConnectionCredentialStore
     /// A stamp is written only here, from the administrator's own request: a stamp a request body carries is replaced by what this answers. When it was stated is the version
     /// the row is written as (its modify date); the row keeps who.
     /// </remarks>
-    public static IGenericResult<Guid?> Attest(
+    [ReturnsResultCodes(20003, 20005)]
+    public static Result<Guid?> Attest(
         string owner,
         ConnectionCredentialSlots? before,
         Guid? beforeStatedBy,
@@ -413,21 +441,21 @@ public static class ConnectionCredentialStore
         ILogger logger)
     {
         if (!ConnectionCredentialSecretName.IsExternal(after))
-            return GenericResult<Guid?>.Success(null);
+            return Result<Guid?>.NoValue();
 
         var changed = ExternalChosenByCaller(before, after);
         if (changed is not null && !callerIsPlatformAdmin)
         {
-            return GenericResult<Guid?>.Failure(
+            return Failure.From(
                 ConnectionsResultCodes.ByName("CredentialReferenceReserved"), logger, ResultDetails.Create("name", owner, "property", changed));
         }
 
         if (!callerIsPlatformAdmin || (changed is null && !statedByRequest))
-            return GenericResult<Guid?>.Success(beforeStatedBy);
+            return beforeStatedBy is { } statedBefore ? Result<Guid?>.Succeeded(statedBefore) : Result<Guid?>.NoValue();
 
         return callerId is { } id && id != Guid.Empty
-            ? GenericResult<Guid?>.Success(id)
-            : GenericResult<Guid?>.Failure(
+            ? Result<Guid?>.Succeeded(id)
+            : Failure.From(
                 SecretManagerResultCodes.ByName("SecretReferenceCallerUnknown"), logger, ResultDetails.Create("owner", owner));
     }
 
@@ -442,7 +470,10 @@ public static class ConnectionCredentialStore
     /// <param name="callerId">The caller's user id.</param>
     /// <param name="logger">The calling endpoint's logger.</param>
     /// <returns>Success, with the stamp set on the connection; otherwise the refusal, and the connection is not to be saved.</returns>
-    public static IGenericResult Stamp(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result Stamp(
         string owner,
         IConnectionType connectionType,
         ConnectionCredentialSlots? before,
@@ -454,15 +485,15 @@ public static class ConnectionCredentialStore
         ILogger logger)
     {
         var after = connectionType.CredentialSlots(connection, logger);
-        if (after.IsFailure)
-            return after;
+        if (!after.HasSucceeded(out var afterValue))
+            return after.PassUp();
 
-        var stated = Attest(owner, before, beforeStatedBy, after.Value!, statedByRequest, callerIsPlatformAdmin, callerId, logger);
-        if (stated.IsFailure)
-            return stated;
+        var stated = Attest(owner, before, beforeStatedBy, afterValue!, statedByRequest, callerIsPlatformAdmin, callerId, logger);
+        if (!stated.HasSucceeded(out var statedValue))
+            return stated.PassUp();
 
-        connection.SecretReferenceStatedBy = stated.Value;
-        return GenericResult.Success();
+        connection.SecretReferenceStatedBy = statedValue;
+        return Result.Succeeded();
     }
 
     // The first external credential reference the request set to a value of its own: an external field, or the secret manager when one is external.
@@ -483,14 +514,17 @@ public static class ConnectionCredentialStore
 
     // True when the request names a secret manager or a secret the connection did not name before: the connection is to
     // keep its credentials where someone else keeps them. Only an administrator gets this far (RefuseCallerReferences).
-    private static IGenericResult<bool> NamesWhereKept(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<bool> NamesWhereKept(
         IConnectionType connectionType, ConnectionCredentialSlots? before, IConnectionImplementationConfiguration connection, ILogger logger)
     {
         var slots = connectionType.CredentialSlots(connection, logger);
-        if (slots.IsFailure)
-            return slots.ToNewResult<bool>();
+        if (!slots.HasSucceeded(out var slotsValue))
+            return slots.PassUp<bool>();
 
-        return GenericResult<bool>.Success(ChosenByCaller(before, slots.Value!) is not null);
+        return Result<bool>.Succeeded(ChosenByCaller(before, slotsValue!) is not null);
     }
 
     // Any difference in where a connection's credentials are kept, including a cleared reference.
@@ -512,60 +546,101 @@ public static class ConnectionCredentialStore
 
     // Checks what an administrator named: the secret manager is registered and each named secret can be read. The value is
     // read to prove the secret is there and is dropped at once; nothing logs, keeps or returns it.
-    private static async Task<IGenericResult> VerifyExternal(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> VerifyExternal<TOwner>(
         IConnectionType connectionType,
         IConnectionImplementationConfiguration connection,
+        bool callerIsPlatformAdmin,
         IServiceProvider services,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken)
     {
         var slots = connectionType.CredentialSlots(connection, logger);
-        if (slots.IsFailure)
-            return slots;
+        if (!slots.HasSucceeded(out var slotsValue))
+            return slots.PassUp();
 
         // Naming where credentials are kept names the secret manager and every credential the connection needs.
-        if (slots.Value!.MissingRequiredFields.Count > 0)
+        if (slotsValue!.MissingRequiredFields.Count > 0)
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 ConnectionsResultCodes.ByName("CredentialRequired"), logger,
                 ResultDetails.Create(
                     "name", connection.Name,
-                    "method", slots.Value.Method,
-                    "missing", string.Join(", ", slots.Value.MissingRequiredFields)));
+                    "method", slotsValue.Method,
+                    "missing", string.Join(", ", slotsValue.MissingRequiredFields)));
         }
 
-        var managerName = slots.Value.SecretManagerName;
+        var managerName = slotsValue.SecretManagerName;
         if (managerName is null)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
-        var provider = services.GetRequiredService<ISecretManagerProvider>();
-        // The manager is one an administrator names for this connection, so it is looked up in the caller's own session: a manager the caller's tenant does not reach is refused here, at save (FDW-9246).
-        var opened = await provider.Get(managerName, cancellationToken).ConfigureAwait(false);
-        if (opened.IsFailure || opened.Value is null)
+        var accessor = services.GetRequiredService<IAuthenticationContextAccessor>();
+        var platforms = callerIsPlatformAdmin
+            ? await PlatformsManager(managerName, accessor, services, cancellationToken).ConfigureAwait(false)
+            : Result<ISecretManager>.NoValue();
+        // A manager that is not the platform's is looked up in the caller's own session: one the caller's tenant does not reach is refused here, at save (FDW-9246).
+        var opened = platforms.IsNone
+            ? await services.GetRequiredService<ISecretManagerProvider>().Get(managerName, cancellationToken).ConfigureAwait(false)
+            : platforms;
+        if (opened.IsCancelled)
+            return opened.WithoutValue();
+
+        var fields = string.Join(", ", slotsValue.Fields);
+        var unavailable = ResultDetails.Create("name", connection.Name, "secretManager", managerName, "field", fields)
+            .With("reason", "the secret manager is not registered");
+        // 2.0 (FDW-6064, FDW-7030): the failure the provider answered is passed up whole with Caused, keeping its code, and the refusal is the last message.
+        if (!opened.HasSucceeded(out var openedValue))
         {
-            var fields = string.Join(", ", slots.Value.Fields);
-            return GenericResult.Failure(
-                ConnectionsResultCodes.ByName("ExternalCredentialUnavailable"), logger,
-                ResultDetails.Create("name", connection.Name, "secretManager", managerName, "field", fields)
-                    .With("reason", "the secret manager is not registered"));
+            return opened.Caused(ConnectionEndpointLog<TOwner>.ExternalCredentialUnavailable(logger, connection.Name, fields, managerName, "secret manager not registered")).WithoutValue().WithDetails(unavailable);
         }
 
-        foreach (var field in slots.Value.SetFields)
+        if (openedValue is null)
+            return Failure.From(ConnectionsResultCodes.ByName("ExternalCredentialUnavailable"), logger, unavailable);
+
+        foreach (var field in slotsValue.SetFields)
         {
-            var key = slots.Value.References[field]!;
-            var read = await opened.Value
-                .Execute(GetSecretManagerCommand.Latest(container: null, secretKey: key), cancellationToken)
-                .ConfigureAwait(false);
+            var read = await ReadNamed(openedValue, !platforms.IsNone, slotsValue.References[field]!, accessor, cancellationToken).ConfigureAwait(false);
             if (read.IsSuccess)
                 continue;
 
-            var reason = StoreResultCode(read);
-            return GenericResult.Failure(
-                ConnectionsResultCodes.ByName("ExternalCredentialUnavailable"), logger,
-                ResultDetails.Create("name", connection.Name, "secretManager", managerName, "field", field).With("reason", reason));
+            if (read.IsCancelled)
+                return read.WithoutValue();
+
+            var reason = StoreResultCode(read.WithoutValue());
+            return read.Caused(ConnectionEndpointLog<TOwner>.ExternalCredentialUnavailable(logger, connection.Name, field, managerName, reason)).WithoutValue().WithDetails(ResultDetails.Create("name", connection.Name, "secretManager", managerName, "field", field).With("reason", reason));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
+    }
+
+    // The platform's own secret manager of a name a platform administrator names, or none. The platform's managers belong to the system tenant, which no person's
+    // session reads, so the row is looked for in the platform's scope, by its owner: another tenant's manager of that name is never taken for it.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<ISecretManager>> PlatformsManager(
+        string name, IAuthenticationContextAccessor accessor, IServiceProvider services, CancellationToken cancellationToken)
+    {
+        if (services.GetService<ISecretManagerConfigurationProvider>() is not IPlatformOwnedReader<ISecretManagerImplementationConfiguration> platformOwned)
+            return Result<ISecretManager>.NoValue();
+
+        using var platform = new SystemAuthenticationContextScope(accessor);
+        var own = await platformOwned.GetPlatformOwned(name, cancellationToken).ConfigureAwait(false);
+        return own.HasSucceeded(out var manager) && manager is not null
+            ? await services.GetRequiredService<ISecretManagerProvider>().Get(manager.Id, cancellationToken).ConfigureAwait(false)
+            : own.PassUp<ISecretManager>();
+    }
+
+    // Reads a named secret where the connection will read it when it is opened: the platform's own manager in the platform's scope, any other in the caller's session.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Task<Result<SecretValue>> ReadNamed(
+        ISecretManager manager, bool isPlatforms, string key, IAuthenticationContextAccessor accessor, CancellationToken cancellationToken)
+    {
+        var command = GetSecretManagerCommand.Latest(container: null, secretKey: key);
+        return isPlatforms
+            ? manager.ExecuteInPlatformScope(accessor, command, cancellationToken)
+            : manager.Execute(command, cancellationToken);
     }
 
     // The first credential reference the caller set to a value of its own: a field or the secret manager that now names
@@ -589,7 +664,8 @@ public static class ConnectionCredentialStore
 
     // The values sent must name exactly the credentials the method uses, each with a value. The field names are
     // returned as the method spells them.
-    private static IGenericResult<IReadOnlyDictionary<string, string>> CheckFields(
+    [ReturnsResultCodes(20006)]
+    private static Result<IReadOnlyDictionary<string, string>> CheckFields(
         IConnectionImplementationConfiguration connection,
         ConnectionCredentialSlots existing,
         IDictionary<string, string> credentials,
@@ -605,9 +681,9 @@ public static class ConnectionCredentialStore
 
         var unknown = credentials.Keys.Any(key => !existing.Fields.Contains(key, StringComparer.OrdinalIgnoreCase));
         if (!unknown && byField.Count == existing.Fields.Count && existing.Fields.Count > 0)
-            return GenericResult<IReadOnlyDictionary<string, string>>.Success(byField);
+            return Result<IReadOnlyDictionary<string, string>>.Succeeded(byField);
 
-        return GenericResult<IReadOnlyDictionary<string, string>>.Failure(
+        return Failure.From(
             ConnectionsResultCodes.ByName("CredentialFieldsInvalid"),
             logger,
             ResultDetails.Create(
@@ -618,7 +694,9 @@ public static class ConnectionCredentialStore
     }
 
     // The secret manager the server setting names. Nothing guesses one when the setting is empty.
-    private static async Task<IGenericResult<(string Name, ISecretManager Manager)>> CredentialManager(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<(string Name, ISecretManager Manager)>> CredentialManager(
         IServiceProvider services, ILogger logger, CancellationToken cancellationToken)
     {
         // Both are platform services every host registers; a host that lacks one is a wiring defect, and resolving
@@ -627,32 +705,34 @@ public static class ConnectionCredentialStore
         var secrets = services.GetRequiredService<ISecretManagerProvider>();
 
         var stated = await settings.Read<string>(SettingDefinitions.ConnectionCredentialSecretManager, null, null, cancellationToken).ConfigureAwait(false);
-        if (stated.IsFailure || stated.Value is not { } read)
-            return stated.ToNewResult<(string, ISecretManager)>();
+        if (!stated.HasSucceeded(out var statedValue) || statedValue is not { } read)
+            return stated.PassUp<(string, ISecretManager)>();
 
         if (!read.TryGetValue(out var name) || string.IsNullOrWhiteSpace(name))
         {
-            return GenericResult<(string, ISecretManager)>.Failure(
+            return Failure.From(
                 ConnectionsResultCodes.ByName("CredentialStoreNotConfigured"), logger,
                 ResultDetails.Create("setting", SettingDefinitions.ConnectionCredentialSecretManager));
         }
 
         var manager = await secrets.Resolve(services.GetRequiredService<IAuthenticationContextAccessor>(), name, cancellationToken).ConfigureAwait(false);
-        if (manager.IsFailure)
-            return manager.ToNewResult<(string, ISecretManager)>();
+        if (!manager.HasSucceeded(out var managerValue))
+            return manager.PassUp<(string, ISecretManager)>();
 
-        return manager.Value is { } opened
-            ? GenericResult<(string, ISecretManager)>.Success((name, opened))
-            : GenericResult<(string, ISecretManager)>.Failure(
+        return managerValue is { } opened
+            ? Result<(string, ISecretManager)>.Succeeded((name, opened))
+            : Failure.From(
                 ConnectionsResultCodes.ByName("CredentialStoreNotConfigured"), logger,
                 ResultDetails.Create("setting", SettingDefinitions.ConnectionCredentialSecretManager));
     }
 
     // Writes each value under a fresh secret name and returns the name per field. A failure deletes what was written.
-    private static async Task<IGenericResult<IReadOnlyDictionary<string, string>>> Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyDictionary<string, string>>> Write<TOwner>(
         ISecretManager secretManager,
         IReadOnlyDictionary<string, string> valueByField,
-        ILogger logger,
+        ILogger<TOwner> logger,
         string connectionName,
         CancellationToken cancellationToken)
     {
@@ -660,27 +740,34 @@ public static class ConnectionCredentialStore
         foreach (var credential in valueByField)
         {
             var minted = ConnectionCredentialSecretName.Mint(connectionName, credential.Key, logger);
-            if (minted.IsFailure)
+            if (!minted.HasSucceeded(out var mintedValue))
             {
                 await Delete(secretManager, keys.Values, connectionName, logger, cancellationToken).ConfigureAwait(false);
-                return minted.ToNewResult<IReadOnlyDictionary<string, string>>();
+                return minted.PassUp<IReadOnlyDictionary<string, string>>();
             }
 
-            var key = minted.Value!;
+            var key = mintedValue!;
             var set = await secretManager
                 .Execute(
                     SetSecretManagerCommand.WithSecretType(container: null, secretKey: key, secretValue: credential.Value, secretType: StoredSecretType),
                     cancellationToken)
                 .ConfigureAwait(false);
-            if (set.IsFailure)
+            if (set.IsCancelled)
+            {
+                // The caller cancelled, so its token is spent: the secrets already written are removed without it, or they would be left behind.
+                await Delete(secretManager, keys.Values, connectionName, logger, CancellationToken.None).ConfigureAwait(false);
+                return set.PassUp<IReadOnlyDictionary<string, string>>();
+            }
+
+            if (!set.IsSuccess)
             {
                 await Delete(secretManager, keys.Values, connectionName, logger, cancellationToken).ConfigureAwait(false);
 
                 // The store's own failure is its business (a validation code of its own would read to the caller as a bad
                 // request when the request was fine): the caller learns which credential could not be stored and the
                 // store's result code; the store's message stays in the log.
-                var reason = StoreResultCode(set);
-                return GenericResult<IReadOnlyDictionary<string, string>>.Failure(
+                var reason = StoreResultCode(set.PassUp());
+                return Failure.From(
                     ConnectionsResultCodes.ByName("CredentialPersistFailed"), logger,
                     ResultDetails.Create("name", connectionName, "field", credential.Key, "reason", reason));
             }
@@ -688,14 +775,16 @@ public static class ConnectionCredentialStore
             keys[credential.Key] = key;
         }
 
-        return GenericResult<IReadOnlyDictionary<string, string>>.Success(keys);
+        return Result<IReadOnlyDictionary<string, string>>.Succeeded(keys);
     }
 
     // The result code the credential store reported for a failed write: the code on the result when it returned one,
     // else the code of the message it logged.
-    private static string StoreResultCode(IGenericResult failure)
+    private static string StoreResultCode(Result failure)
     {
-        var cause = failure.RootCause;
+        if (failure.RootCause is not { } cause)
+            return StoreResultNotReported;
+
         if (cause.Code is { } code)
             return code.Code;
 
@@ -703,11 +792,11 @@ public static class ConnectionCredentialStore
         return messageCode is null ? StoreResultNotReported : messageCode;
     }
 
-    private static async Task Delete(
+    private static async Task Delete<TOwner>(
         ISecretManager secretManager,
         IEnumerable<string> secretKeys,
         string connectionName,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken)
     {
         foreach (var key in secretKeys)
@@ -715,8 +804,8 @@ public static class ConnectionCredentialStore
             var deleted = await secretManager
                 .Execute(DeleteSecretManagerCommand.PermanentlyDelete(container: null, secretKey: key), cancellationToken)
                 .ConfigureAwait(false);
-            if (deleted.IsFailure)
-                ConnectionEndpointLog.CredentialRetireFailed(logger, connectionName, key);
+            // The save or the delete is already answered, so a secret that stays behind is logged for an operator.
+            deleted.LogAndEnd(reason => ConnectionEndpointLog<TOwner>.CredentialRetireFailed(logger, connectionName, key, reason.Message));
         }
     }
 
@@ -733,22 +822,26 @@ public static class ConnectionCredentialStore
             .ToList();
     }
 
-    // The secrets the connection named before the request and names no more after it; the failure when what it names now cannot be read.
-    private static IGenericResult<List<StoredSecret>> Dropped(
+    // The secrets the connection named before the request and names no more after it. When what it names now cannot be read, no secret is known to be
+    // unused, so the failure passes up and nothing is deleted.
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<List<StoredSecret>> Dropped(
         IConnectionType connectionType, ConnectionCredentialSlots? before, IConnectionImplementationConfiguration after, ILogger logger)
     {
         if (before is null)
-            return GenericResult<List<StoredSecret>>.Success([]);
+            return Result<List<StoredSecret>>.Succeeded([]);
 
         var now = connectionType.CredentialSlots(after, logger);
-        if (now.IsFailure)
-            return now.ToNewResult<List<StoredSecret>>();
+        if (!now.HasSucceeded(out var nowValue))
+            return now.PassUp<List<StoredSecret>>();
 
-        var named = now.Value!.References.Values.Where(reference => !string.IsNullOrEmpty(reference)).Select(reference => reference!).ToList();
+        var named = nowValue!.References.Values.Where(reference => !string.IsNullOrEmpty(reference)).Select(reference => reference!).ToList();
         var gone = before.Fields.Where(field =>
             before.References.TryGetValue(field, out var reference)
             && !string.IsNullOrEmpty(reference)
             && !named.Contains(reference!, StringComparer.Ordinal));
-        return GenericResult<List<StoredSecret>>.Success(Named(before, gone));
+        return Result<List<StoredSecret>>.Succeeded(Named(before, gone));
     }
 }

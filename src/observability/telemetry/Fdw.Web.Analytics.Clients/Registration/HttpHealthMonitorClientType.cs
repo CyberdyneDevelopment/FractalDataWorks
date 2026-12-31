@@ -11,7 +11,6 @@ using Fdw.Services.Abstractions.Health.Monitoring;
 using Fdw.Services.Abstractions.Health.Monitoring.Logging;
 using Fdw.Services.HealthChecks.Monitoring;
 using Fdw.Services.Logging;
-using Fdw.ServiceTypes.Logging;
 using Fdw.Web.Http.Authentication;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,13 +45,13 @@ public sealed class HttpHealthMonitorClientType
 
             builder.Services.AddApiHttpClient("HealthMonitorClient");
     
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
         {
 
-            ServiceLogger.FactoryRegistrationDeferred(
+            ServiceLogger<HttpHealthMonitorClientType>.FactoryRegistrationDeferred(
                 loggerFactory?.CreateLogger<HttpHealthMonitorClientType>()
                     ?? NullLogger<HttpHealthMonitorClientType>.Instance,
                 nameof(HttpHealthMonitorClientType),
@@ -76,16 +75,13 @@ public sealed class HttpHealthMonitorClientType
                 var factoryResult = provider.Register(Name, () => sp.GetRequiredService<IHttpHealthMonitorProvider>());
                 if (!factoryResult.IsSuccess)
                 {
-                    var logger = sp.GetService<ILoggerFactory>()?.CreateLogger<HttpHealthMonitorClientType>()
-                        ?? NullLogger<HttpHealthMonitorClientType>.Instance;
-                    ServiceTypeLog.OptionFactoryRegistrationFailed(
-                        logger, nameof(HttpHealthMonitorClientType), Name, nameof(IHttpHealthMonitorProvider), factoryResult.CurrentMessage);
+                    throw new UnsuccessfulResultException(factoryResult);
                 }
 
                 return provider;
             });
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

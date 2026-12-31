@@ -16,30 +16,41 @@ namespace Fdw.Services.Etl.Execution;
 internal static class PipelineRunHost
 {
     /// <summary>Reads the Id of this host's Host row.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="services">The scope's services, which hold the hosts provider and the host environment.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The Id, or a failure naming the host and why its row could not be used.</returns>
-    public static Task<IGenericResult<Guid>> IdOf(IServiceProvider services, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<Guid>> IdOf<TOwner>(IServiceProvider services, ILogger<TOwner> logger, CancellationToken cancellationToken)
         => IdOf(services.GetRequiredService<IHostEnvironment>(), services.GetRequiredService<IHostConfigurationProvider>(), logger, cancellationToken);
 
     /// <summary>Reads the Id of this host's Host row.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="environment">The host environment.</param>
     /// <param name="hosts">The host configurations.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The Id, or the failure.</returns>
-    public static async Task<IGenericResult<Guid>> IdOf(IHostEnvironment environment, IHostConfigurationProvider hosts, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<Guid>> IdOf<TOwner>(IHostEnvironment environment, IHostConfigurationProvider hosts, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var name = environment.ApplicationName;
         var host = await hosts.Get(name, cancellationToken).ConfigureAwait(false);
-        if (host.IsFailure)
+        if (host.IsCancelled)
         {
-            return GenericResult<Guid>.Failure(PipelineRunRecoveryLog.HostRowUnavailable(logger, name, host.CurrentMessage));
+            return host.PassUp<Guid>();
         }
 
-        return host.Value is { } row && row.Id != Guid.Empty
-            ? GenericResult<Guid>.Success(row.Id)
-            : GenericResult<Guid>.Failure(PipelineRunRecoveryLog.HostRowUnavailable(logger, name, "the Host row answered has no Id"));
+        if (!host.HasSucceeded(out var hostValue))
+        {
+            return host.Caused(PipelineRunRecoveryLog<TOwner>.HostRowUnavailable(logger, name, host.CurrentMessage)).PassUp<Guid>();
+        }
+
+        return hostValue is { } row && row.Id != Guid.Empty
+            ? Result<Guid>.Succeeded(row.Id)
+            : Failure.From(PipelineRunRecoveryLog<TOwner>.HostRowUnavailable(logger, name, "the Host row answered has no Id"));
     }
 }

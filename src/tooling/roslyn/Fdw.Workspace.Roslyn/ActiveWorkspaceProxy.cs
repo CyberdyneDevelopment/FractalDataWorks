@@ -34,11 +34,13 @@ public sealed class ActiveWorkspaceProxy : IRoslynWorkspace
     /// Gets the active workspace as a result, allowing callers to handle failures gracefully.
     /// </summary>
     /// <returns>A result containing the workspace, or a failure message if no workspace is active.</returns>
-    public IGenericResult<IRoslynWorkspace> GetWorkspaceResult()
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<IRoslynWorkspace> GetWorkspaceResult()
     {
         var activeId = _workspaceManager.ActiveWorkspaceId;
         if (activeId is null)
-            return GenericResult<IRoslynWorkspace>.Failure(WorkspaceLogger.NoSolutionLoaded(_logger));
+            return Failure.From(WorkspaceLogger<ActiveWorkspaceProxy>.NoSolutionLoaded(_logger));
 
         return _workspaceManager.GetWorkspaceSync(activeId);
     }
@@ -46,7 +48,7 @@ public sealed class ActiveWorkspaceProxy : IRoslynWorkspace
     private IRoslynWorkspace GetWorkspace()
     {
         var result = GetWorkspaceResult();
-        return result.IsSuccess ? result.Value! : new NullRoslynWorkspace(_logger);
+        return result.HasSucceeded(out var resultValue) ? resultValue! : new NullRoslynWorkspace(result.WithoutValue(), _logger);
     }
 
     /// <inheritdoc/>
@@ -81,7 +83,9 @@ public sealed class ActiveWorkspaceProxy : IRoslynWorkspace
         GetWorkspace().CreateSnapshot(name, description);
 
     /// <inheritdoc/>
-    public IGenericResult<Solution> RestoreSnapshot(string snapshotId) =>
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<Solution> RestoreSnapshot(string snapshotId) =>
         GetWorkspace().RestoreSnapshot(snapshotId);
 
     /// <inheritdoc/>
@@ -108,11 +112,15 @@ public sealed class ActiveWorkspaceProxy : IRoslynWorkspace
         GetWorkspace().ApplyDocumentChanges(documentChanges);
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<string>>> ApplyChanges(CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<string>>> ApplyChanges(CancellationToken cancellationToken = default) =>
         GetWorkspace().ApplyChanges(cancellationToken);
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<string>>> ApplyChanges(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<string>>> ApplyChanges(
         bool deleteRemovedFiles,
         CancellationToken cancellationToken = default) =>
         GetWorkspace().ApplyChanges(deleteRemovedFiles, cancellationToken);
@@ -138,13 +146,18 @@ public sealed class ActiveWorkspaceProxy : IRoslynWorkspace
         GetWorkspace().LoadDiagnostics;
 
     /// <inheritdoc/>
-    public Task<IGenericResult<ProjectInfo>> LoadProject(
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(70000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Task<Result<ProjectInfo>> LoadProject(
         string projectName,
         CancellationToken cancellationToken = default) =>
         GetWorkspace().LoadProject(projectName, cancellationToken);
 
     /// <inheritdoc/>
-    public IGenericResult<ProjectInfo> UnloadProject(string projectName, bool force = false) =>
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<ProjectInfo> UnloadProject(string projectName, bool force = false) =>
         GetWorkspace().UnloadProject(projectName, force);
 
     /// <inheritdoc/>

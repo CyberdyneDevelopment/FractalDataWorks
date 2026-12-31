@@ -1,3 +1,5 @@
+using Fdw.Abstractions;
+using Fdw.Results;
 using Fdw.ServiceTypes;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -18,28 +20,26 @@ public static class Program
         // Every discovered domain configures and registers itself, the session domain and its MCP server included
         // (DevSessionHosting, FDW-3957); the application registers nothing (FDW056). Each phase stops the host on failure.
         var configured = PlatformServices.Configure(builder);
-        if (configured.IsFailure)
-        {
-            await Console.Error.WriteLineAsync($"Configure phase failed: {configured.CurrentMessage}").ConfigureAwait(false);
-            return 1;
-        }
+        if (!configured.HasSucceeded(out _))
+            return await Stopped("Configure", configured.WithoutValue()).ConfigureAwait(false);
 
         var registered = PlatformServices.Register(builder);
-        if (registered.IsFailure)
-        {
-            await Console.Error.WriteLineAsync($"Register phase failed: {registered.CurrentMessage}").ConfigureAwait(false);
-            return 1;
-        }
+        if (!registered.HasSucceeded(out _))
+            return await Stopped("Register", registered.WithoutValue()).ConfigureAwait(false);
 
         var host = builder.Build();
         var initialized = PlatformServices.Initialize(host);
-        if (initialized.IsFailure)
-        {
-            await Console.Error.WriteLineAsync($"Initialize phase failed: {initialized.CurrentMessage}").ConfigureAwait(false);
-            return 1;
-        }
+        if (!initialized.HasSucceeded(out _))
+            return await Stopped("Initialize", initialized.WithoutValue()).ConfigureAwait(false);
 
         await host.RunAsync().ConfigureAwait(false);
         return 0;
+    }
+
+    [RunsToCompletion("Writes why the server did not start before the process ends")]
+    private static async Task<int> Stopped(string phase, Result refusal)
+    {
+        await Console.Error.WriteLineAsync($"{phase} phase failed: {refusal.CurrentMessage}").ConfigureAwait(false);
+        return 1;
     }
 }

@@ -6,7 +6,7 @@ The canonical reference implementation of an FDW ETL server lives in the **refer
 
 ## Required Steps
 
-1. **Create an ASP.NET Core project** (Microsoft.NET.Sdk.Web, target net10.0).
+1. **Create an ASP.NET Core project** (Microsoft.NET.Sdk.Web, target net11.0).
 2. **Reference the ETL packages:**
    - `Fdw.Services.Etl` and `Fdw.Services.Etl.Abstractions`
    - Per-transformation packages (`Fdw.Services.Transformations.*`)

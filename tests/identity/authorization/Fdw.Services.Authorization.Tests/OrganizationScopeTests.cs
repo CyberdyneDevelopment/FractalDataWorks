@@ -40,7 +40,7 @@ public sealed class OrganizationScopeTests
     {
         var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations.Setup(o => o.Get(organizationId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == organizationId && o.TenantId == tenantId)));
+            .ReturnsAsync(Result<IOrganizationImplementationConfiguration>.Succeeded(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == organizationId && o.TenantId == tenantId)));
         return organizations;
     }
 
@@ -49,11 +49,11 @@ public sealed class OrganizationScopeTests
     {
         var authority = new Mock<IScopeAuthority>();
         authority.Setup(a => a.May(It.IsAny<string>(), It.IsAny<ThingScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new GenericMessage("the right is not held at that scope")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the right is not held at that scope")));
         foreach (var organization in organizations)
         {
             authority.Setup(a => a.May(Right, It.Is<ThingScope>(s => s.TenantId == Tenant && s.OrganizationId == organization), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
         }
 
         return authority;
@@ -69,8 +69,8 @@ public sealed class OrganizationScopeTests
     {
         var result = await Scope(Caller(Tenant), Organizations(Finance, Tenant), HoldsAt(Finance)).TenantOf(Right, Finance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(Tenant);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(Tenant);
     }
 
     [Fact]
@@ -83,8 +83,8 @@ public sealed class OrganizationScopeTests
 
         var result = await Scope(Caller(Tenant), Organizations(Legal, Tenant), authority).TenantOf(Right, Legal, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(Tenant);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(Tenant);
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public sealed class OrganizationScopeTests
     {
         var result = await Scope(Caller(Tenant), Organizations(Legal, Tenant), HoldsAt(Finance)).TenantOf(Right, Legal, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class OrganizationScopeTests
 
         var result = await Scope(Caller(Tenant), Organizations(Finance, OtherTenant), authority).TenantOf(Right, Finance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         authority.Verify(a => a.May(Right, It.Is<ThingScope>(s => s.TenantId == OtherTenant && s.OrganizationId == Finance), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -131,12 +131,12 @@ public sealed class OrganizationScopeTests
         // not judge the tenant a second time and refuse before it is asked.
         var authority = new Mock<IScopeAuthority>();
         authority.Setup(a => a.May(Right, It.Is<ThingScope>(s => s.TenantId == OtherTenant && s.OrganizationId == Finance), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var result = await Scope(Caller(Tenant), Organizations(Finance, OtherTenant), authority).TenantOf(Right, Finance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(OtherTenant);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(OtherTenant);
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed class OrganizationScopeTests
 
         var result = await Scope(null, organizations, authority).TenantOf(Right, Finance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -159,12 +159,12 @@ public sealed class OrganizationScopeTests
     {
         var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations.Setup(o => o.Get(Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IOrganizationImplementationConfiguration>.NoValue());
         var authority = new Mock<IScopeAuthority>(MockBehavior.Strict);
 
         var result = await Scope(Caller(Tenant), organizations, authority).TenantOf(Right, Finance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed class OrganizationScopeTests
         // FDW-4573: an unreachable store answers its own coded failure, not "the organization does not exist".
         var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations.Setup(o => o.Get(Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Failure(new GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
         var authority = new Mock<IScopeAuthority>(MockBehavior.Strict);
 
         var result = await Scope(Caller(Tenant), organizations, authority).TenantOf(Right, Finance, TestContext.Current.CancellationToken);
@@ -191,7 +191,7 @@ public sealed class OrganizationScopeTests
     {
         var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations.Setup(o => o.Get(Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IOrganizationImplementationConfiguration>.NoValue());
         var authority = new Mock<IScopeAuthority>(MockBehavior.Strict);
 
         var result = await Scope(Caller(Tenant), organizations, authority).TenantOf(Right, Finance, TestContext.Current.CancellationToken);
@@ -207,8 +207,8 @@ public sealed class OrganizationScopeTests
     {
         var result = await Scope(Caller(OtherTenant, system: true), Organizations(Legal, Tenant), HoldsAt(Legal)).TenantOf(Right, Legal, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(Tenant);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(Tenant);
     }
 
     [Fact]
@@ -220,8 +220,8 @@ public sealed class OrganizationScopeTests
 
         var result = await Scope(Caller(Tenant), Organizations(Finance, Tenant), authority).TenantOf(Finance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(Tenant);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(Tenant);
     }
 
     [Fact]
@@ -234,8 +234,8 @@ public sealed class OrganizationScopeTests
 
         var result = await Scope(Caller(Tenant), Organizations(Finance, OtherTenant), authority).TenantOf(Finance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(OtherTenant);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(OtherTenant);
     }
 
     [Fact]
@@ -246,7 +246,7 @@ public sealed class OrganizationScopeTests
         // FDW-2887: the caller does not act in the organization's tenant and is refused, so nothing may say the organization exists.
         var missing = new Mock<IOrganizationConfigurationProvider>();
         missing.Setup(o => o.Get(Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IOrganizationImplementationConfiguration>.NoValue());
 
         var ofAnotherTenant = await Scope(Caller(Tenant), Organizations(Finance, OtherTenant), HoldsAt()).TenantOf(Right, Finance, TestContext.Current.CancellationToken);
         var absent = await Scope(Caller(Tenant), missing, HoldsAt()).TenantOf(Right, Finance, TestContext.Current.CancellationToken);

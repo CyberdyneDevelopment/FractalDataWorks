@@ -22,7 +22,7 @@ public sealed class RowCursorRecordSource : CursorRecordSource, IRowSource
     /// <param name="reader">The low-level row cursor/reader to project rows from.</param>
     /// <param name="fields">The container's field children — the flyweight schema for produced rows.</param>
     /// <param name="logger">Logger for record-source diagnostics; falls back to a null logger when null.</param>
-    public RowCursorRecordSource(IRowSourceReader reader, IReadOnlyList<IDataField> fields, ILogger? logger = null)
+    public RowCursorRecordSource(IRowSourceReader reader, IReadOnlyList<IDataField> fields, ILogger<RecordSourceTypeBase>? logger = null)
         : base(reader, fields, logger)
     {
     }

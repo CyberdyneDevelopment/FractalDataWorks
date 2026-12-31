@@ -25,6 +25,8 @@ namespace Fdw.Services.Abstractions;
 /// description must not hide where a host reaches another service (FDW-10803). Such a member is not saved back.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IPlatformOwnedReader<TImplementationConfiguration>
     where TImplementationConfiguration : IImplementationConfiguration
 {
@@ -36,5 +38,5 @@ public interface IPlatformOwnedReader<TImplementationConfiguration>
     /// (<c>ConfigurationNameAmbiguous</c>); a success with no value when the platform owns none, whatever a tenant owns. A caller tells the three apart with
     /// <see cref="AbsentValueExtensions.WhenAbsent{T}"/>.
     /// </returns>
-    Task<IGenericResult<TImplementationConfiguration>> GetPlatformOwned(string name, CancellationToken ct = default);
+    Task<Result<TImplementationConfiguration>> GetPlatformOwned(string name, CancellationToken ct = default);
 }

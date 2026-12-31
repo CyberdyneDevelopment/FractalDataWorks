@@ -30,30 +30,28 @@ public sealed class ServedTenantTests
     [Trait("Priority", "P0")]
     public void APrincipalServesTheTenantOfItsTenantDetail()
     {
-        var served = ServedTenant.Of(Principal(AuthorizationDetailClaims.Claims([ServedTenant.Detail(Larosai)]).ToArray()), NullLogger.Instance);
+        var served = ServedTenant.Of(Principal(AuthorizationDetailClaims.Claims([ServedTenant.Detail(Larosai)]).ToArray()), NullLogger<ServedTenantTests>.Instance);
 
         served.IsSuccess.ShouldBeTrue(served.CurrentMessage);
-        served.Value.ShouldBe(Larosai);
+        served.ShouldHaveSucceeded().ShouldBe(Larosai);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public void APrincipalWithNoTenantDetailServesNone()
     {
-        var served = ServedTenant.Of(Principal(), NullLogger.Instance);
+        var served = ServedTenant.Of(Principal(), NullLogger<ServedTenantTests>.Instance);
 
-        served.IsSuccess.ShouldBeTrue(served.CurrentMessage);
-        served.Value.ShouldBeNull();
+        served.IsNone.ShouldBeTrue(served.CurrentMessage);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public void ACredentialIssuedBeforeTheUpgradeIsReadAsServingNoTenant()
     {
-        var served = ServedTenant.Of(Principal(new Claim("audience", Larosai.ToString())), NullLogger.Instance);
+        var served = ServedTenant.Of(Principal(new Claim("audience", Larosai.ToString())), NullLogger<ServedTenantTests>.Instance);
 
-        served.IsSuccess.ShouldBeTrue(served.CurrentMessage);
-        served.Value.ShouldBeNull();
+        served.IsNone.ShouldBeTrue(served.CurrentMessage);
     }
 
     [Fact]
@@ -61,7 +59,7 @@ public sealed class ServedTenantTests
     public void TenantDetailsThatStateTwoTenantsAreRefused()
     {
         var served = ServedTenant.Of(
-            Principal(AuthorizationDetailClaims.Claims([ServedTenant.Detail(Larosai), ServedTenant.Detail(Cyberdyne)]).ToArray()), NullLogger.Instance);
+            Principal(AuthorizationDetailClaims.Claims([ServedTenant.Detail(Larosai), ServedTenant.Detail(Cyberdyne)]).ToArray()), NullLogger<ServedTenantTests>.Instance);
 
         served.IsFailure.ShouldBeTrue();
         served.Messages.Single().Message.ShouldContain("invalid_authorization_details");

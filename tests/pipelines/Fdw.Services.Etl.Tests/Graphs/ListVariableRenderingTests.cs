@@ -40,7 +40,7 @@ public sealed class ListVariableRenderingTests
     [Fact]
     public void AnEmptyListIsRefusedInAScriptSoTheDatabaseIsNeverAskedForAnEmptyIn()
     {
-        var rendered = ScriptTokens.Render("run", "SELECT * FROM T WHERE Region IN ($(Names))", Values(Array.Empty<string>()), NullLogger.Instance);
+        var rendered = ScriptTokens.Render("run", "SELECT * FROM T WHERE Region IN ($(Names))", Values(Array.Empty<string>()), NullLogger<ListVariableRenderingTests>.Instance);
 
         rendered.IsFailure.ShouldBeTrue();
         rendered.CurrentMessage.ShouldNotBeNull().ShouldContain("Names");
@@ -138,16 +138,16 @@ public sealed class ListVariableRenderingTests
     [Fact]
     public void AListInASourcePathSettingRendersQuoted()
     {
-        var rendered = ComponentParameters.Text("source", "path", "in/{{Names}}", Values(Letters), NullLogger.Instance);
+        var rendered = ComponentParameters.Text("source", "path", "in/{{Names}}", Values(Letters), NullLogger<ListVariableRenderingTests>.Instance);
 
-        rendered.IsSuccess.ShouldBeTrue(rendered.CurrentMessage);
-        rendered.Value.ShouldBe("in/\"A\",\"B\",\"C\"");
+        rendered.HasSucceeded(out var renderedValue).ShouldBeTrue(rendered.CurrentMessage);
+        renderedValue.ShouldBe("in/\"A\",\"B\",\"C\"");
     }
 
     [Fact]
     public void AListWithAnItemThatCannotBeQuotedFailsASettingNamingTheOwnerTheSettingAndTheList()
     {
-        var rendered = ComponentParameters.Text("source", "path", "in/{{Names}}", Values(new[] { "A\"B" }), NullLogger.Instance);
+        var rendered = ComponentParameters.Text("source", "path", "in/{{Names}}", Values(new[] { "A\"B" }), NullLogger<ListVariableRenderingTests>.Instance);
 
         rendered.IsFailure.ShouldBeTrue();
         rendered.CurrentMessage.ShouldNotBeNull().ShouldContain("source");
@@ -159,10 +159,10 @@ public sealed class ListVariableRenderingTests
     [Fact]
     public void AListInAScriptTokenRendersQuoted()
     {
-        var rendered = ScriptTokens.Render("run", "SELECT * FROM T WHERE Region IN ($(Names))", Values(Letters), NullLogger.Instance);
+        var rendered = ScriptTokens.Render("run", "SELECT * FROM T WHERE Region IN ($(Names))", Values(Letters), NullLogger<ListVariableRenderingTests>.Instance);
 
-        rendered.IsSuccess.ShouldBeTrue(rendered.CurrentMessage);
-        rendered.Value.ShouldBe("SELECT * FROM T WHERE Region IN (\"A\",\"B\",\"C\")");
+        rendered.HasSucceeded(out var renderedValue).ShouldBeTrue(rendered.CurrentMessage);
+        renderedValue.ShouldBe("SELECT * FROM T WHERE Region IN (\"A\",\"B\",\"C\")");
     }
 
     [Theory]
@@ -170,7 +170,7 @@ public sealed class ListVariableRenderingTests
     [InlineData("A\"")]
     public void AListItemThatCouldCloseItsQuotesIsRefusedInAScriptAndIsNotWritten(string item)
     {
-        var rendered = ScriptTokens.Render("run", "SELECT * FROM T WHERE Region IN ($(Names))", Values(new[] { "B", item }), NullLogger.Instance);
+        var rendered = ScriptTokens.Render("run", "SELECT * FROM T WHERE Region IN ($(Names))", Values(new[] { "B", item }), NullLogger<ListVariableRenderingTests>.Instance);
 
         rendered.IsFailure.ShouldBeTrue();
         rendered.CurrentMessage.ShouldNotBeNull().ShouldContain("Names");
@@ -180,7 +180,7 @@ public sealed class ListVariableRenderingTests
     [Fact]
     public void AValueThatIsNotAListIsStillHeldToANameInAScript()
     {
-        ScriptTokens.Render("run", "SELECT * FROM $(Names)", Values("a b"), NullLogger.Instance).IsFailure.ShouldBeTrue();
-        ScriptTokens.Render("run", "SELECT * FROM $(Names)", Values("T"), NullLogger.Instance).Value.ShouldBe("SELECT * FROM T");
+        ScriptTokens.Render("run", "SELECT * FROM $(Names)", Values("a b"), NullLogger<ListVariableRenderingTests>.Instance).IsFailure.ShouldBeTrue();
+        ScriptTokens.Render("run", "SELECT * FROM $(Names)", Values("T"), NullLogger<ListVariableRenderingTests>.Instance).ShouldHaveSucceeded().ShouldBe("SELECT * FROM T");
     }
 }

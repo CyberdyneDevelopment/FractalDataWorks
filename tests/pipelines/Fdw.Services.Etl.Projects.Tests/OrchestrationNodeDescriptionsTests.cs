@@ -66,7 +66,7 @@ public sealed class OrchestrationNodeDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("OrchestrationNode", "Text", First, "Nightly", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Provider().Written(Record(First, "Nightly", text), null!, TestContext.Current.CancellationToken);
 
@@ -80,7 +80,7 @@ public sealed class OrchestrationNodeDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("OrchestrationNode", "Text", First, "Nightly", "Runs the nightly stage in order", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(Record(First, "Nightly", "Runs the nightly stage in order"), null!, TestContext.Current.CancellationToken);
 
@@ -103,7 +103,7 @@ public sealed class OrchestrationNodeDescriptionsTests
                         if (idOf(thing) == First) fill(thing, "Runs the nightly stage in order");
                     }
                 })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var read = await Provider().Read(things, null, TestContext.Current.CancellationToken);
 
@@ -118,7 +118,7 @@ public sealed class OrchestrationNodeDescriptionsTests
     {
         _reader
             .Setup(r => r.Fill("OrchestrationNode", "Text", It.IsAny<IReadOnlyList<IOrchestrationNodeImplementationConfiguration>>(), It.IsAny<Func<IOrchestrationNodeImplementationConfiguration, Guid>>(), It.IsAny<Action<IOrchestrationNodeImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var read = await Provider().Read([Record(First, "Nightly")], null, TestContext.Current.CancellationToken);
 
@@ -130,7 +130,7 @@ public sealed class OrchestrationNodeDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingAMemberRemovesItsDescriptionsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("OrchestrationNode", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("OrchestrationNode", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         (await Provider().RemoveReferences(First, null!, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 

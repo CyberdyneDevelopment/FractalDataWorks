@@ -31,7 +31,7 @@ public abstract class ListRolesEndpointBase : CrudPageEndpointBase<RoleDomainCon
     /// <summary>Initializes a new instance of the <see cref="ListRolesEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="roleProvider">Reads the page of roles.</param>
-    protected ListRolesEndpointBase(ILogger logger, IRoleConfigurationProvider roleProvider) : base(logger)
+    protected ListRolesEndpointBase(ILogger<ListRolesEndpointBase> logger, IRoleConfigurationProvider roleProvider) : base(logger)
     {
         _roleProvider = roleProvider;
     }
@@ -53,15 +53,19 @@ public abstract class ListRolesEndpointBase : CrudPageEndpointBase<RoleDomainCon
         "DescriptionSearchReach setting reaches; ?match= says how the text is compared; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConfigurationPage<RoleDomainConfiguration>>> LoadPage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ConfigurationPage<RoleDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
         => _roleProvider.Get(
             new DomainQuery(Search.IdFilter(nameof(RoleDomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
             ct);
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<RoleSummaryResponse>> ToSummary(RoleDomainConfiguration item, CancellationToken ct)
-        => Task.FromResult(GenericResult<RoleSummaryResponse>.Success(MapToSummary(item)));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<RoleSummaryResponse>> ToSummary(RoleDomainConfiguration item, CancellationToken ct)
+        => Task.FromResult(Result<RoleSummaryResponse>.Succeeded(MapToSummary(item)));
 
     /// <summary>Maps a role, as the roles domain table holds it, to its summary.</summary>
     /// <param name="role">The role's domain record.</param>

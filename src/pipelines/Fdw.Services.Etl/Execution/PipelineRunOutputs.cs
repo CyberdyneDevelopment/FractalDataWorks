@@ -30,7 +30,7 @@ public sealed class PipelineRunOutputs : IPipelineRunOutputs
     private readonly IDataGatewayProvider _gateways;
     private readonly IHostPipelineRuns _pipelineRuns;
     private readonly RunTenantReach _reach;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineRunOutputs> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunOutputs"/> class.</summary>
     /// <param name="gateways">Gives the data gateway the operational store is reached through.</param>
@@ -46,16 +46,18 @@ public sealed class PipelineRunOutputs : IPipelineRunOutputs
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Record(Guid executionId, Guid tenantId, Guid? personId, IReadOnlyList<PipelineOutputValue> outputs, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Record(Guid executionId, Guid tenantId, Guid? personId, IReadOnlyList<PipelineOutputValue> outputs, CancellationToken cancellationToken = default)
     {
         var store = _pipelineRuns.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
         {
-            return GenericResult.Failure(PipelineOutputLog.NotWritten(_logger, executionId, "the operational store is not named"));
+            return Failure.From(PipelineOutputLog<PipelineRunOutputs>.NotWritten(_logger, executionId, "the operational store is not named"));
         }
 
         var reached = await _reach.ToChange(tenantId, "the write of a run's outputs", cancellationToken).ConfigureAwait(false);
-        if (reached.IsFailure)
+        if (!reached.IsSuccess)
         {
             return reached;
         }
@@ -67,28 +69,36 @@ public sealed class PipelineRunOutputs : IPipelineRunOutputs
                 Insert.Into<EtlPipelineRunOutputRecord>(ContainerName).DataStore(store).Path(PathName)
                     .Value(new EtlPipelineRunOutputRecord { ExecutionId = executionId, TenantId = tenantId, PersonId = personId, Name = output.Name, DataType = output.DataType, ValueText = output.Text }),
                 cancellationToken).ConfigureAwait(false);
+            // Why a cancel is passed up apart (FDW-8864, r741 FDW072): it ends the writes as itself, not as a failure, and is not run past to the next output.
+            if (inserted.IsCancelled)
+            {
+                return inserted.WithoutValue();
+            }
+
             if (inserted.IsFailure)
             {
-                return GenericResult.Failure(PipelineOutputLog.NotWritten(_logger, executionId, LoadFailureText.Of(inserted)));
+                return Failure.From(PipelineOutputLog<PipelineRunOutputs>.NotWritten(_logger, executionId, LoadFailureText.Of(inserted.WithoutValue())));
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<PipelineOutputValue>>> Read(Guid executionId, Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<PipelineOutputValue>>> Read(Guid executionId, Guid tenantId, CancellationToken cancellationToken = default)
     {
         var store = _pipelineRuns.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
         {
-            return GenericResult<IReadOnlyList<PipelineOutputValue>>.Failure(PipelineOutputLog.NotRead(_logger, executionId, "the operational store is not named"));
+            return Failure.From(PipelineOutputLog<PipelineRunOutputs>.NotRead(_logger, executionId, "the operational store is not named"));
         }
 
         var reached = await _reach.ToRead(tenantId, "the read of a run's outputs", cancellationToken).ConfigureAwait(false);
-        if (reached.IsFailure)
+        if (!reached.IsSuccess)
         {
-            return reached.ToNewResult<IReadOnlyList<PipelineOutputValue>>();
+            return reached.PassUp<IReadOnlyList<PipelineOutputValue>>();
         }
 
         var read = await _gateways.ByName(DataGatewayNames.HostServices).Execute<IEnumerable<EtlPipelineRunOutputRecord>>(
@@ -97,8 +107,13 @@ public sealed class PipelineRunOutputs : IPipelineRunOutputs
                 .Where(r => r.TenantId).Equal(tenantId)
                 .Build(),
             cancellationToken).ConfigureAwait(false);
-        return read.IsFailure || read.Value is null
-            ? GenericResult<IReadOnlyList<PipelineOutputValue>>.Failure(PipelineOutputLog.NotRead(_logger, executionId, LoadFailureText.Of(read)))
-            : GenericResult<IReadOnlyList<PipelineOutputValue>>.Success([.. read.Value.Select(row => new PipelineOutputValue(row.Name, row.DataType, row.ValueText))]);
+        if (read.IsCancelled)
+        {
+            return read.PassUp<IReadOnlyList<PipelineOutputValue>>();
+        }
+
+        return !read.HasSucceeded(out var readValue) || readValue is null
+            ? Failure.From(PipelineOutputLog<PipelineRunOutputs>.NotRead(_logger, executionId, LoadFailureText.Of(read.WithoutValue())))
+            : Result<IReadOnlyList<PipelineOutputValue>>.Succeeded([.. readValue.Select(row => new PipelineOutputValue(row.Name, row.DataType, row.ValueText))]);
     }
 }

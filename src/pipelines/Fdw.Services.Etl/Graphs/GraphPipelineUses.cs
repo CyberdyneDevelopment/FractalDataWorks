@@ -66,16 +66,19 @@ public static class GraphPipelineUses
     /// <see cref="ComponentParameters"/> the run builds with, so the roles are judged for what the run will reach and not for the
     /// placeholder text. A value the run was not given fails here, naming the component, the setting and the parameter, as it would when the run built.
     /// </remarks>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The pipeline, read whole.</param>
     /// <param name="parameters">The run's typed values by parameter name; the variables the pipeline declares and no component changes render with their starting values (FDW-1942).</param>
     /// <param name="logger">The logger the failures are written to.</param>
     /// <returns>The uses, in the order the pipeline's components are listed, or the failure that names the parameter the run was not given.</returns>
-    public static IGenericResult<IReadOnlyList<PipelineUse>> Of(GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?> parameters, ILogger logger)
+    [ReturnsResultCodes(20966, 21010, 91010, 90002)]
+    [ReturnsResultCodeRange(20968, 20969)]
+    public static Result<IReadOnlyList<PipelineUse>> Of<TOwner>(GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?> parameters, ILogger<TOwner> logger)
     {
         var scope = GraphScope.RenderValues(graph, parameters, logger);
-        if (scope.IsFailure || scope.Value is null)
+        if (!scope.HasSucceeded(out var scopeValue) || scopeValue is null)
         {
-            return scope.ToNewResult<IReadOnlyList<PipelineUse>>();
+            return scope.PassUp<IReadOnlyList<PipelineUse>>();
         }
 
         var uses = new List<PipelineUse>();
@@ -89,23 +92,23 @@ public static class GraphPipelineUses
                 continue;
             }
 
-            var rendered = ComponentParameters.Render(component, scope.Value, logger);
-            if (rendered.IsFailure || rendered.Value is null)
+            var rendered = ComponentParameters.Render(component, scopeValue, logger);
+            if (!rendered.HasSucceeded(out var renderedValue) || renderedValue is null)
             {
-                return rendered.ToNewResult<IReadOnlyList<PipelineUse>>();
+                return rendered.PassUp<IReadOnlyList<PipelineUse>>();
             }
 
             if (ComponentTypes.ByName(component.ComponentType).IsAction)
             {
-                AddAction(uses, rendered.Value);
+                AddAction(uses, renderedValue);
             }
             else
             {
-                AddComponent(uses, rendered.Value, noNames);
+                AddComponent(uses, renderedValue, noNames);
             }
         }
 
-        return GenericResult<IReadOnlyList<PipelineUse>>.Success(uses);
+        return Result<IReadOnlyList<PipelineUse>>.Succeeded(uses);
     }
 
     // An action or loop uses what it names: the pipeline an Execute pipeline starts, the data store an Execute SQL runs against.

@@ -22,27 +22,28 @@ namespace Fdw.Services.Data.Endpoints;
 internal static class DataStoreItemOwnerReads
 {
     /// <summary>Reads the record of the store with this name, for the Id its items' owners and rights are asked by.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="stores">Reads the store's record.</param>
     /// <param name="storeName">The store's name.</param>
     /// <param name="logger">The logger a store that is not there is reported to.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The store's record; a failure with the result code <c>CallerRightsNotDecided</c> when it cannot be read (a canceled read stays
     /// canceled), and the store's not-found failure when it is not there.</returns>
-    internal static async Task<IGenericResult<IDataStoreImplementationConfiguration>> Store(
-        IDataStoreConfigurationProvider stores, string storeName, ILogger logger, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IDataStoreImplementationConfiguration>> Store<TOwner>(
+        IDataStoreConfigurationProvider stores, string storeName, ILogger<TOwner> logger, CancellationToken ct)
     {
         var store = await stores.Get(storeName, ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
-        if (store.IsFailure)
+        if (!store.HasSucceeded(out var storeValue))
         {
             return ct.IsCancellationRequested
                 ? store
-                : GenericResult<IDataStoreImplementationConfiguration>.Chain(
-                    DataServiceResultCodes.ByName("CallerRightsNotDecided"), store, logger,
-                    ResultDetails.Create("items", string.Concat("'", storeName, "'"), "read", "the data store's record"));
+                : store.Chain(DataServiceResultCodes.ByName("CallerRightsNotDecided"), logger, ResultDetails.Create("items", string.Concat("'", storeName, "'"), "read", "the data store's record"));
         }
 
-        return store.Value is null
-            ? GenericResult<IDataStoreImplementationConfiguration>.Failure(DataStoreItemOwnershipLog.StoreNotFound(logger, storeName))
+        return storeValue is null
+            ? Failure.From(DataStoreItemOwnershipLog<TOwner>.StoreNotFound(logger, storeName))
             : store;
     }
 
@@ -51,15 +52,17 @@ internal static class DataStoreItemOwnerReads
     /// <param name="answers">Each answer with the path or container it is about.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>Success once every answer is filled; the failure when the owners or the caller's rights cannot be decided, and nothing is filled.</returns>
-    internal static async Task<IGenericResult> Show(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> Show(
         IDataStoreItemOwnership ownership, IReadOnlyList<(DataStoreItemReference Item, IDataStoreItemOwnerAnswer Answer)> answers, CancellationToken ct)
     {
         var standings = await ownership.Standings([.. answers.Select(answer => answer.Item)], ct).ConfigureAwait(false);
-        if (standings.IsFailure) return standings;
+        if (!standings.HasSucceeded(out var standingsValue)) return standings.PassUp();
 
         for (var index = 0; index < answers.Count; index++)
         {
-            var standing = standings.Value![index];
+            var standing = standingsValue![index];
             var answer = answers[index].Answer;
             answer.Owner = DataStoreItemOwnerResponse.From(standing.Owner);
             answer.MaySetOwner = standing.MaySetOwner;
@@ -68,7 +71,7 @@ internal static class DataStoreItemOwnerReads
             answer.OwnerChangeRecorded = standing.OwnerChangeRecorded;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>The mapped paths of one store, and the containers each answers, as the items to show.</summary>

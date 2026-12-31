@@ -24,6 +24,7 @@ public sealed class IncludeOption : SelectListOptionBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<DataOptionOutcome> Apply(DataOptionContext context) =>
+    [ReturnsResultCodes(20000)]
+    public override Result<DataOptionOutcome> Apply(DataOptionContext context) =>
         Change(context, (values, value) => values.Contains(value, StringComparer.Ordinal) ? values : [.. values, value]);
 }

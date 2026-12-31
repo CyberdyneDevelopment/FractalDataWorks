@@ -25,16 +25,18 @@ public static class ConfigurationGatewayCallExtensions
     /// <param name="call">The bundled command and target.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The execution result, or the failure that says the connection is not declared.</returns>
-    public static async Task<IGenericResult<T>> Execute<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<T>> Execute<T>(
         this IConfigurationGatewayProvider gateways,
         string connectionName,
         DataGatewayCall call,
         CancellationToken cancellationToken = default)
     {
         var gateway = gateways.Get(connectionName);
-        if (gateway.IsFailure)
-            return gateway.ToNewResult<T>();
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.PassUp<T>();
 
-        return await gateway.Value!.Execute<T>(call, cancellationToken).ConfigureAwait(false);
+        return await gatewayValue!.Execute<T>(call, cancellationToken).ConfigureAwait(false);
     }
 }

@@ -40,12 +40,12 @@ public abstract class ListMyAppsEndpointBase : EndpointWithoutRequest<List<AppRe
     public override async Task HandleAsync(CancellationToken ct)
     {
         var listed = await _access.ForCaller(ct).ConfigureAwait(false);
-        if (listed.IsFailure)
+        if (!listed.HasSucceeded(out var listedValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(listed, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync([.. listed.Value!.Select(AppMapper.ToResponse)], ct).ConfigureAwait(false);
+        await Send.OkAsync([.. listedValue!.Select(AppMapper.ToResponse)], ct).ConfigureAwait(false);
     }
 }

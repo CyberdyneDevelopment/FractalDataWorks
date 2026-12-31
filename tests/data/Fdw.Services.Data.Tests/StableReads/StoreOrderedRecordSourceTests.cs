@@ -31,12 +31,12 @@ public sealed class StoreOrderedRecordSourceTests
     {
         var rows = Enumerable.Range(0, 12).Select(i => new Dictionary<string, object?> { ["Id"] = i }).ToList();
         var skips = new List<int>();
-        Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>> Page(IDataCommand command, CancellationToken _)
+        Task<Result<IEnumerable<Dictionary<string, object?>>>> Page(IDataCommand command, CancellationToken _)
         {
             var paging = ((IQueryCommand)command).Paging!;
             skips.Add(paging.Skip);
-            return Task.FromResult<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(
-                GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows.Skip(paging.Skip).Take(paging.Take!.Value).ToList()));
+            return Task.FromResult<Result<IEnumerable<Dictionary<string, object?>>>>(
+                Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows.Skip(paging.Skip).Take(paging.Take!.Value).ToList()));
         }
 
         var ids = await Ids(new StoreOrderedRecordSource(Schema, Page, new QueryCommand<Dictionary<string, object?>>(), pageSize: 5, "Orders"));
@@ -52,10 +52,10 @@ public sealed class StoreOrderedRecordSourceTests
     {
         var rows = Enumerable.Range(0, 12).Select(i => new Dictionary<string, object?> { ["Id"] = i }).ToList();
         var reads = 0;
-        Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>> Whole(IDataCommand command, CancellationToken _)
+        Task<Result<IEnumerable<Dictionary<string, object?>>>> Whole(IDataCommand command, CancellationToken _)
         {
             reads++;
-            return Task.FromResult<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+            return Task.FromResult<Result<IEnumerable<Dictionary<string, object?>>>>(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows));
         }
 
         var ids = await Ids(new StoreOrderedRecordSource(Schema, Whole, new QueryCommand<Dictionary<string, object?>>(), pageSize: 5, "Orders"));
@@ -71,27 +71,27 @@ public sealed class StoreOrderedRecordSourceTests
     {
         var rows = Enumerable.Range(0, 12).Select(i => new Dictionary<string, object?> { ["Id"] = i }).ToList();
         var reads = 0;
-        Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>> IgnoresSkip(IDataCommand command, CancellationToken _)
+        Task<Result<IEnumerable<Dictionary<string, object?>>>> IgnoresSkip(IDataCommand command, CancellationToken _)
         {
             reads++;
-            return Task.FromResult<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(
-                GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows.Take(((IQueryCommand)command).Paging!.Take!.Value).ToList()));
+            return Task.FromResult<Result<IEnumerable<Dictionary<string, object?>>>>(
+                Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows.Take(((IQueryCommand)command).Paging!.Take!.Value).ToList()));
         }
 
         var results = await All(new StoreOrderedRecordSource(Schema, IgnoresSkip, new QueryCommand<Dictionary<string, object?>>(), pageSize: 5, "Orders"));
 
-        results.Count(r => r.IsSuccess).ShouldBe(5);
+        results.Count(r => r.HasSucceeded(out _)).ShouldBe(5);
         results[^1].IsFailure.ShouldBeTrue();
         results[^1].CurrentMessage.ShouldNotBeNull().ShouldContain("'Orders' answered the same page twice");
         reads.ShouldBe(2);
     }
 
     private static async Task<List<int>> Ids(IRecordSource<DataRecord> source) =>
-        [.. (await All(source)).Select(record => { record.IsSuccess.ShouldBeTrue(record.CurrentMessage); return (int)record.Value["Id"]!; })];
+        [.. (await All(source)).Select(record => { record.HasSucceeded(out var recordValue).ShouldBeTrue(record.CurrentMessage); return (int)recordValue["Id"]!; })];
 
-    private static async Task<List<IGenericResult<DataRecord>>> All(IRecordSource<DataRecord> source)
+    private static async Task<List<Result<DataRecord>>> All(IRecordSource<DataRecord> source)
     {
-        var all = new List<IGenericResult<DataRecord>>();
+        var all = new List<Result<DataRecord>>();
         await foreach (var record in source.Read(TestContext.Current.CancellationToken))
         {
             all.Add(record);

@@ -20,7 +20,7 @@ internal sealed class PipelineRunReadings
     private readonly TimeProvider _clock;
     private readonly long _readAt;
 
-    private PipelineRunReadings(IGenericResult<IPipelineImplementationConfiguration> pipeline, PipelineRunLimitValues? limits, TimeProvider clock, long readAt)
+    private PipelineRunReadings(Result<IPipelineImplementationConfiguration> pipeline, PipelineRunLimitValues? limits, TimeProvider clock, long readAt)
     {
         Pipeline = pipeline;
         Limits = limits;
@@ -29,13 +29,16 @@ internal sealed class PipelineRunReadings
     }
 
     /// <summary>Gets the read of the run's pipeline: whole, without the members other domains fill.</summary>
-    public IGenericResult<IPipelineImplementationConfiguration> Pipeline { get; }
+    public Result<IPipelineImplementationConfiguration> Pipeline { get; }
 
     /// <summary>Gets the run limits, or <see langword="null"/> when they were not read with the pipeline.</summary>
     public PipelineRunLimitValues? Limits { get; }
 
     /// <summary>Gets whether the readings are recent enough to start a run with.</summary>
     public bool AreFresh => _clock.GetElapsedTime(_readAt) <= Fresh;
+
+    /// <summary>Gets the pipeline's configuration, or <see langword="null"/> when it could not be read or is not recent enough.</summary>
+    public IPipelineImplementationConfiguration? FreshPipeline => AreFresh && Pipeline.HasSucceeded(out var configuration) ? configuration : null;
 
     /// <summary>Reads a run's pipeline.</summary>
     /// <param name="services">The run's scope.</param>

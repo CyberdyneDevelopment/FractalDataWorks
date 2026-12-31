@@ -55,8 +55,8 @@ public sealed class RoleGrantsTests
     {
         var result = await Build().Get(["ServicePipelineRunner"], TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(["pipelines:execute"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(["pipelines:execute"]);
     }
 
     [Fact]
@@ -64,8 +64,8 @@ public sealed class RoleGrantsTests
     {
         var result = await Build().Get(["servicepipelinerunner"], TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(["pipelines:execute"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(["pipelines:execute"]);
     }
 
     [Fact]
@@ -73,8 +73,8 @@ public sealed class RoleGrantsTests
     {
         var result = await Build().Get(["ServicePipelineRunner", "Viewer"], TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.OrderBy(p => p, StringComparer.Ordinal)
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.OrderBy(p => p, StringComparer.Ordinal)
             .ShouldBe(["pipelines:execute", "pipelines:read"]);
     }
 
@@ -142,8 +142,8 @@ public sealed class RoleGrantsTests
 
         var result = await roleGrants.Get(["ServicePipelineRunner"], TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(["pipelines:execute"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(["pipelines:execute"]);
     }
 
     // A role whose owning tenant is not recorded has no owner whose grants could count; none is assumed.
@@ -161,8 +161,8 @@ public sealed class RoleGrantsTests
 
         var result = await roleGrants.Get(["ServicePipelineRunner"], TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeEmpty();
     }
 
     private static RoleGrants Build(

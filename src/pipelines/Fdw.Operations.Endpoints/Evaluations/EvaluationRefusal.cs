@@ -13,9 +13,8 @@ public static class EvaluationRefusal
     /// <param name="reason">What is wrong with the request, naming the member.</param>
     /// <param name="logger">The logger the failure writes its line to.</param>
     /// <returns>The failure.</returns>
-    public static IGenericResult<TValue> Of<TValue>(string evaluation, string reason, ILogger logger) =>
-        GenericResult.Failure(
-            OperationsResultCodes.ByName("EvaluationInvalid"),
-            logger,
-            ResultDetails.Create().With("Evaluation", evaluation).With("Reason", reason)).ToNewResult<TValue>();
+    [ReturnsResultCodes(20012)]
+    public static Result<TValue> Of<TValue>(string evaluation, string reason, ILogger logger) =>
+        Failure.From(OperationsResultCodes.ByName("EvaluationInvalid"),
+            logger, ResultDetails.Create().With("Evaluation", evaluation).With("Reason", reason));
 }

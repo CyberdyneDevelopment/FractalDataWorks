@@ -9,7 +9,7 @@ public static class SqlResultCodes
 {
     public static readonly IResultCode CommandCannotBeNull        = new SqlResultCode(20000, nameof(CommandCannotBeNull),        ResultSeverities.ByName("Error"), "Command cannot be null.");
     public static readonly IResultCode CommandExecutionFailed     = new SqlResultCode(70001, nameof(CommandExecutionFailed),     ResultSeverities.ByName("Error"), "Command execution failed.");
-    public static readonly IResultCode CommandExecutionCancelled  = new SqlResultCode(10010, nameof(CommandExecutionCancelled),  ResultSeverities.ByName("Error"), "Command execution was cancelled.");
+    public static readonly IResultCode CommandExecutionCancelled  = new SqlResultCode(10010, nameof(CommandExecutionCancelled),  ResultSeverities.ByName("Warning"), "Command execution was cancelled.");
     public static readonly IResultCode TranslatorNotFound         = new SqlResultCode(60002, nameof(TranslatorNotFound),         ResultSeverities.ByName("Error"), "Translator not registered for command type.");
     public static readonly IResultCode NoSqlProjectLoaded         = new SqlResultCode(40000, nameof(NoSqlProjectLoaded),         ResultSeverities.ByName("Error"), "No SQL project loaded. Call load_sqlproject first.");
     public static readonly IResultCode NotYetImplemented          = new SqlResultCode(90005, nameof(NotYetImplemented),          ResultSeverities.ByName("Error"), "Translator is registered but not yet implemented.");

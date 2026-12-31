@@ -1,6 +1,5 @@
 using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
-using Fdw.Commands.Data.Loads;
 using Fdw.Commands.Data.ValueSources;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
@@ -50,23 +49,34 @@ public sealed class LoadStepCommandBuilderTests
             .Select(i => (IDictionary<string, object?>)new Dictionary<string, object?> { ["Id"] = i, ["Name"] = $"n{i}", ["Status"] = "open", ["Extra"] = "x" })
             .ToList();
 
-    private static LoadCommandInput Input(PipelineLoadStepConfiguration row, List<IDictionary<string, object?>>? rows = null, QuerySource? source = null) =>
-        new("load step 'step'", row, rows ?? Rows(), source, Now, NullLogger.Instance);
+    private static LoadCommandInput Input(PipelineLoadStepConfiguration row, List<IDictionary<string, object?>>? rows = null) =>
+        new("load step 'step'", row, rows ?? Rows(), Now, NullLogger<PipelineLoadExecutor>.Instance);
 
     private static IReadOnlyList<IDataCommand> Built(string kind, LoadCommandInput input)
     {
         var result = LoadStepCommandBuilders.ByName(kind).Build(input);
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        return result.Value!;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        return resultValue!;
     }
 
     private static void Refused(string kind, LoadCommandInput input, string code, string? contains = null)
     {
         var result = LoadStepCommandBuilders.ByName(kind).Build(input);
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe(code);
         if (contains is not null)
             result.CurrentMessage.ShouldNotBeNull().ShouldContain(contains);
+    }
+
+    // FDW-6952: a load the command layer refuses answers the command layer's own coded message, whole, with the load's message (which load) after it.
+    private static void RefusedByTheCommandLayer(string kind, LoadCommandInput input, string cause, string? contains = null)
+    {
+        var result = LoadStepCommandBuilders.ByName(kind).Build(input);
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages[0].Code.ShouldBe(cause);
+        result.Messages[^1].Code.ShouldBe("PIPELINERUN-20224");
+        if (contains is not null)
+            result.Messages[0].Message.ShouldContain(contains);
     }
 
     private static IEnumerable<IDictionary<string, object?>> Data(IDataCommand command) => command switch
@@ -341,7 +351,48 @@ public sealed class LoadStepCommandBuilderTests
         var row = Row(Column("Key", "Id"), Column("Write", "Name"));
 
         // Act / Assert
-        Refused("Upsert", Input(row), "PIPELINERUN-20224", "key and compare column 'Id' is not in the write columns");
+        RefusedByTheCommandLayer("Upsert", Input(row), "CMDDATA-22053", "Id");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void UpdateRefusesWhatTheCommandLayerRefusesWithItsCode()
+    {
+        // Arrange: the only write column is the key, so the update sets nothing
+        var row = Row(Column("Key", "Id"), Column("Write", "Id"));
+
+        // Act / Assert
+        RefusedByTheCommandLayer("Update", Input(row), "CMDDATA-22073");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void DeleteRefusesWhatTheCommandLayerRefusesWithItsCode()
+    {
+        // Arrange: no key column
+        var row = Row(Column("Write", "Name"));
+
+        // Act / Assert
+        RefusedByTheCommandLayer("Delete", Input(row), "CMDDATA-22110");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void ASoftDeleteTheCommandLayerRefusesAnswersItsCode()
+    {
+        // Arrange: a blank flag column
+        var row = Row(Column("Key", "Id"));
+        row.SoftDeleteMode = "MarkerMatches";
+        row.DeletedFlagColumn = " ";
+        row.DeletedFlagValue = true;
+        row.SoftDeleteMarkerColumn = "Status";
+        row.SoftDeleteMarkerValue = "open";
+
+        // Act / Assert
+        RefusedByTheCommandLayer("Delete", Input(row), "CMDDATA-22080");
     }
 
     [Fact]
@@ -527,10 +578,8 @@ public sealed class LoadStepCommandBuilderTests
         // Arrange
         var row = Row(Column("Key", "Id"), Column("Write", "Id", 1));
 
-        // Act / Assert
-        var result = LoadStepCommandBuilders.ByName("Update").Build(Input(row));
-        result.IsSuccess.ShouldBeFalse();
-        result.CurrentMessage.ShouldNotBeNull().ShouldContain("not a key column");
+        // Act / Assert: the reason is the command layer's own coded message, first; the load's message, last, says which load (FDW-6952)
+        RefusedByTheCommandLayer("Update", Input(row), "CMDDATA-22073", "not a key column");
     }
 
     [Fact]

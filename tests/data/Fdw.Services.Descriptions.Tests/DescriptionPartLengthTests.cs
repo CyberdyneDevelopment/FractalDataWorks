@@ -33,16 +33,16 @@ public sealed class DescriptionPartLengthTests
         var builder = Host.CreateApplicationBuilder();
         var provider = new Mock<IDescriptionConfigurationProvider>(MockBehavior.Strict);
         provider
-            .Setup(p => p.InUnit(It.IsAny<Func<ConfigurationWriteScope, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()))
-            .Returns<Func<ConfigurationWriteScope, Task<IGenericResult>>, CancellationToken>((work, _) => work(null!));
+            .Setup(p => p.InUnit(It.IsAny<Func<ConfigurationWriteScope, Task<Result>>>(), It.IsAny<CancellationToken>()))
+            .Returns<Func<ConfigurationWriteScope, Task<Result>>, CancellationToken>((work, _) => work(null!));
         provider
             .Setup(p => p.Save<IDescriptionImplementationConfiguration>(
                 It.IsAny<IDescriptionImplementationConfiguration>(), "Description", "Description", It.IsAny<string>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback<IDescriptionImplementationConfiguration, string, string, string, ConfigurationWriteScope, CancellationToken>((part, _, _, _, _, _) => saved.Add(part))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         provider
             .Setup(p => p.ReadCurrent(It.IsAny<FilterExpression>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DescriptionDomainConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<DescriptionDomainConfiguration>>.Succeeded([]));
         var gateways = new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict);
         var accessor = new Mock<IAuthenticationContextAccessor>(MockBehavior.Strict);
         accessor.SetupGet(a => a.Current).Returns((IAuthenticationContext?)null);
@@ -56,14 +56,11 @@ public sealed class DescriptionPartLengthTests
     private sealed class EnglishToday : IEffectiveSettingsProvider
     {
 
-        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
-
-        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
         {
-            return settingName == SettingDefinitions.DescriptionLanguage
-                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of((T)(object)"en-US"))
-                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
+            return Task.FromResult(settingName == SettingDefinitions.DescriptionLanguage
+                ? Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Of((T)(object)"en-US"))
+                : Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Nothing));
         }
     }
 
@@ -128,7 +125,7 @@ public sealed class DescriptionPartLengthTests
         provider
             .Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
             .Callback<DomainQuery, CancellationToken>((query, _) => asked.Add(query))
-            .ReturnsAsync(() => GenericResult<ConfigurationPage<DescriptionDomainConfiguration>>.Success(new ConfigurationPage<DescriptionDomainConfiguration>(
+            .ReturnsAsync(() => Result<ConfigurationPage<DescriptionDomainConfiguration>>.Succeeded(new ConfigurationPage<DescriptionDomainConfiguration>(
                 0, int.MaxValue - 1, false, _ => Parts(("alpha beta", 1), (" gamma", 2)))));
         var gateways = new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict);
         gateways.SetupGet(g => g.KeyChunkSize).Returns(10);
@@ -140,8 +137,8 @@ public sealed class DescriptionPartLengthTests
         var big = new DescriptionService(provider.Object, new EnglishToday(), gateways.Object, accessor.Object, 4000, new DefaultDescriptionServiceType(), null);
         var small = new DescriptionService(provider.Object, new EnglishToday(), gateways.Object, accessor.Object, 3, new DefaultDescriptionServiceType(), null);
 
-        (await big.ReadMany(key.Type, key.SubType, [key.ThingId], TestContext.Current.CancellationToken)).Value![key.ThingId].Text.ShouldBe("alpha beta gamma");
-        (await small.ReadMany(key.Type, key.SubType, [key.ThingId], TestContext.Current.CancellationToken)).Value![key.ThingId].Text.ShouldBe("alpha beta gamma");
+        (await big.ReadMany(key.Type, key.SubType, [key.ThingId], TestContext.Current.CancellationToken)).ShouldHaveSucceeded()![key.ThingId].Text.ShouldBe("alpha beta gamma");
+        (await small.ReadMany(key.Type, key.SubType, [key.ThingId], TestContext.Current.CancellationToken)).ShouldHaveSucceeded()![key.ThingId].Text.ShouldBe("alpha beta gamma");
         asked.Count.ShouldBe(2);
     }
 

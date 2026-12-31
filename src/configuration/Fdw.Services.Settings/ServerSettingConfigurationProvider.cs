@@ -86,21 +86,23 @@ public sealed class ServerSettingConfigurationProvider
     /// read on another connection would wait for the save's own uncommitted rows. A language that is not stated fails the save here, with
     /// <c>DescriptionLanguageNotStated</c>, before any unit is open; nothing is written. A save that states no text asks nothing.
     /// </remarks>
-    public async Task<IGenericResult> Prepare(IServerSettingImplementationConfiguration record, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Prepare(IServerSettingImplementationConfiguration record, CancellationToken cancellationToken = default)
     {
         if (record.Description is null)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var language = await _writer.Value.Language(cancellationToken).ConfigureAwait(false);
-        if (language.IsFailure || language.Value is not { } stated)
+        if (!language.HasSucceeded(out var stated) || stated is null)
         {
-            return language;
+            return language.PassUp();
         }
 
         _languages.AddOrUpdate(record, stated);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
@@ -121,16 +123,18 @@ public sealed class ServerSettingConfigurationProvider
     /// A save that states no text keeps the stored one; a stated blank removes it; a text is written in the language <see cref="Prepare"/> resolved, so nothing here reads a setting.
     /// A save into a unit the caller opened was not prepared and cannot state a text: it fails (<c>SETTINGDESCWRITE-60385</c>) and writes nothing.
     /// </remarks>
-    public Task<IGenericResult> Written(IServerSettingImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Written(IServerSettingImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         if (record.Description is null)
         {
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
 
         if (!_languages.TryGetValue(record, out var language))
         {
-            return Task.FromResult<IGenericResult>(GenericResult.Failure(ServerSettingDescriptionLog.NotPrepared(_logger, record.Name)));
+            return Task.FromResult<Result>(Failure.From(ServerSettingDescriptionLog<ServerSettingConfigurationProvider>.NotPrepared(_logger, record.Name)));
         }
 
         _languages.Remove(record);
@@ -139,7 +143,9 @@ public sealed class ServerSettingConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>A setting's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
-    public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.Value.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 
     /// <inheritdoc/>
@@ -148,44 +154,50 @@ public sealed class ServerSettingConfigurationProvider
     /// writes one (FDW-8232). A provider built without the accessor cannot judge the caller and refuses; it never lets a write through unjudged.
     /// A write that leaves a <see cref="SettingDefinition.Required"/> setting inactive or blank is refused (FDW-10803).
     /// </remarks>
-    public IGenericResult Admits(IServerSettingImplementationConfiguration record)
+    [ReturnsResultCodes(22963, 60388)]
+    [ReturnsResultCodeRange(102950, 102951)]
+    public Result Admits(IServerSettingImplementationConfiguration record)
     {
         var judged = Judged(record.Name);
         return judged.IsSuccess && (!record.IsActive || string.IsNullOrWhiteSpace(record.SettingValue)) && IsRequired(record.Name)
-            ? GenericResult.Failure(SettingsLog.RequiredServerSettingNotInForce(_logger, record.Name))
+            ? Failure.From(SettingsLog<ServerSettingConfigurationProvider>.RequiredServerSettingNotInForce(_logger, record.Name))
             : judged;
     }
 
     /// <inheritdoc/>
     /// <remarks>Judged by the name the id's stored row has, as a write is: a platform-administrator-only setting is removed only by the platform administrator (FDW-9293).
     /// A <see cref="SettingDefinition.Required"/> setting is not removed (FDW-10803).</remarks>
-    public IGenericResult AdmitsRemoval(Guid id, string name)
+    [ReturnsResultCodes(22963, 60388)]
+    [ReturnsResultCodeRange(102950, 102951)]
+    public Result AdmitsRemoval(Guid id, string name)
     {
         var judged = Judged(name);
-        return judged.IsSuccess && IsRequired(name) ? GenericResult.Failure(SettingsLog.RequiredServerSettingNotInForce(_logger, name)) : judged;
+        return judged.IsSuccess && IsRequired(name) ? Failure.From(SettingsLog<ServerSettingConfigurationProvider>.RequiredServerSettingNotInForce(_logger, name)) : judged;
     }
 
     private static bool IsRequired(string setting) => SettingDefinitions.TryGet(setting, out var definition) && definition.Required;
 
-    private IGenericResult Judged(string setting)
+    [ReturnsResultCodes(60388)]
+    [ReturnsResultCodeRange(102950, 102951)]
+    private Result Judged(string setting)
     {
         if (_authentication is null)
         {
-            return GenericResult.Failure(SettingsLog.ServerSettingWriterUnknown(_logger, setting));
+            return Failure.From(SettingsLog<ServerSettingConfigurationProvider>.ServerSettingWriterUnknown(_logger, setting));
         }
 
         var caller = _authentication.Current;
         if (!ServerWriters.May(caller))
         {
-            return GenericResult.Failure(SettingsLog.ServerSettingWriteNotGlobal(
+            return Failure.From(SettingsLog<ServerSettingConfigurationProvider>.ServerSettingWriteNotGlobal(
                 _logger, setting, caller?.ActiveTenantId?.ToString() ?? LogPlaceholders.None));
         }
 
         if (!SettingDefinitions.TryGet(setting, out var definition) || !definition.PlatformAdministratorOnly)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         return _systemRoles?.Value is { } roles && ServerWriters.AdministersPlatform(caller, roles.AdminRoleName)
-            ? GenericResult.Success()
-            : GenericResult.Failure(SettingsLog.ServerSettingWriteNotPlatformAdministrator(_logger, setting));
+            ? Result.Succeeded()
+            : Failure.From(SettingsLog<ServerSettingConfigurationProvider>.ServerSettingWriteNotPlatformAdministrator(_logger, setting));
     }
 }

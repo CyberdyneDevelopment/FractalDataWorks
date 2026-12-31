@@ -23,5 +23,5 @@ namespace Fdw.Services.Connections.RowQuery;
 /// that same schema (<see cref="RecordRowValidator"/>) — the container is the one artifact both checks
 /// need, and every loader already resolves it while loading the rows.
 /// </remarks>
-public delegate Task<IGenericResult<JoinedRowsResult>> JoinedRowsLoader(
+public delegate Task<Result<JoinedRowsResult>> JoinedRowsLoader(
     string containerName, CancellationToken cancellationToken);

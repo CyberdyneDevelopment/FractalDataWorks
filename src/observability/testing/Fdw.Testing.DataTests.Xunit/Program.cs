@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Fdw.Results;
 using Fdw.Testing.DataTests.Abstractions;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -43,22 +44,24 @@ public static class Program
     /// <returns>One MSBuild error line for each step no keyword reads, or for the file that cannot be read.</returns>
     public static IReadOnlyList<string> Errors(string file, string language)
     {
-        var vocabulary = DataTestVocabulary.FromKeywords(NullLogger.Instance);
-        if (vocabulary.IsFailure) return [Error(file, 1, vocabulary.CurrentMessage!)];
+        var vocabulary = DataTestVocabulary.FromKeywords(NullLogger<DataTestFeatureFile>.Instance);
+        if (!vocabulary.HasSucceeded(out var vocabularyValue) || vocabularyValue is not { } keywords) return Unread(file, vocabulary);
 
         var read = DataTestFeatureReader.Read(
-            vocabulary.Value!, new DataTestSource(file, File.ReadAllText(file), language), NullLogger.Instance);
-        if (read.IsFailure) return [Error(file, 1, read.CurrentMessage!)];
+            keywords, new DataTestSource(file, File.ReadAllText(file), language), NullLogger<DataTestFeatureFile>.Instance);
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } document) return Unread(file, read);
 
         // An outline's rows share their steps, so one line is reported once for each reason.
         return
         [
-            .. read.Value!.Pickles.SelectMany(pickle => pickle.Steps)
+            .. document.Pickles.SelectMany(pickle => pickle.Steps)
                 .Where(step => step.IsUndefined)
                 .Select(step => Error(file, step.Line, step.Reason!.Message))
                 .Distinct(StringComparer.Ordinal),
         ];
     }
+
+    private static IReadOnlyList<string> Unread<T>(string file, Result<T> refusal) => [Error(file, 1, refusal.NoValueReason().Message)];
 
     private static string Error(string file, long line, string reason)
         => string.Create(

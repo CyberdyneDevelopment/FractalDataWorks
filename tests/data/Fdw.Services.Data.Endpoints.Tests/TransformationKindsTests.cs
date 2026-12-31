@@ -23,10 +23,10 @@ public sealed class TransformationKindsTests
     private static TransformationKindContext Context()
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(500)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(20000)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(32)));
-        return new TransformationKindContext(settings.Object, NullLogger.Instance);
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationResults, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(500)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationNodes, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(20000)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxCalculationDepth, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(32)));
+        return new TransformationKindContext(settings.Object, NullLogger<TransformationKindContext>.Instance);
     }
 
     private static List<TransformationInputPayload> Inputs() => [new() { Name = "price", ValueType = "Number" }];
@@ -37,10 +37,10 @@ public sealed class TransformationKindsTests
     [Fact]
     public void ARequestThatNamesNoKindOrAnUnknownOneIsRefused()
     {
-        TransformationEndpointSupport.FindKind(null, NullLogger.Instance).IsFailure.ShouldBeTrue();
-        TransformationEndpointSupport.FindKind("  ", NullLogger.Instance).IsFailure.ShouldBeTrue();
-        TransformationEndpointSupport.FindKind("Map", NullLogger.Instance).IsFailure.ShouldBeTrue();
-        TransformationEndpointSupport.FindKind("Built", NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        TransformationEndpointSupport.FindKind(null, NullLogger<TransformationKindsTests>.Instance).IsFailure.ShouldBeTrue();
+        TransformationEndpointSupport.FindKind("  ", NullLogger<TransformationKindsTests>.Instance).IsFailure.ShouldBeTrue();
+        TransformationEndpointSupport.FindKind("Map", NullLogger<TransformationKindsTests>.Instance).IsFailure.ShouldBeTrue();
+        TransformationEndpointSupport.FindKind("Built", NullLogger<TransformationKindsTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -51,8 +51,8 @@ public sealed class TransformationKindsTests
         var built = await kind.Prepare(new CreateTransformationRequest { Name = "Total", Implementation = "Built", Inputs = Inputs(), Results = Results() }, Context(), TestContext.Current.CancellationToken);
         var refused = await kind.Prepare(new CreateTransformationRequest { Name = "Total", Implementation = "Built", TransformationType = "Trim", Inputs = Inputs(), Results = Results() }, Context(), TestContext.Current.CancellationToken);
 
-        built.IsSuccess.ShouldBeTrue();
-        built.Value.ShouldBeOfType<BuiltTransformationConfiguration>().Inputs.Single().Name.ShouldBe("price");
+        built.HasSucceeded(out var builtValue).ShouldBeTrue();
+        builtValue.ShouldBeOfType<BuiltTransformationConfiguration>().Inputs.Single().Name.ShouldBe("price");
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("transformationType");
     }

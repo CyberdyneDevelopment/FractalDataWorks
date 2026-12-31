@@ -10,7 +10,7 @@ public sealed class ClassifiedCountedRunFailureKind : RunFailureKindBase
 {
     /// <summary>Initializes a new instance of the <see cref="ClassifiedCountedRunFailureKind"/> class.</summary>
     public ClassifiedCountedRunFailureKind()
-        : base("ClassifiedCounted", true, false)
+        : base("ClassifiedCounted", true, false, true)
     {
     }
 

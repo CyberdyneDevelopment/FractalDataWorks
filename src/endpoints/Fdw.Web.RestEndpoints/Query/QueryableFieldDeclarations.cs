@@ -16,53 +16,57 @@ namespace Fdw.Web.RestEndpoints.Query;
 public static class QueryableFieldDeclarations
 {
     /// <summary>Checks a route's declaration against its record's mapper: a column field must be one the mapper reaches; a filled field reaches none.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="resource">The resource the route queries.</param>
     /// <param name="record">The name of the record a page holds.</param>
     /// <param name="declared">The fields the route declares.</param>
     /// <param name="mapper">The record's mapper.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or <c>RESTENDPOINTS-60004</c> naming the first field that does not fit; the declaration is the resource's defect, never narrowed.</returns>
-    public static IGenericResult Check(string resource, string record, IReadOnlyList<QueryableField> declared, IPocoMapper mapper, ILogger logger)
+    [ReturnsResultCodes(60004)]
+    public static Result Check<TOwner>(string resource, string record, IReadOnlyList<QueryableField> declared, IPocoMapper mapper, ILogger<TOwner> logger)
     {
         if (declared.Count == 0)
-            return GenericResult.Failure(EndpointLogger.QueryableFieldsInvalid(logger, resource, "it declares none"));
+            return Failure.From(EndpointLogger<TOwner>.QueryableFieldsInvalid(logger, resource, "it declares none"));
 
         var columns = mapper.GetPropertyNames();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var field in declared)
         {
             if (!field.IsFilled && !columns.Contains(field.Column, StringComparer.Ordinal))
-                return GenericResult.Failure(EndpointLogger.QueryableFieldsInvalid(
+                return Failure.From(EndpointLogger<TOwner>.QueryableFieldsInvalid(
                     logger, resource, $"'{field.Name}' names column '{field.Column}', which {record} does not have"));
 
             if (!seen.Add(field.Name))
-                return GenericResult.Failure(EndpointLogger.QueryableFieldsInvalid(logger, resource, $"'{field.Name}' is declared more than once"));
+                return Failure.From(EndpointLogger<TOwner>.QueryableFieldsInvalid(logger, resource, $"'{field.Name}' is declared more than once"));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>
     /// Refuses a query whose filter names a filled field other than the description, or whose sort names any filled field: the list's table holds no column of it. A
     /// filter on the description is answered over the description table in the same query (FDW-8148).
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="resource">The resource the route queries.</param>
     /// <param name="request">The caller's query.</param>
     /// <param name="declared">The fields the route declares.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, <c>RESTENDPOINTS-20002</c> for a filter on a filled field, or <c>RESTENDPOINTS-20003</c> for a sort on one.</returns>
-    public static IGenericResult Refuse(string resource, QueryRequest request, IReadOnlyList<QueryableField> declared, ILogger logger)
+    [ReturnsResultCodeRange(20002, 20003)]
+    public static Result Refuse<TOwner>(string resource, QueryRequest request, IReadOnlyList<QueryableField> declared, ILogger<TOwner> logger)
     {
         if (FilledNamedBy(request.Filter, declared) is { } filtered)
-            return GenericResult.Failure(EndpointLogger.QueryFilterOnFilledField(logger, resource, filtered.Name));
+            return Failure.From(EndpointLogger<TOwner>.QueryFilterOnFilledField(logger, resource, filtered.Name));
 
         foreach (var sort in request.Sort ?? [])
         {
             if (sort is not null && Filled(sort.Field, declared) is { } sorted)
-                return GenericResult.Failure(EndpointLogger.QuerySortOnFilledField(logger, resource, sorted.Name));
+                return Failure.From(EndpointLogger<TOwner>.QuerySortOnFilledField(logger, resource, sorted.Name));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Reads one row of the asked fields: a column through the record's mapper, a filled field through its getter.</summary>

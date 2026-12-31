@@ -23,8 +23,10 @@ public static class WorkspaceItemAllowance
     /// <param name="itemType">The item type.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success, or <c>WorkspaceItemTypeNotAllowed</c> naming what the workspace holds.</returns>
-    public static IGenericResult Check(IWorkspaceImplementationConfiguration workspace, IWorkspaceItemType itemType, ILogger logger)
-        => Holds(workspace, itemType) ? GenericResult.Success() : Refusal(workspace.Name, itemType, Names(workspace), logger);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result Check(IWorkspaceImplementationConfiguration workspace, IWorkspaceItemType itemType, ILogger logger)
+        => Holds(workspace, itemType) ? Result.Succeeded() : Refusal(workspace.Name, itemType, Names(workspace), logger);
 
     /// <summary>The refusal of an item of a type a workspace does not hold.</summary>
     /// <param name="workspace">The workspace's name.</param>
@@ -32,8 +34,10 @@ public static class WorkspaceItemAllowance
     /// <param name="held">The types it holds.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The refusal.</returns>
-    public static IGenericResult Refusal(string workspace, IWorkspaceItemType itemType, IEnumerable<string> held, ILogger logger)
-        => GenericResult.Failure(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result Refusal(string workspace, IWorkspaceItemType itemType, IEnumerable<string> held, ILogger logger)
+        => Failure.From(
             WorkspacesResultCodes.ByName("WorkspaceItemTypeNotAllowed"), logger,
             ResultDetails.Create(
                 "name", workspace, "itemType", WorkspaceItemTypes.Governing(itemType).Name,

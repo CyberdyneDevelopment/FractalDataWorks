@@ -16,7 +16,9 @@ namespace Fdw.DevSession.Git;
 public interface IGitRunner
 {
     /// <summary>Runs git with the supplied arguments in the supplied working directory.</summary>
-    Task<IGenericResult<GitCommandResult>> Run(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<GitCommandResult>> Run(
         string workingDirectory,
         IReadOnlyList<string> arguments,
         CancellationToken cancellationToken = default);

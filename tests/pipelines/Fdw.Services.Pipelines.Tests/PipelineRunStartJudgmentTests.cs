@@ -51,7 +51,7 @@ public sealed class PipelineRunStartJudgmentTests
         _runWrites
             .Setup(w => w.Admit(
                 It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<DataStoreRunTarget>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         // PipelineRunAuthority's record-only reads answer from the by-name/by-id setup these tests hold (FDW-10803).
         _dataSets
@@ -65,7 +65,7 @@ public sealed class PipelineRunStartJudgmentTests
     private PipelineRunStartJudgment Build()
     {
         var nesting = new Mock<IDataSetNestingCheck>();
-        nesting.Setup(n => n.Check(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        nesting.Setup(n => n.Check(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         return new PipelineRunStartJudgment(
             new PipelineRunAuthority(
                 _grants.Object, _dataSets.Object, _connections.Object, _dataStores.Object, Mock.Of<IUnrecordedContainerJudgment>(),
@@ -95,7 +95,7 @@ public sealed class PipelineRunStartJudgmentTests
 
     private void RolesCarry(params string[] permissions) => _grants
         .Setup(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-        .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(permissions));
+        .ReturnsAsync(Result<IReadOnlyCollection<string>>.Succeeded(permissions));
 
     // Orders is visible to the run, on the data store "Store" of the connection "Main".
     private void OrdersVisible()
@@ -105,7 +105,7 @@ public sealed class PipelineRunStartJudgmentTests
         dataSet.SetupGet(d => d.Sources).Returns([new DataSetSourceConfiguration { ConnectionName = "Main", DataStoreName = "Store" }]);
         _dataSets
             .Setup(p => p.Get("Orders", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(dataSet.Object));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(dataSet.Object));
     }
 
     // A container the child writes, in a store the run may reach on the connection "Main".
@@ -117,13 +117,13 @@ public sealed class PipelineRunStartJudgmentTests
         var connectionId = Guid.CreateVersion7();
         _connections
             .Setup(p => p.Get(connectionId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(main.Object));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(main.Object));
         _dataStores
             .Setup(p => p.GetReference("Warehouse", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreReference>.Success(new DataStoreReference("Warehouse", connectionId, false)));
+            .ReturnsAsync(Result<DataStoreReference>.Succeeded(new DataStoreReference("Warehouse", connectionId, false)));
         _dataStores
             .Setup(p => p.Get("Warehouse", "orders/v1", "orders-clean", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataContainer>.Success(Mock.Of<IDataContainer>()));
+            .ReturnsAsync(Result<IDataContainer>.Succeeded(Mock.Of<IDataContainer>()));
     }
 
     private static GraphPipelineConfiguration WritesTheWarehouse() => new()
@@ -145,7 +145,7 @@ public sealed class PipelineRunStartJudgmentTests
         _runWrites
             .Setup(w => w.Admit(
                 It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<DataStoreRunTarget>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new GenericMessage("the setting DataStoreOwnerNonMemberWrite is Refuse")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the setting DataStoreOwnerNonMemberWrite is Refuse")));
 
         var result = await Build().Judge(Start("etl-runner"), WritesTheWarehouse(), TestContext.Current.CancellationToken);
 
@@ -171,7 +171,7 @@ public sealed class PipelineRunStartJudgmentTests
         main.SetupProperty(c => c.Name, "Main");
         _connections
             .Setup(p => p.Get(connection, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(main.Object));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(main.Object));
         var stores = new ConfiguredDataStoreProvider(
             null,
             StoredDataStores.Readable(
@@ -197,7 +197,7 @@ public sealed class PipelineRunStartJudgmentTests
     public async Task AChildTheStartingRunActsForAPersonIsJudgedAsThatPerson()
     {
         WarehouseReachable();
-        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<ITenant>.Success(Mock.Of<ITenant>()));
+        _tenants.Setup(t => t.Get(TenantId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<ITenant>.Succeeded(Mock.Of<ITenant>()));
 
         var result = await Build().Judge(Start(PersonId, "etl-runner"), WritesTheWarehouse(), TestContext.Current.CancellationToken);
 
@@ -232,7 +232,7 @@ public sealed class PipelineRunStartJudgmentTests
         RolesCarry("datasets:read", "connections:read", "datastores:read");
         _dataSets
             .Setup(p => p.Get("Orders", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.NoValue());
 
         var result = await Build().Judge(Start("etl-runner"), ReadsOrders(), TestContext.Current.CancellationToken);
 

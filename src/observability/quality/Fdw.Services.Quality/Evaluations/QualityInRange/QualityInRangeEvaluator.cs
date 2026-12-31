@@ -15,7 +15,7 @@ public sealed class QualityInRangeEvaluator : QualityEvaluatorBase<QualityInRang
     /// <summary>Initializes a new instance of the <see cref="QualityInRangeEvaluator"/> class.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger.</param>
-    public QualityInRangeEvaluator(QualityInRangeEvaluationConfiguration configuration, ILogger logger)
+    public QualityInRangeEvaluator(QualityInRangeEvaluationConfiguration configuration, ILogger<QualityInRangeEvaluator> logger)
         : base(configuration, logger)
     {
     }

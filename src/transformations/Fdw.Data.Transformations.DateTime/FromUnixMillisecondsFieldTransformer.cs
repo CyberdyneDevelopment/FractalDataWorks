@@ -19,7 +19,7 @@ namespace Fdw.Data.Transformations;
 [TypeOption(typeof(TransformationTypes), "FromUnixMilliseconds")]
 public sealed class FromUnixMillisecondsFieldTransformer : FieldTransformationBase
 {
-    private static readonly ILogger Logger = NullLogger.Instance;
+    private static readonly ILogger<FromUnixMillisecondsFieldTransformer> Logger = NullLogger<FromUnixMillisecondsFieldTransformer>.Instance;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FromUnixMillisecondsFieldTransformer"/> class.
@@ -35,22 +35,22 @@ public sealed class FromUnixMillisecondsFieldTransformer : FieldTransformationBa
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes(21000, 21104)]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Failure(FieldTransformerLog.InputIsNull(Logger)));
+            return Task.FromResult<Result<object?>>(Failure.From(FieldTransformerLog<FromUnixMillisecondsFieldTransformer>.InputIsNull(Logger)));
         }
 
         if (WholeNumberInputKinds.Read(input) is not { } epochMs)
         {
-            return Task.FromResult(GenericResult<object?>.Failure(
-                FieldTransformerLog.InputNotConvertibleToLong(Logger, input.GetType().Name)));
+            return Task.FromResult<Result<object?>>(Failure.From(FieldTransformerLog<FromUnixMillisecondsFieldTransformer>.InputNotConvertibleToLong(Logger, input.GetType().Name)));
         }
 
-        return Task.FromResult(GenericResult<object?>.Success((object?)DateTimeOffset.FromUnixTimeMilliseconds(epochMs)));
+        return Task.FromResult(((object?)DateTimeOffset.FromUnixTimeMilliseconds(epochMs)) is { } found ? Result<object?>.Succeeded(found) : Result<object?>.NoValue());
     }
 }

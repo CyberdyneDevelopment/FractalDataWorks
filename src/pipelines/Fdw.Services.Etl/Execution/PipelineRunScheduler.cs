@@ -45,7 +45,7 @@ public sealed class PipelineRunScheduler
     private readonly List<PipelineRunPlace> _delayed = [];
     private readonly AsyncLocal<PipelineRunPlace?> _held = new();
     private readonly TimeProvider _time;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineRunScheduler> _logger;
     private readonly IPipelineWaitObserver? _observer;
 
     // The limits in force (FDW-9639): the latest read of the server limit and of each tenant's. An admission puts in force what it read, and the refresh of
@@ -233,7 +233,7 @@ public sealed class PipelineRunScheduler
                 return;
             }
 
-            PipelineRunSchedulerLog.LimitsChanged(_logger, limits.PerServer, limits.PerTenant, _running.Count, _waiting.Count);
+            PipelineRunSchedulerLog<PipelineRunScheduler>.LimitsChanged(_logger, limits.PerServer, limits.PerTenant, _running.Count, _waiting.Count);
             PutInForce(tenantId, limits.PerServer, limits.PerTenant);
             Dispatch();
         }
@@ -278,7 +278,7 @@ public sealed class PipelineRunScheduler
         }
 
         Changed();
-        PipelineRunSchedulerLog.PlaceHandedBack(_logger);
+        PipelineRunSchedulerLog<PipelineRunScheduler>.PlaceHandedBack(_logger);
         return new TakeAgain(this, place, cancellationToken);
     }
 
@@ -303,7 +303,7 @@ public sealed class PipelineRunScheduler
         Dispatch();
         if (_waiting.Contains(place))
         {
-            PipelineRunSchedulerLog.RunWaits(_logger, _running.Count, _waiting.Count);
+            PipelineRunSchedulerLog<PipelineRunScheduler>.RunWaits(_logger, _running.Count, _waiting.Count);
         }
     }
 
@@ -316,7 +316,7 @@ public sealed class PipelineRunScheduler
         place.HeldUntil = due;
         _delayed.Add(place);
         place.HoldTimer = _time.CreateTimer(_ => HeldRunDue(place), null, due - now, Timeout.InfiniteTimeSpan);
-        PipelineRunSchedulerLog.RunHeld(_logger, place.Claim.Run.PipelineName, cap.Limit, due, delay.Description);
+        PipelineRunSchedulerLog<PipelineRunScheduler>.RunHeld(_logger, place.Claim.Run.PipelineName, cap.Limit, due, delay.Description);
     }
 
     // Called with the gate held. Puts a run in the held list for the time it is due: a run started due later, or one held before a host restart (FDW-3216).
@@ -334,7 +334,7 @@ public sealed class PipelineRunScheduler
         place.HeldUntil = due;
         _delayed.Add(place);
         place.HoldTimer = _time.CreateTimer(_ => HeldRunDue(place), null, due - now, Timeout.InfiniteTimeSpan);
-        PipelineRunSchedulerLog.RunHeldAgain(_logger, place.Claim.Run.PipelineName, due);
+        PipelineRunSchedulerLog<PipelineRunScheduler>.RunHeldAgain(_logger, place.Claim.Run.PipelineName, due);
     }
 
     // Fires on the timer of a held run. The run joins the list like a run that has just arrived and is not refused, whatever its pipeline has in
@@ -349,7 +349,7 @@ public sealed class PipelineRunScheduler
             }
 
             StopHold(place);
-            PipelineRunSchedulerLog.HeldRunDue(_logger, place.Claim.Run.PipelineName);
+            PipelineRunSchedulerLog<PipelineRunScheduler>.HeldRunDue(_logger, place.Claim.Run.PipelineName);
             Join(place);
         }
 
@@ -400,7 +400,7 @@ public sealed class PipelineRunScheduler
                     candidate.StartedAt = _time.GetUtcNow();
                 }
 
-                PipelineRunSchedulerLog.RunStarts(_logger, _running.Count, _waiting.Count);
+                PipelineRunSchedulerLog<PipelineRunScheduler>.RunStarts(_logger, _running.Count, _waiting.Count);
                 candidate.Started.TrySetResult();
             }
             else
@@ -469,7 +469,7 @@ public sealed class PipelineRunScheduler
         // affected, as for a first entry.
         using var registration = cancellationToken.Register(() => Withdraw(place, cancellationToken));
         await place.WaitForTurn().ConfigureAwait(false);
-        PipelineRunSchedulerLog.PlaceTakenAgain(_logger);
+        PipelineRunSchedulerLog<PipelineRunScheduler>.PlaceTakenAgain(_logger);
     }
 
     private sealed class NothingToGiveBack : IAsyncDisposable

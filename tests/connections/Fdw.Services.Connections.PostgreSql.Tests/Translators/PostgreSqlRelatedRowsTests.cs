@@ -34,10 +34,10 @@ public sealed class PostgreSqlRelatedRowsTests
             ],
         };
 
-        var translated = await new PostgreSqlQueryTranslator().Translate(query, DataSets(), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await new PostgreSqlQueryTranslator().Translate(query, DataSets(), NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        var text = translated.Value!.CommandText;
+        translated.HasSucceeded(out var translatedValue).ShouldBeTrue(translated.CurrentMessage);
+        var text = translatedValue!.CommandText;
         text.ShouldContain("string_agg(\"OwnDescriptionRows\".\"Text\", '' ORDER BY \"OwnDescriptionRows\".\"Ordinal\") AS \"OwnDescriptionText\"");
         text.ShouldContain("FROM \"catalog\".\"Description\" AS \"OwnDescriptionRows\"");
         text.ShouldContain("EXISTS (SELECT 1 FROM \"catalog\".\"Description\" AS \"Related1\" WHERE \"Related1\".\"ThingId\" = \"DataSet\".\"Id\")");
@@ -65,7 +65,7 @@ public sealed class PostgreSqlRelatedRowsTests
         }).ToArray();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);

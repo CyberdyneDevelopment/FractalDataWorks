@@ -32,5 +32,7 @@ public interface ICompiledCalculation
     /// <summary>Turns the failure a state holds into a coded failed result.</summary>
     /// <param name="state">A state that holds a failure.</param>
     /// <returns>The failed result.</returns>
-    IGenericResult Describe(CalculationRunState state);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result Describe(CalculationRunState state);
 }

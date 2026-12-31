@@ -53,8 +53,8 @@ public sealed class DefaultEffectiveSettingsProviderTests
                     }
                 }
 
-                return Task.FromResult<IGenericResult<IServerSettingImplementationConfiguration>>(
-                    GenericResult<IServerSettingImplementationConfiguration>.Success(found!));
+                return Task.FromResult<Result<IServerSettingImplementationConfiguration>>(
+                    (found is null ? Result<IServerSettingImplementationConfiguration>.NoValue() : Result<IServerSettingImplementationConfiguration>.Succeeded(found)));
             });
 
         // No domain record of any name unless a test says there is one: a member read leaves out a record with no value row, so the provider asks the records.
@@ -62,8 +62,8 @@ public sealed class DefaultEffectiveSettingsProviderTests
         _tenant.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
         _role.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => ServerSettingStore.Records());
 
-        _tenant.HoldsRows(() => GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([.. _tenantSettings]));
-        _role.HoldsRows(() => GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Success([.. _roleSettings]));
+        _tenant.HoldsRows(() => Result<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Succeeded([.. _tenantSettings]));
+        _role.HoldsRows(() => Result<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Succeeded([.. _roleSettings]));
     }
 
     private DefaultEffectiveSettingsProvider CreateProvider() =>
@@ -72,14 +72,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadReturnsServerValueWhenNoTenantOrRole()
+    public async Task ReadReturnsServerValueWhenNoTenantOrRole()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "500", DataType = "Int32", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<int>(provider, "MaxRows");
+        var result = await ValueOf<int>(provider, "MaxRows");
 
         // Assert
         result.ShouldBe(500);
@@ -88,7 +88,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadReturnsTenantOverrideWhenWithinCeiling()
+    public async Task ReadReturnsTenantOverrideWhenWithinCeiling()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", MaxValue = "5000", IsActive = true });
@@ -96,7 +96,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<int>(provider, "MaxRows", TenantA);
+        var result = await ValueOf<int>(provider, "MaxRows", TenantA);
 
         // Assert
         result.ShouldBe(2000);
@@ -105,7 +105,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadClampsTenantOverrideToMaxValue()
+    public async Task ReadClampsTenantOverrideToMaxValue()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", MaxValue = "5000", IsActive = true });
@@ -113,7 +113,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<int>(provider, "MaxRows", TenantA);
+        var result = await ValueOf<int>(provider, "MaxRows", TenantA);
 
         // Assert
         result.ShouldBe(5000);
@@ -122,7 +122,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadClampsTenantOverrideToMinValue()
+    public async Task ReadClampsTenantOverrideToMinValue()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "Timeout", SettingValue = "30", DataType = "Int32", MinValue = "10", IsActive = true });
@@ -130,7 +130,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<int>(provider, "Timeout", TenantA);
+        var result = await ValueOf<int>(provider, "Timeout", TenantA);
 
         // Assert
         result.ShouldBe(10);
@@ -139,7 +139,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadReturnsRoleOverrideWithinTenantValue()
+    public async Task ReadReturnsRoleOverrideWithinTenantValue()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", MaxValue = "5000", IsActive = true });
@@ -148,7 +148,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<int>(provider, "MaxRows", TenantA, "Analyst");
+        var result = await ValueOf<int>(provider, "MaxRows", TenantA, "Analyst");
 
         // Assert
         result.ShouldBe(2500);
@@ -157,7 +157,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadClampsRoleOverrideToMaxValue()
+    public async Task ReadClampsRoleOverrideToMaxValue()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", MaxValue = "5000", IsActive = true });
@@ -166,7 +166,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<int>(provider, "MaxRows", TenantA, "Admin");
+        var result = await ValueOf<int>(provider, "MaxRows", TenantA, "Admin");
 
         // Assert
         result.ShouldBe(5000);
@@ -175,13 +175,13 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadReturnsDefaultWhenSettingNotFound()
+    public async Task ReadReturnsDefaultWhenSettingNotFound()
     {
         // Arrange
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<int>(provider, "NonExistent");
+        var result = await ValueOf<int>(provider, "NonExistent");
 
         // Assert
         result.ShouldBe(default);
@@ -190,13 +190,13 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadReturnsDefaultForNullableWhenSettingNotFound()
+    public async Task ReadReturnsDefaultForNullableWhenSettingNotFound()
     {
         // Arrange
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<string>(provider, "NonExistent");
+        var result = await ValueOf<string>(provider, "NonExistent");
 
         // Assert
         result.ShouldBeNull();
@@ -205,14 +205,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadConvertsDecimalType()
+    public async Task ReadConvertsDecimalType()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "Rate", SettingValue = "99.95", DataType = "Decimal", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<decimal>(provider, "Rate");
+        var result = await ValueOf<decimal>(provider, "Rate");
 
         // Assert
         result.ShouldBe(99.95m);
@@ -221,14 +221,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadConvertsBooleanType()
+    public async Task ReadConvertsBooleanType()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "EnableFeature", SettingValue = "true", DataType = "Boolean", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<bool>(provider, "EnableFeature");
+        var result = await ValueOf<bool>(provider, "EnableFeature");
 
         // Assert
         result.ShouldBeTrue();
@@ -237,14 +237,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadReturnsStringDirectly()
+    public async Task ReadReturnsStringDirectly()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "Greeting", SettingValue = "Hello World", DataType = "String", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<string>(provider, "Greeting");
+        var result = await ValueOf<string>(provider, "Greeting");
 
         // Assert
         result.ShouldBe("Hello World");
@@ -253,14 +253,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "Configuration")]
-    public void ReadFailsForAValueThatDoesNotConvert()
+    public async Task ReadFailsForAValueThatDoesNotConvert()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "BadInt", SettingValue = "not-a-number", DataType = "Int32", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var result = ReadByName<int>(provider, "BadInt");
+        var result = await provider.Read<int>("BadInt", cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -270,14 +270,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadSkipsInactiveServerSetting()
+    public async Task ReadSkipsInactiveServerSetting()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "500", DataType = "Int32", IsActive = false });
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<int>(provider, "MaxRows");
+        var result = await ValueOf<int>(provider, "MaxRows");
 
         // Assert
         result.ShouldBe(default);
@@ -286,7 +286,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadSkipsInactiveTenantSetting()
+    public async Task ReadSkipsInactiveTenantSetting()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "500", DataType = "Int32", IsActive = true });
@@ -294,7 +294,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<int>(provider, "MaxRows", TenantA);
+        var result = await ValueOf<int>(provider, "MaxRows", TenantA);
 
         // Assert
         result.ShouldBe(500);
@@ -303,14 +303,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadIsCaseInsensitiveOnSettingName()
+    public async Task ReadIsCaseInsensitiveOnSettingName()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "500", DataType = "Int32", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<int>(provider, "maxrows");
+        var result = await ValueOf<int>(provider, "maxrows");
 
         // Assert
         result.ShouldBe(500);
@@ -319,7 +319,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "Configuration")]
-    public void ReadDoesNotClampNonNumericDataType()
+    public async Task ReadDoesNotClampNonNumericDataType()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "Label", SettingValue = "Default", DataType = "String", MaxValue = "100", IsActive = true });
@@ -327,7 +327,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<string>(provider, "Label", TenantA);
+        var result = await ValueOf<string>(provider, "Label", TenantA);
 
         // Assert
         result.ShouldBe("TenantLabel");
@@ -336,7 +336,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadSkipsInactiveRoleSetting()
+    public async Task ReadSkipsInactiveRoleSetting()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "500", DataType = "Int32", IsActive = true });
@@ -345,7 +345,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<int>(provider, "MaxRows", TenantA, "Analyst");
+        var result = await ValueOf<int>(provider, "MaxRows", TenantA, "Analyst");
 
         // Assert
         result.ShouldBe(2000);
@@ -354,7 +354,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "Configuration")]
-    public void ReadClampsDecimalType()
+    public async Task ReadClampsDecimalType()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "Rate", SettingValue = "50.0", DataType = "Decimal", MinValue = "10.0", MaxValue = "100.0", IsActive = true });
@@ -362,7 +362,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        var result = ValueOf<decimal>(provider, "Rate", TenantA);
+        var result = await ValueOf<decimal>(provider, "Rate", TenantA);
 
         // Assert
         result.ShouldBe(100.0m);
@@ -373,14 +373,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public void ReadStatedReadsAStoredZeroAsFound()
+    public async Task ReadStatedReadsAStoredZeroAsFound()
     {
         // Arrange
         _serverSettings.Add(new() { Name = SettingDefinitions.ApiKeyMaxPaginationSize, SettingValue = "0", DataType = "Int32", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var found = Found<int>(provider, out var value, SettingDefinitions.ApiKeyMaxPaginationSize);
+        var (found, value) = await Found<int>(provider, SettingDefinitions.ApiKeyMaxPaginationSize);
 
         // Assert
         found.ShouldBeTrue();
@@ -390,13 +390,13 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public void ReadStatedReportsAnAbsentSettingAsNotFound()
+    public async Task ReadStatedReportsAnAbsentSettingAsNotFound()
     {
         // Arrange
         var provider = CreateProvider();
 
         // Act
-        var found = Found<int>(provider, out var value, SettingDefinitions.ApiKeyMaxPaginationSize);
+        var (found, value) = await Found<int>(provider, SettingDefinitions.ApiKeyMaxPaginationSize);
 
         // Assert
         found.ShouldBeFalse();
@@ -406,14 +406,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public void ReadStatedReportsAnInactiveSettingAsNotFound()
+    public async Task ReadStatedReportsAnInactiveSettingAsNotFound()
     {
         // Arrange
         _serverSettings.Add(new() { Name = SettingDefinitions.ApiKeyMaxPaginationSize, SettingValue = "0", DataType = "Int32", IsActive = false });
         var provider = CreateProvider();
 
         // Act
-        var found = Found<int>(provider, out _, SettingDefinitions.ApiKeyMaxPaginationSize);
+        var (found, _) = await Found<int>(provider, SettingDefinitions.ApiKeyMaxPaginationSize);
 
         // Assert
         found.ShouldBeFalse();
@@ -422,14 +422,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public void ReadStatedFailsForAValueThatIsNotANumber()
+    public async Task ReadStatedFailsForAValueThatIsNotANumber()
     {
         // Arrange
         _serverSettings.Add(new() { Name = SettingDefinitions.ApiKeyMaxPaginationSize, SettingValue = "lots", DataType = "Int32", IsActive = true });
         var provider = CreateProvider();
 
         // Act
-        var read = ReadByName<int>(provider, SettingDefinitions.ApiKeyMaxPaginationSize);
+        var read = await provider.Read<int>(SettingDefinitions.ApiKeyMaxPaginationSize, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         read.IsFailure.ShouldBeTrue();
@@ -438,7 +438,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Configuration")]
-    public void ReadStatedResolvesTheTenantAndRoleOverrides()
+    public async Task ReadStatedResolvesTheTenantAndRoleOverrides()
     {
         // Arrange
         _serverSettings.Add(new() { Name = SettingDefinitions.ApiKeyMaxPaginationSize, SettingValue = "0", DataType = "Int32", IsActive = true });
@@ -447,9 +447,9 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var provider = CreateProvider();
 
         // Act
-        Found<int>(provider, out var server, SettingDefinitions.ApiKeyMaxPaginationSize);
-        Found<int>(provider, out var tenant, SettingDefinitions.ApiKeyMaxPaginationSize, TenantA);
-        Found<int>(provider, out var role, SettingDefinitions.ApiKeyMaxPaginationSize, TenantA, "Auditor");
+        var (_, server) = await Found<int>(provider, SettingDefinitions.ApiKeyMaxPaginationSize);
+        var (_, tenant) = await Found<int>(provider, SettingDefinitions.ApiKeyMaxPaginationSize, TenantA);
+        var (_, role) = await Found<int>(provider, SettingDefinitions.ApiKeyMaxPaginationSize, TenantA, "Auditor");
 
         // Assert
         server.ShouldBe(0);
@@ -457,26 +457,20 @@ public sealed class DefaultEffectiveSettingsProviderTests
         role.ShouldBe(20);
     }
 
-    // The 1.8.0 call shapes of the synchronous Read<T> that leave out a level, made in methods that are not tests: xUnit1051 asks a test to pass its token to any
-    // member that has an overload taking one, and these calls exist to prove that a call with no token still binds the synchronous member (FDW-9091, r839 CS0121).
-    private static IGenericResult<StatedSetting<T>> ReadByName<T>(DefaultEffectiveSettingsProvider provider, string name) => provider.Read<T>(name);
-
-    private static IGenericResult<StatedSetting<T>> ReadForTenant<T>(DefaultEffectiveSettingsProvider provider, string name, Guid tenantId) => provider.Read<T>(name, tenantId);
-
     // The value a read of a setting that succeeded states, or the type's default where nothing states one: for the tests that judge what is resolved.
-    private static T ValueOf<T>(DefaultEffectiveSettingsProvider provider, string name, Guid? tenantId = null, string? roleName = null)
+    private static async Task<T> ValueOf<T>(DefaultEffectiveSettingsProvider provider, string name, Guid? tenantId = null, string? roleName = null)
     {
-        var read = provider.Read<T>(name, tenantId, roleName);
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        return read.Value!.TryGetValue(out var value) ? value : default!;
+        var read = await provider.Read<T>(name, tenantId, roleName, TestContext.Current.CancellationToken);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        return readValue!.TryGetValue(out var value) ? value : default!;
     }
 
     // Whether a read that succeeded states a value, and the value.
-    private static bool Found<T>(DefaultEffectiveSettingsProvider provider, out T value, string name, Guid? tenantId = null, string? roleName = null)
+    private static async Task<(bool Found, T Value)> Found<T>(DefaultEffectiveSettingsProvider provider, string name, Guid? tenantId = null, string? roleName = null)
     {
-        var read = provider.Read<T>(name, tenantId, roleName);
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        return read.Value!.TryGetValue(out value);
+        var read = await provider.Read<T>(name, tenantId, roleName, TestContext.Current.CancellationToken);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        return (readValue!.TryGetValue(out var value), value);
     }
 
     private static readonly GenericMessage StoreAway = new("The store is away");
@@ -484,14 +478,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public void ReadFailsWhenTheServerReadFailsAndAnswersNeitherADefaultNorNothing()
+    public async Task ReadFailsWhenTheServerReadFailsAndAnswersNeitherADefaultNorNothing()
     {
         // Arrange
         _server.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IServerSettingImplementationConfiguration>.Failure(StoreAway));
+            .ReturnsAsync(Failure.From(StoreAway));
 
         // Act
-        var read = ReadForTenant<int>(CreateProvider(), "MaxRows", TenantA);
+        var read = await CreateProvider().Read<int>("MaxRows", TenantA, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         read.IsFailure.ShouldBeTrue();
@@ -500,14 +494,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public void ReadFailsWhenTheTenantReadFailsAndNeverAppliesThePlatformValue()
+    public async Task ReadFailsWhenTheTenantReadFailsAndNeverAppliesThePlatformValue()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", IsActive = true });
-        _tenant.HoldsRows(() => GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Failure(StoreAway));
+        _tenant.HoldsRows(Result<IReadOnlyList<ITenantSettingImplementationConfiguration>> () => Failure.From(StoreAway));
 
         // Act
-        var read = ReadForTenant<int>(CreateProvider(), "MaxRows", TenantA);
+        var read = await CreateProvider().Read<int>("MaxRows", TenantA, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         read.IsFailure.ShouldBeTrue();
@@ -520,7 +514,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", IsActive = true });
-        _role.HoldsRows(() => GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Failure(StoreAway));
+        _role.HoldsRows(Result<IReadOnlyList<IRoleSettingImplementationConfiguration>> () => Failure.From(StoreAway));
 
         // Act
         var read = await CreateProvider().Read<int>("MaxRows", TenantA, "Analyst", TestContext.Current.CancellationToken);
@@ -532,14 +526,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public void ReadFailsForARecordOfTheServerSettingWithNoValueRow()
+    public async Task ReadFailsForARecordOfTheServerSettingWithNoValueRow()
     {
         // Arrange
         _server.Setup(p => p.Get(ServerSettingStore.AskingFor("MaxRows"), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ServerSettingStore.Records(new DomainConfiguration { Name = "MaxRows" }));
 
         // Act
-        var read = ReadByName<int>(CreateProvider(), "MaxRows");
+        var read = await CreateProvider().Read<int>("MaxRows", cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         read.IsFailure.ShouldBeTrue();
@@ -549,7 +543,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public void ReadFailsForARecordOfTheTenantSettingWithNoValueRow()
+    public async Task ReadFailsForARecordOfTheTenantSettingWithNoValueRow()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", IsActive = true });
@@ -557,7 +551,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
             .ReturnsAsync(ServerSettingStore.Records(new DomainConfiguration { Name = $"{TenantA}/MaxRows" }));
 
         // Act
-        var read = ReadForTenant<int>(CreateProvider(), "MaxRows", TenantA);
+        var read = await CreateProvider().Read<int>("MaxRows", TenantA, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         read.IsFailure.ShouldBeTrue();
@@ -591,14 +585,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var read = await CreateProvider().Read<int>("MaxRows", TenantA, "Analyst", TestContext.Current.CancellationToken);
 
         // Assert
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.IsStated.ShouldBeFalse();
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.IsStated.ShouldBeFalse();
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public async Task AwaitedReadStatesWhatReadStatesForTheServerTenantAndRoleLayers()
+    public async Task ReadStatesEachOfTheServerTenantAndRoleLayers()
     {
         // Arrange
         _serverSettings.Add(new() { Name = "MaxRows", SettingValue = "1000", DataType = "Int32", MaxValue = "5000", IsActive = true });
@@ -612,24 +606,21 @@ public sealed class DefaultEffectiveSettingsProviderTests
         var role = await provider.Read<int>("MaxRows", TenantA, "Auditor", TestContext.Current.CancellationToken);
 
         // Assert
-        server.IsSuccess.ShouldBeTrue(server.CurrentMessage);
-        server.Value!.TryGetValue(out var serverValue).ShouldBeTrue();
-        serverValue.ShouldBe(ValueOf<int>(provider, "MaxRows"));
+        server.HasSucceeded(out var serverRead).ShouldBeTrue(server.CurrentMessage);
+        serverRead!.TryGetValue(out var serverValue).ShouldBeTrue();
         serverValue.ShouldBe(1000);
-        tenant.IsSuccess.ShouldBeTrue(tenant.CurrentMessage);
-        tenant.Value!.TryGetValue(out var tenantValue).ShouldBeTrue();
-        tenantValue.ShouldBe(ValueOf<int>(provider, "MaxRows", TenantA));
+        tenant.HasSucceeded(out var tenantRead).ShouldBeTrue(tenant.CurrentMessage);
+        tenantRead!.TryGetValue(out var tenantValue).ShouldBeTrue();
         tenantValue.ShouldBe(5000);
-        role.IsSuccess.ShouldBeTrue(role.CurrentMessage);
-        role.Value!.TryGetValue(out var roleValue).ShouldBeTrue();
-        roleValue.ShouldBe(ValueOf<int>(provider, "MaxRows", TenantA, "Auditor"));
+        role.HasSucceeded(out var roleRead).ShouldBeTrue(role.CurrentMessage);
+        roleRead!.TryGetValue(out var roleValue).ShouldBeTrue();
         roleValue.ShouldBe(20);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public async Task AwaitedReadAnswersNothingStatedAndTheStoresFailureAsReadDoes()
+    public async Task ReadAnswersNothingStatedAndTheStoresFailure()
     {
         // Arrange
         var provider = CreateProvider();
@@ -637,14 +628,13 @@ public sealed class DefaultEffectiveSettingsProviderTests
         // Act
         var none = await provider.Read<int>("MaxRows", TenantA, "Analyst", TestContext.Current.CancellationToken);
         _server.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IServerSettingImplementationConfiguration>.Failure(StoreAway));
+            .ReturnsAsync(Failure.From(StoreAway));
         var failed = await provider.Read<int>("MaxRows", TenantA, null, TestContext.Current.CancellationToken);
 
         // Assert
-        none.IsSuccess.ShouldBeTrue(none.CurrentMessage);
-        none.Value!.IsStated.ShouldBeFalse();
+        none.HasSucceeded(out var noneSetting).ShouldBeTrue(none.CurrentMessage);
+        noneSetting!.IsStated.ShouldBeFalse();
         failed.IsFailure.ShouldBeTrue();
-        ReadForTenant<int>(provider, "MaxRows", TenantA).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -695,7 +685,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public async Task AwaitedReadEndsWhenTheTokenIsCancelledBeforeTheFirstRead()
+    public async Task ReadEndsWhenTheTokenIsCancelledBeforeTheFirstRead()
     {
         // Arrange: a domain read honors the token it is given.
         using var source = new CancellationTokenSource();
@@ -705,8 +695,8 @@ public sealed class DefaultEffectiveSettingsProviderTests
             .Returns((string _, CancellationToken seen) =>
             {
                 seen.ThrowIfCancellationRequested();
-                return Task.FromResult<IGenericResult<IServerSettingImplementationConfiguration>>(
-                    GenericResult<IServerSettingImplementationConfiguration>.Success(_serverSettings[0]));
+                return Task.FromResult<Result<IServerSettingImplementationConfiguration>>(
+                    Result<IServerSettingImplementationConfiguration>.Succeeded(_serverSettings[0]));
             });
         var provider = CreateProvider();
 
@@ -717,7 +707,7 @@ public sealed class DefaultEffectiveSettingsProviderTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Configuration")]
-    public async Task AwaitedReadEndsWhenTheTokenIsCancelledBetweenTheServerAndTheTenantRead()
+    public async Task ReadEndsWhenTheTokenIsCancelledBetweenTheServerAndTheTenantRead()
     {
         // Arrange: the server read answers and the caller cancels; the tenant read honors the token it is given, and no value of a lower layer is answered.
         using var source = new CancellationTokenSource();
@@ -726,14 +716,14 @@ public sealed class DefaultEffectiveSettingsProviderTests
             .Returns((string _, CancellationToken _) =>
             {
                 source.Cancel();
-                return Task.FromResult<IGenericResult<IServerSettingImplementationConfiguration>>(
-                    GenericResult<IServerSettingImplementationConfiguration>.Success(_serverSettings[0]));
+                return Task.FromResult<Result<IServerSettingImplementationConfiguration>>(
+                    Result<IServerSettingImplementationConfiguration>.Succeeded(_serverSettings[0]));
             });
         _tenant.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
             .Returns((DomainQuery _, CancellationToken seen) =>
             {
                 seen.ThrowIfCancellationRequested();
-                return Task.FromResult<IGenericResult<ConfigurationPage<DomainConfiguration>>>(ServerSettingStore.Records());
+                return Task.FromResult(ServerSettingStore.Records());
             });
         var provider = CreateProvider();
 

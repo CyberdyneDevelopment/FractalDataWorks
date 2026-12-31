@@ -30,8 +30,12 @@ public abstract class FieldAccessorBase : TypeOptionBase<string, FieldAccessorBa
     public abstract IReadOnlyList<string> FieldNames { get; }
 
     /// <inheritdoc/>
-    public abstract IGenericResult<object?> GetValue(object instance, string fieldName);
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<object?> GetValue(object instance, string fieldName);
 
     /// <inheritdoc/>
-    public abstract IGenericResult<decimal> GetDecimalValue(object instance, string fieldName);
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<decimal> GetDecimalValue(object instance, string fieldName);
 }

@@ -22,6 +22,8 @@ namespace Fdw.Services.Workspaces;
 /// revision conflict (never retried), a file over the limit.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWorkspaceDocuments
 {
     /// <summary>Adds a file to a workspace: the record, the bytes, the media row and the links.</summary>
@@ -29,21 +31,21 @@ public interface IWorkspaceDocuments
     /// <param name="upload">The file. Its content stream is disposed by the upload once the file store is asked to store it, whatever the store answers; a refusal before then leaves it open.</param>
     /// <param name="cancellationToken">Cancels the upload.</param>
     /// <returns>The document as it is listed, or the failure that stopped it; nothing is left stored after a failure that this service can undo, and the failure says when it could not.</returns>
-    Task<IGenericResult<WorkspaceDocumentItem>> Upload(IWorkspaceImplementationConfiguration workspace, WorkspaceDocumentUpload upload, CancellationToken cancellationToken = default);
+    Task<Result<WorkspaceDocumentItem>> Upload(IWorkspaceImplementationConfiguration workspace, WorkspaceDocumentUpload upload, CancellationToken cancellationToken = default);
 
     /// <summary>Lists the documents of one or several workspaces as one list, newest upload first, documents uploaded at the same time by document id.</summary>
     /// <param name="workspaces">The workspaces the caller may read; a workspace of another organization is read from that organization's records.</param>
     /// <param name="subject">What the documents must be about; null lists every document of the workspaces.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The documents, each saying which workspace it belongs to; empty when there are none.</returns>
-    Task<IGenericResult<IReadOnlyList<WorkspaceDocumentItem>>> List(
+    Task<Result<IReadOnlyList<WorkspaceDocumentItem>>> List(
         IReadOnlyList<IWorkspaceImplementationConfiguration> workspaces, WorkspaceDocumentSubject? subject, CancellationToken cancellationToken = default);
 
     /// <summary>Counts a workspace's documents.</summary>
     /// <param name="workspace">The workspace, which the caller may read.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>How many documents it has, those deleted not counted.</returns>
-    Task<IGenericResult<int>> Count(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
+    Task<Result<int>> Count(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default);
 
     /// <summary>Reads a document's file.</summary>
     /// <param name="workspace">The workspace, which the caller may read.</param>
@@ -51,7 +53,7 @@ public interface IWorkspaceDocuments
     /// <param name="range">The range wanted; null for the whole file. A store that does not declare ranged reads answers the whole file.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The file, which the caller disposes, or a failure coded <c>DocumentRecordNotFound</c> when the workspace has no such document.</returns>
-    Task<IGenericResult<WorkspaceDocumentContent>> Content(
+    Task<Result<WorkspaceDocumentContent>> Content(
         IWorkspaceImplementationConfiguration workspace, Guid documentId, DocumentRange? range, CancellationToken cancellationToken = default);
 
     /// <summary>Deletes a document: its file is removed from the store and its record is retired in the layer.</summary>
@@ -59,5 +61,5 @@ public interface IWorkspaceDocuments
     /// <param name="documentId">The document's public id.</param>
     /// <param name="cancellationToken">Cancels the delete.</param>
     /// <returns>Success, or a failure coded <c>DocumentRecordNotFound</c> when the workspace has no such document, or the layer's or the store's own.</returns>
-    Task<IGenericResult> Delete(IWorkspaceImplementationConfiguration workspace, Guid documentId, CancellationToken cancellationToken = default);
+    Task<Result> Delete(IWorkspaceImplementationConfiguration workspace, Guid documentId, CancellationToken cancellationToken = default);
 }

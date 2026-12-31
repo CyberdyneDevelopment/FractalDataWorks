@@ -59,23 +59,25 @@ public sealed class PromotionSources : IPromotionSources
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<PromotionHop>>> Hops(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<PromotionHop>>> Hops(
         IWorkspaceImplementationConfiguration workspace, string resourceType, Guid resourceId, CancellationToken cancellationToken = default)
     {
-        PromotionReadLog.ReadingHops(_logger, resourceType, resourceId.ToString("D", CultureInfo.InvariantCulture), workspace.Name);
+        PromotionReadLog<PromotionSources>.ReadingHops(_logger, resourceType, resourceId.ToString("D", CultureInfo.InvariantCulture), workspace.Name);
 
         var rows = await _records.Of(resourceType, resourceId, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure) return rows.ToNewResult<IReadOnlyList<PromotionHop>>();
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null) return rows.PassUp<IReadOnlyList<PromotionHop>>();
 
         var hops = new List<PromotionHop>();
         var passed = new HashSet<Guid> { workspace.Id };
-        var newest = Newest(rows.Value!).ToList();
+        var newest = Newest(rowsValue).ToList();
         var current = workspace.Id;
         while (newest.FirstOrDefault(row => row.ToWorkspaceId == current) is { } row)
         {
             if (!passed.Add(row.FromWorkspaceId))
             {
-                return GenericResult<IReadOnlyList<PromotionHop>>.Failure(
+                return Failure.From(
                     WorkspacesResultCodes.ByName("PromotionHistoryCycle"), _logger,
                     ResultDetails.Create("kind", resourceType, "id", resourceId.ToString("D", CultureInfo.InvariantCulture), "workspace", workspace.Name));
             }
@@ -84,57 +86,63 @@ public sealed class PromotionSources : IPromotionSources
             current = row.FromWorkspaceId;
         }
 
-        PromotionReadLog.HopsRead(_logger, resourceType, resourceId.ToString("D", CultureInfo.InvariantCulture), hops.Count);
-        return GenericResult<IReadOnlyList<PromotionHop>>.Success(hops);
+        PromotionReadLog<PromotionSources>.HopsRead(_logger, resourceType, resourceId.ToString("D", CultureInfo.InvariantCulture), hops.Count);
+        return Result<IReadOnlyList<PromotionHop>>.Succeeded(hops);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>> ViewableSources(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>> ViewableSources(
         IWorkspaceImplementationConfiguration workspace, string resourceType, Guid resourceId, CancellationToken cancellationToken = default)
     {
         var hops = await Hops(workspace, resourceType, resourceId, cancellationToken).ConfigureAwait(false);
-        if (hops.IsFailure) return hops.ToNewResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>();
+        if (!hops.HasSucceeded(out var hopsValue) || hopsValue is null) return hops.PassUp<IReadOnlyList<IWorkspaceImplementationConfiguration>>();
 
-        var viewable = await Viewable(hops.Value!.Select(hop => hop.FromWorkspaceId), Subject(resourceType, resourceId), cancellationToken).ConfigureAwait(false);
-        if (viewable.IsFailure) return viewable.ToNewResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>();
+        var viewable = await Viewable(hopsValue.Select(hop => hop.FromWorkspaceId), Subject(resourceType, resourceId), cancellationToken).ConfigureAwait(false);
+        if (!viewable.HasSucceeded(out var viewableValue) || viewableValue is null) return viewable.PassUp<IReadOnlyList<IWorkspaceImplementationConfiguration>>();
 
         // Newest first, as the hops are: a source that was left out has no entry.
-        return GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(
-            [.. hops.Value!.Where(hop => viewable.Value!.ContainsKey(hop.FromWorkspaceId)).Select(hop => viewable.Value![hop.FromWorkspaceId])]);
+        return Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Succeeded(
+            [.. hopsValue.Where(hop => viewableValue.ContainsKey(hop.FromWorkspaceId)).Select(hop => viewableValue[hop.FromWorkspaceId])]);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<WorkspacePromotedFrom?>> PromotedFrom(string resourceType, Guid resourceId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<WorkspacePromotedFrom?>> PromotedFrom(string resourceType, Guid resourceId, CancellationToken cancellationToken = default)
     {
         var rows = await _records.Of(resourceType, resourceId, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure) return rows.ToNewResult<WorkspacePromotedFrom?>();
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null) return rows.PassUp<WorkspacePromotedFrom?>();
 
-        if (rows.Value!.Count == 0)
+        if (rowsValue.Count == 0)
         {
-            PromotionReadLog.NeverPromoted(_logger, resourceType, resourceId.ToString("D", CultureInfo.InvariantCulture));
-            return GenericResult<WorkspacePromotedFrom?>.Success(null);
+            PromotionReadLog<PromotionSources>.NeverPromoted(_logger, resourceType, resourceId.ToString("D", CultureInfo.InvariantCulture));
+            return Result<WorkspacePromotedFrom?>.NoValue();
         }
 
-        var described = await Describe([Newest(rows.Value).First()], Subject(resourceType, resourceId), cancellationToken).ConfigureAwait(false);
-        return described.IsFailure
-            ? described.ToNewResult<WorkspacePromotedFrom?>()
-            : GenericResult<WorkspacePromotedFrom?>.Success(described.Value![0]);
+        var described = await Describe([Newest(rowsValue).First()], Subject(resourceType, resourceId), cancellationToken).ConfigureAwait(false);
+        return !described.HasSucceeded(out var describedValue) || describedValue is null
+            ? described.PassUp<WorkspacePromotedFrom?>()
+            : Result<WorkspacePromotedFrom?>.Succeeded(describedValue[0]);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyDictionary<(string ResourceType, Guid ResourceId), WorkspacePromotedFrom>>> PromotedFromIn(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<(string ResourceType, Guid ResourceId), WorkspacePromotedFrom>>> PromotedFromIn(
         IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
     {
         var rows = await _records.Into(workspace.Id, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure) return rows.ToNewResult<IReadOnlyDictionary<(string ResourceType, Guid ResourceId), WorkspacePromotedFrom>>();
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null) return rows.PassUp<IReadOnlyDictionary<(string ResourceType, Guid ResourceId), WorkspacePromotedFrom>>();
 
         // Newest first: the first row of a thing is where it came from last.
-        var newest = Newest(rows.Value!).GroupBy(row => (row.ResourceType, row.ResourceId)).Select(group => group.First()).ToList();
+        var newest = Newest(rowsValue).GroupBy(row => (row.ResourceType, row.ResourceId)).Select(group => group.First()).ToList();
         var described = await Describe(newest, $"the resources of workspace '{workspace.Name}'", cancellationToken).ConfigureAwait(false);
-        if (described.IsFailure) return described.ToNewResult<IReadOnlyDictionary<(string ResourceType, Guid ResourceId), WorkspacePromotedFrom>>();
+        if (!described.HasSucceeded(out var describedValue) || describedValue is null) return described.PassUp<IReadOnlyDictionary<(string ResourceType, Guid ResourceId), WorkspacePromotedFrom>>();
 
-        return GenericResult<IReadOnlyDictionary<(string ResourceType, Guid ResourceId), WorkspacePromotedFrom>>.Success(
-            newest.Select((row, index) => (row.ResourceType, row.ResourceId, From: described.Value![index]))
+        return Result<IReadOnlyDictionary<(string ResourceType, Guid ResourceId), WorkspacePromotedFrom>>.Succeeded(
+            newest.Select((row, index) => (row.ResourceType, row.ResourceId, From: describedValue[index]))
                 .ToDictionary(entry => (entry.ResourceType, entry.ResourceId), entry => entry.From));
     }
 
@@ -145,42 +153,47 @@ public sealed class PromotionSources : IPromotionSources
     private static string Subject(string resourceType, Guid resourceId) => $"{resourceType} '{resourceId.ToString("D", CultureInfo.InvariantCulture)}'";
 
     // Each row's answer, in the rows' order: the source, who promoted it and when are given only when the caller may view the source, and who promoted it is resolved once per person.
-    private async Task<IGenericResult<IReadOnlyList<WorkspacePromotedFrom>>> Describe(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<WorkspacePromotedFrom>>> Describe(
         IReadOnlyList<WorkspacePromotionRecord> rows, string subject, CancellationToken cancellationToken)
     {
         var viewable = await Viewable(rows.Select(row => row.FromWorkspaceId), subject, cancellationToken).ConfigureAwait(false);
-        if (viewable.IsFailure) return viewable.ToNewResult<IReadOnlyList<WorkspacePromotedFrom>>();
+        if (!viewable.HasSucceeded(out var viewableValue) || viewableValue is null) return viewable.PassUp<IReadOnlyList<WorkspacePromotedFrom>>();
 
         var names = new Dictionary<Guid, string?>();
-        foreach (var userId in rows.Where(row => viewable.Value!.ContainsKey(row.FromWorkspaceId)).Select(row => row.PromotedByUserId).Distinct())
+        foreach (var userId in rows.Where(row => viewableValue.ContainsKey(row.FromWorkspaceId)).Select(row => row.PromotedByUserId).Distinct())
         {
             var user = await _users.Get(userId, cancellationToken).ConfigureAwait(false);
 
             // A read that failed ends this read as it was given: an unreadable user store is not a departed account. Only a read that succeeded and found no user,
             // or a blank name, gives null (never empty, as a note's author), so a departed account stays distinguishable from a blank name.
-            if (user.IsFailure) return user.ToNewResult<IReadOnlyList<WorkspacePromotedFrom>>();
+            if (!user.HasSucceeded(out var userValue)) return user.PassUp<IReadOnlyList<WorkspacePromotedFrom>>();
 
-            names[userId] = user.Value is { Name.Length: > 0 } found ? found.Name : null;
+            names[userId] = userValue is { Name.Length: > 0 } found ? found.Name : null;
         }
 
         // A source the caller may not view says only that the thing was promoted: no workspace, no person and no time, and nobody is looked up for it.
-        return GenericResult<IReadOnlyList<WorkspacePromotedFrom>>.Success([.. rows.Select(row =>
-            viewable.Value!.TryGetValue(row.FromWorkspaceId, out var source)
+        return Result<IReadOnlyList<WorkspacePromotedFrom>>.Succeeded([.. rows.Select(row =>
+            viewableValue.TryGetValue(row.FromWorkspaceId, out var source)
                 ? new WorkspacePromotedFrom(source.Id, source.Name, row.PromotedByUserId, names[row.PromotedByUserId], row.PromotedAt)
                 : WorkspacePromotedFrom.Hidden)]);
     }
 
     // The workspaces among these the caller may view, by Id, read together. An absent one, and one a hiding refusal turns away, is left out and logged; any
     // other failure ends the read as it was given.
-    private async Task<IGenericResult<IReadOnlyDictionary<Guid, IWorkspaceImplementationConfiguration>>> Viewable(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyDictionary<Guid, IWorkspaceImplementationConfiguration>>> Viewable(
         IEnumerable<Guid> sourceIds, string subject, CancellationToken cancellationToken)
     {
         var ids = sourceIds.Distinct().ToList();
         var read = await _workspaces.Get(ids, ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure) return read.ToNewResult<IReadOnlyDictionary<Guid, IWorkspaceImplementationConfiguration>>();
+        if (!read.HasSucceeded(out var readValue) || readValue is null) return read.PassUp<IReadOnlyDictionary<Guid, IWorkspaceImplementationConfiguration>>();
 
         var viewable = new Dictionary<Guid, IWorkspaceImplementationConfiguration>();
-        foreach (var source in read.Value!)
+        foreach (var source in readValue)
+
         {
             var permitted = await _access.MayView(source, cancellationToken).ConfigureAwait(false);
             if (permitted.IsSuccess)
@@ -190,11 +203,11 @@ public sealed class PromotionSources : IPromotionSources
             }
 
             if (!WorkspaceAccessRefusals.Hides(permitted))
-                return permitted.ToNewResult<IReadOnlyDictionary<Guid, IWorkspaceImplementationConfiguration>>();
+                return permitted.PassUp<IReadOnlyDictionary<Guid, IWorkspaceImplementationConfiguration>>();
 
-            PromotionReadLog.SourceLeftOut(_logger, source.Name, subject);
+            PromotionReadLog<PromotionSources>.SourceLeftOut(_logger, source.Name, subject);
         }
 
-        return GenericResult<IReadOnlyDictionary<Guid, IWorkspaceImplementationConfiguration>>.Success(viewable);
+        return Result<IReadOnlyDictionary<Guid, IWorkspaceImplementationConfiguration>>.Succeeded(viewable);
     }
 }

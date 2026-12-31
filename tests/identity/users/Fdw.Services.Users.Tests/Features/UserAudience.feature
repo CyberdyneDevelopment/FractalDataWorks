@@ -40,8 +40,8 @@ Feature: Setting the tenant a user serves
     And the audience of "dana" is "larosai"
     And sign-ins cannot be ended
     When the caller clears the audience of "dana"
-    Then the answer is 500
-    And the answer's code is "TOKENMANAGER-91207"
+    Then the answer is 502
+    And the answer's code is "TOKENMANAGER-71009"
     And the audience answer is "The audience of user 'dana' was changed and is stored, but the sign-ins the user already has could not be ended. Send the same request again to end them."
     And "dana" has no stored audience
     And the change is recorded from "larosai" to no audience
@@ -53,8 +53,8 @@ Feature: Setting the tenant a user serves
     And sign-ins cannot be ended
     And changes cannot be recorded
     When the caller clears the audience of "dana"
-    Then the answer is 500
-    And the answer's code is "TOKENMANAGER-91207"
+    Then the answer is 502
+    And the answer's code is "TOKENMANAGER-71009"
     And the audience answer is "The audience of user 'dana' was changed and is stored, but the sign-ins the user already has could not be ended and the change could not be recorded. Send the same request again to end them; the record it makes gives the new audience as both the old and the new value."
     And "dana" has no stored audience
 

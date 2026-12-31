@@ -32,37 +32,38 @@ internal sealed class StopARunFromItsEvaluationSteps : IDisposable
     private PipelineRunHandle? _run;
     private RejectingComponent? _component;
     private int _rows;
-    private IGenericResult<EvaluationFindings>? _judged;
+    private Evaluated? _judged;
 
     // The StopRun policy every rule of these scenarios fires, built by its real factory over the real stopper of this host's runs.
     private sealed class Policies(PipelineRunControl control) : IPolicies
     {
         private readonly StopRunPolicyConfiguration _stop = new() { Id = StopPolicyId, Name = "stop-the-run", Domain = "Policy", Implementation = "StopRun" };
 
-        public async Task<IGenericResult> Act(Guid policyId, PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
+        public async Task<Result> Act(Guid policyId, PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
         {
             var built = new StopRunPolicyFactory(NullLogger<StopRunPolicyFactory>.Instance, new EvaluationRunStopper(control)).Create(_stop);
-            return built.IsSuccess && built.Value is { } policy ? await policy.Act(firing, cancellationToken) : built;
+            return built.HasSucceeded(out var builtValue) && builtValue is { } policy ? await policy.Act(firing, cancellationToken) : built.WithoutValue();
         }
 
-        public Task<IGenericResult<Policy>> Get(Guid policyId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<Policy>.Success(new Policy(policyId, _stop.Name, PolicyTypes.ByName("StopRun"), _stop)));
+        public Task<Result<Policy>> Get(Guid policyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<Policy>.Succeeded(new Policy(policyId, _stop.Name, PolicyTypes.ByName("StopRun"), _stop)));
 
-        public Task<IGenericResult<IReadOnlyList<PolicyHold>>> HoldsAt(IEvaluationSubjectKind subjectKind, Guid subjectId, Guid tenantId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<IReadOnlyList<PolicyHold>>.Success([]));
+        public Task<Result<IReadOnlyList<PolicyHold>>> HoldsAt(IEvaluationSubjectKind subjectKind, Guid subjectId, Guid tenantId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<PolicyHold>>.Succeeded([]));
 
-        public Task<IGenericResult> CheckRules(IEvaluationType type, string evaluationName, IReadOnlyList<Guid> rulePolicies, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult.Success());
+        public Task<Result> CheckRules(IEvaluationType type, string evaluationName, IReadOnlyList<Guid> rulePolicies, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Succeeded());
     }
 
     private PipelineRunHandle Run() => Assert.IsType<PipelineRunHandle>(_run);
 
-    private EvaluationFindings Findings()
+    private IReadOnlyList<EvaluationFired> Fired() => Assert.IsType<Evaluated>(_judged) switch
     {
-        var judged = Assert.IsAssignableFrom<IGenericResult<EvaluationFindings>>(_judged);
-        Assert.True(judged.IsSuccess, judged.CurrentMessage);
-        return Assert.IsType<EvaluationFindings>(judged.Value);
-    }
+        Met => [],
+        Unmet unmet => unmet.Fired,
+        Failure failure => throw new InvalidOperationException(failure.CurrentMessage),
+        Cancelled => throw new InvalidOperationException("The evaluation was cancelled."),
+    };
 
     public void Dispose()
     {
@@ -88,18 +89,18 @@ internal sealed class StopARunFromItsEvaluationSteps : IDisposable
     public async Task TheComponentIsEvaluated() =>
         _judged = await Assert.IsType<RejectingComponent>(_component).Evaluate(
             new ListPorts(_rows), new ComponentRunSubject(ComponentId, "load/check", Tenant, Run().ExecutionId, DateTimeOffset.UnixEpoch),
-            _runner.Evaluations(new Policies(_control)), NullLogger.Instance, TestContext.Current.CancellationToken);
+            _runner.Evaluations(new Policies(_control)), NullLogger<StopARunFromItsEvaluationSteps>.Instance, TestContext.Current.CancellationToken);
 
     [Then("what fired is {string}, rule {int}, of the policy {string} of the type {string}")]
     public void WhatFiredIs(string evaluation, int rule, string policy, string type)
     {
-        var fired = Assert.Single(Findings().Fired);
+        var fired = Assert.Single(Fired());
         Assert.Equal((evaluation, rule, StopPolicyId, policy, type), (fired.EvaluationName, fired.RuleNumber, fired.PolicyId, fired.PolicyName, fired.PolicyType));
         Assert.True(fired.Result.IsSuccess, fired.Result.CurrentMessage);
     }
 
     [Then("nothing fired")]
-    public void NothingFired() => Assert.Empty(Findings().Fired);
+    public void NothingFired() => Assert.Empty(Fired());
 
     [Then("the held run was stopped for its evaluation, giving the reason of rule {int} of {string}")]
     public void TheRunWasStopped(int rule, string evaluation)

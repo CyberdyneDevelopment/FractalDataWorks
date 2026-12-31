@@ -26,36 +26,44 @@ internal static class PipelineRunStopRecord
     /// <param name="stop">The stop.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success, or the failed write.</returns>
-    public static async Task<IGenericResult> Write(IExecutionTracker tracker, Guid executionId, PipelineRunStop stop, CancellationToken cancellationToken = default)
-        => await tracker.RecordEvent(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Write(IExecutionTracker tracker, Guid executionId, PipelineRunStop stop, CancellationToken cancellationToken = default)
+    {
+        var recorded = await tracker.RecordEvent(
             executionId,
             Event,
             $"The run was told to stop: {stop.Reason}",
             new Dictionary<string, object?>(StringComparer.Ordinal) { [OutcomeEntry] = stop.Outcome.Name, [ReasonEntry] = stop.Reason },
             cancellationToken: cancellationToken).ConfigureAwait(false);
+        return recorded.WithoutValue();
+    }
 
     /// <summary>Reads the stop of a run.</summary>
+    /// <typeparam name="TOwner">The class that logs.</typeparam>
     /// <param name="tracker">The execution tracker.</param>
     /// <param name="executionId">The run.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The stop, a null value when the run has none, or the failed read.</returns>
-    public static async Task<IGenericResult<PipelineRunStop?>> Read(IExecutionTracker tracker, Guid executionId, ILogger logger, CancellationToken cancellationToken = default)
+    /// <returns>The stop, no value when the run has none, or the failed read.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<PipelineRunStop?>> Read<TOwner>(IExecutionTracker tracker, Guid executionId, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
         var events = await tracker.GetEvents(executionId, cancellationToken).ConfigureAwait(false);
-        if (events.IsFailure || events.Value is null)
+        if (!events.HasSucceeded(out var eventsValue) || eventsValue is null)
         {
-            return events.ToNewResult<PipelineRunStop?>();
+            return events.PassUp<PipelineRunStop?>();
         }
 
-        if (events.Value.LastOrDefault(candidate => string.Equals(candidate.EventType, Event, StringComparison.Ordinal)) is not { } kept)
+        if (eventsValue.LastOrDefault(candidate => string.Equals(candidate.EventType, Event, StringComparison.Ordinal)) is not { } kept)
         {
-            return GenericResult<PipelineRunStop?>.Success(null);
+            return Result<PipelineRunStop?>.NoValue();
         }
 
         return EventValues.Text(kept.Data, OutcomeEntry) is { Length: > 0 } name && EventValues.Text(kept.Data, ReasonEntry) is { Length: > 0 } reason
             && PipelineRunOutcomes.ByName(name) is var outcome && !ReferenceEquals(outcome, PipelineRunOutcomes.NotFound)
-            ? GenericResult<PipelineRunStop?>.Success(new PipelineRunStop(outcome, reason))
-            : GenericResult<PipelineRunStop?>.Failure(PipelineRunRecoveryLog.StopNotReadable(logger, executionId));
+            ? Result<PipelineRunStop?>.Succeeded(new PipelineRunStop(outcome, reason))
+            : Failure.From(PipelineRunRecoveryLog<TOwner>.StopNotReadable(logger, executionId));
     }
 }

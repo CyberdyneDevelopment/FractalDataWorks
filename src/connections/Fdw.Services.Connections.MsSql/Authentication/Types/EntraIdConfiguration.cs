@@ -35,18 +35,30 @@ public sealed class EntraIdConfiguration : MsSqlAuthenticationConfiguration
 
     /// <inheritdoc/>
     /// <remarks>Refuses an AzureAdMode SqlClient does not take, so the connection is refused when it is saved.</remarks>
-    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger)
+    [ReturnsResultCodes(21037)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result Validate(IReadOnlyDictionary<string, string?> values, ILogger logger)
         => ApplyAuthentication(new SqlConnectionStringBuilder(), values, resolvedPassword: null, logger) is { IsSuccess: false } refused
             ? refused
-            : GenericResult.Success();
+            : Result.Succeeded();
 
     /// <inheritdoc/>
-    /// <remarks>The client id is the one name this type reads; a service principal mode signs in with it.</remarks>
-    public override IGenericResult ValidateNames(IReadOnlyDictionary<string, string?> values, ILogger logger)
-        => ConnectionValueSyntax.RefuseUnlessPlainName(values, "ClientId", MsSqlResultCodes.ByName("AuthenticationValidationFailed"), logger);
+    /// <remarks>The client id is the one name this type reads: a service principal mode signs in with it, and a managed identity mode signs in as the identity it names.</remarks>
+    [ReturnsResultCodes(21037)]
+    public override Result ValidateNames(IReadOnlyDictionary<string, string?> values, ILogger logger)
+    {
+        values.TryGetValue("AzureAdMode", out var azureAdMode);
+        return AzureAdModes.ByWord(ModeOf(azureAdMode)).IsManagedIdentity
+            ? ManagedIdentityClientId.Validate(values, logger)
+            : ConnectionValueSyntax.RefuseUnlessPlainName(values, "ClientId", MsSqlResultCodes.ByName("AuthenticationValidationFailed"), logger);
+    }
 
     /// <inheritdoc/>
-    public override IGenericResult ApplyAuthentication(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
+    [ReturnsResultCodes(21037)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result ApplyAuthentication(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
     {
         var names = ValidateNames(values, logger);
         if (!names.IsSuccess)
@@ -56,7 +68,7 @@ public sealed class EntraIdConfiguration : MsSqlAuthenticationConfiguration
 
         var mode = AzureAdModes.ByWord(ModeOf(azureAdMode));
         return ReferenceEquals(mode, AzureAdModes.NotFound)
-            ? GenericResult.Failure(
+            ? Failure.From(
                 MsSqlConnectionResultCodes.ByName("AzureAdModeUnknown"), logger,
                 ResultDetails.Create("AzureAdMode", azureAdMode!, "AuthenticationType", Name))
             : mode.Apply(builder, values, resolvedPassword);

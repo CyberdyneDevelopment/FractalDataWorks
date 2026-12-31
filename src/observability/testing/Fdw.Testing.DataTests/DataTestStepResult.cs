@@ -1,4 +1,5 @@
 using System;
+using Fdw.Results;
 using Fdw.Testing.DataTests.Abstractions;
 using Fdw.Testing.Results.Abstractions.ScenarioOutcomeOptions;
 
@@ -20,6 +21,21 @@ public sealed class DataTestStepResult
         Reason = reason;
         StartedAt = startedAt;
         Duration = duration;
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="DataTestStepResult"/> class for a step that ran.</summary>
+    /// <param name="step">The step.</param>
+    /// <param name="executed">The step's own result: Passed for a success, Failed with its reason for anything else.</param>
+    /// <param name="startedAt">When the run reached the step.</param>
+    /// <param name="duration">How long the step ran.</param>
+    public DataTestStepResult(DataTestPickleStep step, Result executed, DateTimeOffset startedAt, TimeSpan duration)
+        : this(
+            step,
+            executed.IsSuccess ? ScenarioOutcomes.Passed : ScenarioOutcomes.Failed,
+            executed.IsSuccess ? null : executed.CurrentMessage,
+            startedAt,
+            duration)
+    {
     }
 
     /// <summary>Gets the step.</summary>

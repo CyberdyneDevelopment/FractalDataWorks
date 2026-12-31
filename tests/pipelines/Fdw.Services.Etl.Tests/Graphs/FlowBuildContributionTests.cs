@@ -33,8 +33,8 @@ public sealed class FlowBuildContributionTests
 
         var built = new ModelStepBuilder().Build(Component("Ask", "ModelStep"), [], Context(contribution));
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        built.Value.ShouldNotBeNull().Name.ShouldBe("Ask");
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        builtValue.ShouldNotBeNull().Name.ShouldBe("Ask");
         contribution.Used.ShouldBeTrue();
     }
 
@@ -70,8 +70,8 @@ public sealed class FlowBuildContributionTests
     {
         var built = new ToolComponentBuilder().Build(Component("Tools", "ToolSink"), Context(new ToolContribution(), new ModelContribution()));
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        built.Value.ShouldNotBeNull().Name.ShouldBe("Tools");
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        builtValue.ShouldNotBeNull().Name.ShouldBe("Tools");
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class FlowBuildContributionTests
     [Trait("Category", "Etl")]
     public void TheHostStartCheckNamesEveryKindAndContributionThatIsNotRegistered()
     {
-        var gaps = FlowBuildNeeds.Gaps([new ModelStepBuilder()], [new ToolComponentBuilder()], new FlowBuildContributions([new ToolContribution()]), NullLogger.Instance);
+        var gaps = FlowBuildNeeds.Gaps([new ModelStepBuilder()], [new ToolComponentBuilder()], new FlowBuildContributions([new ToolContribution()]), NullLogger<FlowBuildContributionTests>.Instance);
 
         gaps.Select(gap => gap.Code).ShouldBe([ServicesUnregistered, ServicesUnregistered]);
         gaps[0].Message.ShouldContain("ModelStep");
@@ -120,7 +120,7 @@ public sealed class FlowBuildContributionTests
     public void TheHostStartCheckFindsNoGapWhenEveryNeededContributionIsRegistered()
     {
         FlowBuildNeeds.Gaps(
-            [new ModelStepBuilder()], [new ToolComponentBuilder()], new FlowBuildContributions([new ModelContribution(), new ToolContribution()]), NullLogger.Instance)
+            [new ModelStepBuilder()], [new ToolComponentBuilder()], new FlowBuildContributions([new ModelContribution(), new ToolContribution()]), NullLogger<FlowBuildContributionTests>.Instance)
             .ShouldBeEmpty();
     }
 
@@ -131,7 +131,7 @@ public sealed class FlowBuildContributionTests
     {
         FlowStepBuilders.All().Where(builder => builder.Needs.Count > 0).Select(builder => builder.Name).ShouldBeEmpty();
         FlowComponentBuilders.All().Where(builder => builder.Needs.Count > 0).Select(builder => builder.Name).ShouldBeEmpty();
-        FlowBuildNeeds.Gaps(FlowStepBuilders.All(), FlowComponentBuilders.All(), FlowBuildContributions.None, NullLogger.Instance).ShouldBeEmpty();
+        FlowBuildNeeds.Gaps(FlowStepBuilders.All(), FlowComponentBuilders.All(), FlowBuildContributions.None, NullLogger<FlowBuildContributionTests>.Instance).ShouldBeEmpty();
     }
 
     [Fact]
@@ -155,15 +155,15 @@ public sealed class FlowBuildContributionTests
             Guid.NewGuid(),
             Guid.NewGuid(),
             new Mock<IDataGateway>().Object,
-            new PipelineLoadExecutor(new LoadTargetResolver(null, null), null, null, NullLogger.Instance),
+            new PipelineLoadExecutor(new LoadTargetResolver(null, null), null, null, NullLogger<PipelineLoadExecutor>.Instance),
             null,
             DateTimeOffset.UtcNow,
             new Dictionary<string, object?>(),
             [],
-            NullLogger.Instance,
+            NullLogger<FlowBuildContext>.Instance,
             TimeSpan.Zero,
             0,
-            GenericResult<bool>.Success(true),
+            Result<bool>.Succeeded(true),
             new FlowBuildContributions(contributions),
             test: test)
         {
@@ -191,16 +191,16 @@ public sealed class FlowBuildContributionTests
 
         public override IReadOnlyList<Type> Needs => [typeof(ModelContribution)];
 
-        public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
+        public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
         {
             var model = context.Contribution<ModelContribution>(component);
-            if (model.IsFailure || model.Value is null)
+            if (!model.HasSucceeded(out var contribution) || contribution is null)
             {
-                return model.ToNewResult<IFlowStep>();
+                return model.PassUp<IFlowStep>();
             }
 
-            model.Value.Used = true;
-            return GenericResult<IFlowStep>.Success(new FlowSkippedStep(component.Name, component.ComponentType, context.Logger));
+            contribution.Used = true;
+            return Result<IFlowStep>.Succeeded(new FlowSkippedStep(component.Name, component.ComponentType, context.Logger));
         }
     }
 
@@ -213,7 +213,7 @@ public sealed class FlowBuildContributionTests
 
         public override IReadOnlyList<Type> Needs => [typeof(ToolContribution), typeof(ModelContribution)];
 
-        public override IGenericResult<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context) =>
-            GenericResult<IFlowComponent>.Success(new FlowDestination(component.Name, (_, _) => Task.FromResult(GenericResult.Success())));
+        public override Result<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context) =>
+            Result<IFlowComponent>.Succeeded(new FlowDestination(component.Name, (_, _) => Task.FromResult(Result.Succeeded())));
     }
 }

@@ -56,18 +56,17 @@ public sealed class ConnectionLoadWithoutACallerTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway
             .Setup(g => g.Execute<IEnumerable<ConnectionDomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<ConnectionDomainConfiguration>>.Success(
-                [new ConnectionDomainConfiguration { Id = record.Id, Name = record.Name, Domain = "Connection", Implementation = "Held" }]));
+            .ReturnsAsync(Result<IEnumerable<ConnectionDomainConfiguration>>.Succeeded([new ConnectionDomainConfiguration { Id = record.Id, Name = record.Name, Domain = "Connection", Implementation = "Held" }]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(g => g.KeyChunkSize).Returns(100);
-        gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var settings = new DefaultEffectiveSettingsProvider(_server.Object, _tenant.Object, _role.Object, NullLogger<DefaultEffectiveSettingsProvider>.Instance);
         var descriptions = new DescriptionService(_descriptions.Object, settings, gateways.Object, accessor.Object, 4000, new Fdw.Services.Descriptions.DefaultDescriptionServiceType(), null, NullLogger<DescriptionService>.Instance);
         var queries = new DescriptionQueries(
             descriptions, descriptions, gateways.Object, Mock.Of<IServiceScopeFactory>(), accessor.Object, Mock.Of<ITypeOption>(), "Description");
         var implementation = new Mock<IImplementationConfigurationProvider<IConnectionImplementationConfiguration>>();
         implementation.Setup(p => p.Get(record.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(record));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(record));
         var provider = new ConnectionConfigurationProvider(
             NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "conn", "Connection", new Lazy<Fdw.Services.Configuration.IConfigurationPlacement>(() => new Fdw.Services.Configuration.UnavailablePlacement()), descriptions, queries, new Fdw.Services.Configuration.UnavailableAppLinks(), new Lazy<IConnectionPurposeGate>(() => new PurposeGateDouble()));
         provider.Register("Held", implementation.Object).IsSuccess.ShouldBeTrue();
@@ -78,13 +77,12 @@ public sealed class ConnectionLoadWithoutACallerTests
     {
         // A setting with no value row is looked up as a record (FDW-8119): there is none.
         _server.Setup(s => s.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Success(
-                new ConfigurationPage<DomainConfiguration>(0, 1, false, _ => AsyncEnumerable.Empty<DomainConfiguration>())));
+            .ReturnsAsync(Result<ConfigurationPage<DomainConfiguration>>.Succeeded(new ConfigurationPage<DomainConfiguration>(0, 1, false, _ => AsyncEnumerable.Empty<DomainConfiguration>())));
         _server
             .Setup(s => s.Get(SettingDefinitions.DescriptionLanguage, It.IsAny<CancellationToken>()))
             .ReturnsAsync(setting is null
-                ? GenericResult<IServerSettingImplementationConfiguration>.Success(null!)
-                : GenericResult<IServerSettingImplementationConfiguration>.Success(setting));
+                ? Result<IServerSettingImplementationConfiguration>.NoValue()
+                : Result<IServerSettingImplementationConfiguration>.Succeeded(setting));
     }
 
     private static ServerSettingImplementationConfiguration Stated(string language)
@@ -107,8 +105,7 @@ public sealed class ConnectionLoadWithoutACallerTests
         TheServerSettingIs(Stated("en-US"));
         _descriptions
             .Setup(d => d.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<ConfigurationPage<DescriptionDomainConfiguration>>.Success(
-                new ConfigurationPage<DescriptionDomainConfiguration>(0, int.MaxValue - 1, false, _ => Stream(
+            .ReturnsAsync(() => Result<ConfigurationPage<DescriptionDomainConfiguration>>.Succeeded(new ConfigurationPage<DescriptionDomainConfiguration>(0, int.MaxValue - 1, false, _ => Stream(
                 [
                     new DescriptionDomainConfiguration
                     {
@@ -119,8 +116,8 @@ public sealed class ConnectionLoadWithoutACallerTests
 
         var read = await Reader().Get(Warehouse, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Description.ShouldBe("The warehouse database");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldNotBeNull().Description.ShouldBe("The warehouse database");
         _tenant.VerifyNoOtherCalls();
         _role.VerifyNoOtherCalls();
     }

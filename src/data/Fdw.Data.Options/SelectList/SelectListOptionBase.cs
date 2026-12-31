@@ -39,12 +39,12 @@ public abstract class SelectListOptionBase : TypeOptionBase<SelectListOptionBase
     /// The base body fails with <c>DataOptionNotFound</c>: it is what the collection's NotFound sentinel, a subclass with no
     /// overrides, answers when a stored row names an option the type does not have. A real option overrides it.
     /// </remarks>
-    public virtual IGenericResult<DataOptionOutcome> Apply(DataOptionContext context)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public virtual Result<DataOptionOutcome> Apply(DataOptionContext context)
     {
-        return GenericResult<DataOptionOutcome>.Failure(
-            DataOptionResultCodes.ByName("DataOptionNotFound"),
-            context.Logger,
-            ResultDetails.Create("OptionType", context.OptionType, "Option", context.Option));
+        return Failure.From(DataOptionResultCodes.ByName("DataOptionNotFound"),
+            context.Logger, ResultDetails.Create("OptionType", context.OptionType, "Option", context.Option));
     }
 
     /// <summary>
@@ -56,9 +56,10 @@ public abstract class SelectListOptionBase : TypeOptionBase<SelectListOptionBase
     /// The outcome with the changed values; the same values when the row is inactive; or the failure that says the row has no
     /// value. Nothing the context holds is changed.
     /// </returns>
-    protected IGenericResult<DataOptionOutcome> Change(DataOptionContext context, Func<IReadOnlyList<string>, string, IReadOnlyList<string>> change)
+    [ReturnsResultCodes(20000)]
+    protected Result<DataOptionOutcome> Change(DataOptionContext context, Func<IReadOnlyList<string>, string, IReadOnlyList<string>> change)
     {
-        DataOptionLog.Applying(context.Logger, context.OptionType, context.Option, context.ColumnName, context.ContainerName, context.DataStoreName);
+        DataOptionLog<DataOptionContext>.Applying(context.Logger, context.OptionType, context.Option, context.ColumnName, context.ContainerName, context.DataStoreName);
         if (!context.IsActive)
         {
             return Outcome(context, context.Values);
@@ -66,18 +67,17 @@ public abstract class SelectListOptionBase : TypeOptionBase<SelectListOptionBase
 
         if (string.IsNullOrWhiteSpace(context.Value))
         {
-            return GenericResult<DataOptionOutcome>.Failure(
-                DataOptionResultCodes.ByName("DataOptionValueRequired"),
-                context.Logger,
-                ResultDetails.Create("OptionType", context.OptionType, "Option", context.Option, "Column", context.ColumnName).With("Container", context.ContainerName));
+            return Failure.From(DataOptionResultCodes.ByName("DataOptionValueRequired"),
+                context.Logger, ResultDetails.Create("OptionType", context.OptionType, "Option", context.Option, "Column", context.ColumnName).With("Container", context.ContainerName));
         }
 
         return Outcome(context, change(context.Values, context.Value));
     }
 
-    private IGenericResult<DataOptionOutcome> Outcome(DataOptionContext context, IReadOnlyList<string> values)
+    [ReturnsResultCodes]
+    private Result<DataOptionOutcome> Outcome(DataOptionContext context, IReadOnlyList<string> values)
     {
-        DataOptionLog.Applied(context.Logger, context.OptionType, Name, context.ColumnName, values.Count);
-        return GenericResult<DataOptionOutcome>.Success(new SelectListOutcome(context.OptionType, Name, values));
+        DataOptionLog<DataOptionContext>.Applied(context.Logger, context.OptionType, Name, context.ColumnName, values.Count);
+        return Result<DataOptionOutcome>.Succeeded(new SelectListOutcome(context.OptionType, Name, values));
     }
 }

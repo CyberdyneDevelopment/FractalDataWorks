@@ -161,10 +161,8 @@ public class MutableServiceTypeCollectionGenerator : IIncrementalGenerator
                 CodeGeneration.ReportSentinelHostileParameters(context, collection.ClassName, collection.BaseConstructorParameters);
 
             // Look up the type symbols to extract abstract members
-            var baseTypeSymbol = compilation.GetTypeByMetadataName(collection.BaseTypeName)
-                ?? CodeGeneration.GetTypeByFullName(compilation, collection.BaseTypeName);
-            var interfaceTypeSymbol = compilation.GetTypeByMetadataName(collection.InterfaceTypeName)
-                ?? CodeGeneration.GetTypeByFullName(compilation, collection.InterfaceTypeName);
+            var baseTypeSymbol = CodeGeneration.ResolveDeclaredType(context, compilation, collection.ClassName, collection.BaseTypeName);
+            var interfaceTypeSymbol = CodeGeneration.ResolveDeclaredType(context, compilation, collection.ClassName, collection.InterfaceTypeName);
 
             var abstractMembers = CodeGeneration.ExtractAbstractMembers(baseTypeSymbol, interfaceTypeSymbol);
 
@@ -420,7 +418,7 @@ public class MutableServiceTypeCollectionGenerator : IIncrementalGenerator
 
         // Register
         sb.AppendLine("        /// <summary>Registers every service type in the collection through its Register phase, stopping at the first that fails.</summary>");
-        sb.AppendLine("        public static global::Fdw.Results.IGenericResult<global::Microsoft.Extensions.Hosting.IHostApplicationBuilder> Register(");
+        sb.AppendLine("        public static global::Fdw.Results.Result<global::Microsoft.Extensions.Hosting.IHostApplicationBuilder> Register(");
         sb.AppendLine("            global::Microsoft.Extensions.Hosting.IHostApplicationBuilder builder,");
         sb.AppendLine("            global::Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null)");
         sb.AppendLine("        {");
@@ -431,7 +429,7 @@ public class MutableServiceTypeCollectionGenerator : IIncrementalGenerator
         sb.AppendLine("                    return result;");
         sb.AppendLine("            }");
         sb.AppendLine();
-        sb.AppendLine("            return global::Fdw.Results.GenericResult<global::Microsoft.Extensions.Hosting.IHostApplicationBuilder>.Success(builder);");
+        sb.AppendLine("            return global::Fdw.Results.Result<global::Microsoft.Extensions.Hosting.IHostApplicationBuilder>.Succeeded(builder);");
         sb.AppendLine("        }");
         sb.AppendLine();
 

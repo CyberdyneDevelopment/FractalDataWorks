@@ -15,14 +15,14 @@ namespace Fdw.Services.Etl.Graphs;
 /// </summary>
 public sealed class ShapeFlowComponent : IFlowComponent
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<ShapeFlowComponent> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ShapeFlowComponent"/> class.</summary>
     /// <param name="name">The component's name.</param>
     /// <param name="inputs">The input node names.</param>
     /// <param name="outputs">The output node names.</param>
     /// <param name="logger">The logger a refusal to run is written to.</param>
-    public ShapeFlowComponent(string name, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, ILogger logger)
+    public ShapeFlowComponent(string name, IReadOnlyList<string> inputs, IReadOnlyList<string> outputs, ILogger<ShapeFlowComponent> logger)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         Name = name;
@@ -41,6 +41,7 @@ public sealed class ShapeFlowComponent : IFlowComponent
     public IReadOnlyList<string> Outputs { get; }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IGenericResult>(GenericResult.Failure(GraphLog.ShapeCannotRun(_logger, Name)));
+    [ReturnsResultCodes(20965)]
+    public Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Result>(Failure.From(GraphLog<ShapeFlowComponent>.ShapeCannotRun(_logger, Name)));
 }

@@ -25,13 +25,14 @@ public sealed class WorkspaceResourceMovers : IWorkspaceResourceMovers
     }
 
     /// <inheritdoc />
-    public IGenericResult<IWorkspaceResourceMover> Find(IWorkspaceItemType kind)
+    [ReturnsResultCodes(90020)]
+    public Result<IWorkspaceResourceMover> Find(IWorkspaceItemType kind)
     {
         var ofKind = _movers.Where(mover => ReferenceEquals(mover.Kind, kind)).ToList();
         if (ofKind.Count == 1)
-            return GenericResult<IWorkspaceResourceMover>.Success(ofKind[0]);
+            return Result<IWorkspaceResourceMover>.Succeeded(ofKind[0]);
 
-        return GenericResult<IWorkspaceResourceMover>.Failure(
+        return Failure.From(
             WorkspacesResultCodes.ByName("PromotionKindHasNoMover"), _logger,
             ResultDetails.Create("kind", kind.Name, "reason", ofKind.Count == 0 ? "no package registered a mover for it" : "more than one package registered a mover for it"));
     }

@@ -34,38 +34,42 @@ public sealed class RetentionCatalog : IRetentionCatalog
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<RetentionChoices>> Choices(Guid organizationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<RetentionChoices>> Choices(Guid organizationId, CancellationToken cancellationToken = default)
     {
         var tenant = await _scope.TenantOf(RetentionScope.PolicyReadRight, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out var tenantValue))
         {
-            return tenant.ToNewResult<RetentionChoices>();
+            return tenant.PassUp<RetentionChoices>();
         }
 
-        var offer = await _documents.Offers(tenant.Value, organizationId, cancellationToken).ConfigureAwait(false);
-        if (offer.IsFailure || offer.Value is not { } offered)
+        var offer = await _documents.Offers(tenantValue, organizationId, cancellationToken).ConfigureAwait(false);
+        if (!offer.HasSucceeded(out var offerValue) || offerValue is not { } offered)
         {
-            return offer.ToNewResult<RetentionChoices>();
+            return offer.PassUp<RetentionChoices>();
         }
 
-        var types = await _documents.DocumentTypes(tenant.Value, organizationId, cancellationToken).ConfigureAwait(false);
-        return types.IsFailure || types.Value is not { } found
-            ? types.ToNewResult<RetentionChoices>()
-            : GenericResult<RetentionChoices>.Success(new RetentionChoices(offered.StartFields, offered.EndActions, found));
+        var types = await _documents.DocumentTypes(tenantValue, organizationId, cancellationToken).ConfigureAwait(false);
+        return !types.HasSucceeded(out var typesValue) || typesValue is not { } found
+            ? types.PassUp<RetentionChoices>()
+            : Result<RetentionChoices>.Succeeded(new RetentionChoices(offered.StartFields, offered.EndActions, found));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<RetainedDocument>>> Documents(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<RetainedDocument>>> Documents(
         Guid organizationId, string documentType, CancellationToken cancellationToken = default)
     {
         var tenant = await _scope.TenantOf(RetentionScope.PolicyReadRight, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out var tenantValue))
         {
-            return tenant.ToNewResult<IReadOnlyList<RetainedDocument>>();
+            return tenant.PassUp<IReadOnlyList<RetainedDocument>>();
         }
 
         return string.IsNullOrWhiteSpace(documentType)
-            ? GenericResult<IReadOnlyList<RetainedDocument>>.Failure(RetentionLog.DocumentTypeRequired(_logger, organizationId))
-            : await _documents.List(tenant.Value, organizationId, documentType, cancellationToken).ConfigureAwait(false);
+            ? Failure.From(RetentionLog<RetentionCatalog>.DocumentTypeRequired(_logger, organizationId))
+            : await _documents.List(tenantValue, organizationId, documentType, cancellationToken).ConfigureAwait(false);
     }
 }

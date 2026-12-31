@@ -8,8 +8,9 @@ namespace Fdw.Services.Data.Logging;
 /// Static logger class for StatSet service operations using MessageLogging infrastructure.
 /// EventId range: 9300-9320
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("DATA")]
-public static partial class StatSetServiceLog
+public static partial class StatSetServiceLog<T>
 {
     /// <summary>
     /// Logs when computing statistics for columns.
@@ -19,7 +20,7 @@ public static partial class StatSetServiceLog
         Level = LogLevel.Debug,
         Message = "Computing statistics for {columnCount} columns on '{containerName}' via connection '{connectionName}'")]
     public static partial IGenericMessage ComputingStatSet(
-        ILogger logger,
+        ILogger<T> logger,
         int columnCount,
         string containerName,
         string connectionName);
@@ -32,7 +33,7 @@ public static partial class StatSetServiceLog
         Level = LogLevel.Debug,
         Message = "Statistics computed for '{containerName}' in {durationMs}ms")]
     public static partial IGenericMessage StatSetComputed(
-        ILogger logger,
+        ILogger<T> logger,
         string containerName,
         double durationMs);
 
@@ -44,7 +45,7 @@ public static partial class StatSetServiceLog
         Level = LogLevel.Debug,
         Message = "Computing grouped statistics for {columnCount} columns grouped by {groupByCount} columns on '{containerName}'")]
     public static partial IGenericMessage ComputingGroupedStatSet(
-        ILogger logger,
+        ILogger<T> logger,
         int columnCount,
         int groupByCount,
         string containerName);
@@ -57,7 +58,7 @@ public static partial class StatSetServiceLog
         Level = LogLevel.Debug,
         Message = "Grouped statistics computed for '{containerName}' with {groupCount} groups in {durationMs}ms")]
     public static partial IGenericMessage GroupedStatSetComputed(
-        ILogger logger,
+        ILogger<T> logger,
         string containerName,
         int groupCount,
         double durationMs);
@@ -70,7 +71,7 @@ public static partial class StatSetServiceLog
         Level = LogLevel.Warning,
         Message = "No column names specified in StatSet request for '{containerName}'")]
     public static partial IGenericMessage NoColumnsSpecified(
-        ILogger logger,
+        ILogger<T> logger,
         string containerName);
 
     /// <summary>
@@ -81,7 +82,7 @@ public static partial class StatSetServiceLog
         Level = LogLevel.Trace,
         Message = "Retrieving data for statistics computation from '{containerName}'")]
     public static partial IGenericMessage RetrievingDataForStats(
-        ILogger logger,
+        ILogger<T> logger,
         string containerName);
 
     /// <summary>
@@ -92,6 +93,6 @@ public static partial class StatSetServiceLog
         Level = LogLevel.Error,
         Message = "Statistics query returned no data for '{containerName}'")]
     public static partial IGenericMessage StatSetQueryReturnedNoData(
-        ILogger logger,
+        ILogger<T> logger,
         string containerName);
 }

@@ -26,9 +26,9 @@ public sealed class DataViewChainAccess : IVariationChainAccess
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<bool>> MayShowChain(IDataSetVariationImplementationConfiguration variation, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<bool>.Success(
-            variation.OwnerWorkspaceId is null
+    [ReturnsResultCodes]
+    public Task<Result<bool>> MayShowChain(IDataSetVariationImplementationConfiguration variation, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<bool>.Succeeded(variation.OwnerWorkspaceId is null
             && variation.OwnerUserId is { } owner
             && _caller.Current is { } current
             && Guid.TryParse(current.UserId, out var user)

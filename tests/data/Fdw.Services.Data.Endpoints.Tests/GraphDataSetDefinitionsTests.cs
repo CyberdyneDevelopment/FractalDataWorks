@@ -105,7 +105,7 @@ public sealed class GraphDataSetDefinitionsTests
 
         var result = await GraphDataSetDefinitions.Intents(
             graph, [new GraphIntendedSourceRequest { Kind = "DataStore", DataStore = "Gas" }],
-            new Mock<IDataSetConfigurationProvider>().Object, Stamp, NullLogger.Instance, TestContext.Current.CancellationToken);
+            new Mock<IDataSetConfigurationProvider>().Object, Stamp, NullLogger<GraphDataSetDefinitionsTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Code.ShouldBeOfType<GraphDataSetIntentOnBoundGraphCode>();
@@ -119,7 +119,7 @@ public sealed class GraphDataSetDefinitionsTests
         var result = await GraphDataSetDefinitions.Intents(
             graph,
             [new GraphIntendedSourceRequest { Kind = "DataStore", DataStore = "Gas", Note = "prices" }, new GraphIntendedSourceRequest { Kind = "DataStore", DataStore = "Power" }],
-            new Mock<IDataSetConfigurationProvider>().Object, Stamp, NullLogger.Instance, TestContext.Current.CancellationToken);
+            new Mock<IDataSetConfigurationProvider>().Object, Stamp, NullLogger<GraphDataSetDefinitionsTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         graph.Intents.Select(i => (i.DataStoreName, i.Ordinal)).ShouldBe([("Gas", 0), ("Power", 1)]);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
@@ -43,7 +44,7 @@ public class OverviewMapStreamTests
             [orders, customers, orders],
             [DataStore(WarehouseId, "Warehouse")],
             NoVariations);
-        var stream = new OverviewMapStream(selection, Sources(), await Editing("datasets:write"), NullLogger.Instance);
+        var stream = new OverviewMapStream(selection, Sources(), await Editing("datasets:write"), NullLogger<OverviewMapStream>.Instance);
 
         var nodes = new List<MapNodeDto>();
         await foreach (var node in stream.Nodes(TestContext.Current.CancellationToken))
@@ -77,7 +78,7 @@ public class OverviewMapStreamTests
             [OrdersId] = [new WorkspaceMapVariationCountDto { Kind = "Scoped", Count = 2 }],
         };
         var selection = new FixedSelection([], [DataSet(OrdersId, "Orders", [])], [], variations);
-        var stream = new OverviewMapStream(selection, Sources(), await Editing(), NullLogger.Instance);
+        var stream = new OverviewMapStream(selection, Sources(), await Editing(), NullLogger<OverviewMapStream>.Instance);
 
         var nodes = new List<MapNodeDto>();
         await foreach (var node in stream.Nodes(TestContext.Current.CancellationToken))
@@ -94,8 +95,8 @@ public class OverviewMapStreamTests
     {
         var selection = new FixedSelection(
             [], [DataSet(OrdersId, "Orders", [])], [], NoVariations,
-            GenericResult.Failure(WorkspacesResultCodes.ByName("MapRequestInvalid"), ResultDetails.Create("reason", "the variations could not be read")));
-        var stream = new OverviewMapStream(selection, Sources(), await Editing(), NullLogger.Instance);
+            Failure.From(WorkspacesResultCodes.ByName("MapRequestInvalid"), ResultDetails.Create("reason", "the variations could not be read")));
+        var stream = new OverviewMapStream(selection, Sources(), await Editing(), NullLogger<OverviewMapStream>.Instance);
 
         var nodes = new List<MapNodeDto>();
         await foreach (var node in stream.Nodes(TestContext.Current.CancellationToken))
@@ -103,6 +104,24 @@ public class OverviewMapStreamTests
 
         nodes.ShouldBeEmpty();
         stream.State.Outcome.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ACancelledVariationReadEndsTheStreamWithTheCancelNotAFailure()
+    {
+        // FDW-6830: a cancel ends the stream like a failure does, and the outcome stays the cancel, so the response ends without an error.
+        var selection = new FixedSelection(
+            [], [DataSet(OrdersId, "Orders", [])], [], NoVariations,
+            Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult());
+        var stream = new OverviewMapStream(selection, Sources(), await Editing(), NullLogger<OverviewMapStream>.Instance);
+
+        var nodes = new List<MapNodeDto>();
+        await foreach (var node in stream.Nodes(TestContext.Current.CancellationToken))
+            nodes.Add(node);
+
+        nodes.ShouldBeEmpty();
+        stream.State.Outcome.IsFailure.ShouldBeFalse();
+        stream.State.Outcome.ResultCode().ShouldBe(CancelledResult.ResultCode);
     }
 
     [Fact]
@@ -115,7 +134,7 @@ public class OverviewMapStreamTests
             CategoryProviders.Node(nfl, sports, "nfl", "NFL"));
         var selection = new FixedSelection(
             [], [DataSet(OrdersId, "Orders", [], nfl), DataSet(CustomersId, "Customers", [])], [], NoVariations);
-        var stream = new OverviewMapStream(selection, Sources(categories), await Editing(), NullLogger.Instance);
+        var stream = new OverviewMapStream(selection, Sources(categories), await Editing(), NullLogger<OverviewMapStream>.Instance);
 
         var nodes = new List<MapNodeDto>();
         await foreach (var node in stream.Nodes(TestContext.Current.CancellationToken))
@@ -130,7 +149,7 @@ public class OverviewMapStreamTests
     public async Task ADataSetThatCitesACategoryNotInTheTreeEndsTheStreamAndSaysSo()
     {
         var selection = new FixedSelection([], [DataSet(OrdersId, "Orders", [], Guid.NewGuid())], [], NoVariations);
-        var stream = new OverviewMapStream(selection, Sources(), await Editing(), NullLogger.Instance);
+        var stream = new OverviewMapStream(selection, Sources(), await Editing(), NullLogger<OverviewMapStream>.Instance);
 
         var nodes = new List<MapNodeDto>();
         await foreach (var node in stream.Nodes(TestContext.Current.CancellationToken))
@@ -148,10 +167,10 @@ public class OverviewMapStreamTests
     [Fact]
     public async Task AStreamThatDrawsNoCategoryDoesNotReadTheTreeNorFailBecauseOfIt()
     {
-        var failure = GenericResult.Failure(WorkspacesResultCodes.ByName("MapRequestInvalid"), ResultDetails.Create("reason", "the categories could not be read"));
+        var failure = Failure.From(WorkspacesResultCodes.ByName("MapRequestInvalid"), ResultDetails.Create("reason", "the categories could not be read"));
         var selection = new FixedSelection([], [DataSet(OrdersId, "Orders", [], Guid.NewGuid())], [], NoVariations);
         var stream = new OverviewMapStream(
-            selection, Sources(CategoryProviders.Failing(failure)), await Editing(), NullLogger.Instance, readVariations: false, readCategories: false);
+            selection, Sources(CategoryProviders.Failing(failure)), await Editing(), NullLogger<OverviewMapStream>.Instance, readVariations: false, readCategories: false);
 
         var nodes = new List<MapNodeDto>();
         await foreach (var node in stream.Nodes(TestContext.Current.CancellationToken))
@@ -165,10 +184,10 @@ public class OverviewMapStreamTests
     [Fact]
     public async Task AnUnreadableCategoryTreeEndsTheStreamAfterThePipelinesAndSaysSo()
     {
-        var failure = GenericResult.Failure(WorkspacesResultCodes.ByName("MapRequestInvalid"), ResultDetails.Create("reason", "the categories could not be read"));
+        var failure = Failure.From(WorkspacesResultCodes.ByName("MapRequestInvalid"), ResultDetails.Create("reason", "the categories could not be read"));
         var selection = new FixedSelection(
             [Pipeline(LoadId, "Load", "Orders", "Customers")], [DataSet(OrdersId, "Orders", [])], [], NoVariations);
-        var stream = new OverviewMapStream(selection, Sources(CategoryProviders.Failing(failure)), await Editing(), NullLogger.Instance);
+        var stream = new OverviewMapStream(selection, Sources(CategoryProviders.Failing(failure)), await Editing(), NullLogger<OverviewMapStream>.Instance);
 
         var nodes = new List<MapNodeDto>();
         await foreach (var node in stream.Nodes(TestContext.Current.CancellationToken))
@@ -185,7 +204,7 @@ public class OverviewMapStreamTests
         var workspaceId = Guid.Parse("00000000-0000-0000-0000-0000000000d1");
         var selection = new FixedSelection([], [DataSet(OrdersId, "Orders", []), DataSet(CustomersId, "Customers", [])], [], NoVariations);
         var inWorkspaces = new Dictionary<Guid, MapWorkspaceRef> { [OrdersId] = new(workspaceId, "Sales") };
-        var stream = new OverviewMapStream(selection, Sources(), await Editing(), NullLogger.Instance, dataSetWorkspaces: inWorkspaces);
+        var stream = new OverviewMapStream(selection, Sources(), await Editing(), NullLogger<OverviewMapStream>.Instance, dataSetWorkspaces: inWorkspaces);
 
         var nodes = new List<MapNodeDto>();
         await foreach (var node in stream.Nodes(TestContext.Current.CancellationToken))
@@ -203,7 +222,7 @@ public class OverviewMapStreamTests
     public async Task AStreamGivenNoWorkspacesPutsNoWorkspaceOnAnyNode()
     {
         var selection = new FixedSelection([], [DataSet(OrdersId, "Orders", [])], [], NoVariations);
-        var stream = new OverviewMapStream(selection, Sources(), await Editing(), NullLogger.Instance);
+        var stream = new OverviewMapStream(selection, Sources(), await Editing(), NullLogger<OverviewMapStream>.Instance);
 
         var nodes = new List<MapNodeDto>();
         await foreach (var node in stream.Nodes(TestContext.Current.CancellationToken))
@@ -219,17 +238,16 @@ public class OverviewMapStreamTests
         var otherId = Guid.Parse("00000000-0000-0000-0000-0000000000c2");
         var memberships = new Mock<IPipelineProjectMemberships>();
         memberships.Setup(m => m.ByPipeline(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>.Success(
-                new Dictionary<Guid, IReadOnlyList<string>> { [LoadId] = ["Nightly", "Weekly"] }));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>.Succeeded(new Dictionary<Guid, IReadOnlyList<string>> { [LoadId] = ["Nightly", "Weekly"] }));
         var pipelines = new[] { Pipeline(LoadId, "Load", "Orders", "Customers"), Pipeline(otherId, "Loose", "Orders", "Customers") };
 
         var read = new List<MapNodeDto>();
         await foreach (var node in new OverviewMapStream(
-            new FixedSelection(pipelines, [], [], NoVariations), Sources(), await Editing(), NullLogger.Instance, projects: memberships.Object).Nodes(TestContext.Current.CancellationToken))
+            new FixedSelection(pipelines, [], [], NoVariations), Sources(), await Editing(), NullLogger<OverviewMapStream>.Instance, projects: memberships.Object).Nodes(TestContext.Current.CancellationToken))
             read.Add(node);
         var notRead = new List<MapNodeDto>();
         await foreach (var node in new OverviewMapStream(
-            new FixedSelection(pipelines, [], [], NoVariations), Sources(), await Editing(), NullLogger.Instance).Nodes(TestContext.Current.CancellationToken))
+            new FixedSelection(pipelines, [], [], NoVariations), Sources(), await Editing(), NullLogger<OverviewMapStream>.Instance).Nodes(TestContext.Current.CancellationToken))
             notRead.Add(node);
 
         ((IReadOnlyList<string>)read.Single(node => node.Label == "Load").Metadata["projects"]).ShouldBe(["Nightly", "Weekly"]);
@@ -244,13 +262,12 @@ public class OverviewMapStreamTests
         // FDW-4345: the console marks a pipeline whose latest run Failed; a pipeline with no run is not marked as one that did not fail.
         var runs = new Mock<IExecutionTracker>();
         runs.Setup(r => r.GetLatestRuns(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<string, IExecutionItem>>.Success(
-                new Dictionary<string, IExecutionItem> { ["Load"] = Run(ExecutionStateTypes.Failed), ["Nightly"] = Run(ExecutionStateTypes.Completed) }));
+            .ReturnsAsync(Result<IReadOnlyDictionary<string, IExecutionItem>>.Succeeded(new Dictionary<string, IExecutionItem> { ["Load"] = Run(ExecutionStateTypes.Failed), ["Nightly"] = Run(ExecutionStateTypes.Completed) }));
         var selection = new FixedSelection(
             [Pipeline(LoadId, "Load", "Orders", "Customers"), Pipeline(Guid.Parse("00000000-0000-0000-0000-0000000000c2"), "Nightly", "Orders", "Customers"),
              Pipeline(Guid.Parse("00000000-0000-0000-0000-0000000000c3"), "NeverRan", "Orders", "Customers")],
             [], [], NoVariations);
-        var stream = new OverviewMapStream(selection, Sources(), await Editing(), NullLogger.Instance, runs: runs.Object);
+        var stream = new OverviewMapStream(selection, Sources(), await Editing(), NullLogger<OverviewMapStream>.Instance, runs: runs.Object);
 
         var nodes = new List<MapNodeDto>();
         await foreach (var node in stream.Nodes(TestContext.Current.CancellationToken))
@@ -272,11 +289,11 @@ public class OverviewMapStreamTests
     {
         var runs = new Mock<IExecutionTracker>();
         runs.Setup(r => r.GetLatestRuns(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<string, IExecutionItem>>.Success(new Dictionary<string, IExecutionItem>()));
+            .ReturnsAsync(Result<IReadOnlyDictionary<string, IExecutionItem>>.Succeeded(new Dictionary<string, IExecutionItem>()));
         var pipelines = Enumerable.Range(1, 30)
             .Select(i => Pipeline(Guid.Parse($"00000000-0000-0000-0000-{i:D12}"), "P" + i, "Orders", "Customers"))
             .ToArray();
-        var stream = new OverviewMapStream(new FixedSelection(pipelines, [], [], NoVariations), Sources(), await Editing(), NullLogger.Instance, runs: runs.Object);
+        var stream = new OverviewMapStream(new FixedSelection(pipelines, [], [], NoVariations), Sources(), await Editing(), NullLogger<OverviewMapStream>.Instance, runs: runs.Object);
 
         await foreach (var node in stream.Nodes(TestContext.Current.CancellationToken))
         {
@@ -291,9 +308,9 @@ public class OverviewMapStreamTests
     {
         var runs = new Mock<IExecutionTracker>();
         runs.Setup(r => r.GetLatestRuns(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(WorkspacesResultCodes.ByName("MapRequestInvalid"), ResultDetails.Create("reason", "the runs could not be read")).ToNewResult<IReadOnlyDictionary<string, IExecutionItem>>());
+            .ReturnsAsync((Result<IReadOnlyDictionary<string, IExecutionItem>>)Failure.From(WorkspacesResultCodes.ByName("MapRequestInvalid"), ResultDetails.Create("reason", "the runs could not be read")));
         var stream = new OverviewMapStream(
-            new FixedSelection([Pipeline(LoadId, "Load", "Orders", "Customers")], [], [], NoVariations), Sources(), await Editing(), NullLogger.Instance, runs: runs.Object);
+            new FixedSelection([Pipeline(LoadId, "Load", "Orders", "Customers")], [], [], NoVariations), Sources(), await Editing(), NullLogger<OverviewMapStream>.Instance, runs: runs.Object);
 
         await foreach (var node in stream.Nodes(TestContext.Current.CancellationToken))
         {
@@ -307,7 +324,7 @@ public class OverviewMapStreamTests
     public async Task AStreamGivenNoTrackerPutsNoRunStateOnAnyPipeline()
     {
         var selection = new FixedSelection([Pipeline(LoadId, "Load", "Orders", "Customers")], [], [], NoVariations);
-        var stream = new OverviewMapStream(selection, Sources(), await Editing(), NullLogger.Instance);
+        var stream = new OverviewMapStream(selection, Sources(), await Editing(), NullLogger<OverviewMapStream>.Instance);
 
         var nodes = new List<MapNodeDto>();
         await foreach (var node in stream.Nodes(TestContext.Current.CancellationToken))
@@ -330,7 +347,7 @@ public class OverviewMapStreamTests
     private static async Task<MapEditing> Editing(params string[] granted)
     {
         var editing = await MapEditing.Resolve(MapEditingTests.Authorization(granted).Object, MapEditingTests.Caller, mayEditWorkspace: false, CancellationToken.None);
-        return editing.Value!;
+        return editing.ShouldHaveSucceeded()!;
     }
 
     private static IDataSetImplementationConfiguration DataSet(Guid id, string name, string[] dataStoreNames, Guid? categoryId = null)
@@ -378,29 +395,32 @@ public class OverviewMapStreamTests
         IReadOnlyList<IDataSetImplementationConfiguration> dataSets,
         IReadOnlyList<IDataStoreImplementationConfiguration> dataStores,
         IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>> variations,
-        IGenericResult? failure = null) : MapSelection
+        Result? failure = null) : MapSelection
     {
         public override MapScopeDto Describe() => new() { Kind = MapScopeKinds.Everything };
 
         public override IAsyncEnumerable<IPipelineImplementationConfiguration> Pipelines(MapSources sources, MapState state, CancellationToken ct)
-            => Items(pipelines);
+            => Items(pipelines, ct);
 
         public override IAsyncEnumerable<IDataSetImplementationConfiguration> DataSets(MapSources sources, MapState state, CancellationToken ct)
-            => Items(dataSets);
+            => Items(dataSets, ct);
 
         public override IAsyncEnumerable<IDataStoreImplementationConfiguration> DataStores(MapSources sources, MapState state, CancellationToken ct)
-            => Items(dataStores);
+            => Items(dataStores, ct);
 
-        public override Task<IGenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>> VariationCounts(
+        public override Task<Result<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>> VariationCounts(
             MapSources sources, CancellationToken ct)
-            => Task.FromResult(failure is not null
-                ? failure.ToNewResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>()
-                : GenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>.Success(variations));
+            => Task.FromResult(failure is { } failed
+                ? failed.PassUp<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>()
+                : Result<IReadOnlyDictionary<Guid, IReadOnlyList<WorkspaceMapVariationCountDto>>>.Succeeded(variations));
 
-        private static async IAsyncEnumerable<T> Items<T>(IReadOnlyList<T> items)
+        private static async IAsyncEnumerable<T> Items<T>(IReadOnlyList<T> items, [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             foreach (var item in items)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 yield return item;
+            }
 
             await Task.CompletedTask.ConfigureAwait(false);
         }

@@ -15,17 +15,20 @@ namespace Fdw.Services.Etl.Graphs;
 public static class GraphPipelineStages
 {
     /// <summary>Lists the stage containers of a pipeline's components, rendered with the run's values.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The pipeline, read whole.</param>
     /// <param name="parameters">The run's typed values by parameter name.</param>
     /// <param name="logger">The logger the failures are written to.</param>
     /// <returns>The stages, or the failure that names the parameter the run was not given.</returns>
-    public static IGenericResult<IReadOnlyList<PipelineStageUse>> Of(
-        GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?> parameters, ILogger logger)
+    [ReturnsResultCodes(20966, 21010, 91010, 90002)]
+    [ReturnsResultCodeRange(20968, 20969)]
+    public static Result<IReadOnlyList<PipelineStageUse>> Of<TOwner>(
+        GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?> parameters, ILogger<TOwner> logger)
     {
         var scope = GraphScope.RenderValues(graph, parameters, logger);
-        if (scope.IsFailure || scope.Value is null)
+        if (!scope.HasSucceeded(out var scopeValue) || scopeValue is null)
         {
-            return scope.ToNewResult<IReadOnlyList<PipelineStageUse>>();
+            return scope.PassUp<IReadOnlyList<PipelineStageUse>>();
         }
 
         var stages = new List<PipelineStageUse>();
@@ -36,10 +39,10 @@ public static class GraphPipelineStages
                 continue;
             }
 
-            var rendered = ComponentParameters.Render(component, scope.Value, logger);
-            if (rendered.IsFailure || rendered.Value is not { } built)
+            var rendered = ComponentParameters.Render(component, scopeValue, logger);
+            if (!rendered.HasSucceeded(out var renderedValue) || renderedValue is not { } built)
             {
-                return rendered.ToNewResult<IReadOnlyList<PipelineStageUse>>();
+                return rendered.PassUp<IReadOnlyList<PipelineStageUse>>();
             }
 
             if (!string.IsNullOrWhiteSpace(built.StageContainer))
@@ -48,6 +51,6 @@ public static class GraphPipelineStages
             }
         }
 
-        return GenericResult<IReadOnlyList<PipelineStageUse>>.Success(stages);
+        return Result<IReadOnlyList<PipelineStageUse>>.Succeeded(stages);
     }
 }

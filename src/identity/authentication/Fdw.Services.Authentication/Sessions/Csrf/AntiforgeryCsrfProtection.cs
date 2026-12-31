@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Sessions;
@@ -37,43 +38,46 @@ public sealed class AntiforgeryCsrfProtection : SessionCsrfProtectionBase, ICsrf
     }
 
     /// <inheritdoc />
-    public override IGenericResult ValidateConfiguration(ISessionAuthenticationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodes(61503)]
+    public override Result ValidateConfiguration(ISessionAuthenticationConfiguration configuration, ILogger logger)
     {
         return configuration.AllowedOrigins is not null
-            ? GenericResult.Failure(SessionLog.SessionServiceInvalid(
-                logger, configuration.Name, "AllowedOrigins is set, but Antiforgery checks no origin; set it only for OriginCheck"))
-            : GenericResult.Success();
+            ? Failure.From(SessionLog<AntiforgeryCsrfProtection>.SessionServiceInvalid(
+                logger.ForOwner<AntiforgeryCsrfProtection>(), configuration.Name, "AllowedOrigins is set, but Antiforgery checks no origin; set it only for OriginCheck"))
+            : Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult> Verify(
+    [ReturnsResultCodes(51504, 101504)]
+    public override async Task<Result> Verify(
         HttpRequest request, SessionRecord session, ISessionAuthenticationConfiguration configuration, ILogger logger,
         CancellationToken cancellationToken = default)
     {
         var antiforgery = request.HttpContext.RequestServices.GetRequiredService<IAntiforgery>();
         try
         {
-            await antiforgery.ValidateRequestAsync(request.HttpContext).ConfigureAwait(false);
+            await antiforgery.ValidateRequestAsync(request.HttpContext).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (AntiforgeryValidationException ex)
         {
-            return GenericResult.Failure(SessionLog.CsrfRefused(
-                logger, Name, request.Method, request.Path, configuration.Name, ex.Message));
+            return Failure.From(SessionLog<AntiforgeryCsrfProtection>.CsrfRefused(
+                logger.ForOwner<AntiforgeryCsrfProtection>(), Name, request.Method, request.Path, configuration.Name, ex.Message));
         }
 
-        SessionLog.CsrfPassed(logger, Name, request.Method, request.Path, configuration.Name);
-        return GenericResult.Success();
+        SessionLog<AntiforgeryCsrfProtection>.CsrfPassed(logger.ForOwner<AntiforgeryCsrfProtection>(), Name, request.Method, request.Path, configuration.Name);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public IGenericResult<string> IssueToken(HttpContext context, Guid sessionId, ILogger logger)
+    [ReturnsResultCodes(71501)]
+    public Result<string> IssueToken(HttpContext context, Guid sessionId, ILogger logger)
     {
         var antiforgery = context.RequestServices.GetRequiredService<IAntiforgery>();
         var tokens = antiforgery.GetAndStoreTokens(context);
         if (tokens.RequestToken is not { } token)
-            return GenericResult<string>.Failure(SessionLog.SessionWriteFailed(logger, "issue an antiforgery CSRF token"));
+            return Failure.From(SessionLog<AntiforgeryCsrfProtection>.SessionWriteFailed(logger.ForOwner<AntiforgeryCsrfProtection>(), "issue an antiforgery CSRF token"));
 
-        SessionLog.CsrfTokenIssued(logger, sessionId);
-        return GenericResult<string>.Success(token);
+        SessionLog<AntiforgeryCsrfProtection>.CsrfTokenIssued(logger.ForOwner<AntiforgeryCsrfProtection>(), sessionId);
+        return Result<string>.Succeeded(token);
     }
 }

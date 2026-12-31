@@ -22,7 +22,7 @@ internal sealed class ListSendingHttpProtocol : HttpProtocolBase
 
     public override int InsertRowsPerRequest => 3;
 
-    public new Task<IGenericResult<HttpContent?>> BuildRequestBody(
+    public new Task<Result<HttpContent?>> BuildRequestBody(
         IDataCommand command,
         IStorageContainer container,
         HttpProtocolContext context,
@@ -47,15 +47,15 @@ public sealed class HttpProtocolBaseInsertRowsTests
         return command.Object;
     }
 
-    private static async Task<string> BodyOf(IGenericResult<HttpContent?> result)
-        => await result.Value!.ReadAsStringAsync(TestContext.Current.CancellationToken);
+    private static async Task<string> BodyOf(Result<HttpContent?> result)
+        => await result.ShouldHaveSucceeded()!.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
     [Fact]
     public async Task AProtocolThatSendsAListSendsTheRowsOfARequestAsAList()
     {
         var result = await new ListSendingHttpProtocol().BuildRequestBody(Insert("a", "b"), _container.Object, _context, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         using var body = JsonDocument.Parse(await BodyOf(result));
         body.RootElement.ValueKind.ShouldBe(JsonValueKind.Array);
         body.RootElement.GetArrayLength().ShouldBe(2);
@@ -66,7 +66,7 @@ public sealed class HttpProtocolBaseInsertRowsTests
     {
         var result = await new ListSendingHttpProtocol().BuildRequestBody(Insert("a"), _container.Object, _context, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         using var body = JsonDocument.Parse(await BodyOf(result));
         body.RootElement.ValueKind.ShouldBe(JsonValueKind.Array);
         body.RootElement.GetArrayLength().ShouldBe(1);
@@ -86,7 +86,7 @@ public sealed class HttpProtocolBaseInsertRowsTests
     {
         var result = await new TestHttpProtocol().BuildRequestBody(Insert("a"), _container.Object, _context, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         using var body = JsonDocument.Parse(await BodyOf(result));
         body.RootElement.ValueKind.ShouldBe(JsonValueKind.Object);
     }

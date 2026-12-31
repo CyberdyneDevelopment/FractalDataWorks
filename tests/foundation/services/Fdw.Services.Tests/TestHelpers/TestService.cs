@@ -27,14 +27,14 @@ public class TestService : IGenericService
     public string ServiceType => nameof(TestService);
     public bool IsAvailable => true;
 
-    public Task<IGenericResult<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+    public Task<Result<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
     {
-        return Task.FromResult(GenericResult<T>.Success(default(T)!));
+        return Task.FromResult(Result<T>.NoValue());
     }
 
-    public Task<IGenericResult> Execute(IGenericCommand command, CancellationToken cancellationToken)
+    public Task<Result> Execute(IGenericCommand command, CancellationToken cancellationToken)
     {
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 }
 
@@ -81,13 +81,13 @@ public class AnotherTestService : IGenericService
     public string ServiceType => nameof(AnotherTestService);
     public bool IsAvailable => true;
 
-    public Task<IGenericResult<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+    public Task<Result<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
     {
-        return Task.FromResult(GenericResult<T>.Success(default(T)!));
+        return Task.FromResult(Result<T>.NoValue());
     }
 
-    public Task<IGenericResult> Execute(IGenericCommand command, CancellationToken cancellationToken)
+    public Task<Result> Execute(IGenericCommand command, CancellationToken cancellationToken)
     {
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 }

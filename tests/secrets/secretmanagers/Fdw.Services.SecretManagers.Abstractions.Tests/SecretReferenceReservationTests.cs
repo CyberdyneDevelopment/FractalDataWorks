@@ -25,7 +25,7 @@ public class SecretReferenceReservationTests
         public Guid? SecretReferenceStatedBy { get; set; }
     }
 
-    private static string? Code(IGenericResult result) => result.Code?.Name;
+    private static string? Code(Result result) => result.Code?.Name;
 
     [Theory]
     [InlineData("Main", "Main", false)]
@@ -89,7 +89,7 @@ public class SecretReferenceReservationTests
         var result = SecretReferenceReservation.Attest("Hook", before: null, beforeStatedBy: null, Stored, callerIsPlatformAdmin: true, Administrator, NullLogger.Instance);
 
         result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(Administrator);
+        result.ShouldHaveSucceeded().ShouldBe(Administrator);
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public class SecretReferenceReservationTests
         var result = SecretReferenceReservation.Attest("Hook", Stored, EarlierAdministrator, Stored, callerIsPlatformAdmin: false, callerId: null, NullLogger.Instance);
 
         result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(EarlierAdministrator);
+        result.ShouldHaveSucceeded().ShouldBe(EarlierAdministrator);
     }
 
     [Fact]
@@ -110,8 +110,7 @@ public class SecretReferenceReservationTests
     {
         var result = SecretReferenceReservation.Attest("Hook", Stored, EarlierAdministrator, new SecretReference(null, null), callerIsPlatformAdmin: false, callerId: null, NullLogger.Instance);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.IsNone.ShouldBeTrue(result.CurrentMessage);
     }
 
     [Fact]
@@ -123,7 +122,7 @@ public class SecretReferenceReservationTests
             "Hook", Stored, EarlierAdministrator, new SecretReference("Other", "other-key"), callerIsPlatformAdmin: false, Guid.NewGuid(), NullLogger.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Code(result).ShouldBe("SecretReferenceReserved");
+        Code(result.WithoutValue()).ShouldBe("SecretReferenceReserved");
     }
 
     [Fact]
@@ -134,7 +133,7 @@ public class SecretReferenceReservationTests
         var result = SecretReferenceReservation.Attest("Hook", before: null, beforeStatedBy: null, Stored, callerIsPlatformAdmin: true, callerId: null, NullLogger.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Code(result).ShouldBe("SecretReferenceCallerUnknown");
+        Code(result.WithoutValue()).ShouldBe("SecretReferenceCallerUnknown");
     }
 
     [Fact]

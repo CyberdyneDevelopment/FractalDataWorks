@@ -70,18 +70,18 @@ internal sealed class RunStarterScenario
             .Setup(t => t.CreateItem(
                 It.IsAny<IExecutionItemType>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<DateTimeOffset?>(), It.IsAny<Guid?>(), It.IsAny<string?>(),
                 It.IsAny<string?>(), It.IsAny<IReadOnlyDictionary<string, object?>?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
+            .ReturnsAsync(Result<IExecutionItem>.Succeeded(item.Object));
         Above(Parent, null, "Orders");
         Tracker
             .Setup(t => t.Complete(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         Tracker
             .Setup(t => t.RecordEvent(
                 It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<IReadOnlyDictionary<string, object?>?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Callback<Guid, string, string?, IReadOnlyDictionary<string, object?>?, string?, CancellationToken>((id, type, _, data, _, _) => Events.Add((id, type, data)))
-            .ReturnsAsync(GenericResult<IExecutionEvent>.Success(Mock.Of<IExecutionEvent>()));
+            .ReturnsAsync(Result<IExecutionEvent>.Succeeded(Mock.Of<IExecutionEvent>()));
         Gateways.Setup(g => g.ByName(DataGatewayNames.HostServices)).Returns(Gateway.Object);
-        WritesAnswer(GenericResult<int>.Success(1));
+        WritesAnswer(Result<int>.Succeeded(1));
         QueueAnswers(PipelineEnqueueResult.Accepted);
         Broadcaster
             .Setup(b => b.BroadcastStatusChange(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
@@ -134,16 +134,16 @@ internal sealed class RunStarterScenario
     public List<(Guid Id, string Type, IReadOnlyDictionary<string, object?>? Data)> Events { get; } = [];
 
     /// <summary>Gets what each start answered, in order.</summary>
-    public List<IGenericResult<Guid>> Starts { get; } = [];
+    public List<Result<Guid>> Starts { get; } = [];
 
     /// <summary>Gets what each check answered, by the pipeline it was of.</summary>
-    public Dictionary<string, IGenericResult> Checks { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, Result> Checks { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Gets what each check of a list of names answered, in order.</summary>
-    public List<IGenericResult> CheckedLists { get; } = [];
+    public List<Result> CheckedLists { get; } = [];
 
     /// <summary>Gets or sets what the wait for the run started answered.</summary>
-    public bool? Waited { get; set; }
+    public Result? Waited { get; set; }
 
     /// <summary>Gets or sets the claim of the run that holds its place, in the hand-back scenario.</summary>
     public PipelineRunClaim? Claim { get; set; }
@@ -164,14 +164,14 @@ internal sealed class RunStarterScenario
     {
         Pipelines
             .Setup(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(configuration));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(configuration));
         Pipelines
             .Setup(p => p.Get(It.IsAny<Guid>(), ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(configuration));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(configuration));
     }
 
     /// <summary>A read of the pipeline of the given name answers the result.</summary>
-    public void ReadOfAnswers(string pipeline, IGenericResult<IPipelineImplementationConfiguration> answer)
+    public void ReadOfAnswers(string pipeline, Result<IPipelineImplementationConfiguration> answer)
         => Pipelines
             .Setup(p => p.Get(pipeline, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
             .ReturnsAsync(answer);
@@ -187,17 +187,17 @@ internal sealed class RunStarterScenario
         item.SetupGet(i => i.Id).Returns(id);
         item.SetupGet(i => i.ParentId).Returns(parent);
         item.SetupGet(i => i.Parameters).Returns(parameters);
-        Tracker.Setup(t => t.GetItem(id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
+        Tracker.Setup(t => t.GetItem(id, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IExecutionItem>.Succeeded(item.Object));
     }
 
     /// <summary>The chain setting states the most runs a chain may hold.</summary>
     public void ChainLimit(int maximum)
         => Settings
             .Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(maximum)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(maximum)));
 
     /// <summary>Every write of the starter answers the result; a write that succeeds is kept.</summary>
-    public void WritesAnswer(IGenericResult<int> answer)
+    public void WritesAnswer(Result<int> answer)
         => Gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, _, _) => Written.Add(command))

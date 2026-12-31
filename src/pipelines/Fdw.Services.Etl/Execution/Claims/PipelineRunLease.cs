@@ -37,10 +37,12 @@ public sealed class PipelineRunLease
     public void Renewed() => Volatile.Write(ref _since, _clock.GetTimestamp());
 
     /// <summary>Says whether the lease still holds.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>A success while the lease holds; a failure with its code once it has passed.</returns>
-    public IGenericResult Check(ILogger logger)
+    [ReturnsResultCodes(60868)]
+    public Result Check<TOwner>(ILogger<TOwner> logger)
         => _clock.GetElapsedTime(Volatile.Read(ref _since)) >= _duration
-            ? GenericResult.Failure(PipelineRunClaimLog.LeaseLapsed(logger, _duration))
-            : GenericResult.Success();
+            ? Failure.From(PipelineRunClaimLog<TOwner>.LeaseLapsed(logger, _duration))
+            : Result.Succeeded();
 }

@@ -44,7 +44,7 @@ public abstract class AllowWorkspaceItemTypeEndpointBase : Endpoint<WorkspaceIte
     public override async Task HandleAsync(WorkspaceItemTypeRequest req, CancellationToken ct)
     {
         var allowed = await _contents.AllowItemType(req.Name, req.ItemType, ct).ConfigureAwait(false);
-        if (allowed.IsFailure)
+        if (!allowed.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(allowed, HttpContext)).ConfigureAwait(false);
             return;

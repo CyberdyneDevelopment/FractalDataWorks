@@ -100,6 +100,11 @@ class PackageIdentityTests(unittest.TestCase):
         self.assertEqual(len(lines), 4)
         self.assertEqual({line.split("\t")[0] for line in lines}, {"net10.0", "netstandard2.0"})
 
+    def test_a_package_built_for_net10_and_net11_gives_each_framework_its_own_records(self):
+        lines = assemblyid.package_identity(self.package({"lib/net10.0/A.dll": self.dll, "lib/net11.0/A.dll": self.dll}))
+        self.assertEqual({line.split("\t")[0] for line in lines}, {"net10.0", "net11.0"})
+        self.assertEqual(sorted(line.split("\t")[0] for line in lines if line.split("\t")[1] == "DEF"), ["net10.0", "net11.0"])
+
     def test_the_records_are_sorted(self):
         path = self.package({"lib/net10.0/A.dll": self.dll, "lib/netstandard2.0/A.dll": self.dll})
         lines = assemblyid.package_identity(path)

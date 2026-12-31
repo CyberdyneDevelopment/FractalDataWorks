@@ -20,15 +20,17 @@ namespace Fdw.Services.Etl.Flow;
 public static class FlowGraphValidator
 {
     /// <summary>Judges the graph.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The graph.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success, or the failure naming the first rule the graph breaks.</returns>
-    public static IGenericResult Validate(FlowGraph graph, ILogger logger)
+    [ReturnsResultCodes(20901)]
+    public static Result Validate<TOwner>(FlowGraph graph, ILogger<TOwner> logger)
     {
         var problems = Problems(graph);
         return problems.Count == 0
-            ? GenericResult.Success()
-            : GenericResult.Failure(FlowLog.GraphInvalid(logger, problems[0].Reason));
+            ? Result.Succeeded()
+            : Failure.From(FlowLog<TOwner>.GraphInvalid(logger, problems[0].Reason));
     }
 
     /// <summary>Lists every rule the graph breaks.</summary>

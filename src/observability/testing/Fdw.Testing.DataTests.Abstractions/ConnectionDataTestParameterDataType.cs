@@ -1,4 +1,5 @@
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
 
@@ -15,6 +16,7 @@ public sealed class ConnectionDataTestParameterDataType : DataTestParameterDataT
     public override bool CanCapture(string candidate) => DataTestQuotedValue.CanCapture(candidate);
 
     /// <inheritdoc />
-    public override IGenericResult<object> ReadText(string parameter, string text, ILogger logger)
-        => DataTestQuotedValue.Read(parameter, text, mayBeEmpty: false, logger);
+    [ReturnsResultCodeRange(21005, 21006)]
+    public override Result<object> ReadText(string parameter, string text, ILogger logger)
+        => DataTestQuotedValue.Read(parameter, text, mayBeEmpty: false, logger.ForOwner<ConnectionDataTestParameterDataType>());
 }

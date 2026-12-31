@@ -43,8 +43,8 @@ public sealed class CacheChangeAcrossHostsTests
         var reader = Poller(table, readerCache);
 
         // The reading host has the old value cached, and has taken its first look.
-        readerCache.Set(Key, GenericResult<string>.Success("before the write"), [Tag], TimeSpan.FromMinutes(5));
-        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBeEmpty();
+        readerCache.Set(Key, Result<string>.Succeeded("before the write"), [Tag], TimeSpan.FromMinutes(5));
+        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.ShouldBeEmpty();
         readerCache.TryGet<string>(Key, out _).ShouldBeTrue("nothing has changed yet");
 
         // The writing host changes the configuration and publishes it.
@@ -53,7 +53,7 @@ public sealed class CacheChangeAcrossHostsTests
         table.Rows.Keys.ShouldBe([Tag]);
 
         // The reading host's next look drops it, so its next read goes to the database.
-        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBe([Tag]);
+        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.ShouldBe([Tag]);
         readerCache.TryGet<string>(Key, out _).ShouldBeFalse();
     }
 
@@ -68,12 +68,12 @@ public sealed class CacheChangeAcrossHostsTests
         var readerCache = Cache();
         var reader = Poller(table, readerCache);
 
-        readerCache.Set(Key, GenericResult<string>.Success("before the write"), [Tag], TimeSpan.FromMinutes(5));
-        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBeEmpty();
+        readerCache.Set(Key, Result<string>.Succeeded("before the write"), [Tag], TimeSpan.FromMinutes(5));
+        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.ShouldBeEmpty();
         writer.Publish([Tag]);
         await writer.FlushPending(TestContext.Current.CancellationToken);
 
-        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBe([Tag]);
+        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.ShouldBe([Tag]);
         readerCache.TryGet<string>(Key, out _).ShouldBeFalse();
     }
 
@@ -86,13 +86,13 @@ public sealed class CacheChangeAcrossHostsTests
         var table = new TokenTable();
         var writer = Publisher(table);
         var reader = Poller(table, Cache());
-        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBeEmpty();
+        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.ShouldBeEmpty();
         writer.Publish([Tag]);
         await writer.FlushPending(TestContext.Current.CancellationToken);
 
         var looks = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => reader.Observe(TestContext.Current.CancellationToken)));
 
-        looks.SelectMany(look => look.Value!).ShouldBe([Tag]);
+        looks.SelectMany(look => look.ShouldHaveSucceeded()!).ShouldBe([Tag]);
     }
 
     [Fact]
@@ -107,13 +107,13 @@ public sealed class CacheChangeAcrossHostsTests
 
         writer.Publish([Tag]);
         await writer.FlushPending(TestContext.Current.CancellationToken);
-        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBeEmpty("the first look only records");
+        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.ShouldBeEmpty("the first look only records");
 
-        readerCache.Set(Key, GenericResult<string>.Success("after the first write"), [Tag], TimeSpan.FromMinutes(5));
+        readerCache.Set(Key, Result<string>.Succeeded("after the first write"), [Tag], TimeSpan.FromMinutes(5));
         writer.Publish([Tag]);
         await writer.FlushPending(TestContext.Current.CancellationToken);
 
-        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBe([Tag]);
+        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.ShouldBe([Tag]);
         readerCache.TryGet<string>(Key, out _).ShouldBeFalse();
         table.Inserts.ShouldBe(1, "the second write updates the row the first inserted");
     }
@@ -129,10 +129,10 @@ public sealed class CacheChangeAcrossHostsTests
         await writer.FlushPending(TestContext.Current.CancellationToken);
 
         var readerCache = Cache();
-        readerCache.Set(Key, GenericResult<string>.Success("cached"), [Tag], TimeSpan.FromMinutes(5));
+        readerCache.Set(Key, Result<string>.Succeeded("cached"), [Tag], TimeSpan.FromMinutes(5));
         var reader = Poller(table, readerCache);
 
-        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBeEmpty();
+        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.ShouldBeEmpty();
         readerCache.TryGet<string>(Key, out _).ShouldBeTrue();
     }
 
@@ -245,7 +245,7 @@ public sealed class CacheChangeAcrossHostsTests
         var reader = Poller(table, readerCache);
         await reader.Observe(TestContext.Current.CancellationToken);
 
-        readerCache.Set(Key, GenericResult<string>.Success("before the write"), [Tag], TimeSpan.FromMinutes(5));
+        readerCache.Set(Key, Result<string>.Succeeded("before the write"), [Tag], TimeSpan.FromMinutes(5));
         writer.Publish([Tag]);
         await writer.FlushPending(TestContext.Current.CancellationToken);
 
@@ -254,7 +254,7 @@ public sealed class CacheChangeAcrossHostsTests
         readerCache.TryGet<string>(Key, out _).ShouldBeTrue();
 
         table.FailReads = false;
-        (await reader.Observe(TestContext.Current.CancellationToken)).Value!.ShouldBe([Tag]);
+        (await reader.Observe(TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.ShouldBe([Tag]);
     }
 
     [Fact]
@@ -262,7 +262,7 @@ public sealed class CacheChangeAcrossHostsTests
     [Trait("Category", "CoreFramework")]
     public void AHostWithACacheStatesAnInterval()
         => Should.Throw<ArgumentNullException>(() => new CacheChangePoller(
-            () => GenericResult<IConfigurationGateway>.Success(new TokenTableGateway(new TokenTable())),
+            () => Result<IConfigurationGateway>.Succeeded(new TokenTableGateway(new TokenTable())),
             new Accessor(),
             Cache(),
             CacheChangeTokens.Target,
@@ -275,7 +275,7 @@ public sealed class CacheChangeAcrossHostsTests
     [Trait("Category", "CoreFramework")]
     public void AnIntervalThatIsNotPositiveIsRefused(int seconds)
         => Should.Throw<ArgumentOutOfRangeException>(() => new CacheChangePoller(
-            () => GenericResult<IConfigurationGateway>.Success(new TokenTableGateway(new TokenTable())),
+            () => Result<IConfigurationGateway>.Succeeded(new TokenTableGateway(new TokenTable())),
             new Accessor(),
             Cache(),
             CacheChangeTokens.Target,
@@ -285,10 +285,10 @@ public sealed class CacheChangeAcrossHostsTests
         => new(new MemoryCache(new MemoryCacheOptions()), NullLoggerFactory.Instance);
 
     private static CacheChangePublisher Publisher(TokenTable table)
-        => new(() => GenericResult<IConfigurationGateway>.Success(new TokenTableGateway(table)), new Accessor(), CacheChangeTokens.Target);
+        => new(() => Result<IConfigurationGateway>.Succeeded(new TokenTableGateway(table)), new Accessor(), CacheChangeTokens.Target);
 
     private static CacheChangePoller Poller(TokenTable table, DataGatewayResultCache cache)
-        => new(() => GenericResult<IConfigurationGateway>.Success(new TokenTableGateway(table)), new Accessor(), cache, CacheChangeTokens.Target, TimeSpan.FromSeconds(10));
+        => new(() => Result<IConfigurationGateway>.Succeeded(new TokenTableGateway(table)), new Accessor(), cache, CacheChangeTokens.Target, TimeSpan.FromSeconds(10));
 
     private sealed class Accessor : IAuthenticationContextAccessor
     {
@@ -330,10 +330,10 @@ public sealed class CacheChangeAcrossHostsTests
 
         bool IPlatformService.IsAvailable => true;
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
             => Execute<T>(command, target, useCache: true, cancellationToken);
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
         {
             switch (command)
             {
@@ -371,38 +371,38 @@ public sealed class CacheChangeAcrossHostsTests
         {
         }
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
             => Failed<T>("not used");
 
-        public Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
             => Failed<IRecordSource<DataRecord>>("not used");
 
 
-        public Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
             => Failed<IRecordSource<DataRecord>>("not used");
 
-        public Task<IGenericResult<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
             => Failed<T>("not used");
 
-        public Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
+        public Task<Result<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
             => Failed<IDataGatewayTransaction>("not used");
 
-        public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("not used")));
+        public Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result>(Failure.From(new GenericMessage("not used")));
 
-        public Task<IGenericResult<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
+        public Task<Result<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
             => Failed<IEnumerable<object>>("not used");
 
-        Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
             => Failed<T>("not used");
 
-        Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
-            => Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("not used")));
+        Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+            => Task.FromResult<Result>(Failure.From(new GenericMessage("not used")));
 
-        private static Task<IGenericResult<T>> Answer<T>(object value)
-            => Task.FromResult<IGenericResult<T>>(GenericResult<T>.Success((T)value));
+        private static Task<Result<T>> Answer<T>(object value)
+            => Task.FromResult<Result<T>>(Result<T>.Succeeded((T)value));
 
-        private static Task<IGenericResult<T>> Failed<T>(string reason)
-            => Task.FromResult<IGenericResult<T>>(GenericResult<T>.Failure(new GenericMessage(reason)));
+        private static Task<Result<T>> Failed<T>(string reason)
+            => Task.FromResult<Result<T>>(Failure.From(new GenericMessage(reason)));
     }
 }

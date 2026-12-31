@@ -74,7 +74,9 @@ public sealed class ConnectionsHealthCheckable : IHealthCheckable
     public string ServiceName => "Connections";
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IHealthCheckResult>> CheckHealth(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IHealthCheckResult>> CheckHealth(
         IServiceProvider serviceProvider,
         CancellationToken cancellationToken = default)
     {
@@ -86,11 +88,13 @@ public sealed class ConnectionsHealthCheckable : IHealthCheckable
         return await Check(serviceProvider, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<IHealthCheckResult>> Check(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IHealthCheckResult>> Check(
         IServiceProvider serviceProvider,
         CancellationToken cancellationToken)
     {
-        ConnectionsHealthLog.CheckStarting(_logger);
+        ConnectionsHealthLog<ConnectionsHealthCheckable>.CheckStarting(_logger);
         var stopwatch = Stopwatch.StartNew();
 
         var connectionProvider = serviceProvider.GetRequiredService<IAdministeredConnectionProvider>();
@@ -99,19 +103,18 @@ public sealed class ConnectionsHealthCheckable : IHealthCheckable
         // resolves each checked one by name, which reads it whole (FDW-970).
         var allResult = await serviceProvider.GetRequiredService<IConnectionConfigurationProvider>()
             .Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (!allResult.IsSuccess)
+        if (!allResult.HasSucceeded(out var all) || all is null)
         {
-            var reason = allResult.FailureReason().Message;
-            return GenericResult<IHealthCheckResult>.Failure(
-                ConnectionsHealthLog.AllConnectionsLoadFailed(_logger, reason));
+            return allResult.Caused(ConnectionsHealthLog<ConnectionsHealthCheckable>.AllConnectionsLoadFailed(_logger, allResult.IsFailure ? allResult.FailureReason().Message : allResult.CurrentMessage ?? string.Empty)).WithoutValue()
+                .PassUp<IHealthCheckResult>();
         }
 
-        var checkedConnections = (allResult.Value ?? []).Where(c => c.HealthCheckEnabled).ToList();
+        var checkedConnections = all.Where(c => c.HealthCheckEnabled).ToList();
         if (checkedConnections.Count == 0)
         {
             stopwatch.Stop();
-            ConnectionsHealthLog.NoConnectionsEnabled(_logger);
-            return GenericResult<IHealthCheckResult>.Success(new HealthCheckResult
+            ConnectionsHealthLog<ConnectionsHealthCheckable>.NoConnectionsEnabled(_logger);
+            return Result<IHealthCheckResult>.Succeeded(new HealthCheckResult
             {
                 Status = HealthyState,
                 Description = "No connection health checks are enabled.",
@@ -125,7 +128,11 @@ public sealed class ConnectionsHealthCheckable : IHealthCheckable
         foreach (var connection in checkedConnections)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var status = await ProbeOne(connection, connectionProvider, cancellationToken).ConfigureAwait(false);
+            var probed = await ProbeOne(connection, connectionProvider, cancellationToken).ConfigureAwait(false);
+            if (!probed.HasSucceeded(out var probedValue))
+                return probed.PassUp<IHealthCheckResult>();
+
+            var status = probedValue!;
             statuses.Add(status);
             worstStatus = WorseOf(worstStatus, status);
         }
@@ -133,11 +140,11 @@ public sealed class ConnectionsHealthCheckable : IHealthCheckable
         stopwatch.Stop();
 
         if (worstStatus.Id == HealthyState.Id)
-            ConnectionsHealthLog.CheckCompleted(_logger, checkedConnections.Count, worstStatus.Name);
+            ConnectionsHealthLog<ConnectionsHealthCheckable>.CheckCompleted(_logger, checkedConnections.Count, worstStatus.Name);
         else
-            ConnectionsHealthLog.CheckCompletedUnhealthy(_logger, checkedConnections.Count, worstStatus.Name);
+            ConnectionsHealthLog<ConnectionsHealthCheckable>.CheckCompletedUnhealthy(_logger, checkedConnections.Count, worstStatus.Name);
 
-        return GenericResult<IHealthCheckResult>.Success(new HealthCheckResult
+        return Result<IHealthCheckResult>.Succeeded(new HealthCheckResult
         {
             Status = worstStatus,
             Description = Describe(statuses),
@@ -145,7 +152,11 @@ public sealed class ConnectionsHealthCheckable : IHealthCheckable
         });
     }
 
-    private async Task<IHealthState> ProbeOne(
+    // A connection that could not be resolved or probed is a state of its own (unhealthy); a result that is not a failure (a cancel) is no
+    // state of any connection and passes up whole.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IHealthState>> ProbeOne(
         IConnectionImplementationConfiguration connection,
         IAdministeredConnectionProvider connectionProvider,
         CancellationToken cancellationToken)
@@ -157,37 +168,48 @@ public sealed class ConnectionsHealthCheckable : IHealthCheckable
         {
             // By Id: two tenants may use one connection name (FDW-10875).
             var getResult = await connectionProvider.Get(connection.Id, cancellationToken).ConfigureAwait(false);
-            if (!getResult.IsSuccess)
+            if (!getResult.HasSucceeded(out var getResultValue))
             {
-                ConnectionsHealthLog.ConnectionResolutionFailed(_logger, connection.Name, getResult.FailureReason().Message);
-                return UnhealthyState;
+                if (getResult.IsFailure)
+                {
+                    // The failure is this connection's state; the health answer counts the states and gives no reason, so the reason is logged.
+                    getResult.LogAndEnd(reason => ConnectionsHealthLog<ConnectionsHealthCheckable>.ConnectionResolutionFailed(_logger, connection.Name, reason.Message));
+                    return Result<IHealthState>.Succeeded(UnhealthyState);
+                }
+
+                return getResult.PassUp<IHealthState>();
             }
 
-            if (getResult.Value is null)
+            if (getResultValue is null)
             {
-                ConnectionsHealthLog.ConnectionResolvedEmpty(_logger, connection.Name);
-                return UnhealthyState;
+                ConnectionsHealthLog<ConnectionsHealthCheckable>.ConnectionResolvedEmpty(_logger, connection.Name);
+                return Result<IHealthState>.Succeeded(UnhealthyState);
             }
 
-            if (getResult.Value is not ISupportsHealthProbe probe)
+            if (getResultValue is not ISupportsHealthProbe probe)
             {
-                ConnectionsHealthLog.NoProbeCapability(_logger, connection.Name);
-                return DegradedState;
+                ConnectionsHealthLog<ConnectionsHealthCheckable>.NoProbeCapability(_logger, connection.Name);
+                return Result<IHealthState>.Succeeded(DegradedState);
             }
 
             var probeResult = await probe.Probe(cancellationToken).ConfigureAwait(false);
             if (!probeResult.IsSuccess)
             {
-                ConnectionsHealthLog.ProbeFailed(_logger, connection.Name, probeResult.FailureReason().Message);
-                return UnhealthyState;
+                if (probeResult.IsFailure)
+                {
+                    // The failure is this connection's state; the health answer counts the states and gives no reason, so the reason is logged.
+                    probeResult.LogAndEnd(reason => ConnectionsHealthLog<ConnectionsHealthCheckable>.ProbeFailed(_logger, connection.Name, reason.Message));
+                    return Result<IHealthState>.Succeeded(UnhealthyState);
+                }
+
+                return probeResult.PassUp<IHealthState>();
             }
 
-            return HealthyState;
+            return Result<IHealthState>.Succeeded(HealthyState);
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            ConnectionsHealthLog.ProbeThrew(_logger, ex, connection.Name, ex.Message);
-            return UnhealthyState;
+            return Result<IHealthState>.Succeeded(UnhealthyState, ConnectionsHealthLog<ConnectionsHealthCheckable>.ProbeThrew(_logger, ex, connection.Name, ex.Message));
         }
     }
 

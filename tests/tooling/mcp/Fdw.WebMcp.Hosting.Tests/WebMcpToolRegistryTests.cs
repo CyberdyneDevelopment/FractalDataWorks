@@ -29,7 +29,7 @@ public class WebMcpToolRegistryTests
         RouteTable routes)
     {
         var registry = new WebMcpToolRegistry();
-        registry.Resolve(declarations, routes.Endpoints, WebMcpCompositeCatalog.MaxDepth, NullLogger.Instance);
+        registry.Resolve(declarations, routes.Endpoints, WebMcpCompositeCatalog.MaxDepth, NullLogger<WebMcpHosting>.Instance);
         return registry.Tools;
     }
 
@@ -117,7 +117,7 @@ public class WebMcpToolRegistryTests
             [Declaration(typeof(ListUsersEndpoint))],
             new RouteTable().Add("/users", typeof(ListUsersEndpoint), verbs: "GET").Endpoints,
             WebMcpCompositeCatalog.MaxDepth,
-            NullLogger.Instance);
+            NullLogger<WebMcpHosting>.Instance);
 
         registry.Plans.Select(plan => plan.Tool).ShouldBe(registry.Tools);
     }
@@ -131,7 +131,7 @@ public class WebMcpToolRegistryTests
             [Declaration(typeof(SaveUserEndpoint))],
             new RouteTable().Add("/deep", typeof(SaveUserEndpoint), typeof(WebMcpCompositeCatalog.DeepRequest), typeof(UserResponse), "POST").Endpoints,
             WebMcpCompositeCatalog.MaxDepth,
-            NullLogger.Instance);
+            NullLogger<WebMcpHosting>.Instance);
 
         registry.Tools.ShouldBeEmpty();
         registry.Plans.ShouldBeEmpty();
@@ -145,7 +145,7 @@ public class WebMcpToolRegistryTests
             [Declaration(typeof(SaveUserEndpoint))],
             new RouteTable().Add("/nodes", typeof(SaveUserEndpoint), typeof(WebMcpCompositeCatalog.Node), typeof(UserResponse), "POST").Endpoints,
             WebMcpCompositeCatalog.MaxDepth,
-            NullLogger.Instance);
+            NullLogger<WebMcpHosting>.Instance);
 
         registry.Tools.ShouldBeEmpty();
     }

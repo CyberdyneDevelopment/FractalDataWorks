@@ -72,13 +72,13 @@ public sealed class AuthorizationTargetPreProcessorTests
     {
         public HoldersKind() : base("holders") { }
 
-        public override Task<IGenericResult<IReadOnlyList<string>>> Resolve(string value, IServiceProvider services, CancellationToken cancellationToken = default)
+        public override Task<Result<IReadOnlyList<string>>> Resolve(string value, IServiceProvider services, CancellationToken cancellationToken = default)
             => Task.FromResult(value switch
             {
-                "one" => GenericResult<IReadOnlyList<string>>.Success([Reached]),
-                "two" => GenericResult<IReadOnlyList<string>>.Success([Reached, Other]),
-                "none" => GenericResult<IReadOnlyList<string>>.Success([]),
-                _ => GenericResult<IReadOnlyList<string>>.Failure(AuthorizationTargetLog.DetailsUnreadable(NullLogger.Instance, "test", $"the item '{value}' cannot be read", "test")),
+                "one" => Result<IReadOnlyList<string>>.Succeeded([Reached]),
+                "two" => Result<IReadOnlyList<string>>.Succeeded([Reached, Other]),
+                "none" => Result<IReadOnlyList<string>>.Succeeded([]),
+                _ => Failure.From(AuthorizationTargetLog<HoldersKind>.DetailsUnreadable(NullLogger<HoldersKind>.Instance, "test", $"the item '{value}' cannot be read", "test")),
             });
     }
 
@@ -320,6 +320,7 @@ public sealed class AuthorizationTargetPreProcessorTests
         var detail = await Detail(context);
         detail.ShouldContain("holders");
         detail.ShouldContain("broken");
+        detail.ShouldContain("cannot be read");
     }
 
     [Fact]
@@ -357,7 +358,7 @@ public sealed class AuthorizationTargetPreProcessorTests
         var resolved = await new ValueAuthorizationTargetKind().Resolve("abc", new ServiceCollection().BuildServiceProvider(), CancellationToken.None);
 
         resolved.IsSuccess.ShouldBeTrue();
-        resolved.Value.ShouldBe(["abc"]);
+        resolved.ShouldHaveSucceeded().ShouldBe(["abc"]);
     }
 
     [Fact]

@@ -47,11 +47,11 @@ public sealed class ApiKeyDelegatingHandler : DelegatingHandler
         if (!string.IsNullOrEmpty(apiKey))
         {
             request.Headers.TryAddWithoutValidation(HeaderName, apiKey);
-            ApiKeyLog.ApiKeyAttached(_logger, path);
+            ApiKeyLog<ApiKeyDelegatingHandler>.ApiKeyAttached(_logger, path);
         }
         else
         {
-            ApiKeyLog.NoApiKeyAvailable(_logger, path);
+            ApiKeyLog<ApiKeyDelegatingHandler>.NoApiKeyAvailable(_logger, path);
         }
 
         return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);

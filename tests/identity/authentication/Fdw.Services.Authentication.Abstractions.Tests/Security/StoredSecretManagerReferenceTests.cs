@@ -30,7 +30,7 @@ public class StoredSecretManagerReferenceTests
             {
                 await Task.Yield();
                 sawSystem[0] = accessor.Current?.IsSystemContext ?? false;
-                return GenericResult<ISecretManager>.Success(new Mock<ISecretManager>().Object);
+                return Result<ISecretManager>.Succeeded(new Mock<ISecretManager>().Object);
             });
         return (provider, accessor, caller, sawSystem);
     }
@@ -68,7 +68,7 @@ public class StoredSecretManagerReferenceTests
         var (provider, accessor, caller, _) = Arrange();
         provider
             .Setup(p => p.Get("Missing", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ISecretManager>.Failure(new GenericMessage("the manager is not here")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the manager is not here")));
 
         var resolved = await provider.Object.Resolve(accessor, "Missing", TestContext.Current.CancellationToken);
 
@@ -106,7 +106,7 @@ public class StoredSecretManagerReferenceTests
             {
                 await Task.Yield();
                 sawSystem[0] = accessor.Current?.IsSystemContext ?? false;
-                return GenericResult<SecretValue>.Success(new SecretValue("Key", "value"));
+                return Result<SecretValue>.Succeeded(new SecretValue("Key", "value"));
             });
         return (manager, accessor, caller, sawSystem);
     }

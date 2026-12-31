@@ -21,22 +21,24 @@ namespace Fdw.Services.ExternalIdentityProviders.Abstractions;
 /// <para>
 /// <b>NOT-FOUND CONTRACT (load-bearing — leaf implementations MUST follow this exactly):</b> a
 /// provisioner that determines the externally-validated subject is not one it provisions MUST return
-/// a <c>Failure</c> whose <c>IGenericResult.Code</c> is the canonical NotFound
+/// a <c>Failure</c> whose <c>Code</c> is the canonical NotFound
 /// <see cref="Fdw.Results.Abstractions.IResultCode"/> — the categorized number <c>30000</c> reserved
 /// in the ResultCode catalog for "not found" (every package's own NotFound code reuses this number
-/// under its own prefix; e.g. <c>GenericResult&lt;Guid&gt;.Failure(MyDomainResultCodes.NotFound)</c>).
+/// under its own prefix; e.g. <c>Failure.From(MyDomainResultCodes.NotFound)</c>).
 /// A caller composing more than one provisioner as fallback candidates — there is no shipped one
 /// today; <c>ClaimMappedProvisioner</c> covers ordered fallthrough with multiple rules on a single
 /// provisioner instead — would check <c>result.Code?.Id == 30000</c> to decide "this subject isn't
 /// mine — fall through to the next candidate" versus "this is a hard error — propagate immediately."
 /// ANY OTHER failure (a message-only
-/// <c>GenericResult.Failure(IGenericMessage)</c>, or a <c>Failure</c> carrying a different
+/// <c>Failure.From(IGenericMessage)</c>, or a <c>Failure</c> carrying a different
 /// <see cref="Fdw.Results.Abstractions.IResultCode"/>) is treated as a hard error and propagated without
 /// falling through. Implementations that merely log-and-fail with a plain message for "not mine" will
 /// be treated as a hard failure, not a fall-through — they MUST use the ResultCode-based Failure
 /// overload for that specific case.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IExternalIdentityProvisioner : IServiceOption
 {
     /// <summary>
@@ -50,7 +52,7 @@ public interface IExternalIdentityProvisioner : IServiceOption
     /// <param name="externalSubject">The external subject identifier (the IdP's <c>sub</c> claim).</param>
     /// <param name="externalPrincipal">The already-validated external principal, for reading claims (email, display name, ...) needed to provision the user.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
-    Task<IGenericResult<Guid>> Provision(
+    Task<Result<Guid>> Provision(
         string issuer,
         string externalSubject,
         ClaimsPrincipal externalPrincipal,

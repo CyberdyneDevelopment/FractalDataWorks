@@ -48,7 +48,7 @@ internal sealed class PrivilegedColumnsSteps : IDisposable
     private string? _permissionNamed;
     private IAuthenticationContext? _caller;
     private bool _reached;
-    private IGenericResult<IEnumerable<Dictionary<string, object?>>>? _read;
+    private Result<IEnumerable<Dictionary<string, object?>>>? _read;
     private IReadOnlyList<IField> _returned = [];
 
     public void Dispose() => _log.Dispose();
@@ -86,20 +86,54 @@ internal sealed class PrivilegedColumnsSteps : IDisposable
     public void AskNothing() => Returned(new QueryCommand<Dictionary<string, object?>>());
 
     [When("a read asks for metadata")]
-    public void AskMetadata() => Returned(new QueryCommand<Dictionary<string, object?>> { IncludeMetadata = true });
+    public void AskMetadata() => Returned(new QueryCommand<Dictionary<string, object?>> { ReturnedDatumTypes = DatumTypes.DefaultsAnd(DatumTypes.Metadata) });
 
     [When("a read asks for metadata, descriptions and keys")]
     public void AskAllButPrivileged()
-        => Returned(new QueryCommand<Dictionary<string, object?>> { IncludeMetadata = true, IncludeDescriptions = true, IncludeKeys = true });
+        => Returned(new QueryCommand<Dictionary<string, object?>> { ReturnedDatumTypes = DatumTypes.DefaultsAnd(DatumTypes.Metadata, DatumTypes.Descriptive, DatumTypes.DbKey) });
 
     [When("a read asks for the privileged columns")]
-    public void AskPrivileged() => Returned(new QueryCommand<Dictionary<string, object?>> { IncludePrivileged = true });
+    public void AskPrivileged() => Returned(new QueryCommand<Dictionary<string, object?>> { ReturnedDatumTypes = DatumTypes.DefaultsAnd(DatumTypes.Privileged) });
+
+    [When("a read returns the datum types {string}")]
+    public void ReturnTypes(string names) => Returned(new QueryCommand<Dictionary<string, object?>> { ReturnedDatumTypes = Types(names) });
+
+    [When("a read leaves out the datum types {string}")]
+    public void LeaveOutTypes(string names) => Returned(new QueryCommand<Dictionary<string, object?>> { LeftOutDatumTypes = Types(names) });
+
+    [When("the caller reads ordered by {string} through the gateway")]
+    public Task ReadOrdered(string column)
+        => Read(new QueryCommand<Dictionary<string, object?>>
+        {
+            Ordering = new OrderingExpression { OrderedFields = [new OrderedField { PropertyName = column, Direction = SortDirections.Ascending }] },
+        });
+
+    [Then("no shipped datum type returns the privileged column by default")]
+    public static void PrivilegedIsNoDefault()
+    {
+        DatumTypes.Privileged.IsDefaultResult.ShouldBeFalse();
+        DatumTypes.DefaultsAnd().ShouldNotContain(type => type.Name == "Privileged");
+    }
+
+    [When("the caller reads returning the datum types {string} through the gateway")]
+    public Task ReadReturning(string names) => Read(new QueryCommand<Dictionary<string, object?>> { ReturnedDatumTypes = Types(names) });
+
+    [When("the caller reads leaving out the datum types {string} through the gateway")]
+    public Task ReadLeavingOut(string names) => Read(new QueryCommand<Dictionary<string, object?>> { LeftOutDatumTypes = Types(names) });
+
+    [When("the caller reads returning {string} and leaving out {string} through the gateway")]
+    public Task ReadStatingBoth(string returned, string leftOut)
+        => Read(new QueryCommand<Dictionary<string, object?>> { ReturnedDatumTypes = Types(returned), LeftOutDatumTypes = Types(leftOut) });
+
+    [When("the caller reads returning an invented datum type through the gateway")]
+    public Task ReadReturningAnInventedType()
+        => Read(new QueryCommand<Dictionary<string, object?>> { ReturnedDatumTypes = [Mock.Of<IDatumType>(type => type.Name == "Invented")] });
 
     [When("the caller reads asking for the privileged columns through the gateway")]
-    public Task ReadAskingPrivileged() => Read(new QueryCommand<Dictionary<string, object?>> { IncludePrivileged = true });
+    public Task ReadAskingPrivileged() => Read(new QueryCommand<Dictionary<string, object?>> { ReturnedDatumTypes = DatumTypes.DefaultsAnd(DatumTypes.Privileged) });
 
     [When("the caller reads asking for metadata through the gateway")]
-    public Task ReadAskingMetadata() => Read(new QueryCommand<Dictionary<string, object?>> { IncludeMetadata = true });
+    public Task ReadAskingMetadata() => Read(new QueryCommand<Dictionary<string, object?>> { ReturnedDatumTypes = DatumTypes.DefaultsAnd(DatumTypes.Metadata) });
 
     [When("the caller reads projecting {string} through the gateway")]
     public Task ReadProjecting(string column)
@@ -125,7 +159,8 @@ internal sealed class PrivilegedColumnsSteps : IDisposable
     [Then("the read reached the connection")]
     public void Reached()
     {
-        _read.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_read.CurrentMessage);
+        var read = _read.ShouldNotBeNull();
+        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
         _reached.ShouldBeTrue();
     }
 
@@ -160,38 +195,46 @@ internal sealed class PrivilegedColumnsSteps : IDisposable
 
     // What the schema returns for the read, as a translator asks it.
     private void Returned(QueryCommand<Dictionary<string, object?>> query)
-        => _returned = _schema.ShouldNotBeNull().GetReturnedFields(query.IncludeMetadata, query.IncludeDescriptions, query.IncludeKeys, query.IncludePrivileged);
+        => _returned = _schema.ShouldNotBeNull().GetReturnedFields(query.ReturnedDatumTypes, query.LeftOutDatumTypes);
+
+    private static IDatumType[] Types(string names)
+        => [.. names.Split(", ").Select(DatumTypes.ByName)];
 
     private async Task Read(QueryCommand<Dictionary<string, object?>> query)
     {
         _query = query;
         var host = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
-        var settings = FederationSettingsConfiguration.Read(host, NullLogger.Instance);
+        var settings = FederationSettingsConfiguration.Read(host, NullLogger<PrivilegedColumnsSteps>.Instance);
         settings.IsSuccess.ShouldBeTrue(settings.CurrentMessage);
 
         var container = new Mock<IDataContainer> { DefaultValue = DefaultValue.Mock };
+        container.Setup(c => c.Name).Returns(Container);
         container.Setup(c => c.Schema).Returns(_schema.ShouldNotBeNull());
         var stores = new Mock<IDataStoreProvider>();
         stores.Setup(s => s.Get(Store, "dbo", Container, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataContainer>.Success(container.Object));
+            .ReturnsAsync(Result<IDataContainer>.Succeeded(container.Object));
+        // Why a None: the store is a user store, which no host declares. 1.x's loose mock answered null for it; a loose mock of a union
+        // answers a default, which holds no case (FDW-8212).
+        stores.Setup(s => s.GetReference(Store, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<DataStoreReference>.NoValue());
 
         var connection = new Mock<IDataConnection>();
         connection.Setup(c => c.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
             .Callback(() => _reached = true)
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([]));
         var connections = new Mock<IDataConnectionProvider>();
         connections.Setup(c => c.Get(_connectionId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataConnection>.Success(connection.Object));
+            .ReturnsAsync(Result<IDataConnection>.Succeeded(connection.Object));
 
         var store = new Mock<IDataStoreImplementationConfiguration>();
         store.Setup(s => s.ConnectionId).Returns(_connectionId);
         var storeProvider = new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>();
         storeProvider.Setup(p => p.Get(Store, It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store.Object));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(store.Object));
 
         var limits = new Mock<IConnectionLimitResolver>();
         limits.Setup(l => l.Resolve(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .Returns(GenericResult<IReadOnlyList<ConnectionLimitConfiguration>>.Success([]));
+            .Returns(Result<IReadOnlyList<ConnectionLimitConfiguration>>.Succeeded([]));
 
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.Setup(a => a.Current).Returns(_caller);
@@ -207,7 +250,7 @@ internal sealed class PrivilegedColumnsSteps : IDisposable
         services.AddSingleton(new ConnectionLimitCounterStore());
         services.AddSingleton(Transformations());
         services.AddSingleton(FederatedDataSetTypeTests.Joins(ignoresCase: true));
-        services.AddSingleton(settings.Value.ShouldNotBeNull());
+        services.AddSingleton(settings.ShouldHaveSucceeded().ShouldNotBeNull());
         services.AddSingleton(accessor.Object);
         services.AddSingleton<IDataGatewayFactory, DataGatewayFactory>();
         await using var provider = services.BuildServiceProvider();
@@ -223,7 +266,7 @@ internal sealed class PrivilegedColumnsSteps : IDisposable
         });
         built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
 
-        _read = await built.Value.ShouldBeAssignableTo<IDataGateway>().ShouldNotBeNull()
+        _read = await built.ShouldHaveSucceeded().ShouldBeAssignableTo<IDataGateway>().ShouldNotBeNull()
             .Execute<IEnumerable<Dictionary<string, object?>>>(_query, new DataStoreTarget(Store, "dbo", Container), TestContext.Current.CancellationToken);
     }
 
@@ -233,13 +276,13 @@ internal sealed class PrivilegedColumnsSteps : IDisposable
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<FieldMappingTransformationConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<FieldMappingTransformationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<FieldMappingTransformationConfiguration>>.Succeeded([]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return new FieldMappingTransformationResolver(
             gateways.Object,
             new TransformationConfigurationProvider(
                 _log.CreateLogger<TransformationConfigurationProvider>(), gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries()));
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries(), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded()))));
     }
 }

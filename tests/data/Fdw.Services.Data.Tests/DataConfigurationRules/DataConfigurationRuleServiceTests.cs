@@ -58,9 +58,9 @@ public sealed class DataConfigurationRuleServiceTests
 
         foreach (var refused in new[]
         {
-            await fixture.Service.List(new DataConfigurationRulesQuery { Target = Target, Removed = false, Skip = 0, Take = 10 }, ct) as IGenericResult,
-            await fixture.Service.Get(Key(), ct),
-            await fixture.Service.Add(New(), ct),
+            (await fixture.Service.List(new DataConfigurationRulesQuery { Target = Target, Removed = false, Skip = 0, Take = 10 }, ct)).WithoutValue(),
+            (await fixture.Service.Get(Key(), ct)).WithoutValue(),
+            (await fixture.Service.Add(New(), ct)).WithoutValue(),
         })
         {
             Codes(refused).ShouldContain("DATA-121680");
@@ -81,7 +81,7 @@ public sealed class DataConfigurationRuleServiceTests
             [SettingDefinitions.DataOptionsContainer] = "DataOption",
         });
 
-        Codes(await fixture.Service.Get(Key(), TestContext.Current.CancellationToken)).ShouldContain("DATA-121680");
+        Codes((await fixture.Service.Get(Key(), TestContext.Current.CancellationToken)).WithoutValue()).ShouldContain("DATA-121680");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -92,7 +92,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var added = await fixture.Service.Add(New(), TestContext.Current.CancellationToken);
 
-        added.IsSuccess.ShouldBeTrue(added.CurrentMessage);
+        added.HasSucceeded(out var addedValue).ShouldBeTrue(added.CurrentMessage);
         fixture.Events.ShouldBe(["write", "write", "write", "record", "commit"]);
         var saves = fixture.Writes.OfType<ConfigurationSaveCommand<DataConfigurationRuleRecord>>().ToList();
         saves.ShouldHaveSingleItem().ReplacesCurrent.ShouldBeFalse();
@@ -100,7 +100,7 @@ public sealed class DataConfigurationRuleServiceTests
         saves[0].Data.Container.ShouldBe("Teams");
         fixture.Writes.OfType<ConfigurationSaveCommand<DataConfigurationRuleValueRecord>>().Select(w => w.Data.Ordinal).ShouldBe([1, 2]);
         fixture.Recorded.ShouldHaveSingleItem().Select(e => e.ChangeKind).ShouldBe(["RuleAdded", "ValueAdded", "ValueAdded"]);
-        added.Value!.Values.Count.ShouldBe(2);
+        addedValue!.Values.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var added = await fixture.Service.Add(New(), TestContext.Current.CancellationToken);
 
-        Codes(added).First().ShouldBe("DATA-121681");
+        Codes(added.WithoutValue()).Last().ShouldBe("DATA-121681");
         fixture.Writes.ShouldBeEmpty();
     }
 
@@ -145,7 +145,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var added = await fixture.Service.Add(New(), TestContext.Current.CancellationToken);
 
-        Codes(added).ShouldContain("DATA-31690");
+        Codes(added.WithoutValue()).ShouldContain("DATA-31690");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -157,7 +157,7 @@ public sealed class DataConfigurationRuleServiceTests
         var added = await fixture.Service.Add(New(), TestContext.Current.CancellationToken);
 
         added.IsFailure.ShouldBeTrue();
-        Codes(added).ShouldNotContain("DATA-31690");
+        Codes(added.WithoutValue()).ShouldNotContain("DATA-31690");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -168,7 +168,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var changed = await fixture.Service.Change(new DataConfigurationRuleChange { Key = Key(), CustodianUserId = Stranger }, TestContext.Current.CancellationToken);
 
-        Codes(changed).ShouldContain("DATA-31690");
+        Codes(changed.WithoutValue()).ShouldContain("DATA-31690");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -181,8 +181,8 @@ public sealed class DataConfigurationRuleServiceTests
 
         var changed = await fixture.Service.Change(new DataConfigurationRuleChange { Key = Key(), Description = "East division teams" }, TestContext.Current.CancellationToken);
 
-        changed.IsSuccess.ShouldBeTrue(changed.CurrentMessage);
-        changed.Value!.CustodianState.ShouldBe("NoLongerHolder");
+        changed.HasSucceeded(out var changedValue).ShouldBeTrue(changed.CurrentMessage);
+        changedValue!.CustodianState.ShouldBe("NoLongerHolder");
     }
 
     [Fact]
@@ -191,8 +191,8 @@ public sealed class DataConfigurationRuleServiceTests
         var holds = new Fixture(reads: [[Stored()], []], holders: [Custodian]);
         var lost = new Fixture(reads: [[Stored()], []], holders: [Stranger]);
 
-        (await holds.Service.Get(Key(), TestContext.Current.CancellationToken)).Value!.CustodianState.ShouldBe("Holder");
-        (await lost.Service.Get(Key(), TestContext.Current.CancellationToken)).Value!.CustodianState.ShouldBe("NoLongerHolder");
+        (await holds.Service.Get(Key(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.CustodianState.ShouldBe("Holder");
+        (await lost.Service.Get(Key(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.CustodianState.ShouldBe("NoLongerHolder");
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public sealed class DataConfigurationRuleServiceTests
         var rule = await fixture.Service.Get(Key(), TestContext.Current.CancellationToken);
 
         rule.IsFailure.ShouldBeTrue();
-        Codes(rule).ShouldNotContain("DATA-31690");
+        Codes(rule.WithoutValue()).ShouldNotContain("DATA-31690");
     }
 
     // Release-Supervisor (2026-11-17): a workspace owner must exist and be one the caller may view (the workspace access policy's MayView).
@@ -214,7 +214,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var added = await fixture.Service.Add(New(), TestContext.Current.CancellationToken);
 
-        Codes(added).ShouldContain("DATA-101682");
+        Codes(added.WithoutValue()).ShouldContain("DATA-101682");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -225,7 +225,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var added = await fixture.Service.Add(New(), TestContext.Current.CancellationToken);
 
-        Codes(added).ShouldContain("DATA-31688");
+        Codes(added.WithoutValue()).ShouldContain("DATA-31688");
         fixture.ViewChecks.ShouldBe(0);
         fixture.Events.ShouldBeEmpty();
     }
@@ -238,7 +238,7 @@ public sealed class DataConfigurationRuleServiceTests
         var added = await fixture.Service.Add(New(), TestContext.Current.CancellationToken);
 
         added.IsFailure.ShouldBeTrue();
-        Codes(added).ShouldNotContain("DATA-31688");
+        Codes(added.WithoutValue()).ShouldNotContain("DATA-31688");
         fixture.ViewChecks.ShouldBe(0);
         fixture.Events.ShouldBeEmpty();
     }
@@ -252,7 +252,7 @@ public sealed class DataConfigurationRuleServiceTests
         var added = await fixture.Service.Add(New(), TestContext.Current.CancellationToken);
 
         added.IsFailure.ShouldBeTrue();
-        Codes(added).ShouldNotContain("DATA-101682");
+        Codes(added.WithoutValue()).ShouldNotContain("DATA-101682");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -264,7 +264,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var added = await fixture.Service.Add(New(ownerKind: "User"), TestContext.Current.CancellationToken);
 
-        Codes(added).ShouldContain("DATA-31687");
+        Codes(added.WithoutValue()).ShouldContain("DATA-31687");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -279,6 +279,18 @@ public sealed class DataConfigurationRuleServiceTests
         fixture.ViewChecks.ShouldBe(0);
     }
 
+    // FDW-11068: the rules and the data sets share the check, so a rule's organization is one of the caller's tenant too.
+    [Fact]
+    public async Task AnOrganizationOwnerOfAnotherTenantIsRefusedAsNotFoundAndNothingIsWritten()
+    {
+        var fixture = new Fixture(organizationOfAnotherTenant: true);
+
+        var added = await fixture.Service.Add(New(ownerKind: "Organization"), TestContext.Current.CancellationToken);
+
+        Codes(added.WithoutValue()).ShouldContain("DATA-31688");
+        fixture.Events.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task AChangeToAnotherWorkspaceOwnerTheCallerCannotViewIsRefusedAndOneThatKeepsTheOwnerIsNotChecked()
     {
@@ -291,10 +303,129 @@ public sealed class DataConfigurationRuleServiceTests
             new DataConfigurationRuleChange { Key = Key(), OwnerId = Guid.Parse("0193a3e0-1b2c-7d4e-8f50-6a7b8c9d0e1f"), Description = "East division teams" },
             TestContext.Current.CancellationToken);
 
-        Codes(toOther).ShouldContain("DATA-101682");
+        Codes(toOther.WithoutValue()).ShouldContain("DATA-101682");
         refused.Events.ShouldBeEmpty();
         sameOwner.IsSuccess.ShouldBeTrue(sameOwner.CurrentMessage);
         kept.ViewChecks.ShouldBe(0);
+    }
+
+    // FDW-7071: a cancel a refusal check receives reaches the caller as a cancel, never as a refusal or a failure (Status.IsFailure false, code 10010), and
+    // nothing is written. Each check below is the one the cancel is passed into.
+    [Fact]
+    public async Task AnAddWhoseCustodianHoldersReadIsCancelledAnswersCancelledAndWritesNothing()
+    {
+        var fixture = new Fixture(holdersCancelledAtCall: 1);
+
+        var added = await fixture.Service.Add(New(), TestContext.Current.CancellationToken);
+
+        ShouldBeCancelled(added.WithoutValue());
+        Codes(added.WithoutValue()).ShouldNotContain("DATA-31690");
+        fixture.Events.ShouldBeEmpty();
+    }
+
+    // The rule's load reads the holders once (its custodian state); the custodian check of the change is the second read.
+    [Fact]
+    public async Task AChangeOfCustodianWhoseHoldersReadIsCancelledAnswersCancelledAndWritesNothing()
+    {
+        var fixture = new Fixture(reads: [[Stored()], []], holdersCancelledAtCall: 2);
+
+        var changed = await fixture.Service.Change(new DataConfigurationRuleChange { Key = Key(), CustodianUserId = Stranger }, TestContext.Current.CancellationToken);
+
+        ShouldBeCancelled(changed.WithoutValue());
+        Codes(changed.WithoutValue()).ShouldNotContain("DATA-31690");
+        fixture.Events.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AnAddWhoseWorkspaceOwnerReadIsCancelledAnswersCancelledAndIsNeverAnsweredAsNotThere()
+    {
+        var fixture = new Fixture(workspaceCancelled: true);
+
+        var added = await fixture.Service.Add(New(), TestContext.Current.CancellationToken);
+
+        ShouldBeCancelled(added.WithoutValue());
+        Codes(added.WithoutValue()).ShouldNotContain("DATA-31688");
+        fixture.ViewChecks.ShouldBe(0);
+        fixture.Events.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AnAddWhoseAccessCheckIsCancelledAnswersCancelledAndIsNeverAnsweredAsNotVisible()
+    {
+        var fixture = new Fixture(workspaceAccess: "cancelled");
+
+        var added = await fixture.Service.Add(New(), TestContext.Current.CancellationToken);
+
+        ShouldBeCancelled(added.WithoutValue());
+        Codes(added.WithoutValue()).ShouldNotContain("DATA-51682");
+        fixture.Events.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AChangeToAnotherWorkspaceOwnerWhoseAccessCheckIsCancelledAnswersCancelled()
+    {
+        var fixture = new Fixture(reads: [[Stored()], []], workspaceAccess: "cancelled");
+
+        var changed = await fixture.Service.Change(
+            new DataConfigurationRuleChange { Key = Key(), OwnerId = Guid.Parse("0193a3e0-2222-7d4e-8f50-6a7b8c9d0e1f") }, TestContext.Current.CancellationToken);
+
+        ShouldBeCancelled(changed.WithoutValue());
+        Codes(changed.WithoutValue()).ShouldNotContain("DATA-51682");
+        fixture.Events.ShouldBeEmpty();
+    }
+
+    // The name is checked first, then the abbreviation; a cancel of either read is the answer.
+    [Fact]
+    public async Task AnAddWhoseNameCheckReadIsCancelledAnswersCancelledAndWritesNothing()
+    {
+        var byName = new Fixture(reads: [null]);
+        var byAbbreviation = new Fixture(reads: [[], null]);
+
+        var name = await byName.Service.Add(New(), TestContext.Current.CancellationToken);
+        var abbreviation = await byAbbreviation.Service.Add(New(), TestContext.Current.CancellationToken);
+
+        ShouldBeCancelled(name.WithoutValue());
+        ShouldBeCancelled(abbreviation.WithoutValue());
+        byName.Events.ShouldBeEmpty();
+        byAbbreviation.Events.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AChangeThatRenamesWhoseNameCheckReadIsCancelledAnswersCancelledAndWritesNothing()
+    {
+        var fixture = new Fixture(reads: [[Stored()], [], null]);
+
+        var changed = await fixture.Service.Change(new DataConfigurationRuleChange { Key = Key(), Name = "West teams" }, TestContext.Current.CancellationToken);
+
+        ShouldBeCancelled(changed.WithoutValue());
+        fixture.Events.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ARestoreWhoseNameCheckReadIsCancelledAnswersCancelledAndWritesNothing()
+    {
+        var fixture = new Fixture(reads: [[Stored(removed: true)], [], null]);
+
+        var restored = await fixture.Service.Restore(Key(), TestContext.Current.CancellationToken);
+
+        ShouldBeCancelled(restored.WithoutValue());
+        fixture.Events.ShouldBeEmpty();
+    }
+
+    // A refusal keeps its own code through the same checks: a name another rule of the column has, on a change and on a restore.
+    [Fact]
+    public async Task AChangeAndARestoreRefuseANameAnotherRuleOfTheColumnHasWithItsCode()
+    {
+        var changing = new Fixture(reads: [[Stored()], [], [Stored(id: Guid.CreateVersion7())]]);
+        var restoring = new Fixture(reads: [[Stored(removed: true)], [], [Stored(id: Guid.CreateVersion7())]]);
+
+        var changed = await changing.Service.Change(new DataConfigurationRuleChange { Key = Key(), Name = "West teams" }, TestContext.Current.CancellationToken);
+        var restored = await restoring.Service.Restore(Key(), TestContext.Current.CancellationToken);
+
+        Codes(changed.WithoutValue()).ShouldContain("DATA-41681");
+        Codes(restored.WithoutValue()).ShouldContain("DATA-41681");
+        changing.Events.ShouldBeEmpty();
+        restoring.Events.ShouldBeEmpty();
     }
 
     [Fact]
@@ -305,7 +436,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var added = await fixture.Service.Add(rule, TestContext.Current.CancellationToken);
 
-        Codes(added).ShouldContain("DATA-31683");
+        Codes(added.WithoutValue()).ShouldContain("DATA-31683");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -317,7 +448,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var added = await fixture.Service.Add(rule, TestContext.Current.CancellationToken);
 
-        Codes(added).ShouldContain("DATA-21689");
+        Codes(added.WithoutValue()).ShouldContain("DATA-21689");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -328,7 +459,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var added = await fixture.Service.Add(New(name: null), TestContext.Current.CancellationToken);
 
-        Codes(added).ShouldContain("DATA-21680");
+        Codes(added.WithoutValue()).ShouldContain("DATA-21680");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -339,7 +470,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var added = await fixture.Service.Add(New(), TestContext.Current.CancellationToken);
 
-        Codes(added).ShouldContain("DATA-41681");
+        Codes(added.WithoutValue()).ShouldContain("DATA-41681");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -348,7 +479,7 @@ public sealed class DataConfigurationRuleServiceTests
     {
         var fixture = new Fixture(reads: [[]]);
 
-        Codes(await fixture.Service.Get(Key(), TestContext.Current.CancellationToken)).ShouldContain("DATA-31680");
+        Codes((await fixture.Service.Get(Key(), TestContext.Current.CancellationToken)).WithoutValue()).ShouldContain("DATA-31680");
     }
 
     [Fact]
@@ -358,11 +489,11 @@ public sealed class DataConfigurationRuleServiceTests
 
         var removed = await fixture.Service.Remove(Key(), TestContext.Current.CancellationToken);
 
-        removed.IsSuccess.ShouldBeTrue(removed.CurrentMessage);
+        removed.HasSucceeded(out var removedValue).ShouldBeTrue(removed.CurrentMessage);
         fixture.Events.ShouldBe(["write", "record", "commit"]);
         fixture.Writes.ShouldHaveSingleItem().ShouldBeOfType<ConfigurationRetireCommand>();
         fixture.Recorded.ShouldHaveSingleItem().Single().ChangeKind.ShouldBe("RuleRemoved");
-        removed.Value!.Removed.ShouldBeTrue();
+        removedValue!.Removed.ShouldBeTrue();
     }
 
     // FDW-7248: the service reads the rule again right after every write. A read kept from before the write must not answer that second read, so the write drops the
@@ -379,8 +510,8 @@ public sealed class DataConfigurationRuleServiceTests
 
         var removed = await fixture.Service.Remove(Key(), TestContext.Current.CancellationToken);
 
-        removed.IsSuccess.ShouldBeTrue(removed.CurrentMessage);
-        removed.Value!.Removed.ShouldBeTrue();
+        removed.HasSucceeded(out var removedValue).ShouldBeTrue(removed.CurrentMessage);
+        removedValue!.Removed.ShouldBeTrue();
         fixture.Invalidated.Select(table => table.Container).ShouldBe(["DataConfigurationRule"]);
     }
 
@@ -405,9 +536,9 @@ public sealed class DataConfigurationRuleServiceTests
 
         var page = await fixture.Service.List(new DataConfigurationRulesQuery { Target = Target, Removed = false, Skip = 1, Take = 1 }, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        page.Value!.TotalCount.ShouldBe(3);
-        page.Value.Items.ShouldHaveSingleItem().Id.ShouldBe(second);
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        pageValue!.TotalCount.ShouldBe(3);
+        pageValue.Items.ShouldHaveSingleItem().Id.ShouldBe(second);
     }
 
     // FDW-6571: the history reads the audit for the container's rules and names each record through the catalog and the rule's name.
@@ -418,11 +549,11 @@ public sealed class DataConfigurationRuleServiceTests
 
         var page = await fixture.Service.History(new DataConfigurationRuleHistoryQuery { Target = Target, Page = 2, PageSize = 10 }, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        page.Value!.TotalCount.ShouldBe(2);
-        page.Value.Items.Select(entry => entry.Kind.Name).ShouldBe(["NameChanged", "RuleAdded"]);
-        page.Value.Items.ShouldAllBe(entry => entry.RuleName == "East teams" && entry.RuleId == RuleId && entry.ByName == "Lee");
-        (page.Value.Items[0].OldValue, page.Value.Items[0].NewValue).ShouldBe(("East", "West"));
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        pageValue!.TotalCount.ShouldBe(2);
+        pageValue.Items.Select(entry => entry.Kind.Name).ShouldBe(["NameChanged", "RuleAdded"]);
+        pageValue.Items.ShouldAllBe(entry => entry.RuleName == "East teams" && entry.RuleId == RuleId && entry.ByName == "Lee");
+        (pageValue.Items[0].OldValue, pageValue.Items[0].NewValue).ShouldBe(("East", "West"));
         var filter = fixture.AuditReads.ShouldHaveSingleItem();
         (filter.ItemKind, filter.Page, filter.PageSize).ShouldBe(("DataConfigurationRule", 2, 10));
         filter.ItemIds.ShouldBe([RuleId.ToString()]);
@@ -435,9 +566,9 @@ public sealed class DataConfigurationRuleServiceTests
 
         var page = await fixture.Service.History(new DataConfigurationRuleHistoryQuery { Target = Target, Page = 1, PageSize = 10 }, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        page.Value!.Items.ShouldBeEmpty();
-        page.Value.TotalCount.ShouldBe(0);
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        pageValue!.Items.ShouldBeEmpty();
+        pageValue.TotalCount.ShouldBe(0);
         fixture.AuditReads.ShouldBeEmpty();
     }
 
@@ -448,7 +579,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var page = await fixture.Service.History(new DataConfigurationRuleHistoryQuery { Target = Target, Page = 1, PageSize = 10 }, TestContext.Current.CancellationToken);
 
-        Codes(page).ShouldContain("DATA-91681");
+        Codes(page.WithoutValue()).ShouldContain("DATA-91681");
     }
 
     [Fact]
@@ -458,7 +589,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var page = await fixture.Service.History(new DataConfigurationRuleHistoryQuery { Target = Target, Page = 1, PageSize = 10 }, TestContext.Current.CancellationToken);
 
-        Codes(page).ShouldContain("DATA-91680");
+        Codes(page.WithoutValue()).ShouldContain("DATA-91680");
     }
 
     [Fact]
@@ -469,7 +600,7 @@ public sealed class DataConfigurationRuleServiceTests
         var page = await fixture.Service.History(new DataConfigurationRuleHistoryQuery { Target = Target, Page = 1, PageSize = 10 }, TestContext.Current.CancellationToken);
 
         page.IsFailure.ShouldBeTrue();
-        Codes(page).ShouldNotContain("DATA-91681");
+        Codes(page.WithoutValue()).ShouldNotContain("DATA-91681");
     }
 
     // The catalog names every kind of change the service records: one change that touches every member of a rule, and the kinds the other writes record.
@@ -514,9 +645,9 @@ public sealed class DataConfigurationRuleServiceTests
 
         var limits = await fixture.Service.Limits(TestContext.Current.CancellationToken);
 
-        limits.IsSuccess.ShouldBeTrue(limits.CurrentMessage);
-        limits.Value!.Rule.ShouldBe(new Dictionary<string, int> { ["name"] = 200, ["abbreviation"] = 20, ["requiredPermission"] = 256 }, ignoreOrder: true);
-        limits.Value.Value.ShouldBe(new Dictionary<string, int> { ["name"] = 200, ["abbreviation"] = 20 }, ignoreOrder: true);
+        limits.HasSucceeded(out var limitsValue).ShouldBeTrue(limits.CurrentMessage);
+        limitsValue!.Rule.ShouldBe(new Dictionary<string, int> { ["name"] = 200, ["abbreviation"] = 20, ["requiredPermission"] = 256 }, ignoreOrder: true);
+        limitsValue.Value.ShouldBe(new Dictionary<string, int> { ["name"] = 200, ["abbreviation"] = 20 }, ignoreOrder: true);
     }
 
     [Fact]
@@ -526,9 +657,9 @@ public sealed class DataConfigurationRuleServiceTests
 
         var limits = await fixture.Service.Limits(TestContext.Current.CancellationToken);
 
-        limits.IsSuccess.ShouldBeTrue(limits.CurrentMessage);
-        limits.Value!.Rule.ShouldBeEmpty();
-        limits.Value.Value.ShouldBeEmpty();
+        limits.HasSucceeded(out var limitsValue).ShouldBeTrue(limits.CurrentMessage);
+        limitsValue!.Rule.ShouldBeEmpty();
+        limitsValue.Value.ShouldBeEmpty();
     }
 
     [Fact]
@@ -541,7 +672,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var limits = await fixture.Service.Limits(TestContext.Current.CancellationToken);
 
-        Codes(limits).ShouldContain("DATA-91682");
+        Codes(limits.WithoutValue()).ShouldContain("DATA-91682");
     }
 
     [Fact]
@@ -552,7 +683,7 @@ public sealed class DataConfigurationRuleServiceTests
         var limits = await fixture.Service.Limits(TestContext.Current.CancellationToken);
 
         limits.IsFailure.ShouldBeTrue();
-        Codes(limits).ShouldNotContain("DATA-91682");
+        Codes(limits.WithoutValue()).ShouldNotContain("DATA-91682");
     }
 
     private static Dictionary<string, IReadOnlyDictionary<string, object>> Declared(params (string Field, object Length)[] fields)
@@ -565,7 +696,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var page = await fixture.Service.List(new DataConfigurationRulesQuery { Target = Target, Skip = 0, Take = 10 }, TestContext.Current.CancellationToken);
 
-        Codes(page).ShouldContain("DATA-21700");
+        Codes(page.WithoutValue()).ShouldContain("DATA-21700");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -576,7 +707,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var switched = await fixture.Service.Switch(Key(), false, TestContext.Current.CancellationToken);
 
-        Codes(switched).ShouldContain("DATA-101680");
+        Codes(switched.WithoutValue()).ShouldContain("DATA-101680");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -598,8 +729,8 @@ public sealed class DataConfigurationRuleServiceTests
         var asCustodian = new Fixture(reads: [[Stored()], []]);
         var asStranger = new Fixture(reads: [[Stored()], []], caller: Stranger);
 
-        (await asCustodian.Service.Get(Key(), TestContext.Current.CancellationToken)).Value!.CanChange.ShouldBeTrue();
-        (await asStranger.Service.Get(Key(), TestContext.Current.CancellationToken)).Value!.CanChange.ShouldBeFalse();
+        (await asCustodian.Service.Get(Key(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.CanChange.ShouldBeTrue();
+        (await asStranger.Service.Get(Key(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.CanChange.ShouldBeFalse();
     }
 
     [Fact]
@@ -609,7 +740,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var added = await fixture.Service.Add(New(permission: "sports:custodian"), TestContext.Current.CancellationToken);
 
-        Codes(added).ShouldContain("DATA-101681");
+        Codes(added.WithoutValue()).ShouldContain("DATA-101681");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -618,7 +749,7 @@ public sealed class DataConfigurationRuleServiceTests
     {
         var fixture = new Fixture(signedIn: false);
 
-        Codes(await fixture.Service.Get(Key(), TestContext.Current.CancellationToken)).ShouldContain("DATA-51683");
+        Codes((await fixture.Service.Get(Key(), TestContext.Current.CancellationToken)).WithoutValue()).ShouldContain("DATA-51683");
         fixture.Events.ShouldBeEmpty();
     }
 
@@ -629,7 +760,7 @@ public sealed class DataConfigurationRuleServiceTests
 
         var rule = await fixture.Service.Get(Key(), TestContext.Current.CancellationToken);
 
-        rule.Value!.ChangedByUserId.ShouldBe(Stranger);
+        rule.ShouldHaveSucceeded()!.ChangedByUserId.ShouldBe(Stranger);
         var read = fixture.AuditReads.ShouldHaveSingleItem();
         read.ItemKind.ShouldBe("DataConfigurationRule");
         read.ItemIds.ShouldBe([RuleId.ToString()]);
@@ -643,8 +774,8 @@ public sealed class DataConfigurationRuleServiceTests
 
         var rule = await fixture.Service.Get(Key(), TestContext.Current.CancellationToken);
 
-        rule.IsSuccess.ShouldBeTrue(rule.CurrentMessage);
-        rule.Value!.ChangedByUserId.ShouldBeNull();
+        rule.HasSucceeded(out var ruleValue).ShouldBeTrue(rule.CurrentMessage);
+        ruleValue!.ChangedByUserId.ShouldBeNull();
     }
 
     [Fact]
@@ -669,7 +800,13 @@ public sealed class DataConfigurationRuleServiceTests
 
     private static DataConfigurationRuleKey Key() => new() { Target = Target, RuleId = RuleId };
 
-    private static List<string?> Codes(IGenericResult result) => [.. result.Messages.Select(message => message.Code)];
+    private static List<string?> Codes(Result result) => [.. result.Messages.Select(message => message.Code)];
+
+    private static void ShouldBeCancelled(Result result)
+    {
+        result.IsFailure.ShouldBeFalse(result.CurrentMessage);
+        result.ResultCode().ShouldBe(CancelledResult.ResultCode);
+    }
 
     private static NewDataConfigurationRule New(
         string? name = "East teams", string[]? path = null, string? permission = null, string ownerKind = "Workspace", string? description = null, string? valueDescription = null) => new()
@@ -726,13 +863,10 @@ public sealed class DataConfigurationRuleServiceTests
     private sealed class Settings(IReadOnlyDictionary<string, string> values) : IEffectiveSettingsProvider
     {
 
-        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
-
-        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
-            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
-                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
-                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Of(value))
+                : Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Nothing));
 
         public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
         {
@@ -848,6 +982,26 @@ public sealed class DataConfigurationRuleServiceTests
         fixture.Described.ShouldHaveSingleItem().ShouldEndWith($"North owner {RuleId:D} = The northern division");
     }
 
+    // FDW-10708: how many values such a rule takes is unknown, so none is added or removed.
+    [Fact]
+    public async Task ValuesOfARuleWhoseStoredKindIsNotThereAreNeitherAddedNorRemoved()
+    {
+        var stored = Stored();
+        stored["Path"] = "DataConfigurationRules:NoSuchLayer:In.To";
+        var value = StoredValue(1, "East");
+        var north = new NewDataConfigurationRuleValue { Kind = "Literal", Value = "North", Ordinal = 2 };
+        var adding = new Fixture(reads: [[stored], [value]]);
+        var removing = new Fixture(reads: [[stored], [value]]);
+
+        var added = await adding.Service.AddValues(Key(), [north], TestContext.Current.CancellationToken);
+        var removed = await removing.Service.RemoveValues(Key(), [(Guid)value["Id"]!], TestContext.Current.CancellationToken);
+
+        Codes(added.WithoutValue()).ShouldContain("DATA-31683");
+        Codes(removed.WithoutValue()).ShouldContain("DATA-31683");
+        adding.Events.ShouldBeEmpty();
+        removing.Events.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task AChangedValueIsDescribedAgainByItsOwnId()
     {
@@ -872,9 +1026,9 @@ public sealed class DataConfigurationRuleServiceTests
 
         var rule = await fixture.Service.Get(Key(), TestContext.Current.CancellationToken);
 
-        rule.IsSuccess.ShouldBeTrue(rule.CurrentMessage);
-        rule.Value!.Description.ShouldBe("East division teams");
-        rule.Value.Values.ShouldHaveSingleItem().Description.ShouldBe("The eastern division");
+        rule.HasSucceeded(out var ruleValue).ShouldBeTrue(rule.CurrentMessage);
+        ruleValue!.Description.ShouldBe("East division teams");
+        ruleValue.Values.ShouldHaveSingleItem().Description.ShouldBe("The eastern division");
     }
 
     [Fact]
@@ -884,18 +1038,19 @@ public sealed class DataConfigurationRuleServiceTests
 
         var rule = await fixture.Service.Get(Key(), TestContext.Current.CancellationToken);
 
-        rule.IsSuccess.ShouldBeTrue(rule.CurrentMessage);
-        rule.Value!.Description.ShouldBeNull();
-        rule.Value.Values.ShouldHaveSingleItem().Description.ShouldBeNull();
+        rule.HasSucceeded(out var ruleValue).ShouldBeTrue(rule.CurrentMessage);
+        ruleValue!.Description.ShouldBeNull();
+        ruleValue.Values.ShouldHaveSingleItem().Description.ShouldBeNull();
     }
 
     private sealed class Fixture
     {
-        private readonly Queue<IReadOnlyList<Dictionary<string, object?>>> _reads;
+        // A null read is one the gateway answers as cancelled.
+        private readonly Queue<IReadOnlyList<Dictionary<string, object?>>?> _reads;
         private readonly Queue<bool> _writes;
 
         public Fixture(
-            IReadOnlyList<IReadOnlyList<Dictionary<string, object?>>>? reads = null,
+            IReadOnlyList<IReadOnlyList<Dictionary<string, object?>>?>? reads = null,
             IReadOnlyList<bool>? writes = null,
             IDictionary<string, string>? settings = null,
             bool auditFails = false,
@@ -907,7 +1062,9 @@ public sealed class DataConfigurationRuleServiceTests
             bool auditReadFails = false,
             IReadOnlyList<Guid>? holders = null,
             bool holdersFail = false,
+            int? holdersCancelledAtCall = null,
             bool workspaceFound = true,
+            bool workspaceCancelled = false,
             bool workspaceReadFails = false,
             string workspaceAccess = "view",
             IReadOnlyList<AdministrativeChangeRecord>? history = null,
@@ -917,9 +1074,10 @@ public sealed class DataConfigurationRuleServiceTests
             IReadOnlyDictionary<Guid, string>? ruleTexts = null,
             IReadOnlyDictionary<Guid, string>? valueTexts = null,
             bool descriptionWriteFails = false,
-            bool traceDescriptions = false)
+            bool traceDescriptions = false,
+            bool organizationOfAnotherTenant = false)
         {
-            _reads = new Queue<IReadOnlyList<Dictionary<string, object?>>>(reads ?? []);
+            _reads = new Queue<IReadOnlyList<Dictionary<string, object?>>?>(reads ?? []);
             _writes = new Queue<bool>(writes ?? []);
 
             var transaction = new Mock<IDataGatewayTransaction>(MockBehavior.Strict);
@@ -932,17 +1090,20 @@ public sealed class DataConfigurationRuleServiceTests
                     store?.Apply(command, table);
                 })
                 .ReturnsAsync(() => _writes.Count == 0 || _writes.Dequeue()
-                    ? GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], new Dictionary<string, object?>()))
-                    : GenericResult<ConfigurationWriteResult>.Failure(DataOptionRulesLog.RuleTablesRefusedWrite(NullLogger.Instance, "test", "Rule", Store)));
-            transaction.Setup(t => t.Commit(It.IsAny<CancellationToken>())).Callback(() => Events.Add("commit")).ReturnsAsync(GenericResult.Success());
-            transaction.Setup(t => t.Rollback(It.IsAny<CancellationToken>())).Callback(() => Events.Add("rollback")).ReturnsAsync(GenericResult.Success());
+                    ? Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], new Dictionary<string, object?>()))
+                    : Failure.From(DataOptionRulesLog<Fixture>.RuleTablesRefusedWrite(NullLogger<Fixture>.Instance, "test", "Rule", Store)));
+            transaction.Setup(t => t.Commit(It.IsAny<CancellationToken>())).Callback(() => Events.Add("commit")).ReturnsAsync(Result.Succeeded());
+            transaction.Setup(t => t.Rollback(It.IsAny<CancellationToken>())).Callback(() => Events.Add("rollback")).ReturnsAsync(Result.Succeeded());
             transaction.Setup(t => t.DisposeAsync()).Returns(ValueTask.CompletedTask);
 
             var gateway = new Mock<IConfigurationGateway>(MockBehavior.Strict);
             gateway
                 .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IDataCommand _, DataStoreTarget table, CancellationToken _) => GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
-                    store is null ? _reads.Dequeue() : store.Read(table)));
+                .ReturnsAsync((IDataCommand _, DataStoreTarget table, CancellationToken _) => store is not null
+                    ? Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(store.Read(table))
+                    : _reads.Dequeue() is { } read
+                        ? Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(read)
+                        : Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IEnumerable<Dictionary<string, object?>>>());
             gateway
                 .Setup(g => g.InvalidateCachedResults(It.IsAny<DataStoreTarget>()))
                 .Callback<DataStoreTarget>(table =>
@@ -953,10 +1114,10 @@ public sealed class DataConfigurationRuleServiceTests
             gateway
                 .Setup(g => g.BeginTransaction(Store, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => transactional
-                    ? GenericResult<IDataGatewayTransaction>.Success(transaction.Object)
-                    : GenericResult<IDataGatewayTransaction>.Failure(DataOptionRulesLog.RuleTablesRefusedWrite(NullLogger.Instance, "begin", "Rule", Store)));
+                    ? Result<IDataGatewayTransaction>.Succeeded(transaction.Object)
+                    : Failure.From(DataOptionRulesLog<Fixture>.RuleTablesRefusedWrite(NullLogger<Fixture>.Instance, "begin", "Rule", Store)));
             var gateways = new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict);
-            gateways.Setup(p => p.Get(Store)).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+            gateways.Setup(p => p.Get(Store)).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
 
             var audit = new Mock<IAdministrativeAudit>(MockBehavior.Strict);
             audit
@@ -967,15 +1128,15 @@ public sealed class DataConfigurationRuleServiceTests
                     Events.Add("record");
                 })
                 .ReturnsAsync(() => auditFails
-                    ? GenericResult.Failure(DataOptionRulesLog.RuleTablesRefusedWrite(NullLogger.Instance, "audit", "Rule", Store))
-                    : GenericResult.Success());
+                    ? Failure.From(DataOptionRulesLog<Fixture>.RuleTablesRefusedWrite(NullLogger<Fixture>.Instance, "audit", "Rule", Store))
+                    : Result.Succeeded());
 
             audit
                 .Setup(a => a.Read(It.IsAny<AdministrativeChangeFilter>(), It.IsAny<CancellationToken>()))
                 .Callback<AdministrativeChangeFilter, CancellationToken>((filter, _) => AuditReads.Add(filter))
                 .ReturnsAsync(() => auditReadFails
-                    ? GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Failure(DataOptionRulesLog.RuleTablesRefusedWrite(NullLogger.Instance, "audit read", "Rule", Store))
-                    : GenericResult<IPagedResponse<AdministrativeChangeRecord>>.Success(new PagedResponse<AdministrativeChangeRecord>(history ?? (changeRecorded ? [Changed()] : []), 1, 1, (history ?? (changeRecorded ? [Changed()] : [])).Count)));
+                    ? Failure.From(DataOptionRulesLog<Fixture>.RuleTablesRefusedWrite(NullLogger<Fixture>.Instance, "audit read", "Rule", Store))
+                    : Result<IPagedResponse<AdministrativeChangeRecord>>.Succeeded(new PagedResponse<AdministrativeChangeRecord>(history ?? (changeRecorded ? [Changed()] : []), 1, 1, (history ?? (changeRecorded ? [Changed()] : [])).Count)));
 
             var context = new Mock<IAuthenticationContext>(MockBehavior.Strict);
             context.Setup(c => c.IsAuthenticated).Returns(true);
@@ -985,32 +1146,46 @@ public sealed class DataConfigurationRuleServiceTests
             auth.SetupGet(a => a.Current).Returns(signedIn ? context.Object : null);
 
             var tenant = new Mock<ITenantContext>(MockBehavior.Strict);
-            tenant.Setup(t => t.TenantId).Returns(Guid.CreateVersion7());
+            var tenantId = Guid.CreateVersion7();
+            tenant.Setup(t => t.TenantId).Returns(tenantId);
 
+            var owningTenant = organizationOfAnotherTenant ? Guid.CreateVersion7() : tenantId;
+            var organizations = new Mock<IOrganizationConfigurationProvider>(MockBehavior.Strict);
+            organizations
+                .Setup(o => o.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Guid id, CancellationToken _) => Result<IOrganizationImplementationConfiguration>.Succeeded(
+                    Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == id && o.TenantId == owningTenant)));
+
+            var holderReads = 0;
             var permissionHolders = new Mock<IPermissionHolders>(MockBehavior.Strict);
             permissionHolders
                 .Setup(h => h.Get("datastores:write", It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => holdersFail
-                    ? GenericResult<IReadOnlyList<Guid>>.Failure(DataOptionRulesLog.RuleTablesRefusedWrite(NullLogger.Instance, "holders", "Rule", Store))
-                    : GenericResult<IReadOnlyList<Guid>>.Success(holders ?? [Custodian]));
+                .ReturnsAsync(() => ++holderReads == holdersCancelledAtCall
+                    ? Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IReadOnlyList<Guid>>()
+                    : holdersFail
+                    ? Failure.From(DataOptionRulesLog<Fixture>.RuleTablesRefusedWrite(NullLogger<Fixture>.Instance, "holders", "Rule", Store))
+                    : Result<IReadOnlyList<Guid>>.Succeeded(holders ?? [Custodian]));
 
             var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
             workspaces
                 .Setup(w => w.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid id, CancellationToken _) => workspaceReadFails
-                    ? GenericResult<IWorkspaceImplementationConfiguration>.Failure(DataOptionRulesLog.RuleTablesRefusedWrite(NullLogger.Instance, "workspace read", "Rule", Store))
+                .ReturnsAsync((Guid id, CancellationToken _) => workspaceCancelled
+                    ? Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IWorkspaceImplementationConfiguration>()
+                    : workspaceReadFails
+                    ? Failure.From(DataOptionRulesLog<Fixture>.RuleTablesRefusedWrite(NullLogger<Fixture>.Instance, "workspace read", "Rule", Store))
                     : workspaceFound
-                        ? GenericResult<IWorkspaceImplementationConfiguration>.Success(new WorkspaceConfiguration { Id = id, Name = "Scouting" })
-                        : GenericResult<IWorkspaceImplementationConfiguration>.Success(null!));
+                        ? Result<IWorkspaceImplementationConfiguration>.Succeeded(new WorkspaceConfiguration { Id = id, Name = "Scouting" })
+                        : Result<IWorkspaceImplementationConfiguration>.NoValue());
             var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
             access
                 .Setup(a => a.MayView(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
                 .Callback<IWorkspaceImplementationConfiguration, CancellationToken>((_, _) => ViewChecks++)
                 .ReturnsAsync(() => workspaceAccess switch
                 {
-                    "view" => GenericResult.Success(),
-                    "undetermined" => GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance),
-                    _ => GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance),
+                    "view" => Result.Succeeded(),
+                    "undetermined" => Failure.From(WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance),
+                    "cancelled" => Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult(),
+                    _ => Failure.From(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance),
                 });
 
             // The containers' declared fields: each container name answers the fields it declares with their metadata (the maximum length of a field).
@@ -1020,7 +1195,7 @@ public sealed class DataConfigurationRuleServiceTests
                 .ReturnsAsync((string _, string _, string container, CancellationToken _) =>
                 {
                     if (storeUnreachable)
-                        return GenericResult<IDataContainer>.Failure(DataOptionRulesLog.RuleTablesUnreadable(NullLogger.Instance, container, Store));
+                        return Failure.From(DataOptionRulesLog<Fixture>.RuleTablesUnreadable(NullLogger<Fixture>.Instance, container, Store));
 
                     var schema = new Mock<IContainerSchema>(MockBehavior.Strict);
                     schema.SetupGet(c => c.Fields).Returns([.. (declared ?? new Dictionary<string, IReadOnlyDictionary<string, object>>()).Select(field =>
@@ -1032,14 +1207,14 @@ public sealed class DataConfigurationRuleServiceTests
                     })]);
                     var rowContainer = new Mock<IDataContainer>(MockBehavior.Strict);
                     rowContainer.SetupGet(c => c.Schema).Returns(schema.Object);
-                    return GenericResult<IDataContainer>.Success(rowContainer.Object);
+                    return Result<IDataContainer>.Succeeded(rowContainer.Object);
                 });
 
             // The descriptions writer and reader (FDW-6208), strict: they state their answers. A write is noted in Described (and, when a test traces it, in Events, so its place
             // among the unit's writes shows); a read answers the texts the test holds, by the Id of the rule or of the value.
             var describeResult = descriptionWriteFails
-                ? GenericResult.Failure(new Fdw.Messages.GenericMessage("description refused"))
-                : GenericResult.Success();
+                ? Failure.From(new Fdw.Messages.GenericMessage("description refused"))
+                : Result.Succeeded();
             void Noted(string note)
             {
                 Described.Add(note);
@@ -1048,7 +1223,7 @@ public sealed class DataConfigurationRuleServiceTests
             }
 
             var writer = new Mock<IDescriptionWriter>(MockBehavior.Strict);
-            writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success("en-US"));
+            writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded("en-US"));
             writer
                 .Setup(w => w.Describe("DataConfigurationRule", "Text", It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
                 .Callback<string, string, Guid, string, string?, ConfigurationWriteScope, CancellationToken>((_, _, id, name, text, _, _) => Noted($"rule {id:D} {name} = {text}"))
@@ -1064,18 +1239,16 @@ public sealed class DataConfigurationRuleServiceTests
             var reader = new Mock<IDescriptionReader>(MockBehavior.Strict);
             reader
                 .Setup(r => r.ReadMany("DataConfigurationRule", "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((string type, string sub, IReadOnlyCollection<Guid> ids, CancellationToken _) => GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(
-                    ids.Where(id => ruleTexts?.ContainsKey(id) == true)
+                .ReturnsAsync((string type, string sub, IReadOnlyCollection<Guid> ids, CancellationToken _) => Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(ids.Where(id => ruleTexts?.ContainsKey(id) == true)
                         .ToDictionary(id => id, id => new DescriptionEntry(new DescriptionKey(type, sub, id, "en-US"), "rule", null, ruleTexts![id]))));
             reader
                 .Setup(r => r.ReadOwnedBy("DataConfigurationRuleValue", "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((string type, string sub, IReadOnlyCollection<Guid> owners, CancellationToken _) => GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(
-                    (valueTexts ?? new Dictionary<Guid, string>()).ToDictionary(
+                .ReturnsAsync((string type, string sub, IReadOnlyCollection<Guid> owners, CancellationToken _) => Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded((valueTexts ?? new Dictionary<Guid, string>()).ToDictionary(
                         held => held.Key, held => new DescriptionEntry(new DescriptionKey(type, sub, held.Key, "en-US"), "value", new DescriptionOwner(owners.First(), "rule"), held.Value))));
 
             Service = new DataConfigurationRuleService(
                 NullLogger<DataConfigurationRuleService>.Instance, gateways.Object, new Settings((IReadOnlyDictionary<string, string>)(settings ?? Defaults())), tenant.Object, audit.Object, auth.Object, permissionHolders.Object, workspaces.Object, access.Object, stores.Object,
-                writer.Object, reader.Object);
+                writer.Object, reader.Object, organizations.Object);
         }
 
         // The descriptions the service wrote, one note each, in the order it wrote them.

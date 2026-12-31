@@ -17,10 +17,13 @@ namespace Fdw.Services.Authentication.Authorization;
 public static class AuthorizationDetailsJson
 {
     /// <summary>Reads authorization details.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="json">The <c>authorization_details</c> value.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The details, or the first refusal.</returns>
-    public static IGenericResult<IReadOnlyList<AuthorizationDetail>> Read(string json, ILogger logger)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(21300, 21304)]
+    public static Result<IReadOnlyList<AuthorizationDetail>> Read<TOwner>(string json, ILogger<TOwner> logger)
     {
         JsonDocument document;
         try
@@ -29,34 +32,37 @@ public static class AuthorizationDetailsJson
         }
         catch (JsonException ex)
         {
-            return GenericResult<IReadOnlyList<AuthorizationDetail>>.Failure(AuthorizationDetailsLog.NotAnArray(logger, ex.Message));
+            return Failure.From(AuthorizationDetailsLog<TOwner>.NotAnArray(logger, ex.Message));
         }
 
         using (document)
         {
             if (document.RootElement.ValueKind != JsonValueKind.Array)
-                return GenericResult<IReadOnlyList<AuthorizationDetail>>.Failure(
-                    AuthorizationDetailsLog.NotAnArray(logger, $"its value is a {document.RootElement.ValueKind}"));
+                return Failure.From(
+                    AuthorizationDetailsLog<TOwner>.NotAnArray(logger, $"its value is a {document.RootElement.ValueKind}"));
 
             var details = new List<AuthorizationDetail>();
             var index = 0;
             foreach (var element in document.RootElement.EnumerateArray())
             {
                 var detail = ReadOne(element, index, logger);
-                if (detail.IsFailure) return detail.ToNewResult<IReadOnlyList<AuthorizationDetail>>();
-                details.Add(detail.Value!);
+                if (!detail.HasSucceeded(out var detailValue)) return detail.PassUp<IReadOnlyList<AuthorizationDetail>>();
+                details.Add(detailValue!);
                 index++;
             }
 
-            return GenericResult<IReadOnlyList<AuthorizationDetail>>.Success(details);
+            return Result<IReadOnlyList<AuthorizationDetail>>.Succeeded(details);
         }
     }
 
     /// <summary>Reads one authorization detail: a JSON object, as <see cref="WriteDetail"/> writes it and a claims principal carries it.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="json">The detail's JSON object.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The detail, or the refusal.</returns>
-    public static IGenericResult<AuthorizationDetail> ReadDetail(string json, ILogger logger)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(21300, 21304)]
+    public static Result<AuthorizationDetail> ReadDetail<TOwner>(string json, ILogger<TOwner> logger)
     {
         JsonDocument document;
         try
@@ -65,7 +71,7 @@ public static class AuthorizationDetailsJson
         }
         catch (JsonException ex)
         {
-            return GenericResult<AuthorizationDetail>.Failure(AuthorizationDetailsLog.NotAnArray(logger, ex.Message));
+            return Failure.From(AuthorizationDetailsLog<TOwner>.NotAnArray(logger, ex.Message));
         }
 
         using (document)
@@ -117,46 +123,49 @@ public static class AuthorizationDetailsJson
         writer.WriteEndObject();
     }
 
-    private static IGenericResult<AuthorizationDetail> ReadOne(JsonElement element, int index, ILogger logger)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(21300, 21304)]
+    private static Result<AuthorizationDetail> ReadOne<TOwner>(JsonElement element, int index, ILogger<TOwner> logger)
     {
         if (element.ValueKind != JsonValueKind.Object)
-            return GenericResult<AuthorizationDetail>.Failure(AuthorizationDetailsLog.NotAnArray(logger, $"detail {index} is a {element.ValueKind}"));
+            return Failure.From(AuthorizationDetailsLog<TOwner>.NotAnArray(logger, $"detail {index} is a {element.ValueKind}"));
         if (!element.TryGetProperty(AuthorizationDetail.TypeMember, out var typeElement) || typeElement.ValueKind != JsonValueKind.String
             || string.IsNullOrWhiteSpace(typeElement.GetString()))
-            return GenericResult<AuthorizationDetail>.Failure(AuthorizationDetailsLog.TypeMissing(logger, index));
+            return Failure.From(AuthorizationDetailsLog<TOwner>.TypeMissing(logger, index));
 
         var typeName = typeElement.GetString()!;
         var type = AuthorizationDetailTypes.ByName(typeName);
         if (ReferenceEquals(type, AuthorizationDetailTypes.NotFound))
-            return GenericResult<AuthorizationDetail>.Failure(AuthorizationDetailsLog.TypeUnknown(
+            return Failure.From(AuthorizationDetailsLog<TOwner>.TypeUnknown(
                 logger, index, typeName, string.Join(", ", AuthorizationDetailTypes.All().Select(known => known.Name))));
 
         var read = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         foreach (var member in AuthorizationDetailMembers.All())
         {
             var values = Member(element, member.Name, index, type, logger);
-            if (values.IsFailure) return values.ToNewResult<AuthorizationDetail>();
-            if (values.Value!.Count == 0 && type.Requires.Contains(member.Name, StringComparer.Ordinal))
-                return GenericResult<AuthorizationDetail>.Failure(AuthorizationDetailsLog.FieldMissing(logger, index, type.Name, member.Name));
-            read[member.Name] = values.Value!;
+            if (!values.HasSucceeded(out var valueList)) return values.PassUp<AuthorizationDetail>();
+            if (valueList!.Count == 0 && type.Requires.Contains(member.Name, StringComparer.Ordinal))
+                return Failure.From(AuthorizationDetailsLog<TOwner>.FieldMissing(logger, index, type.Name, member.Name));
+            read[member.Name] = valueList!;
         }
 
-        return GenericResult<AuthorizationDetail>.Success(new AuthorizationDetail(type.Name,
+        return Result<AuthorizationDetail>.Succeeded(new AuthorizationDetail(type.Name,
             read[AuthorizationDetailMembers.locations.Name], read[AuthorizationDetailMembers.actions.Name],
             read[AuthorizationDetailMembers.datatypes.Name], read[AuthorizationDetailMembers.identifiers.Name],
             read[AuthorizationDetailMembers.privileges.Name]));
     }
 
-    private static IGenericResult<IReadOnlyList<string>> Member(
-        JsonElement element, string member, int index, IAuthorizationDetailType type, ILogger logger)
+    [ReturnsResultCodes(21303)]
+    private static Result<IReadOnlyList<string>> Member<TOwner>(
+        JsonElement element, string member, int index, IAuthorizationDetailType type, ILogger<TOwner> logger)
     {
         if (!element.TryGetProperty(member, out var value))
-            return GenericResult<IReadOnlyList<string>>.Success([]);
+            return Result<IReadOnlyList<string>>.Succeeded([]);
 
         if (!type.Uses.Contains(member, StringComparer.Ordinal) || value.ValueKind != JsonValueKind.Array
             || value.EnumerateArray().Any(item => item.ValueKind != JsonValueKind.String))
-            return GenericResult<IReadOnlyList<string>>.Failure(AuthorizationDetailsLog.FieldNotTaken(logger, index, type.Name, member));
+            return Failure.From(AuthorizationDetailsLog<TOwner>.FieldNotTaken(logger, index, type.Name, member));
 
-        return GenericResult<IReadOnlyList<string>>.Success([.. value.EnumerateArray().Select(item => item.GetString()!)]);
+        return Result<IReadOnlyList<string>>.Succeeded([.. value.EnumerateArray().Select(item => item.GetString()!)]);
     }
 }

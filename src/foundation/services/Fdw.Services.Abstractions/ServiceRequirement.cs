@@ -16,7 +16,7 @@ public sealed class ServiceRequirement
     /// <summary>Initializes a new instance of the <see cref="ServiceRequirement"/> class.</summary>
     /// <param name="service">The service that must be registered.</param>
     /// <param name="message">The coded message logged and returned when it is not.</param>
-    public ServiceRequirement(Type service, Func<ILogger, IGenericMessage> message)
+    public ServiceRequirement(Type service, Func<ILogger<ServiceRequirement>, IGenericMessage> message)
     {
         Service = service;
         Message = message;
@@ -26,5 +26,5 @@ public sealed class ServiceRequirement
     public Type Service { get; }
 
     /// <summary>Gets the coded message for the service being absent.</summary>
-    public Func<ILogger, IGenericMessage> Message { get; }
+    public Func<ILogger<ServiceRequirement>, IGenericMessage> Message { get; }
 }

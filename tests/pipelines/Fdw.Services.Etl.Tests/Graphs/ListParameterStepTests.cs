@@ -52,7 +52,7 @@ public sealed class ListParameterStepTests
         return step;
     }
 
-    private static async Task<(Fdw.Results.IGenericResult Result, FlowVariables Variables)> Run(PipelineComponentConfiguration step, string? item)
+    private static async Task<(Fdw.Results.Result Result, FlowVariables Variables)> Run(PipelineComponentConfiguration step, string? item)
     {
         var variables = new FlowVariables();
         variables.Declare("Clean", null);
@@ -60,9 +60,9 @@ public sealed class ListParameterStepTests
         variables.Declare("Names", new List<string?> { "A", item });
         var context = ContextWith(new GraphPipelineConfiguration { Name = "Ingest" }, new Dictionary<string, object?>());
         var built = new SetVariableFlowStepBuilder().Create(step, [], context);
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
 
-        var ran = await built.Value!.Run(StepContext(variables, new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
+        var ran = await builtValue!.Run(StepContext(variables, new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
         return (ran, variables);
     }
 

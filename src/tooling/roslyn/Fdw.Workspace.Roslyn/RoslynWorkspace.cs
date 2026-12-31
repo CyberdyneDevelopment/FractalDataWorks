@@ -236,18 +236,17 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
     }
 
     /// <inheritdoc/>
-    public IGenericResult<Solution> RestoreSnapshot(string snapshotId)
+    [ReturnsResultCodes(21000, 31004)]
+    public Result<Solution> RestoreSnapshot(string snapshotId)
     {
         if (string.IsNullOrEmpty(snapshotId))
-            return GenericResult<Solution>.Failure(WorkspaceResultCodes.ByName("SnapshotIdRequired"), _logger);
+            return Failure.From(WorkspaceResultCodes.ByName("SnapshotIdRequired"), _logger);
 
         if (!_snapshots.TryGetValue(snapshotId, out var snapshot))
-            return GenericResult<Solution>.Failure(
-                WorkspaceResultCodes.ByName("SnapshotNotFound"), _logger,
-                ResultDetails.Create("SnapshotId", snapshotId));
+            return Failure.From(WorkspaceResultCodes.ByName("SnapshotNotFound"), _logger, ResultDetails.Create("SnapshotId", snapshotId));
 
         _currentSolution = snapshot.Solution;
-        return GenericResult<Solution>.Success(_currentSolution);
+        return Result<Solution>.Succeeded(_currentSolution);
     }
 
     /// <inheritdoc/>
@@ -372,7 +371,7 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
                     File.Delete(oldDocument.FilePath);
                     written.Add(oldDocument.FilePath);
                 }
-#pragma warning disable FDW014 // Per-file errors are aggregated into the final GenericResult.Failure detail "Errors"
+#pragma warning disable FDW014 // Per-file errors are aggregated into the final failure's detail "Errors"
                 catch (IOException ex)
                 {
                     errors.Add($"{oldDocument.FilePath}: {ex.GetType().Name}: {ex.Message}");
@@ -387,11 +386,13 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<string>>> ApplyChanges(CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodes(70002)]
+    public Task<Result<IReadOnlyList<string>>> ApplyChanges(CancellationToken cancellationToken = default) =>
         ApplyChanges(deleteRemovedFiles: false, cancellationToken);
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<string>>> ApplyChanges(
+    [ReturnsResultCodes(70002)]
+    public async Task<Result<IReadOnlyList<string>>> ApplyChanges(
         bool deleteRemovedFiles,
         CancellationToken cancellationToken = default)
     {
@@ -430,7 +431,7 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
                         : File.WriteAllTextAsync(newDocument.FilePath, newText.ToString(), cancellationToken)).ConfigureAwait(false);
                     written.Add(newDocument.FilePath);
                 }
-#pragma warning disable FDW014 // Per-file errors are aggregated into the final GenericResult.Failure detail "Errors"
+#pragma warning disable FDW014 // Per-file errors are aggregated into the final failure's detail "Errors"
                 catch (IOException ex)
                 {
                     errors.Add($"{newDocument.FilePath}: {ex.GetType().Name}: {ex.Message}");
@@ -448,9 +449,7 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
 
         if (errors.Count > 0)
         {
-            return GenericResult<IReadOnlyList<string>>.Failure(
-                WorkspaceResultCodes.ByName("ApplyChangesFailed"), _logger,
-                ResultDetails.Create()
+            return Failure.From(WorkspaceResultCodes.ByName("ApplyChangesFailed"), _logger, ResultDetails.Create()
                     .With("WrittenCount", written.Count)
                     .With("ErrorCount", errors.Count)
                     .With("Errors", string.Join(" || ", errors)));
@@ -458,7 +457,7 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
 
         _lastApplied = _currentSolution;
 
-        return GenericResult<IReadOnlyList<string>>.Success(written);
+        return Result<IReadOnlyList<string>>.Succeeded(written);
     }
 
     /// <inheritdoc/>
@@ -491,22 +490,20 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<ProjectInfo>> LoadProject(
+    [ReturnsResultCodes(20000, 40001, 71001)]
+    [ReturnsResultCodeRange(31001, 31002)]
+    public async Task<Result<ProjectInfo>> LoadProject(
         string projectName,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(projectName))
-            return GenericResult<ProjectInfo>.Failure(WorkspaceResultCodes.ByName("ProjectNameRequired"), _logger);
+            return Failure.From(WorkspaceResultCodes.ByName("ProjectNameRequired"), _logger);
 
         if (!_allProjects.TryGetValue(projectName, out var projectInfo))
-            return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectNotFoundInSolution"), _logger,
-                ResultDetails.Create("ProjectName", projectName));
+            return Failure.From(WorkspaceResultCodes.ByName("ProjectNotFoundInSolution"), _logger, ResultDetails.Create("ProjectName", projectName));
 
         if (projectInfo.IsLoaded)
-            return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectAlreadyLoaded"), _logger,
-                ResultDetails.Create("ProjectName", projectName));
+            return Failure.From(WorkspaceResultCodes.ByName("ProjectAlreadyLoaded"), _logger, ResultDetails.Create("ProjectName", projectName));
 
         try
         {
@@ -515,9 +512,7 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
                 string.Equals(p.Name, projectName, StringComparison.OrdinalIgnoreCase));
 
             if (fullProject is null)
-                return GenericResult<ProjectInfo>.Failure(
-                    WorkspaceResultCodes.ByName("ProjectNotFoundInFullSolution"), _logger,
-                    ResultDetails.Create("ProjectName", projectName));
+                return Failure.From(WorkspaceResultCodes.ByName("ProjectNotFoundInFullSolution"), _logger, ResultDetails.Create("ProjectName", projectName));
 
             // Add the project to the current solution
             // We need to use MSBuildWorkspace to properly load the project with its references
@@ -577,37 +572,31 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
             projectInfo.IsExcluded = false;
             projectInfo.ExcludedByPattern = null;
 
-            return GenericResult<ProjectInfo>.Success(ToProjectInfo(projectInfo));
+            return Result<ProjectInfo>.Succeeded(ToProjectInfo(projectInfo));
         }
         catch (Exception ex)
         {
-            return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectLoadFailed"), _logger,
-                ResultDetails.Create("ProjectName", projectName, "ErrorMessage", ex.Message));
+            return Failure.From(WorkspaceResultCodes.ByName("ProjectLoadFailed"), _logger, ResultDetails.Create("ProjectName", projectName, "ErrorMessage", ex.Message));
         }
     }
 
     /// <inheritdoc/>
-    public IGenericResult<ProjectInfo> UnloadProject(string projectName, bool force = false)
+    [ReturnsResultCodes(20000, 31000, 31002)]
+    [ReturnsResultCodeRange(41001, 41003)]
+    public Result<ProjectInfo> UnloadProject(string projectName, bool force = false)
     {
         if (string.IsNullOrEmpty(projectName))
-            return GenericResult<ProjectInfo>.Failure(WorkspaceResultCodes.ByName("ProjectNameRequired"), _logger);
+            return Failure.From(WorkspaceResultCodes.ByName("ProjectNameRequired"), _logger);
 
         if (!_allProjects.TryGetValue(projectName, out var projectInfo))
-            return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectNotFoundInSolution"), _logger,
-                ResultDetails.Create("ProjectName", projectName));
+            return Failure.From(WorkspaceResultCodes.ByName("ProjectNotFoundInSolution"), _logger, ResultDetails.Create("ProjectName", projectName));
 
         if (!projectInfo.IsLoaded)
-            return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectNotLoaded"), _logger,
-                ResultDetails.Create("ProjectName", projectName));
+            return Failure.From(WorkspaceResultCodes.ByName("ProjectNotLoaded"), _logger, ResultDetails.Create("ProjectName", projectName));
 
         // Check for pending changes
         if (!force && HasPendingChanges(projectName))
-            return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectHasPendingChanges"), _logger,
-                ResultDetails.Create("ProjectName", projectName));
+            return Failure.From(WorkspaceResultCodes.ByName("ProjectHasPendingChanges"), _logger, ResultDetails.Create("ProjectName", projectName));
 
         // Check if other loaded projects depend on this one
         var dependents = _allProjects.Values
@@ -616,18 +605,14 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
             .ToList();
 
         if (dependents.Count > 0)
-            return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectHasDependents"), _logger,
-                ResultDetails.Create("ProjectName", projectName, "Dependents", string.Join(", ", dependents)));
+            return Failure.From(WorkspaceResultCodes.ByName("ProjectHasDependents"), _logger, ResultDetails.Create("ProjectName", projectName, "Dependents", string.Join(", ", dependents)));
 
         // Remove the project from the solution
         var project = _currentSolution.Projects.FirstOrDefault(p =>
             string.Equals(p.Name, projectName, StringComparison.OrdinalIgnoreCase));
 
         if (project is null)
-            return GenericResult<ProjectInfo>.Failure(
-                WorkspaceResultCodes.ByName("ProjectNotFoundInCurrentSolution"), _logger,
-                ResultDetails.Create("ProjectName", projectName));
+            return Failure.From(WorkspaceResultCodes.ByName("ProjectNotFoundInCurrentSolution"), _logger, ResultDetails.Create("ProjectName", projectName));
 
         _currentSolution = _currentSolution.RemoveProject(project.Id);
 
@@ -645,7 +630,7 @@ public sealed class RoslynWorkspace : IRoslynWorkspace
             }
         }
 
-        return GenericResult<ProjectInfo>.Success(ToProjectInfo(projectInfo));
+        return Result<ProjectInfo>.Succeeded(ToProjectInfo(projectInfo));
     }
 
     /// <inheritdoc/>

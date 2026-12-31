@@ -46,8 +46,8 @@ public sealed class PipelineEventRoutingTests
     {
         var hosts = new Mock<IHostConfigurationProvider>();
         hosts.Setup(h => h.Get(HostName, It.IsAny<CancellationToken>())).ReturnsAsync(servesHubs is null
-            ? GenericResult<IHostImplementationConfiguration>.Failure(new GenericMessage("no Host row"))
-            : GenericResult<IHostImplementationConfiguration>.Success(new HostImplementationConfiguration { ServesRealTimeHubs = servesHubs.Value }));
+            ? Failure.From(new GenericMessage("no Host row"))
+            : Result<IHostImplementationConfiguration>.Succeeded(new HostImplementationConfiguration { ServesRealTimeHubs = servesHubs.Value }));
         return hosts;
     }
 
@@ -62,7 +62,7 @@ public sealed class PipelineEventRoutingTests
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
         settings.Setup(x => x.Read<bool>(SettingDefinitions.PipelineEventRelayEnabled, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<bool>>.Success(on is { } stated ? StatedSetting<bool>.Of(stated) : StatedSetting<bool>.Nothing));
+            .ReturnsAsync(Result<StatedSetting<bool>>.Succeeded(on is { } stated ? StatedSetting<bool>.Of(stated) : StatedSetting<bool>.Nothing));
         return new PipelineEventRelaySwitch(settings.Object);
     }
 
@@ -126,7 +126,7 @@ public sealed class PipelineEventRoutingTests
         var client = new Mock<IPipelineEventClient>();
         client.Setup(c => c.Relay(It.IsAny<PipelineEventRequest>(), It.IsAny<CancellationToken>()))
             .Callback((PipelineEventRequest r, CancellationToken _) => sent = r)
-            .ReturnsAsync(GenericResult<PipelineEventResponse>.Success(new PipelineEventResponse { Kind = "StatusChanged" }));
+            .ReturnsAsync(Result<PipelineEventResponse>.Succeeded(new PipelineEventResponse { Kind = "StatusChanged" }));
         var routing = new RoutingPipelineStatusBroadcaster(hub, Hosts(false).Object, Environment().Object, Switch(true), clientFactory: () => client.Object);
 
         await routing.BroadcastStatusChange("nfl", Execution, "Running", "started", Org, cancellationToken: TestContext.Current.CancellationToken);
@@ -150,7 +150,7 @@ public sealed class PipelineEventRoutingTests
         var client = new Mock<IPipelineEventClient>();
         client.Setup(c => c.Relay(It.IsAny<PipelineEventRequest>(), It.IsAny<CancellationToken>()))
             .Callback((PipelineEventRequest r, CancellationToken _) => kinds.Add(r.Kind))
-            .ReturnsAsync(GenericResult<PipelineEventResponse>.Success(new PipelineEventResponse { Kind = "x" }));
+            .ReturnsAsync(Result<PipelineEventResponse>.Succeeded(new PipelineEventResponse { Kind = "x" }));
         var routing = new RoutingPipelineStatusBroadcaster(hub, Hosts(false).Object, Environment().Object, Switch(true), clientFactory: () => client.Object);
         var task = Guid.NewGuid();
 
@@ -172,7 +172,7 @@ public sealed class PipelineEventRoutingTests
         var (hub, _) = SignalR();
         var client = new Mock<IPipelineEventClient>();
         client.Setup(c => c.Relay(It.IsAny<PipelineEventRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineEventResponse>.Failure(new GenericMessage("403")));
+            .ReturnsAsync(Failure.From(new GenericMessage("403")));
         var routing = new RoutingPipelineStatusBroadcaster(hub, Hosts(false).Object, Environment().Object, Switch(true), clientFactory: () => client.Object);
 
         await Should.NotThrowAsync(() => routing.BroadcastStatusChange("nfl", Execution, "Running", cancellationToken: TestContext.Current.CancellationToken));
@@ -201,6 +201,18 @@ public sealed class PipelineEventRoutingTests
 
         groups.ShouldBeEmpty();
         client.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AHostWhoseRowCannotBeReadLogsThat()
+    {
+        var (hub, _) = SignalR();
+        var logger = new RelayRecordingLogger<RoutingPipelineStatusBroadcaster>();
+        var routing = new RoutingPipelineStatusBroadcaster(hub, Hosts(null).Object, Environment().Object, Switch(true), logger);
+
+        await routing.BroadcastStatusChange("nfl", Execution, "Running", cancellationToken: TestContext.Current.CancellationToken);
+
+        logger.EventIds.ShouldBe([60318]);
     }
 
     // FDW-4064: building the client resolves its endpoint and logs an error when none is declared, so it is built only to send.
@@ -265,7 +277,7 @@ public sealed class PipelineEventRoutingTests
         var built = 0;
         var client = new Mock<IPipelineEventClient>();
         client.Setup(c => c.Relay(It.IsAny<PipelineEventRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineEventResponse>.Success(new PipelineEventResponse { Kind = "x" }));
+            .ReturnsAsync(Result<PipelineEventResponse>.Succeeded(new PipelineEventResponse { Kind = "x" }));
         var routing = new RoutingPipelineStatusBroadcaster(
             hub, Hosts(false).Object, Environment().Object, Switch(true), clientFactory: () => { built++; return client.Object; });
 

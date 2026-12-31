@@ -15,6 +15,8 @@ namespace Fdw.StateCollections;
 /// at the option level, not at a separate transition table.
 /// </summary>
 /// <typeparam name="TSelf">The concrete state interface (CRTP).</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IStateOption<TSelf> : ITypeOption<int, TSelf>
     where TSelf : IStateOption<TSelf>
 {
@@ -35,11 +37,11 @@ public interface IStateOption<TSelf> : ITypeOption<int, TSelf>
     /// composes the entity, persistence hook, and transition correlation id. Returning
     /// a failure aborts the transition and leaves the persisted state at the prior value.
     /// </summary>
-    Task<IGenericResult> OnEnter(IStateContext<TSelf> context, CancellationToken cancellationToken);
+    Task<Result> OnEnter(IStateContext<TSelf> context, CancellationToken cancellationToken);
 
     /// <summary>
     /// Side effects invoked when the engine exits this state. Returning a failure aborts
     /// the transition before any persistence write.
     /// </summary>
-    Task<IGenericResult> OnExit(IStateContext<TSelf> context, CancellationToken cancellationToken);
+    Task<Result> OnExit(IStateContext<TSelf> context, CancellationToken cancellationToken);
 }

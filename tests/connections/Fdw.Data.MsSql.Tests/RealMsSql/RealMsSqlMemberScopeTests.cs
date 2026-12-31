@@ -55,8 +55,8 @@ public sealed class RealMsSqlMemberScopeTests(AppDatabaseFixture fixture) : ICla
 
         (await Listed(host, kind, Asking(MemberScope.OfOrganization(sales)))).ShouldBe([first, second], ignoreOrder: true);
         (await Listed(host, kind, Asking(MemberScope.OfTenant(host.Tenant)))).ShouldBe([first, second, third, tenantWide], ignoreOrder: true);
-        (await Listed(host, kind, Asking(inApp.Value.ShouldNotBeNull()))).ShouldBe([first, tenantWide], ignoreOrder: true);
-        (await Listed(host, kind, Asking(MemberScope.OfOrganization(sales)).Within(inApp.Value))).ShouldBe([first]);
+        (await Listed(host, kind, Asking(inApp.ShouldHaveSucceeded().ShouldNotBeNull()))).ShouldBe([first, tenantWide], ignoreOrder: true);
+        (await Listed(host, kind, Asking(MemberScope.OfOrganization(sales)).Within(inApp.ShouldHaveSucceeded()))).ShouldBe([first]);
     }
 
     [Theory]
@@ -75,7 +75,7 @@ public sealed class RealMsSqlMemberScopeTests(AppDatabaseFixture fixture) : ICla
         var inApp = await host.Links.InApp(kind, host.App, TestContext.Current.CancellationToken);
         Succeeds(inApp);
 
-        foreach (var scope in new[] { MemberScope.OfOrganization(sales), inApp.Value.ShouldNotBeNull() })
+        foreach (var scope in new[] { MemberScope.OfOrganization(sales), inApp.ShouldHaveSucceeded().ShouldNotBeNull() })
         {
             var page = await Page(host, kind, new DomainQuery(Asking(scope), null, 2, 2, includeTotal: true, null));
 
@@ -136,7 +136,7 @@ public sealed class RealMsSqlMemberScopeTests(AppDatabaseFixture fixture) : ICla
     {
         var read = await host.Connections.Get(name, TestContext.Current.CancellationToken);
         Succeeds(read);
-        return read.Value.ShouldNotBeNull();
+        return read.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     // A row of the domain's table, as a host writes it.
@@ -175,7 +175,7 @@ public sealed class RealMsSqlMemberScopeTests(AppDatabaseFixture fixture) : ICla
     {
         var page = await host.Lists[kind](query);
         Succeeds(page);
-        return page.Value.ShouldNotBeNull();
+        return page.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     // The three domains and the app links over the scratch database, for a person of a new tenant that has one new app.
@@ -199,11 +199,11 @@ public sealed class RealMsSqlMemberScopeTests(AppDatabaseFixture fixture) : ICla
         var writer = new Mock<IDescriptionWriter>();
         writer
             .Setup(w => w.Describe(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var queries = new Mock<IDescriptionQueries>();
         queries
             .Setup(q => q.OwnTexts(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string>()));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(new Dictionary<Guid, string>()));
 
         var connections = new ConnectionConfigurationProvider(
             NullLogger<ConnectionConfigurationProvider>.Instance, gateway, store, "conn", "Connection", new Lazy<Fdw.Services.Configuration.IConfigurationPlacement>(() => new Fdw.Services.Configuration.UnavailablePlacement()), writer.Object, queries.Object, links,
@@ -215,7 +215,12 @@ public sealed class RealMsSqlMemberScopeTests(AppDatabaseFixture fixture) : ICla
             new Lazy<IDataStoreConfigurationProvider>(() => Mock.Of<IDataStoreConfigurationProvider>()), links);
         IDomainRecordProvider<DomainConfiguration> pipelines = new PipelineServiceConfigurationProvider(
             NullLogger<PipelineServiceConfigurationProvider>.Instance, gateway, store, "pipe", "Pipeline", new UnavailablePlacement(), writer.Object, Mock.Of<IDescriptionReader>(),
-            queries.Object, [], links);
+            queries.Object, [], links,
+            Mock.Of<Fdw.Services.Pipelines.IPipelineChangeRight>(right =>
+                right.MayCreate(It.IsAny<Fdw.Services.Configuration.IConfigurationPlacement>(), It.IsAny<Fdw.Services.Configuration.PlacementRequest>(), It.IsAny<System.Threading.CancellationToken>())
+                    == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded())
+                && right.MayChange(It.IsAny<System.Guid>(), It.IsAny<string>(), It.IsAny<System.Collections.Generic.IReadOnlyCollection<string?>>(), It.IsAny<System.Threading.CancellationToken>())
+                    == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded())), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded())));
 
         var app = $"scope-{Guid.CreateVersion7():N}";
         Succeeds(await apps.Save(
@@ -232,7 +237,7 @@ public sealed class RealMsSqlMemberScopeTests(AppDatabaseFixture fixture) : ICla
 
         return new ScopeHost(
             tenant, app, gateway, links, connections,
-            new Dictionary<string, Func<DomainQuery, Task<IGenericResult<ConfigurationPage<DomainConfiguration>>>>>(StringComparer.Ordinal)
+            new Dictionary<string, Func<DomainQuery, Task<Result<ConfigurationPage<DomainConfiguration>>>>>(StringComparer.Ordinal)
             {
                 ["DataSet"] = query => dataSets.Get(query, TestContext.Current.CancellationToken),
                 ["Pipeline"] = query => pipelines.Get(query, TestContext.Current.CancellationToken),
@@ -240,12 +245,15 @@ public sealed class RealMsSqlMemberScopeTests(AppDatabaseFixture fixture) : ICla
             });
     }
 
-    private static void Succeeds(IGenericResult result)
+    private static void Succeeds(Result result)
+        => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
+
+    private static void Succeeds<T>(Result<T> result)
         => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
 
     private sealed record ScopeHost(
         Guid Tenant, string App, SqlServerConfigurationGateway Gateway, AppLinks Links, ConnectionConfigurationProvider Connections,
-        IReadOnlyDictionary<string, Func<DomainQuery, Task<IGenericResult<ConfigurationPage<DomainConfiguration>>>>> Lists);
+        IReadOnlyDictionary<string, Func<DomainQuery, Task<Result<ConfigurationPage<DomainConfiguration>>>>> Lists);
 
     private sealed class SqliteSettings(IConfigurationGatewayProvider gateways)
         : ImplementationProviderBase<SqliteConnectionConfiguration, IConnectionImplementationConfiguration>(

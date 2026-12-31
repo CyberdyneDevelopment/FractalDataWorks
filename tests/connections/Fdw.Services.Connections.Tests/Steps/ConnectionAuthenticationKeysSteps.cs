@@ -24,7 +24,7 @@ internal sealed class ConnectionAuthenticationKeysSteps
 {
     private readonly ConnectionEndpointBehavior _behavior = SqlServerBehavior();
     private MsSqlConnectionConfiguration? _stored;
-    private IGenericResult<IConnectionImplementationConfiguration>? _result;
+    private Result<IConnectionImplementationConfiguration>? _result;
 
     [Given("a stored SQL Server connection with Windows authentication and no authentication keys")]
     public void StoredWithoutKeys() => _stored = SqlServer("WindowsAuth");
@@ -49,8 +49,8 @@ internal sealed class ConnectionAuthenticationKeysSteps
     public void SavedBackAsRead()
     {
         var shown = _behavior.Project(Stored(), NullLogger.Instance);
-        shown.IsSuccess.ShouldBeTrue(shown.CurrentMessage);
-        var settings = shown.Value.ShouldBeOfType<JsonObject>();
+        shown.HasSucceeded(out var shownValue).ShouldBeTrue(shown.CurrentMessage);
+        var settings = shownValue.ShouldBeOfType<JsonObject>();
         Update(new UpdateConnectionRequest
         {
             Server = settings["server"]!.GetValue<string>(),
@@ -115,14 +115,14 @@ internal sealed class ConnectionAuthenticationKeysSteps
 
     [Then("the saved connection's authentication key {string} is blank")]
     public void SavedKeyIsBlank(string key)
-        => Result().Value.ShouldBeOfType<MsSqlConnectionConfiguration>().AdditionalProperties[key].ShouldBe(string.Empty);
+        => Result().ShouldHaveSucceeded().ShouldBeOfType<MsSqlConnectionConfiguration>().AdditionalProperties[key].ShouldBe(string.Empty);
 
     private void Update(UpdateConnectionRequest request)
         => _result = _behavior.Merge(ConnectionRequestBody.ForUpdate(request), Stored(), NullLogger.Instance);
 
     private MsSqlConnectionConfiguration Stored() => _stored.ShouldNotBeNull();
 
-    private IGenericResult<IConnectionImplementationConfiguration> Result() => _result.ShouldNotBeNull();
+    private Result<IConnectionImplementationConfiguration> Result() => _result.ShouldNotBeNull();
 
     private string ClientText() => Result().Messages[^1].ShouldBeAssignableTo<IClientMessage>().ShouldNotBeNull().ClientText;
 

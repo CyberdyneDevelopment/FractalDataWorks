@@ -31,8 +31,8 @@ public class NewOperationsTests
             new Dictionary<string, object?> { ["Value"] = 12.5m },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        AsDecimal(result.Value!).ShouldBe(-12.5m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        AsDecimal(resultValue!).ShouldBe(-12.5m);
     }
 
     [Fact]
@@ -42,8 +42,8 @@ public class NewOperationsTests
             new Dictionary<string, object?> { ["Value"] = -3m },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        AsDecimal(result.Value!).ShouldBe(3m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        AsDecimal(resultValue!).ShouldBe(3m);
     }
 
     [Fact]
@@ -54,8 +54,8 @@ public class NewOperationsTests
             new Dictionary<string, object?> { ["Part"] = 25m, ["Whole"] = 100m, ["Total"] = 400m },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        AsDecimal(result.Value!).ShouldBe(100m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        AsDecimal(resultValue!).ShouldBe(100m);
     }
 
     [Fact]
@@ -65,8 +65,8 @@ public class NewOperationsTests
             new Dictionary<string, object?> { ["Part"] = 1m, ["Whole"] = 3m, ["Total"] = 100m },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        AsDecimal(result.Value!).ShouldBe(33.333333333333333333333333333m, tolerance: 0.0000000001m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        AsDecimal(resultValue!).ShouldBe(33.333333333333333333333333333m, tolerance: 0.0000000001m);
     }
 
     [Fact]
@@ -87,8 +87,8 @@ public class NewOperationsTests
             new Dictionary<string, object?> { ["Value"] = 42m },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(42m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(42m);
     }
 
     [Fact]
@@ -99,8 +99,8 @@ public class NewOperationsTests
             new Dictionary<string, object?> { ["Value"] = "TariffA" },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("TariffA");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("TariffA");
     }
 
     [Fact]

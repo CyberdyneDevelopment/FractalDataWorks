@@ -14,18 +14,24 @@ namespace Fdw.Services.Calculations.Abstractions.CalculationSources;
 public interface ICalculationSourceType : ITypeOption<int, CalculationSourceTypeBase>
 {
     /// <summary>Lists every catalog item this source currently owns.</summary>
-    Task<IGenericResult<IReadOnlyList<CalculationCatalogItem>>> List(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IReadOnlyList<CalculationCatalogItem>>> List(
         CalculationSourceContext context,
         CancellationToken cancellationToken = default);
 
     /// <summary>Resolves a single catalog item owned by this source by name.</summary>
-    Task<IGenericResult<CalculationCatalogItem>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<CalculationCatalogItem>> Resolve(
         string name,
         CalculationSourceContext context,
         CancellationToken cancellationToken = default);
 
     /// <summary>Resolves a single catalog item owned by this source by its <c>calc.CalculationEntity</c> id.</summary>
-    Task<IGenericResult<CalculationCatalogItem>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<CalculationCatalogItem>> Resolve(
         Guid id,
         CalculationSourceContext context,
         CancellationToken cancellationToken = default);

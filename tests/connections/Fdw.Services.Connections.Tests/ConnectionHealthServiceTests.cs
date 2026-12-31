@@ -27,13 +27,13 @@ public sealed class ConnectionHealthServiceTests
 
         public int KeyChunkSize => 1000;
 
-        public IGenericResult<IConfigurationGateway> Get(string connectionName)
+        public Result<IConfigurationGateway> Get(string connectionName)
         {
             Asked.Add(connectionName);
-            return GenericResult<IConfigurationGateway>.Success(gateway);
+            return Result<IConfigurationGateway>.Succeeded(gateway);
         }
 
-        public IGenericResult Register(IConfigurationGateway other) => throw new NotSupportedException();
+        public Result Register(IConfigurationGateway other) => throw new NotSupportedException();
     }
 
     private sealed record Fixture(ConnectionHealthService Service, Mock<IConfigurationGateway> Gateway, StubGatewayProvider Provider);
@@ -54,7 +54,7 @@ public sealed class ConnectionHealthServiceTests
     public async Task RecordHealthCheckWritesThroughThePlatformConfigurationGateway()
     {
         var fixture = CreateService();
-        SetupExecuteInt(fixture.Gateway, GenericResult<int>.Success(1));
+        SetupExecuteInt(fixture.Gateway, Result<int>.Succeeded(1));
 
         await fixture.Service.RecordHealthCheck(
             Guid.NewGuid(), "TestConnection", true, 42, null, TestContext.Current.CancellationToken);
@@ -62,12 +62,12 @@ public sealed class ConnectionHealthServiceTests
         fixture.Provider.Asked.ShouldBe(new[] { "PlatformConfiguration" });
     }
 
-    private static void SetupExecuteInt(Mock<IConfigurationGateway> gateway, IGenericResult<int> result)
+    private static void SetupExecuteInt(Mock<IConfigurationGateway> gateway, Result<int> result)
         => gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(result);
 
-    private static void SetupExecuteHistory(Mock<IConfigurationGateway> gateway, IGenericResult<IEnumerable<ConnectionHealthCheckRecord>> result)
+    private static void SetupExecuteHistory(Mock<IConfigurationGateway> gateway, Result<IEnumerable<ConnectionHealthCheckRecord>> result)
         => gateway
             .Setup(g => g.Execute<IEnumerable<ConnectionHealthCheckRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(result);
@@ -80,7 +80,7 @@ public sealed class ConnectionHealthServiceTests
     public async Task RecordHealthCheckWithSuccessfulInsertReturnsSuccess()
     {
         var fixture = CreateService();
-        SetupExecuteInt(fixture.Gateway, GenericResult<int>.Success(1));
+        SetupExecuteInt(fixture.Gateway, Result<int>.Succeeded(1));
 
         var result = await fixture.Service.RecordHealthCheck(
             Guid.NewGuid(), "TestConnection", true, 42, null, TestContext.Current.CancellationToken);
@@ -94,7 +94,7 @@ public sealed class ConnectionHealthServiceTests
     public async Task RecordHealthCheckWhenInsertFailsWithMessagePropagatesFailure()
     {
         var fixture = CreateService();
-        SetupExecuteInt(fixture.Gateway, GenericResult<int>.Failure(new GenericMessage("insert boom")));
+        SetupExecuteInt(fixture.Gateway, Failure.From(new GenericMessage("insert boom")));
 
         var result = await fixture.Service.RecordHealthCheck(
             Guid.NewGuid(), "TestConnection", false, null, "probe failed", TestContext.Current.CancellationToken);
@@ -130,13 +130,13 @@ public sealed class ConnectionHealthServiceTests
         var connectionId = Guid.NewGuid();
         var older = new ConnectionHealthCheckRecord { ConnectionId = connectionId, CheckedAt = DateTimeOffset.UtcNow.AddMinutes(-10), IsHealthy = true };
         var newer = new ConnectionHealthCheckRecord { ConnectionId = connectionId, CheckedAt = DateTimeOffset.UtcNow, IsHealthy = false };
-        SetupExecuteHistory(fixture.Gateway, GenericResult<IEnumerable<ConnectionHealthCheckRecord>>.Success([older, newer]));
+        SetupExecuteHistory(fixture.Gateway, Result<IEnumerable<ConnectionHealthCheckRecord>>.Succeeded([older, newer]));
 
         var result = await fixture.Service.GetHistory(connectionId, 20, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(2);
-        result.Value![0].ShouldBe(newer);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(2);
+        resultValue![0].ShouldBe(newer);
     }
 
     [Fact]
@@ -149,12 +149,12 @@ public sealed class ConnectionHealthServiceTests
         var records = Enumerable.Range(0, 5)
             .Select(i => new ConnectionHealthCheckRecord { ConnectionId = connectionId, CheckedAt = DateTimeOffset.UtcNow.AddMinutes(-i) })
             .ToArray();
-        SetupExecuteHistory(fixture.Gateway, GenericResult<IEnumerable<ConnectionHealthCheckRecord>>.Success(records));
+        SetupExecuteHistory(fixture.Gateway, Result<IEnumerable<ConnectionHealthCheckRecord>>.Succeeded(records));
 
         var result = await fixture.Service.GetHistory(connectionId, 2, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public sealed class ConnectionHealthServiceTests
     public async Task GetHistoryWhenQueryFailsPropagatesFailure()
     {
         var fixture = CreateService();
-        SetupExecuteHistory(fixture.Gateway, GenericResult<IEnumerable<ConnectionHealthCheckRecord>>.Failure(new GenericMessage("query boom")));
+        SetupExecuteHistory(fixture.Gateway, Failure.From(new GenericMessage("query boom")));
 
         var result = await fixture.Service.GetHistory(Guid.NewGuid(), 20, TestContext.Current.CancellationToken);
 

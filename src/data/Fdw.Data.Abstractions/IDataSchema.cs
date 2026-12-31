@@ -83,7 +83,9 @@ public interface IDataSchema
     /// This method performs comprehensive validation including type checking,
     /// constraint validation, required field checking, and custom validation rules.
     /// </remarks>
-    IGenericResult ValidateRecord(IReadOnlyDictionary<string, object> record);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result ValidateRecord(IReadOnlyDictionary<string, object> record);
 
     /// <summary>
     /// Validates that a strongly-typed object conforms to this schema.
@@ -95,7 +97,9 @@ public interface IDataSchema
     /// This method performs validation by mapping object properties to schema fields
     /// and then applying the same validation rules as the dictionary-based method.
     /// </remarks>
-    IGenericResult ValidateRecord<T>(T record) where T : class;
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result ValidateRecord<T>(T record) where T : class;
 
     /// <summary>
     /// Checks if this schema is compatible with another schema.
@@ -108,7 +112,10 @@ public interface IDataSchema
     /// cross-system data exchange. Different compatibility modes provide
     /// different levels of strictness in the compatibility check.
     /// </remarks>
-    IGenericResult CheckCompatibility(IDataSchema otherSchema, ISchemaCompatibilityMode compatibilityMode);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(40000, 49999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result CheckCompatibility(IDataSchema otherSchema, ISchemaCompatibilityMode compatibilityMode);
 
     /// <summary>
     /// Creates a new schema with additional fields.

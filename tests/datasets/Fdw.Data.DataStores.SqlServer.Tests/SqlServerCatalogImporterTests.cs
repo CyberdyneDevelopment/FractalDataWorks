@@ -68,9 +68,9 @@ public sealed class SqlServerCatalogImporterTests
             .Returns((IDataCommand _, IDataContainer container, CancellationToken _) =>
             {
                 _containersRead.Add(container.Name);
-                return Task.FromResult<IGenericResult<IEnumerable<TRow>>>(_failing.Contains(typeof(TRow))
-                    ? GenericResult<IEnumerable<TRow>>.Failure(new GenericMessage(MessageSeverity.Error, "the catalog read failed", "TST-70001"))
-                    : GenericResult<IEnumerable<TRow>>.Success(rows.ToList()));
+                return Task.FromResult<Result<IEnumerable<TRow>>>(_failing.Contains(typeof(TRow))
+                    ? Failure.From(new GenericMessage(MessageSeverity.Error, "the catalog read failed", "TST-70001"))
+                    : Result<IEnumerable<TRow>>.Succeeded(rows.ToList()));
             });
     }
 
@@ -114,11 +114,12 @@ public sealed class SqlServerCatalogImporterTests
 
         var result = await CreateSut().Import(Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var store = result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var store = resultValue.ShouldNotBeNull();
         store.Name.ShouldBe("Shop");
         store.Implementation.ShouldBe("MsSql");
         store.Paths.Select(p => p.Name).ShouldBe(["dbo", "sales"]);
+        store.Paths.Select(p => p.PathValue).ShouldBe(["dbo", "sales"]);
         store.Paths.Single(p => p.Name == "dbo").PathType.ShouldBe("DatabasePath");
         var dbo = store.Paths.Single(p => p.Name == "dbo").Containers;
         dbo.Select(c => $"{c.TypeId}:{c.Name}").ShouldBe(["Table:Orders", "View:OrderTotals", "StoredProcedure:GetOrders"]);
@@ -146,8 +147,8 @@ public sealed class SqlServerCatalogImporterTests
 
         var result = await CreateSut().Import(Options(include: ["SALES"]), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull().Paths.Select(p => p.Name).ShouldBe(["sales"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull().Paths.Select(p => p.Name).ShouldBe(["sales"]);
     }
 
     [Fact]
@@ -159,8 +160,8 @@ public sealed class SqlServerCatalogImporterTests
 
         var result = await CreateSut().Import(Options(exclude: ["dbo"]), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull().Paths.Select(p => p.Name).ShouldBe(["sales"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull().Paths.Select(p => p.Name).ShouldBe(["sales"]);
     }
 
     [Fact]
@@ -172,8 +173,8 @@ public sealed class SqlServerCatalogImporterTests
 
         var result = await CreateSut().Import(Options(skipStoredProcedures: true), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull().Paths.SelectMany(p => p.Containers).Select(c => c.TypeId).ShouldNotContain("StoredProcedure");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull().Paths.SelectMany(p => p.Containers).Select(c => c.TypeId).ShouldNotContain("StoredProcedure");
         _containersRead.ShouldNotContain("ROUTINES");
         _containersRead.ShouldNotContain("PARAMETERS");
     }
@@ -214,7 +215,7 @@ public sealed class SqlServerCatalogImporterTests
     public async Task ValidateIsTrueWhenTheCatalogCanBeReadAndTheFailureWhenItCannot()
     {
         var sut = CreateSut();
-        (await sut.Validate(TestContext.Current.CancellationToken)).Value.ShouldBeTrue();
+        (await sut.Validate(TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeTrue();
 
         _failing.Add(typeof(InformationSchemaSchemata));
 

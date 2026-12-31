@@ -39,7 +39,7 @@ public sealed class PipelineRunsRequiredRunModeTests
         {
             runner
                 .Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<IPipelineImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<Guid>.Success(Execution));
+                .ReturnsAsync(Result<Guid>.Succeeded(Execution));
         }
     }
 
@@ -54,7 +54,7 @@ public sealed class PipelineRunsRequiredRunModeTests
         pipeline.SetupGet(p => p.Name).Returns("Consolidate");
         pipeline.SetupGet(p => p.Implementation).Returns(EchoPipelineType.OptionName);
         _pipelines.Setup(p => p.Get(It.IsAny<string>(),ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(pipeline.Object));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(pipeline.Object));
         return pipeline.Object;
     }
 
@@ -79,7 +79,7 @@ public sealed class PipelineRunsRequiredRunModeTests
 
         var result = await Sut(_queued.Object, _atOnce.Object).Start(start, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _atOnce.Verify(r => r.Start(start, pipeline, It.IsAny<CancellationToken>()), Times.Once);
         _queued.Verify(
             r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<IPipelineImplementationConfiguration>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -95,7 +95,7 @@ public sealed class PipelineRunsRequiredRunModeTests
 
         var result = await Sut(_queued.Object, _atOnce.Object).Start(start, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _queued.Verify(r => r.Start(start, pipeline, It.IsAny<CancellationToken>()), Times.Once);
         _atOnce.Verify(
             r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<IPipelineImplementationConfiguration>(), It.IsAny<CancellationToken>()), Times.Never);

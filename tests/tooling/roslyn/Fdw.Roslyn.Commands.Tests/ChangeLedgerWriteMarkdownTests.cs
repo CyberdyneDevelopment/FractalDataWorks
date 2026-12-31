@@ -25,8 +25,8 @@ public sealed class ChangeLedgerWriteMarkdownTests
         {
             var result = await ledger.WriteMarkdown(outputPath, "MySolution", TestContext.Current.CancellationToken);
 
-            result.IsSuccess.ShouldBeTrue();
-            var guide = result.Value.ShouldNotBeNull();
+            result.HasSucceeded(out var resultValue).ShouldBeTrue();
+            var guide = resultValue.ShouldNotBeNull();
             guide.OutputPath.ShouldBe(outputPath);
             guide.EntryCount.ShouldBe(1);
             File.Exists(outputPath).ShouldBeTrue();

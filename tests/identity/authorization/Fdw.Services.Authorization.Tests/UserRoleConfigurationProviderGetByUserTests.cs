@@ -56,10 +56,10 @@ public class UserRoleConfigurationProviderGetByUserTests
         var result = await provider.Find(ForUser(AdminIdLower), TestContext.Current.CancellationToken);
 
         // Assert: the assignment IS returned despite the case difference.
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(1);
-        result.Value[0].UserId.ShouldBe(AdminIdUpper);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(1);
+        resultValue[0].UserId.ShouldBe(AdminIdUpper);
     }
 
     [Fact]
@@ -75,10 +75,10 @@ public class UserRoleConfigurationProviderGetByUserTests
         var result = await provider.Find(ForUser(AdminIdUpper), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(1);
-        result.Value[0].UserId.ShouldBe(AdminIdLower);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(1);
+        resultValue[0].UserId.ShouldBe(AdminIdLower);
     }
 
     [Fact]
@@ -98,10 +98,10 @@ public class UserRoleConfigurationProviderGetByUserTests
         var result = await provider.Find(ForUser(AdminIdLower), TestContext.Current.CancellationToken);
 
         // Assert: exactly the two admin assignments, none of the other user's.
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(2);
-        result.Value.ShouldAllBe(ur => string.Equals(ur.UserId, AdminIdUpper, StringComparison.OrdinalIgnoreCase));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(2);
+        resultValue.ShouldAllBe(ur => string.Equals(ur.UserId, AdminIdUpper, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -115,9 +115,9 @@ public class UserRoleConfigurationProviderGetByUserTests
         var result = await provider.Find(
             ForUser(Guid.NewGuid().ToString()), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldBeEmpty();
     }
 
     /// <summary>
@@ -134,9 +134,9 @@ public class UserRoleConfigurationProviderGetByUserTests
         var result = await provider.Find<IUserRoleImplementationConfiguration>(
             assignment => assignment.UserId == AdminIdLower, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldBeEmpty(
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldBeEmpty(
             "an Ordinal compare on UserId is precisely the FDW-532 defect; callers must use OrdinalIgnoreCase");
     }
 }

@@ -18,16 +18,18 @@ public static class CalculationEntityDetailMapper
     /// The detail when the calculation was read; a success with no value when it does not exist, which the endpoint answers as 404;
     /// the read's own failure for any other failure, so a failed read is not reported as a missing calculation.
     /// </returns>
-    public static IGenericResult<CalculationEntityDetailDto?> Found(IGenericResult<ICalculationEntity> read)
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(read))]
+    public static Result<CalculationEntityDetailDto?> Found(Result<ICalculationEntity> read)
     {
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
             return FailureCategory.IsMissing(read)
-                ? GenericResult<CalculationEntityDetailDto?>.Success((CalculationEntityDetailDto?)null)
-                : read.ToNewResult<CalculationEntityDetailDto?>();
+                ? Result<CalculationEntityDetailDto?>.NoValue()
+                : read.PassUp<CalculationEntityDetailDto?>();
         }
 
-        return GenericResult<CalculationEntityDetailDto?>.Success(read.Value is { } entity ? ToDetail(entity) : null);
+        return readValue is { } entity ? Result<CalculationEntityDetailDto?>.Succeeded(ToDetail(entity)) : Result<CalculationEntityDetailDto?>.NoValue();
     }
 
     // The stored configuration, read through the kind that declares its settings; nothing to read when the calculation holds none
@@ -63,11 +65,7 @@ public static class CalculationEntityDetailMapper
             {
                 InputAlias = i.InputAlias,
                 InputKind = i.Kind.Name,
-                DataSetName = i.DataSetName,
-                ConnectionName = i.ConnectionName,
-                ContainerPath = i.ContainerPath,
-                ScalarValueType = i.ScalarValue?.ValueType.Name,
-                ScalarSerializedValue = i.ScalarValue?.SerializedValue
+                DataSetName = i.DataSetName
             }).ToList()
         };
     }

@@ -30,12 +30,12 @@ internal static class OrchestrationOwningOrg
     /// <param name="cancellationToken">A token that ends the reads.</param>
     /// <returns>The organization, or null when there is none to state.</returns>
     internal static async Task<Guid?> Of(
-        IOrchestrationNodeImplementationConfiguration root, IPipelineConfigurationProvider pipelines, ILogger logger, Guid executionId, CancellationToken cancellationToken)
+        IOrchestrationNodeImplementationConfiguration root, IPipelineConfigurationProvider pipelines, ILogger<OrchestrationNodeOrchestrator> logger, Guid executionId, CancellationToken cancellationToken)
     {
         var pipelineIds = PipelineIdsOf(root).Distinct().ToList();
         if (pipelineIds.Count == 0)
         {
-            OrchestrationNodeOrchestratorLog.RunOrganizationNoPipeline(logger, executionId, root.Name);
+            OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.RunOrganizationNoPipeline(logger, executionId, root.Name);
             return null;
         }
 
@@ -43,13 +43,14 @@ internal static class OrchestrationOwningOrg
         foreach (var pipelineId in pipelineIds)
         {
             var owner = await OwningOrg.Of(pipelines, pipelineId, cancellationToken).ConfigureAwait(false);
-            if (owner.IsFailure)
+            if (!owner.HasSucceeded(out var ownerValue))
             {
-                OrchestrationNodeOrchestratorLog.RunOrganizationPipelineNotRead(logger, executionId, root.Name, pipelineId, owner.CurrentMessage);
+                // The organization only addresses the run's broadcasts; the run goes on and they state none.
+                owner.LogAndEnd(reason => OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.RunOrganizationPipelineNotRead(logger, executionId, root.Name, pipelineId, reason.Message));
                 return null;
             }
 
-            if (owner.Value is { } organization)
+            if (ownerValue is { } organization)
             {
                 _ = organizations.Add(organization);
             }
@@ -57,13 +58,13 @@ internal static class OrchestrationOwningOrg
 
         if (organizations.Count == 0)
         {
-            OrchestrationNodeOrchestratorLog.RunOrganizationNoneStated(logger, executionId, root.Name, pipelineIds.Count);
+            OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.RunOrganizationNoneStated(logger, executionId, root.Name, pipelineIds.Count);
             return null;
         }
 
         if (organizations.Count > 1)
         {
-            OrchestrationNodeOrchestratorLog.RunOrganizationSeveral(logger, executionId, root.Name, organizations.Count);
+            OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestrator>.RunOrganizationSeveral(logger, executionId, root.Name, organizations.Count);
             return null;
         }
 

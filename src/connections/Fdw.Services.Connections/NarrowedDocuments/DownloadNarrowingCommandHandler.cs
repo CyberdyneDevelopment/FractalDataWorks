@@ -18,6 +18,7 @@ public sealed class DownloadNarrowingCommandHandler : NarrowingCommandHandlerBas
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<IDocumentCommand> Rewrite(DownloadCommand command, DocumentScope folder) =>
+    [ReturnsResultCodes(20450, 91010)]
+    protected override Result<IDocumentCommand> Rewrite(DownloadCommand command, DocumentScope folder) =>
         NarrowedPaths.Below(folder, command.Path, path => new DownloadCommand(path, command.Range));
 }

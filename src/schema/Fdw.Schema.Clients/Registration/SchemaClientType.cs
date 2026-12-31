@@ -27,7 +27,7 @@ public sealed class SchemaClientType : ApiClientTypeBase<SchemaApiClient>
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -39,7 +39,7 @@ public sealed class SchemaClientType : ApiClientTypeBase<SchemaApiClient>
                 var logger = sp.GetService<ILogger<SchemaApiClient>>() ?? NullLogger<SchemaApiClient>.Instance;
                 return new SchemaApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

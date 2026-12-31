@@ -15,7 +15,7 @@ namespace Fdw.Services.Connections.Tests.Bindings;
 internal sealed class RecordedHealthChecks(RecordedHealthChecks.History history, IAuthenticationContextAccessor accessor) : IConnectionHealthService
 {
     /// <inheritdoc />
-    public Task<IGenericResult> RecordHealthCheck(
+    public Task<Result> RecordHealthCheck(
         Guid connectionId, string connectionName, bool isHealthy, int? responseTimeMs, string? errorMessage, CancellationToken cancellationToken = default)
     {
         lock (history.Checks)
@@ -27,22 +27,22 @@ internal sealed class RecordedHealthChecks(RecordedHealthChecks.History history,
             history.WrittenAs.Add(accessor.Current);
         }
 
-        return Task.FromResult<IGenericResult>(GenericResult.Success());
+        return Task.FromResult<Result>(Result.Succeeded());
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<ConnectionHealthCheckRecord>>> GetHistory(Guid connectionId, int count = 20, CancellationToken cancellationToken = default)
+    public Task<Result<IReadOnlyList<ConnectionHealthCheckRecord>>> GetHistory(Guid connectionId, int count = 20, CancellationToken cancellationToken = default)
     {
         lock (history.Checks)
         {
-            return Task.FromResult<IGenericResult<IReadOnlyList<ConnectionHealthCheckRecord>>>(
-                GenericResult<IReadOnlyList<ConnectionHealthCheckRecord>>.Success(history.Checks.FindAll(check => check.ConnectionId == connectionId)));
+            return Task.FromResult<Result<IReadOnlyList<ConnectionHealthCheckRecord>>>(
+                Result<IReadOnlyList<ConnectionHealthCheckRecord>>.Succeeded(history.Checks.FindAll(check => check.ConnectionId == connectionId)));
         }
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<ConnectionHealthCurrentRecord>>> GetAllCurrent(CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult<IReadOnlyList<ConnectionHealthCurrentRecord>>>(GenericResult<IReadOnlyList<ConnectionHealthCurrentRecord>>.Success([]));
+    public Task<Result<IReadOnlyList<ConnectionHealthCurrentRecord>>> GetAllCurrent(CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<IReadOnlyList<ConnectionHealthCurrentRecord>>>(Result<IReadOnlyList<ConnectionHealthCurrentRecord>>.Succeeded([]));
 
     /// <summary>What every health service of the test wrote, and the context each record was written in.</summary>
     internal sealed class History

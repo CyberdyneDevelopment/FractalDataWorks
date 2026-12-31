@@ -85,7 +85,7 @@ internal sealed class ExecutionItemReachSteps
 
     [When("the caller reads the item {string}")]
     public async Task WhenTheCallerReadsTheItem(string item)
-        => _scenario.Last = await Tracker().GetItem(_scenario.Items[item].Id, TestContext.Current.CancellationToken);
+        => _scenario.Last = (await Tracker().GetItem(_scenario.Items[item].Id, TestContext.Current.CancellationToken)).WithoutValue();
 
     [When("the caller cancels the item {string}")]
     public async Task WhenTheCallerCancelsTheItem(string item)
@@ -101,53 +101,55 @@ internal sealed class ExecutionItemReachSteps
     {
         var id = _scenario.Items[item].Id;
         _scenario.Store.Events.Add(new ExecutionEvent { ExecutionItemId = id, SequenceNumber = 1, EventType = "Created" });
-        _scenario.Last = await Tracker().GetEvents(id, TestContext.Current.CancellationToken);
+        var events = await Tracker().GetEvents(id, TestContext.Current.CancellationToken);
+        _scenario.Events = events;
+        _scenario.Last = events.WithoutValue();
     }
 
     [When("the caller lists the executions")]
     public async Task WhenTheCallerListsTheExecutions()
     {
         var listed = await Tracker().ListExecutions(cancellationToken: TestContext.Current.CancellationToken);
-        _scenario.Last = listed;
-        _listed = listed.IsSuccess ? [.. listed.Value!.Items.Select(i => i.Name)] : [];
+        _scenario.Last = listed.WithoutValue();
+        _listed = listed.HasSucceeded(out var listedValue) ? [.. listedValue!.Items.Select(i => i.Name)] : [];
     }
 
     [When("the caller lists the children of the item {string}")]
     public async Task WhenTheCallerListsTheChildren(string item)
     {
         var listed = await Tracker().GetChildren(_scenario.Items[item].Id, TestContext.Current.CancellationToken);
-        _scenario.Last = listed;
-        _listed = listed.IsSuccess ? [.. listed.Value!.Select(i => i.Name)] : [];
+        _scenario.Last = listed.WithoutValue();
+        _listed = listed.HasSucceeded(out var listedValue) ? [.. listedValue!.Select(i => i.Name)] : [];
     }
 
     [When("the caller records a root item for the tenant {string}")]
     public async Task WhenTheCallerRecordsARootItem(string tenant)
     {
         _scenario.ItemsBefore = _scenario.Store.Items.Count;
-        _scenario.Last = await Tracker().CreateItem(ExecutionItemTypes.Job, "Run", Tenants[tenant], subjectId: Guid.CreateVersion7(), dueAt: null, cancellationToken: TestContext.Current.CancellationToken);
+        _scenario.Last = (await Tracker().CreateItem(ExecutionItemTypes.Job, "Run", Tenants[tenant], subjectId: Guid.CreateVersion7(), dueAt: null, cancellationToken: TestContext.Current.CancellationToken)).WithoutValue();
     }
 
     [When("the caller records an item under the item {string} for the tenant {string}")]
     public async Task WhenTheCallerRecordsAnItemUnder(string item, string tenant)
     {
         _scenario.ItemsBefore = _scenario.Store.Items.Count;
-        _scenario.Last = await Tracker().CreateItem(
-            ExecutionItemTypes.Job, "Child", Tenants[tenant], subjectId: Guid.CreateVersion7(), dueAt: null, parentId: _scenario.Items[item].Id, cancellationToken: TestContext.Current.CancellationToken);
+        _scenario.Last = (await Tracker().CreateItem(
+            ExecutionItemTypes.Job, "Child", Tenants[tenant], subjectId: Guid.CreateVersion7(), dueAt: null, parentId: _scenario.Items[item].Id, cancellationToken: TestContext.Current.CancellationToken)).WithoutValue();
     }
 
     [When("the caller records a root item stating no tenant")]
     public async Task WhenTheCallerRecordsARootItemStatingNoTenant()
     {
         _scenario.ItemsBefore = _scenario.Store.Items.Count;
-        _scenario.Last = await Tracker().CreateItem(ExecutionItemTypes.Job, "Run", tenantId: null, subjectId: Guid.CreateVersion7(), dueAt: null, cancellationToken: TestContext.Current.CancellationToken);
+        _scenario.Last = (await Tracker().CreateItem(ExecutionItemTypes.Job, "Run", tenantId: null, subjectId: Guid.CreateVersion7(), dueAt: null, cancellationToken: TestContext.Current.CancellationToken)).WithoutValue();
     }
 
     [When("the caller records an item under the item {string} stating no tenant")]
     public async Task WhenTheCallerRecordsAnItemUnderStatingNoTenant(string item)
     {
         _scenario.ItemsBefore = _scenario.Store.Items.Count;
-        _scenario.Last = await Tracker().CreateItem(
-            ExecutionItemTypes.Job, "Child", tenantId: null, subjectId: Guid.CreateVersion7(), dueAt: null, parentId: _scenario.Items[item].Id, cancellationToken: TestContext.Current.CancellationToken);
+        _scenario.Last = (await Tracker().CreateItem(
+            ExecutionItemTypes.Job, "Child", tenantId: null, subjectId: Guid.CreateVersion7(), dueAt: null, parentId: _scenario.Items[item].Id, cancellationToken: TestContext.Current.CancellationToken)).WithoutValue();
     }
 
     [Then("the item is read")]
@@ -177,9 +179,7 @@ internal sealed class ExecutionItemReachSteps
     [Then("the events of the item are read")]
     public void ThenTheEventsOfTheItemAreRead()
     {
-        var events = Last().ShouldBeAssignableTo<IGenericResult<IReadOnlyList<Fdw.Operations.Abstractions.Execution.IExecutionEvent>>>().ShouldNotBeNull();
-        events.IsSuccess.ShouldBeTrue(events.CurrentMessage);
-        events.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        _scenario.Events.ShouldNotBeNull().ShouldHaveSucceeded().ShouldNotBeNull().ShouldHaveSingleItem();
     }
 
     [Then("the list holds the items {string}")]
@@ -244,8 +244,8 @@ internal sealed class ExecutionItemReachSteps
     {
         var accessor = new ExecutionItemReachAccessor(_scenario.Caller);
         var reach = await _scenario.Reach.Scopes(accessor).ToReachRows(_scenario.Caller, TestContext.Current.CancellationToken);
-        reach.IsSuccess.ShouldBeTrue(reach.CurrentMessage);
-        _scenario.RowsReach = reach.Value;
+        reach.HasSucceeded(out var reachValue).ShouldBeTrue(reach.CurrentMessage);
+        _scenario.RowsReach = reachValue;
     }
 
     [When("the host reports its widened reach")]
@@ -309,7 +309,7 @@ internal sealed class ExecutionItemReachSteps
         return new ClaimsPrincipalAuthenticationContext(new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer")));
     }
 
-    private IGenericResult Last() => _scenario.Last.ShouldNotBeNull();
+    private Result Last() => _scenario.Last.ShouldNotBeNull();
 
     private ExecutionTrackingService Tracker()
     {

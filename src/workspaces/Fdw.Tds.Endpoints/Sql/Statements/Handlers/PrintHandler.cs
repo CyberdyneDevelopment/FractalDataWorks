@@ -23,13 +23,15 @@ public sealed class PrintHandler : SqlStatementHandlerBase<PrintStatement>
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<SqlStatementOutcome>> Run(PrintStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Task<Result<SqlStatementOutcome>> Run(PrintStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         var value = SqlExpressions.Evaluate(statement.Expression, SqlScope.Of(context));
-        if (value.IsFailure)
-            return Task.FromResult(value.ToNewResult<SqlStatementOutcome>());
+        if (!value.HasSucceeded(out var valueValue))
+            return Task.FromResult(value.PassUp<SqlStatementOutcome>());
 
-        var text = value.Value is null ? string.Empty : SqlValues.ToText(value.Value);
+        var text = valueValue is null ? string.Empty : SqlValues.ToText(valueValue);
         TdsTokenWriter.Message(context.Response.Payload, new SqlServerMessage(0, 1, 0, text, statement.StartLine), context.Server.ServerName);
         return Ran();
     }

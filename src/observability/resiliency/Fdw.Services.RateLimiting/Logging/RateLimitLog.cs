@@ -9,8 +9,9 @@ namespace Fdw.Services.RateLimiting.Logging;
 /// MessageLogging methods for rate limiting operations.
 /// Every log message is returned in the result AND logged.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("RATELIMITING")]
-public static partial class RateLimitLog
+public static partial class RateLimitLog<T>
 {
     // ===============================================================================
     // Rate Limit Events (6201-6210)
@@ -24,7 +25,7 @@ public static partial class RateLimitLog
         Level = LogLevel.Warning,
         Message = "Rate limit exceeded for client '{clientId}' on policy '{policyName}', requests: {requestCount}/{limit}")]
     public static partial IGenericMessage RateLimitExceeded(
-        ILogger logger,
+        ILogger<T> logger,
         string clientId,
         string policyName,
         int requestCount,
@@ -38,7 +39,7 @@ public static partial class RateLimitLog
         Level = LogLevel.Information,
         Message = "Rate limit applied for policy '{policyName}': {requestCount}/{limit} requests in window")]
     public static partial IGenericMessage RateLimitApplied(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName,
         int requestCount,
         int limit);
@@ -51,7 +52,7 @@ public static partial class RateLimitLog
         Level = LogLevel.Debug,
         Message = "Rate limiter configured for policy '{policyName}': {limit} requests per {windowSeconds}s")]
     public static partial IGenericMessage RateLimiterConfigured(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName,
         int limit,
         int windowSeconds);
@@ -64,7 +65,7 @@ public static partial class RateLimitLog
         Level = LogLevel.Warning,
         Message = "Client '{clientId}' queued for rate limit on policy '{policyName}', queue position: {position}")]
     public static partial IGenericMessage RequestQueued(
-        ILogger logger,
+        ILogger<T> logger,
         string clientId,
         string policyName,
         int position);
@@ -81,7 +82,7 @@ public static partial class RateLimitLog
         Level = LogLevel.Information,
         Message = "Rate limit policy '{policyName}' registered; its allowance is read from its settings for each request")]
     public static partial IGenericMessage PolicyRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName);
 
     /// <summary>
@@ -92,7 +93,7 @@ public static partial class RateLimitLog
         Level = LogLevel.Error,
         Message = "Rate limit policy '{policyName}' not found")]
     public static partial IGenericMessage PolicyNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName);
 
     /// <summary>
@@ -103,7 +104,7 @@ public static partial class RateLimitLog
         Level = LogLevel.Information,
         Message = "Registered {policyCount} rate limit policies from TypeCollection")]
     public static partial IGenericMessage AllPoliciesRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         int policyCount);
 
     // ===============================================================================
@@ -118,7 +119,7 @@ public static partial class RateLimitLog
         Level = LogLevel.Debug,
         Message = "Retry-After header set to {retryAfterSeconds}s for client '{clientId}'")]
     public static partial IGenericMessage RetryAfterSet(
-        ILogger logger,
+        ILogger<T> logger,
         int retryAfterSeconds,
         string clientId);
 
@@ -130,7 +131,7 @@ public static partial class RateLimitLog
         Level = LogLevel.Warning,
         Message = "Request rejected for client '{clientId}', returning 429 Too Many Requests")]
     public static partial IGenericMessage RequestRejected(
-        ILogger logger,
+        ILogger<T> logger,
         string clientId);
 
     /// <summary>
@@ -141,7 +142,7 @@ public static partial class RateLimitLog
         Level = LogLevel.Debug,
         Message = "Writing rate limit rejection response for client '{clientId}'")]
     public static partial IGenericMessage WritingRejectionResponse(
-        ILogger logger,
+        ILogger<T> logger,
         string clientId);
 
     // ===============================================================================
@@ -156,7 +157,7 @@ public static partial class RateLimitLog
         Level = LogLevel.Error,
         Message = "Exception during rate limit handling for client '{clientId}'")]
     public static partial IGenericMessage RateLimitHandlingException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string clientId);
 
@@ -168,7 +169,7 @@ public static partial class RateLimitLog
         Level = LogLevel.Error,
         Message = "Failed to register rate limit policy '{policyName}': {error}")]
     public static partial IGenericMessage PolicyRegistrationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName,
         string error);
 
@@ -181,7 +182,7 @@ public static partial class RateLimitLog
         Level = LogLevel.Error,
         Message = "Rate limit setting '{settingName}' of policy '{policyName}' is not set, or its value is not of the kind the setting holds")]
     public static partial IGenericMessage AllowanceSettingUnreadable(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName,
         string settingName);
 
@@ -193,7 +194,7 @@ public static partial class RateLimitLog
         Level = LogLevel.Error,
         Message = "Rate limit setting '{settingName}' of policy '{policyName}' is '{value}', which is not {rule}")]
     public static partial IGenericMessage AllowanceSettingRefused(
-        ILogger logger,
+        ILogger<T> logger,
         string policyName,
         string settingName,
         string value,
@@ -211,6 +212,6 @@ public static partial class RateLimitLog
         Level = LogLevel.Information,
         Message = "Rate limiting middleware initialized with {policyCount} policies")]
     public static partial IGenericMessage MiddlewareInitialized(
-        ILogger logger,
+        ILogger<T> logger,
         int policyCount);
 }

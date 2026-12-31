@@ -22,8 +22,8 @@ public sealed class FederatingAuthenticationStepExtensionsTests
     {
         IFederatingAuthenticationStep step = new TwoAuthorities();
 
-        (await step.GetAuthorityName(Corp, TestContext.Current.CancellationToken)).Value.ShouldBe("Corp sign-in");
-        (await step.GetAuthorityName(Partner, TestContext.Current.CancellationToken)).Value.ShouldBe("Partner sign-in");
+        (await step.GetAuthorityName(Corp, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBe("Corp sign-in");
+        (await step.GetAuthorityName(Partner, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBe("Partner sign-in");
     }
 
     [Fact]
@@ -31,8 +31,8 @@ public sealed class FederatingAuthenticationStepExtensionsTests
     {
         IFederatingAuthenticationStep step = new TwoAuthorities();
 
-        (await step.GetIssuer(Corp, TestContext.Current.CancellationToken)).Value.ShouldBe("https://corp.example/");
-        (await step.GetIssuer(Partner, TestContext.Current.CancellationToken)).Value.ShouldBe("https://partner.example/");
+        (await step.GetIssuer(Corp, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBe("https://corp.example/");
+        (await step.GetIssuer(Partner, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBe("https://partner.example/");
     }
 
     [Fact]
@@ -42,7 +42,7 @@ public sealed class FederatingAuthenticationStepExtensionsTests
 
         var issuers = await step.GetIssuers(TestContext.Current.CancellationToken);
 
-        issuers.Value.ShouldBe(["https://corp.example/", "https://partner.example/"]);
+        issuers.ShouldHaveSucceeded().ShouldBe(["https://corp.example/", "https://partner.example/"]);
     }
 
     [Fact]
@@ -50,8 +50,8 @@ public sealed class FederatingAuthenticationStepExtensionsTests
     {
         IAuthorityAssertingAuthenticationStep step = new TwoAuthorities();
 
-        (await step.ProvableMethods(Corp, TestContext.Current.CancellationToken)).Value.ShouldBe(["mfa"]);
-        (await step.ProvableMethods(Partner, TestContext.Current.CancellationToken)).Value.ShouldBe(["otp"]);
+        (await step.ProvableMethods(Corp, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBe(["mfa"]);
+        (await step.ProvableMethods(Partner, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBe(["otp"]);
     }
 
     [Fact]
@@ -67,37 +67,37 @@ public sealed class FederatingAuthenticationStepExtensionsTests
     [Fact]
     public async Task GetAuthorityNameSingleAuthorityStepDelegatesToTheUnnamedRead()
     {
-        IFederatingAuthenticationStep step = new OneAuthority(GenericResult<string>.Success("https://one.example/"));
+        IFederatingAuthenticationStep step = new OneAuthority(Result<string>.Succeeded("https://one.example/"));
 
         var name = await step.GetAuthorityName(Corp, TestContext.Current.CancellationToken);
 
-        name.Value.ShouldBe("One sign-in");
+        name.ShouldHaveSucceeded().ShouldBe("One sign-in");
     }
 
     [Fact]
     public async Task GetIssuerSingleAuthorityStepDelegatesToTheUnnamedRead()
     {
-        IFederatingAuthenticationStep step = new OneAuthority(GenericResult<string>.Success("https://one.example/"));
+        IFederatingAuthenticationStep step = new OneAuthority(Result<string>.Succeeded("https://one.example/"));
 
         var issuer = await step.GetIssuer(Partner, TestContext.Current.CancellationToken);
 
-        issuer.Value.ShouldBe("https://one.example/");
+        issuer.ShouldHaveSucceeded().ShouldBe("https://one.example/");
     }
 
     [Fact]
     public async Task GetIssuersSingleAuthorityStepIsAOneItemListFromGetIssuer()
     {
-        IFederatingAuthenticationStep step = new OneAuthority(GenericResult<string>.Success("https://one.example/"));
+        IFederatingAuthenticationStep step = new OneAuthority(Result<string>.Succeeded("https://one.example/"));
 
         var issuers = await step.GetIssuers(TestContext.Current.CancellationToken);
 
-        issuers.Value.ShouldBe(["https://one.example/"]);
+        issuers.ShouldHaveSucceeded().ShouldBe(["https://one.example/"]);
     }
 
     [Fact]
     public async Task GetIssuersSingleAuthorityStepThatCannotStateItsIssuerFailsWithThatReason()
     {
-        IFederatingAuthenticationStep step = new OneAuthority(GenericResult<string>.Failure(new GenericMessage("The authority 'one' could not be read.")));
+        IFederatingAuthenticationStep step = new OneAuthority(Failure.From(new GenericMessage("The authority 'one' could not be read.")));
 
         var issuers = await step.GetIssuers(TestContext.Current.CancellationToken);
 
@@ -108,11 +108,11 @@ public sealed class FederatingAuthenticationStepExtensionsTests
     [Fact]
     public async Task ProvableMethodsSingleAuthorityStepDelegatesToTheUnnamedRead()
     {
-        IAuthorityAssertingAuthenticationStep step = new OneAuthority(GenericResult<string>.Success("https://one.example/"));
+        IAuthorityAssertingAuthenticationStep step = new OneAuthority(Result<string>.Succeeded("https://one.example/"));
 
         var methods = await step.ProvableMethods(Corp, TestContext.Current.CancellationToken);
 
-        methods.Value.ShouldBe(["pwd"]);
+        methods.ShouldHaveSucceeded().ShouldBe(["pwd"]);
     }
 
     /// <summary>Relays one of two authorities, on different issuers, by the <c>Authority</c> its settings name.</summary>
@@ -132,26 +132,26 @@ public sealed class FederatingAuthenticationStepExtensionsTests
 
         public IReadOnlyList<string> AuthenticationMethods => [];
 
-        public Task<IGenericResult<string>> GetAuthorityName(CancellationToken cancellationToken = default) => Task.FromResult(Ambiguous<string>());
+        public Task<Result<string>> GetAuthorityName(CancellationToken cancellationToken = default) => Task.FromResult(Ambiguous<string>());
 
-        public Task<IGenericResult<string>> GetIssuer(CancellationToken cancellationToken = default) => Task.FromResult(Ambiguous<string>());
+        public Task<Result<string>> GetIssuer(CancellationToken cancellationToken = default) => Task.FromResult(Ambiguous<string>());
 
-        public Task<IGenericResult<IReadOnlyList<string>>> ProvableMethods(CancellationToken cancellationToken = default)
+        public Task<Result<IReadOnlyList<string>>> ProvableMethods(CancellationToken cancellationToken = default)
             => Task.FromResult(Ambiguous<IReadOnlyList<string>>());
 
-        public Task<IGenericResult<string>> GetAuthorityName(string? configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult(Named(configuration) is { } a ? GenericResult<string>.Success(a.Name) : Unnamed<string>());
+        public Task<Result<string>> GetAuthorityName(string? configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult(Named(configuration) is { } a ? Result<string>.Succeeded(a.Name) : Unnamed<string>());
 
-        public Task<IGenericResult<string>> GetIssuer(string? configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult(Named(configuration) is { } a ? GenericResult<string>.Success(a.Issuer) : Unnamed<string>());
+        public Task<Result<string>> GetIssuer(string? configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult(Named(configuration) is { } a ? Result<string>.Succeeded(a.Issuer) : Unnamed<string>());
 
-        public Task<IGenericResult<IReadOnlyList<string>>> GetIssuers(CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<IReadOnlyList<string>>.Success([.. Authorities.Values.Select(a => a.Issuer)]));
+        public Task<Result<IReadOnlyList<string>>> GetIssuers(CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<IReadOnlyList<string>>.Succeeded([.. Authorities.Values.Select(a => a.Issuer)]));
 
-        public Task<IGenericResult<IReadOnlyList<string>>> ProvableMethods(string? configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult(Named(configuration) is { } a ? GenericResult<IReadOnlyList<string>>.Success(a.Methods) : Unnamed<IReadOnlyList<string>>());
+        public Task<Result<IReadOnlyList<string>>> ProvableMethods(string? configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult(Named(configuration) is { } a ? Result<IReadOnlyList<string>>.Succeeded(a.Methods) : Unnamed<IReadOnlyList<string>>());
 
-        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
+        public Task<Result<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
         private static (string Name, string Issuer, string[] Methods)? Named(string? configuration)
@@ -162,13 +162,13 @@ public sealed class FederatingAuthenticationStepExtensionsTests
                 ? found
                 : null;
 
-        private static IGenericResult<T> Ambiguous<T>() => GenericResult<T>.Failure(new GenericMessage("The authorities disagree on the issuer."));
+        private static Result<T> Ambiguous<T>() => Failure.From(new GenericMessage("The authorities disagree on the issuer."));
 
-        private static IGenericResult<T> Unnamed<T>() => GenericResult<T>.Failure(new GenericMessage("The settings name no declared authority."));
+        private static Result<T> Unnamed<T>() => Failure.From(new GenericMessage("The settings name no declared authority."));
     }
 
     /// <summary>Relays one authority whatever its settings say, and implements only the reads that take no settings.</summary>
-    private sealed class OneAuthority(IGenericResult<string> issuer) : IFederatingAuthenticationStep, IAuthorityAssertingAuthenticationStep
+    private sealed class OneAuthority(Result<string> issuer) : IFederatingAuthenticationStep, IAuthorityAssertingAuthenticationStep
     {
         public string Name => "OneAuthority";
 
@@ -178,15 +178,15 @@ public sealed class FederatingAuthenticationStepExtensionsTests
 
         public IReadOnlyList<string> AuthenticationMethods => [];
 
-        public Task<IGenericResult<string>> GetAuthorityName(CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<string>.Success("One sign-in"));
+        public Task<Result<string>> GetAuthorityName(CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<string>.Succeeded("One sign-in"));
 
-        public Task<IGenericResult<string>> GetIssuer(CancellationToken cancellationToken = default) => Task.FromResult(issuer);
+        public Task<Result<string>> GetIssuer(CancellationToken cancellationToken = default) => Task.FromResult(issuer);
 
-        public Task<IGenericResult<IReadOnlyList<string>>> ProvableMethods(CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<IReadOnlyList<string>>.Success(["pwd"]));
+        public Task<Result<IReadOnlyList<string>>> ProvableMethods(CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<IReadOnlyList<string>>.Succeeded(["pwd"]));
 
-        public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
+        public Task<Result<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
     }
 }

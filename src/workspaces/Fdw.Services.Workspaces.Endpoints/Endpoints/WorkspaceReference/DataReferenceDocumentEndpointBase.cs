@@ -51,15 +51,17 @@ public abstract class DataReferenceDocumentEndpointBase : WorkspaceDocumentEndpo
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult> Filter(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Filter(
         ApiReferenceDocument document,
         ApiReferenceCaller caller,
         EmptyRequest request,
         CancellationToken cancellationToken)
     {
         var readable = await ReadableWorkspaces.Get(Workspaces, Access, cancellationToken).ConfigureAwait(false);
-        if (readable.IsFailure || readable.Value is not { } workspaces)
-            return readable;
+        if (!readable.HasSucceeded(out var readableValue) || readableValue is not { } workspaces)
+            return readable.PassUp();
 
         return await Describe(document, workspaces, "Data", cancellationToken).ConfigureAwait(false);
     }

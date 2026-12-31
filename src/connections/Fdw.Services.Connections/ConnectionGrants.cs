@@ -52,21 +52,23 @@ public sealed class ConnectionGrants : IConnectionGrants
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<ConnectionGrantView>> Grant(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ConnectionGrantView>> Grant(
         Guid tenantId, string connectionName, string purpose, string? folder, bool mayRegisterOwn, CancellationToken cancellationToken = default)
     {
         var checkedInput = await CheckGrantInput(tenantId, connectionName, purpose, folder, cancellationToken).ConfigureAwait(false);
-        if (checkedInput.IsFailure)
+        if (!checkedInput.HasSucceeded(out var checkedInputValue))
         {
-            return checkedInput.ToNewResult<ConnectionGrantView>();
+            return checkedInput.PassUp<ConnectionGrantView>();
         }
 
         var existing = await Find(tenantId, connectionName, purpose, cancellationToken).ConfigureAwait(false);
-        if (existing.IsFailure || existing.Value is not null)
+        if (!existing.HasSucceeded(out var existingValue) || existingValue is not null)
         {
-            return existing.IsFailure
-                ? existing.ToNewResult<ConnectionGrantView>()
-                : GenericResult<ConnectionGrantView>.Failure(ConnectionGrantsLog.GrantExists(_logger, tenantId, connectionName, purpose));
+            return !existing.IsSuccess
+                ? existing.PassUp<ConnectionGrantView>()
+                : Failure.From(ConnectionGrantsLog<ConnectionGrants>.GrantExists(_logger, tenantId, connectionName, purpose));
         }
 
         var name = NameOf(tenantId, connectionName, purpose);
@@ -77,64 +79,82 @@ public sealed class ConnectionGrants : IConnectionGrants
                 GranteeTenantId = tenantId,
                 ConnectionName = connectionName,
                 Purpose = purpose,
-                FolderPath = checkedInput.Value.Value.Length == 0 ? null : checkedInput.Value.Value,
+                FolderPath = checkedInputValue.Value.Length == 0 ? null : checkedInputValue.Value,
                 MayRegisterOwn = mayRegisterOwn,
             },
             GrantDomain, GrantDomain, name, cancellationToken).ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.IsSuccess)
         {
-            return GenericResult<ConnectionGrantView>.Failure(ConnectionGrantsLog.WriteFailed(_logger, $"The grant '{name}'", saved.CurrentMessage));
+            return saved.Caused(ConnectionGrantsLog<ConnectionGrants>.WriteFailed(_logger, $"The grant '{name}'", saved.CurrentMessage)).PassUp<ConnectionGrantView>();
         }
 
-        ConnectionGrantsLog.Granted(_logger, connectionName, tenantId, purpose, checkedInput.Value.Value);
+        ConnectionGrantsLog<ConnectionGrants>.Granted(_logger, connectionName, tenantId, purpose, checkedInputValue.Value);
         var created = await Find(tenantId, connectionName, purpose, cancellationToken).ConfigureAwait(false);
-        return created.IsFailure || created.Value is null
-            ? GenericResult<ConnectionGrantView>.Failure(ConnectionGrantsLog.ReadFailed(_logger, $"The grant '{name}' just made", created.CurrentMessage))
-            : GenericResult<ConnectionGrantView>.Success(ViewOf(created.Value));
+        if (!created.HasSucceeded(out var createdValue))
+        {
+            return created.Caused(ConnectionGrantsLog<ConnectionGrants>.ReadFailed(_logger, $"The grant '{name}' just made", created.CurrentMessage)).WithoutValue().PassUp<ConnectionGrantView>();
+        }
+
+        return createdValue is null
+            ? Failure.From(ConnectionGrantsLog<ConnectionGrants>.ReadFailed(_logger, $"The grant '{name}' just made", created.CurrentMessage))
+            : Result<ConnectionGrantView>.Succeeded(ViewOf(createdValue));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<ConnectionGrantView>> Revoke(Guid tenantId, string connectionName, string purpose, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ConnectionGrantView>> Revoke(Guid tenantId, string connectionName, string purpose, CancellationToken cancellationToken = default)
     {
         var existing = await Find(tenantId, connectionName, purpose, cancellationToken).ConfigureAwait(false);
-        if (existing.IsFailure || existing.Value is not { } grant)
+        if (!existing.HasSucceeded(out var existingValue) || existingValue is not { } grant)
         {
-            return existing.IsFailure
-                ? existing.ToNewResult<ConnectionGrantView>()
-                : GenericResult<ConnectionGrantView>.Failure(ConnectionGrantsLog.GrantNotFound(_logger, connectionName, tenantId, purpose));
+            return !existing.IsNone
+                ? existing.PassUp<ConnectionGrantView>()
+                : Failure.From(ConnectionGrantsLog<ConnectionGrants>.GrantNotFound(_logger, connectionName, tenantId, purpose));
         }
 
         // Why a superseded assignment counts: files stored under it are still read through this grant (FDW-3396).
         var assigned = await _assignments.Find<ConnectionAssignmentImplementationConfiguration>(
             assignment => assignment.GrantId == grant.Id && assignment.IsCurrent && !assignment.IsDeleted, cancellationToken).ConfigureAwait(false);
-        if (assigned.IsFailure || assigned.Value is null)
+        if (!assigned.HasSucceeded(out var assignedValue))
         {
-            return GenericResult<ConnectionGrantView>.Failure(ConnectionGrantsLog.ReadFailed(_logger, "The assignments of the grant", assigned.CurrentMessage));
+            return assigned.Caused(ConnectionGrantsLog<ConnectionGrants>.ReadFailed(_logger, "The assignments of the grant", assigned.CurrentMessage)).WithoutValue().PassUp<ConnectionGrantView>();
         }
 
-        if (assigned.Value.Count > 0)
+        if (assignedValue is null)
         {
-            return GenericResult<ConnectionGrantView>.Failure(ConnectionGrantsLog.GrantAssigned(_logger, connectionName, tenantId, assigned.Value.Count));
+            return Failure.From(ConnectionGrantsLog<ConnectionGrants>.ReadFailed(_logger, "The assignments of the grant", assigned.CurrentMessage));
+        }
+
+        if (assignedValue.Count > 0)
+        {
+            return Failure.From(ConnectionGrantsLog<ConnectionGrants>.GrantAssigned(_logger, connectionName, tenantId, assignedValue.Count));
         }
 
         var removed = await _grants.Delete(NameOf(tenantId, connectionName, purpose), cancellationToken).ConfigureAwait(false);
-        if (removed.IsFailure)
+        if (!removed.IsSuccess)
         {
-            return GenericResult<ConnectionGrantView>.Failure(ConnectionGrantsLog.WriteFailed(_logger, "The grant", removed.CurrentMessage));
+            return removed.Caused(ConnectionGrantsLog<ConnectionGrants>.WriteFailed(_logger, "The grant", removed.CurrentMessage)).PassUp<ConnectionGrantView>();
         }
 
-        ConnectionGrantsLog.Revoked(_logger, connectionName, tenantId, purpose);
-        return GenericResult<ConnectionGrantView>.Success(ViewOf(grant));
+        ConnectionGrantsLog<ConnectionGrants>.Revoked(_logger, connectionName, tenantId, purpose);
+        return Result<ConnectionGrantView>.Succeeded(ViewOf(grant));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<ConnectionGrantView>>> List(Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<ConnectionGrantView>>> List(Guid tenantId, CancellationToken cancellationToken = default)
     {
         var all = await _grants.Get(cancellationToken).ConfigureAwait(false);
-        return all.IsSuccess && all.Value is { } grants
-            ? GenericResult<IReadOnlyList<ConnectionGrantView>>.Success(
-                [.. grants.Where(grant => grant.GranteeTenantId == tenantId && grant.IsCurrent && !grant.IsDeleted).Select(ViewOf)])
-            : GenericResult<IReadOnlyList<ConnectionGrantView>>.Failure(ConnectionGrantsLog.ReadFailed(_logger, $"The grants of tenant '{tenantId}'", all.CurrentMessage));
+        if (!all.HasSucceeded(out var allValue))
+        {
+            return all.Caused(ConnectionGrantsLog<ConnectionGrants>.ReadFailed(_logger, $"The grants of tenant '{tenantId}'", all.CurrentMessage)).WithoutValue().PassUp<IReadOnlyList<ConnectionGrantView>>();
+        }
+
+        return allValue is { } grants
+            ? Result<IReadOnlyList<ConnectionGrantView>>.Succeeded([.. grants.Where(grant => grant.GranteeTenantId == tenantId && grant.IsCurrent && !grant.IsDeleted).Select(ViewOf)])
+            : Failure.From(ConnectionGrantsLog<ConnectionGrants>.ReadFailed(_logger, $"The grants of tenant '{tenantId}'", all.CurrentMessage));
     }
 
     private static string NameOf(Guid tenantId, string connectionName, string purpose) => $"{tenantId}:{purpose}:{connectionName}";
@@ -144,59 +164,71 @@ public sealed class ConnectionGrants : IConnectionGrants
 
     // The checks every grant makes first: the texts are given, the purpose is one, the folder is a folder the purpose takes, the tenant exists,
     // and the connection fits the purpose (FDW-3673). The result carries the folder as parsed.
-    private async Task<IGenericResult<DocumentPath>> CheckGrantInput(Guid tenantId, string connectionName, string purpose, string? folder, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DocumentPath>> CheckGrantInput(Guid tenantId, string connectionName, string purpose, string? folder, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(connectionName) || string.IsNullOrWhiteSpace(purpose))
         {
-            return GenericResult<DocumentPath>.Failure(ConnectionGrantsLog.FieldRequired(_logger, string.IsNullOrWhiteSpace(connectionName) ? "connection name" : "purpose"));
+            return Failure.From(ConnectionGrantsLog<ConnectionGrants>.FieldRequired(_logger, string.IsNullOrWhiteSpace(connectionName) ? "connection name" : "purpose"));
         }
 
         if (PurposeLookup.Named(purpose) is not { } purposeOption)
         {
-            return GenericResult<DocumentPath>.Failure(ConnectionGrantsLog.PurposeUnknown(_logger, purpose, PurposeLookup.Names()));
+            return Failure.From(ConnectionGrantsLog<ConnectionGrants>.PurposeUnknown(_logger, purpose, PurposeLookup.Names()));
         }
 
         if (!purposeOption.TakesFolder && !string.IsNullOrWhiteSpace(folder))
         {
-            return GenericResult<DocumentPath>.Failure(ConnectionGrantsLog.FolderNotTaken(_logger, "grant", purpose, folder));
+            return Failure.From(ConnectionGrantsLog<ConnectionGrants>.FolderNotTaken(_logger, "grant", purpose, folder));
         }
 
         var parsed = DocumentPath.Parse(folder, _logger);
-        if (parsed.IsFailure)
+        if (!parsed.HasSucceeded(out var parsedValue))
         {
-            return GenericResult<DocumentPath>.Failure(ConnectionGrantsLog.FolderInvalid(_logger, "grant", folder, parsed.CurrentMessage));
+            return parsed.Caused(ConnectionGrantsLog<ConnectionGrants>.FolderInvalid(_logger, "grant", folder, parsed.CurrentMessage)).WithoutValue().PassUp<DocumentPath>();
         }
 
         var tenant = await _tenants.Get(tenantId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out _))
         {
-            return GenericResult<DocumentPath>.Failure(ConnectionGrantsLog.TenantNotFound(_logger, tenantId));
+            return tenant.Caused(ConnectionGrantsLog<ConnectionGrants>.TenantNotFound(_logger, tenantId)).WithoutValue().PassUp<DocumentPath>();
         }
 
         var connection = await _connections.Get(connectionName, cancellationToken).ConfigureAwait(false);
-        if (connection.IsFailure || connection.Value is not { } opened)
+        if (!connection.HasSucceeded(out var connectionValue))
         {
-            return GenericResult<DocumentPath>.Failure(ConnectionGrantsLog.ConnectionNotOpened(_logger, connectionName, connection.CurrentMessage));
+            return connection.Caused(ConnectionGrantsLog<ConnectionGrants>.ConnectionNotOpened(_logger, connectionName, connection.CurrentMessage)).WithoutValue().PassUp<DocumentPath>();
+        }
+
+        if (connectionValue is not { } opened)
+        {
+            return Failure.From(ConnectionGrantsLog<ConnectionGrants>.ConnectionNotOpened(_logger, connectionName, connection.CurrentMessage));
         }
 
         return purposeOption.Unfit(opened) is { } reason
-            ? GenericResult<DocumentPath>.Failure(ConnectionGrantsLog.UnfitForPurpose(_logger, connectionName, purpose, reason))
-            : GenericResult<DocumentPath>.Success(parsed.Value);
+            ? Failure.From(ConnectionGrantsLog<ConnectionGrants>.UnfitForPurpose(_logger, connectionName, purpose, reason))
+            : Result<DocumentPath>.Succeeded(parsedValue);
     }
 
     // The live grant of a connection to a tenant for a purpose; Success with a null value when there is none.
-    private async Task<IGenericResult<IConnectionGrantImplementationConfiguration?>> Find(Guid tenantId, string connectionName, string purpose, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IConnectionGrantImplementationConfiguration?>> Find(Guid tenantId, string connectionName, string purpose, CancellationToken cancellationToken)
     {
         var all = await _grants.Get(cancellationToken).ConfigureAwait(false);
-        if (!all.IsSuccess || all.Value is null)
+        if (!all.HasSucceeded(out var allValue))
         {
-            return GenericResult<IConnectionGrantImplementationConfiguration?>.Failure(
-                ConnectionGrantsLog.ReadFailed(_logger, $"The grants of tenant '{tenantId}'", all.CurrentMessage));
+            return all.Caused(ConnectionGrantsLog<ConnectionGrants>.ReadFailed(_logger, $"The grants of tenant '{tenantId}'", all.CurrentMessage)).WithoutValue().PassUp<IConnectionGrantImplementationConfiguration?>();
         }
 
-        return GenericResult<IConnectionGrantImplementationConfiguration?>.Success(
-            all.Value.FirstOrDefault(grant => grant.GranteeTenantId == tenantId && grant.IsCurrent && !grant.IsDeleted
+        if (allValue is null)
+        {
+            return Failure.From(ConnectionGrantsLog<ConnectionGrants>.ReadFailed(_logger, $"The grants of tenant '{tenantId}'", all.CurrentMessage));
+        }
+
+        return (allValue.FirstOrDefault(grant => grant.GranteeTenantId == tenantId && grant.IsCurrent && !grant.IsDeleted
                 && string.Equals(grant.ConnectionName, connectionName, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(grant.Purpose, purpose, StringComparison.OrdinalIgnoreCase)));
+                && string.Equals(grant.Purpose, purpose, StringComparison.OrdinalIgnoreCase))) is { } found ? Result<IConnectionGrantImplementationConfiguration?>.Succeeded(found) : Result<IConnectionGrantImplementationConfiguration?>.NoValue();
     }
 }

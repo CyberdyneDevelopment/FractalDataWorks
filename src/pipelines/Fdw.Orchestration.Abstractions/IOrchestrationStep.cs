@@ -15,6 +15,8 @@ namespace Fdw.Orchestration.Abstractions;
 /// A step is a single unit of work within an orchestration. Steps can have
 /// dependencies on other steps, error handling policies, and timeout settings.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IOrchestrationStep
 {
     /// <summary>
@@ -86,7 +88,7 @@ public interface IOrchestrationStep
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result indicating whether the step is valid.</returns>
-    Task<IGenericResult> Validate(CancellationToken cancellationToken = default);
+    Task<Result> Validate(CancellationToken cancellationToken = default);
 }
 
 /// <summary>

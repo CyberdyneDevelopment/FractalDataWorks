@@ -66,13 +66,13 @@ public class UserConfigurationProviderTests
 
         var result = await store.Provider.Get(alice.Id, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
         // The name, domain and implementation are stamped onto the record from the domain row —
         // they are the output of a read, never persisted on the implementation row.
-        result.Value.Name.ShouldBe("alice");
-        result.Value.Email.ShouldBe("alice@example.com");
-        result.Value.Implementation.ShouldBe("Users");
+        resultValue.Name.ShouldBe("alice");
+        resultValue.Email.ShouldBe("alice@example.com");
+        resultValue.Implementation.ShouldBe("Users");
     }
 
     [Fact]
@@ -85,8 +85,8 @@ public class UserConfigurationProviderTests
 
         var result = await store.Provider.Get(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -100,9 +100,9 @@ public class UserConfigurationProviderTests
 
         var result = await store.Provider.Get("bob", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Name.ShouldBe("bob");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Name.ShouldBe("bob");
     }
 
     [Fact]
@@ -117,8 +117,8 @@ public class UserConfigurationProviderTests
 
         var result = await store.Provider.Get("nobody", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     // ── Reading every user ────────────────────────────────────────────────────
@@ -132,10 +132,10 @@ public class UserConfigurationProviderTests
 
         var result = await store.Provider.Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(3);
-        result.Value.Select(user => user.Name).ShouldBe(new[] { "alice", "bob", "carol" }, ignoreOrder: true);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(3);
+        resultValue.Select(user => user.Name).ShouldBe(new[] { "alice", "bob", "carol" }, ignoreOrder: true);
     }
 
     [Fact]
@@ -147,9 +147,9 @@ public class UserConfigurationProviderTests
 
         var result = await store.Provider.Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldBeEmpty();
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public class UserConfigurationProviderTests
         store.Implementations
             .Setup(p => p.Save(It.IsAny<IUserImplementationConfiguration>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback((IUserImplementationConfiguration record, IDataContainer _, IReadOnlyDictionary<string, object?> _, ConfigurationWriteScope _, CancellationToken _) => written = record)
-            .ReturnsAsync((IUserImplementationConfiguration record, IDataContainer _, IReadOnlyDictionary<string, object?> _, ConfigurationWriteScope _, CancellationToken _) => GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], new Dictionary<string, object?>(StringComparer.Ordinal))));
+            .ReturnsAsync((IUserImplementationConfiguration record, IDataContainer _, IReadOnlyDictionary<string, object?> _, ConfigurationWriteScope _, CancellationToken _) => Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], new Dictionary<string, object?>(StringComparer.Ordinal))));
 
         var result = await store.Provider.Save(
             user,
@@ -257,10 +257,10 @@ public class UserConfigurationProviderTests
 
         var read = await store.Provider.Get("alice", TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value!.Email.ShouldBe("alice@example.com");
-        read.Value.IsActive.ShouldBeTrue();
-        read.Value.CreatedAt.ShouldBe(held.CreatedAt);
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue!.Email.ShouldBe("alice@example.com");
+        readValue.IsActive.ShouldBeTrue();
+        readValue.CreatedAt.ShouldBe(held.CreatedAt);
     }
 
     [Fact]
@@ -269,7 +269,7 @@ public class UserConfigurationProviderTests
     public async Task SavingAnUnchangedUserWritesNoNewVersionOfTheDomainRow()
     {
         var store = ConfigurationStore.Users(User("alice", "alice@example.com"));
-        var loaded = (await store.Provider.Get("alice", TestContext.Current.CancellationToken)).Value!;
+        var loaded = (await store.Provider.Get("alice", TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
         var result = await store.Provider.Save(loaded, UsersDomain, store.ImplementationName, "alice", TestContext.Current.CancellationToken);
 
@@ -290,13 +290,13 @@ public class UserConfigurationProviderTests
         store.Implementations
             .Setup(p => p.Supersede(It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback(() => order.Add("implementation superseded"))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         store.Implementations
             .Setup(p => p.Save(It.IsAny<IUserImplementationConfiguration>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback(() => order.Add("implementation written"))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], new Dictionary<string, object?>(StringComparer.Ordinal))));
+            .ReturnsAsync(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], new Dictionary<string, object?>(StringComparer.Ordinal))));
 
-        var loaded = (await store.Provider.Get("alice", TestContext.Current.CancellationToken)).Value!;
+        var loaded = (await store.Provider.Get("alice", TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
         loaded.Email = "alice@new.example.com";
         var result = await store.Provider.Save(loaded, UsersDomain, store.ImplementationName, "alice", TestContext.Current.CancellationToken);
 
@@ -325,7 +325,7 @@ public class UserConfigurationProviderTests
     public async Task SavingALoadedUserUnderANewNameRenamesItsDomainRowInPlaceInsteadOfMintingASecondUser()
     {
         var store = ConfigurationStore.Users(User("alice", "alice@example.com"));
-        var loaded = (await store.Provider.Get("alice", TestContext.Current.CancellationToken)).Value!;
+        var loaded = (await store.Provider.Get("alice", TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
         var id = loaded.Id;
 
         var result = await store.Provider.Save(loaded, UsersDomain, store.ImplementationName, "alicia", TestContext.Current.CancellationToken);
@@ -348,8 +348,8 @@ public class UserConfigurationProviderTests
         var store = ConfigurationStore.Users(User("alice", "alice@example.com"));
         store.Implementations
             .Setup(p => p.Supersede(It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
-        var loaded = (await store.Provider.Get("alice", TestContext.Current.CancellationToken)).Value!;
+            .ReturnsAsync(Result.Succeeded());
+        var loaded = (await store.Provider.Get("alice", TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
         var id = loaded.Id;
         loaded.Email = "alicia@example.com";
 
@@ -408,7 +408,7 @@ public class UserConfigurationProviderTests
     public async Task SavingOneUserUnderTheNameOfAnotherIsRefusedAndWritesNothing()
     {
         var store = ConfigurationStore.Users(User("alice", "alice@example.com"), User("bob", "bob@example.com"));
-        var loaded = (await store.Provider.Get("alice", TestContext.Current.CancellationToken)).Value!;
+        var loaded = (await store.Provider.Get("alice", TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
         var result = await store.Provider.Save(loaded, UsersDomain, store.ImplementationName, "bob", TestContext.Current.CancellationToken);
 
@@ -446,9 +446,9 @@ public class UserConfigurationProviderTests
 
         var read = await store.Provider.Get(new[] { alice.Id, carol.Id }, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value!.Select(record => record.Name).OrderBy(name => name, StringComparer.Ordinal).ShouldBe(["alice", "carol"]);
-        read.Value!.Single(record => record.Name == "carol").Email.ShouldBe("carol@example.com");
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue!.Select(record => record.Name).OrderBy(name => name, StringComparer.Ordinal).ShouldBe(["alice", "carol"]);
+        readValue!.Single(record => record.Name == "carol").Email.ShouldBe("carol@example.com");
         store.DomainReads.Count.ShouldBe(1);
     }
 
@@ -461,8 +461,8 @@ public class UserConfigurationProviderTests
 
         var read = await store.Provider.Get(Array.Empty<Guid>(), TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value.ShouldBeEmpty();
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue.ShouldBeEmpty();
         store.DomainReads.ShouldBeEmpty();
     }
 
@@ -477,8 +477,8 @@ public class UserConfigurationProviderTests
 
         var read = await store.Provider.Get(new[] { alice.Id, alice.Id, bob.Id }, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value!.Count.ShouldBe(2);
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue!.Count.ShouldBe(2);
         var asked = ConfigurationStore.ConditionsOf(store.DomainReads.Single()).Single(condition => condition.PropertyName == "Id");
         asked.Value.ShouldBeAssignableTo<IReadOnlyCollection<object?>>()!.Count.ShouldBe(2);
     }
@@ -495,8 +495,8 @@ public class UserConfigurationProviderTests
 
         var read = await store.Provider.Get(new[] { alice.Id, Guid.NewGuid() }, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value!.ShouldHaveSingleItem().Name.ShouldBe("alice");
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue!.ShouldHaveSingleItem().Name.ShouldBe("alice");
     }
 
     [Fact]
@@ -536,7 +536,7 @@ public class UserConfigurationProviderTests
         // domain row writes the domain container, so its tag must be dropped or the next read would return
         // the old version's list fields.
         var store = ConfigurationStore.Users(User("alice", "alice@example.com"));
-        var loaded = (await store.Provider.Get("alice", TestContext.Current.CancellationToken)).Value!;
+        var loaded = (await store.Provider.Get("alice", TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
         loaded.IsActive = false;
 
         var result = await store.Provider.Save(loaded, UsersDomain, store.ImplementationName, "alice", TestContext.Current.CancellationToken);

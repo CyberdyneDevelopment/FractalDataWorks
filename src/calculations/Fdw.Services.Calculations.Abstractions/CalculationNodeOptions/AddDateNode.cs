@@ -50,7 +50,8 @@ public sealed class AddDateNode : CalculationNodeBase
     public override Type ResultType(CalculationNode node, Type expected, IReadOnlyList<Type> operandTypes) => typeof(DateOnly);
 
     /// <inheritdoc />
-    public override IGenericResult Check(CalculationNode node, ICalculationScope scope)
+    [ReturnsResultCodes(22012)]
+    public override Result Check(CalculationNode node, ICalculationScope scope)
     {
         if (node.Mode is not { } unit)
         {
@@ -58,7 +59,7 @@ public sealed class AddDateNode : CalculationNodeBase
         }
 
         return Modes.Contains(unit, StringComparer.Ordinal)
-            ? GenericResult.Success()
+            ? Result.Succeeded()
             : Invalid(node, scope, $"'{unit}' is not a unit that moves a date; use one of {string.Join(", ", Modes)}");
     }
 

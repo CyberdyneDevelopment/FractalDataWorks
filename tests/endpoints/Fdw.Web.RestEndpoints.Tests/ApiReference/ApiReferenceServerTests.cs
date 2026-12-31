@@ -19,7 +19,7 @@ public sealed class ApiReferenceServerTests
 {
     private const string Document = """{"openapi":"3.0.0","info":{"title":"t"},"paths":{"/api/v1/things":{"get":{}}}}""";
 
-    private static ApiReferenceDocument Parse(string json) => ApiReferenceDocument.Parse(json, NullLogger.Instance).Value!;
+    private static ApiReferenceDocument Parse(string json) => ApiReferenceDocument.Parse(json, NullLogger.Instance).ShouldHaveSucceeded()!;
 
     private static string ServerUrl(ApiReferenceDocument document)
         => JsonNode.Parse(document.ToJson())!["servers"]![0]!["url"]!.GetValue<string>();

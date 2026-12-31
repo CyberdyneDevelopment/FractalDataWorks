@@ -37,9 +37,6 @@ public sealed class ValueBindingsTests
     private static PipelineLoadValueSourceConfiguration Uuid(string column) =>
         new() { Name = column, ColumnName = column, SourceKind = "UuidV7" };
 
-    private static PipelineLoadValueSourceConfiguration FromField(string column, string field) =>
-        new() { Name = column, ColumnName = column, SourceKind = "Column", SourceField = field };
-
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
@@ -47,12 +44,12 @@ public sealed class ValueBindingsTests
     {
         // Act
         var result = ValueBindings.Build(
-            [Constant("Batch", "7", "Int64"), Stamp("LoadedAt"), Sequence("Number"), FromField("Region", "SourceRegion")], "test", NullLogger.Instance);
+            [Constant("Batch", "7", "Int64"), Stamp("LoadedAt"), Sequence("Number")], "test", NullLogger<ValueBindingsTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var bindings = result.Value!;
-        bindings.Select(b => b.Column).ShouldBe(new[] { "Batch", "LoadedAt", "Number", "Region" });
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var bindings = resultValue!;
+        bindings.Select(b => b.Column).ShouldBe(new[] { "Batch", "LoadedAt", "Number" });
         bindings[0].Source.ShouldBeOfType<ConstantValueSource>().Value.ShouldBe(7L);
         bindings[1].Source.ShouldBeOfType<CurrentTimestampValueSource>();
         var sequence = bindings[2].Source.ShouldBeOfType<NextSequenceValueSource>();
@@ -60,7 +57,6 @@ public sealed class ValueBindingsTests
         sequence.Schema.ShouldBe("seq");
         sequence.Database.ShouldBe("Other");
         sequence.OrderBy.ShouldBe(new[] { "Region", "Created" });
-        bindings[3].Source.ShouldBeOfType<ColumnReferenceValueSource>().SourceField.ShouldBe("SourceRegion");
     }
 
     [Theory]
@@ -72,7 +68,7 @@ public sealed class ValueBindingsTests
     public void BuildRefusesAConstantThatIsNotAValueOfItsType(string type, string value)
     {
         // Act
-        var result = ValueBindings.Build([Constant("Batch", value, type)], "load step 'x'", NullLogger.Instance);
+        var result = ValueBindings.Build([Constant("Batch", value, type)], "load step 'x'", NullLogger<ValueBindingsTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -87,7 +83,7 @@ public sealed class ValueBindingsTests
     {
         // Act
         var result = ValueBindings.Build(
-            [new PipelineLoadValueSourceConfiguration { Name = "x", ColumnName = "X", SourceKind = "Telepathy" }], "test", NullLogger.Instance);
+            [new PipelineLoadValueSourceConfiguration { Name = "x", ColumnName = "X", SourceKind = "Telepathy" }], "test", NullLogger<ValueBindingsTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -100,30 +96,28 @@ public sealed class ValueBindingsTests
     public void RowValuesGivesAConstantItsValueAndATimestampTheMomentTheLoadBegan()
     {
         // Arrange
-        var bindings = ValueBindings.Build([Constant("Batch", "7", "Int64"), Stamp("LoadedAt")], "test", NullLogger.Instance).Value!;
+        var bindings = ValueBindings.Build([Constant("Batch", "7", "Int64"), Stamp("LoadedAt")], "test", NullLogger<ValueBindingsTests>.Instance).ShouldHaveSucceeded()!;
         var now = new DateTimeOffset(2026, 3, 4, 5, 6, 7, TimeSpan.Zero);
 
         // Act
-        var result = ValueBindings.RowValues(bindings, "test", "Insert", replacesRows: false, now, NullLogger.Instance);
+        var result = ValueBindings.RowValues(bindings, "test", "Insert", replacesRows: false, now, NullLogger<ValueBindingsTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Select(p => (p.Key, p.Value())).ShouldBe(new[] { ("Batch", (object?)7L), ("LoadedAt", now) });
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Select(p => (p.Key, p.Value())).ShouldBe(new[] { ("Batch", (object?)7L), ("LoadedAt", now) });
     }
 
-    [Theory]
-    [InlineData("NextSequenceValue")]
-    [InlineData("Column")]
+    [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public void RowValuesRefusesAKindTheDatabaseMustSupplySetBased(string kind)
+    public void RowValuesRefusesAKindTheDatabaseMustSupplySetBased()
     {
         // Arrange
-        var source = kind == "Column" ? FromField("Region", "SourceRegion") : Sequence("Number");
-        var bindings = ValueBindings.Build([source], "test", NullLogger.Instance).Value!;
+        var source = Sequence("Number");
+        var bindings = ValueBindings.Build([source], "test", NullLogger<ValueBindingsTests>.Instance).ShouldHaveSucceeded()!;
 
         // Act
-        var result = ValueBindings.RowValues(bindings, "load step 'x'", "Insert", replacesRows: false, DateTimeOffset.UtcNow, NullLogger.Instance);
+        var result = ValueBindings.RowValues(bindings, "load step 'x'", "Insert", replacesRows: false, DateTimeOffset.UtcNow, NullLogger<ValueBindingsTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();
@@ -137,12 +131,12 @@ public sealed class ValueBindingsTests
     public void BuildMakesAUuidV7ValueSourceThatStatesNothingElse()
     {
         // Act
-        var result = ValueBindings.Build([Uuid("PublicId")], "test", NullLogger.Instance);
+        var result = ValueBindings.Build([Uuid("PublicId")], "test", NullLogger<ValueBindingsTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Single().Column.ShouldBe("PublicId");
-        result.Value!.Single().Source.ShouldBeOfType<UuidV7ValueSource>().Kind.ShouldBe("UuidV7");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Single().Column.ShouldBe("PublicId");
+        resultValue!.Single().Source.ShouldBeOfType<UuidV7ValueSource>().Kind.ShouldBe("UuidV7");
     }
 
     [Fact]
@@ -151,14 +145,14 @@ public sealed class ValueBindingsTests
     public void RowValuesGivesAUuidV7ProducerThatMintsANewVersionSevenGuidForEachCall()
     {
         // Arrange
-        var bindings = ValueBindings.Build([Uuid("PublicId")], "test", NullLogger.Instance).Value!;
+        var bindings = ValueBindings.Build([Uuid("PublicId")], "test", NullLogger<ValueBindingsTests>.Instance).ShouldHaveSucceeded()!;
 
         // Act
-        var result = ValueBindings.RowValues(bindings, "test", "Insert", replacesRows: false, DateTimeOffset.UtcNow, NullLogger.Instance);
+        var result = ValueBindings.RowValues(bindings, "test", "Insert", replacesRows: false, DateTimeOffset.UtcNow, NullLogger<ValueBindingsTests>.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var produce = result.Value!.Single().Value;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var produce = resultValue!.Single().Value;
         var ids = Enumerable.Range(0, 200).Select(_ => produce().ShouldBeOfType<Guid>()).ToList();
         ids.Distinct().Count().ShouldBe(200);
         ids.ShouldAllBe(id => id.Version == 7);
@@ -171,10 +165,10 @@ public sealed class ValueBindingsTests
     public void RowValuesRefusesAUuidV7ForALoadThatReplacesRowsThatExist()
     {
         // Arrange
-        var bindings = ValueBindings.Build([Uuid("PublicId")], "test", NullLogger.Instance).Value!;
+        var bindings = ValueBindings.Build([Uuid("PublicId")], "test", NullLogger<ValueBindingsTests>.Instance).ShouldHaveSucceeded()!;
 
         // Act
-        var result = ValueBindings.RowValues(bindings, "load step 'x'", "Update", replacesRows: true, DateTimeOffset.UtcNow, NullLogger.Instance);
+        var result = ValueBindings.RowValues(bindings, "load step 'x'", "Update", replacesRows: true, DateTimeOffset.UtcNow, NullLogger<ValueBindingsTests>.Instance);
 
         // Assert
         result.IsSuccess.ShouldBeFalse();

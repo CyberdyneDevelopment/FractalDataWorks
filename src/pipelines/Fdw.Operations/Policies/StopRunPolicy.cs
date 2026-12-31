@@ -23,7 +23,10 @@ public sealed class StopRunPolicy : PolicyBase<StopRunPolicyConfiguration>
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult> Act(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(60014)]
+    [ReturnsResultCodeRange(20000, 59999)]
+    [ReturnsResultCodeRange(70000, 119999)]
+    public override async Task<Result> Act(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
     {
         if (firing.Subject.RunId is not { } runId)
         {

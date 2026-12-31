@@ -29,24 +29,24 @@ internal sealed class ScheduleRunRecordSteps
 
     private readonly Mock<IConfigurationGateway> _gateway = new();
     private readonly Mock<IScheduleFailureReporter> _reporter = new();
-    private IGenericResult<int>? _answer;
-    private IGenericResult _reported = GenericResult.Success();
+    private Result<int>? _answer;
+    private Result _reported = Result.Succeeded();
     private IDataCommand? _command;
     private DataStoreTarget? _target;
     private ScheduleFireReport? _fire;
-    private IGenericResult? _result;
+    private Result? _result;
 
     [Given("the schedule row takes the update")]
-    public void TheRowTakesTheUpdate() => _answer = GenericResult<int>.Success(1);
+    public void TheRowTakesTheUpdate() => _answer = Result<int>.Succeeded(1);
 
     [Given("the schedule row answers the update with {int} rows")]
-    public void TheRowAnswersWith(int rows) => _answer = GenericResult<int>.Success(rows);
+    public void TheRowAnswersWith(int rows) => _answer = Result<int>.Succeeded(rows);
 
     [Given("the schedule store refuses the update")]
-    public void TheStoreRefuses() => _answer = GenericResult<int>.Failure(new GenericMessage("the store refused it"));
+    public void TheStoreRefuses() => _answer = Failure.From(new GenericMessage("the store refused it"));
 
     [Given("the evaluations of the fire cannot be read")]
-    public void TheEvaluationsCannotBeRead() => _reported = GenericResult.Failure(new GenericMessage("the evaluations could not be read"));
+    public void TheEvaluationsCannotBeRead() => _reported = Failure.From(new GenericMessage("the evaluations could not be read"));
 
     [When("a fire that started a run is recorded for a schedule with {int} failed fires so far")]
     public Task AStartedFireIsRecorded(int failedSoFar) => Record(failedSoFar, false);
@@ -55,15 +55,15 @@ internal sealed class ScheduleRunRecordSteps
     public Task AFailedFireIsRecorded(int failedSoFar) => Record(failedSoFar, true);
 
     [Then("the recording succeeds")]
-    public void TheRecordingSucceeds() => Assert.True(Assert.IsAssignableFrom<IGenericResult>(_result).IsSuccess, _result?.CurrentMessage);
+    public void TheRecordingSucceeds() => Assert.True(Assert.IsAssignableFrom<Result>(_result).IsSuccess, _result?.CurrentMessage);
 
     [Then("the recording fails")]
-    public void TheRecordingFails() => Assert.True(Assert.IsAssignableFrom<IGenericResult>(_result).IsFailure);
+    public void TheRecordingFails() => Assert.True(Assert.IsAssignableFrom<Result>(_result).IsFailure);
 
     [Then("the recording is refused with the code {string}")]
     public void TheRecordingIsRefused(string code)
     {
-        var result = Assert.IsAssignableFrom<IGenericResult>(_result);
+        var result = Assert.IsAssignableFrom<Result>(_result);
         Assert.True(result.IsFailure);
         Assert.Equal(code, result.Messages[^1].Code);
     }
@@ -110,9 +110,9 @@ internal sealed class ScheduleRunRecordSteps
                 _command = command;
                 _target = target;
             })
-            .ReturnsAsync(Assert.IsAssignableFrom<IGenericResult<int>>(_answer));
+            .ReturnsAsync(Assert.IsAssignableFrom<Result<int>>(_answer));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(_gateway.Object));
+        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(_gateway.Object));
         var recorder = new ScheduleImplementationConfigurationProvider(
             NullLogger<ScheduleImplementationConfigurationProvider>.Instance, gateways.Object, "ConfigurationDb", "sched", "ScheduleConfiguration", _reporter.Object,
             TimeProvider.System);

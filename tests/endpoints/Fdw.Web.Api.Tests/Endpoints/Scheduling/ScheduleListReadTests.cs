@@ -19,7 +19,7 @@ public sealed class ScheduleListReadTests
     private sealed class ProbeList(IScheduleConfigurationProvider provider)
         : ListSchedulesEndpointBase(NullLogger<ListSchedulesEndpointBase>.Instance, provider)
     {
-        public Task<IGenericResult<List<ScheduleSummaryDto>>> Load(CancellationToken cancellationToken) =>
+        public Task<Result<List<ScheduleSummaryDto>>> Load(CancellationToken cancellationToken) =>
             LoadItems(new ListSchedulesRequest(), cancellationToken);
 
         // The search a request with ?q= asks for, read the way the list reads it.
@@ -30,7 +30,7 @@ public sealed class ScheduleListReadTests
             gateways.SetupGet(g => g.KeyChunkSize).Returns(1000);
             var context = new DefaultHttpContext { RequestServices = new ServiceCollection().AddSingleton(gateways.Object).BuildServiceProvider() };
             context.Request.QueryString = new QueryString($"?q={Uri.EscapeDataString(text)}");
-            Search = ListSearch.Parse(context, NullLogger.Instance).Value.ShouldNotBeNull();
+            Search = ListSearch.Parse(context, NullLogger<ProbeList>.Instance).ShouldHaveSucceeded().ShouldNotBeNull();
         }
     }
 
@@ -61,7 +61,7 @@ public sealed class ScheduleListReadTests
         provider
             .Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DomainQuery _, int levels, ConfigurationReadOptions _, CancellationToken _) =>
-                GenericResult<ConfigurationPage<IScheduleImplementationConfiguration>>.Success(new ConfigurationPage<IScheduleImplementationConfiguration>(
+                Result<ConfigurationPage<IScheduleImplementationConfiguration>>.Succeeded(new ConfigurationPage<IScheduleImplementationConfiguration>(
                     0, int.MaxValue - 1, false, _ => Stream(Schedule(childrenRead: levels >= ConfigurationLevels.Children)))));
         return new ProbeList(provider.Object);
     }
@@ -75,7 +75,7 @@ public sealed class ScheduleListReadTests
 
         var result = await list.Load(TestContext.Current.CancellationToken);
 
-        var row = result.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        var row = result.ShouldHaveSucceeded().ShouldNotBeNull().ShouldHaveSingleItem();
         row.RunRoles.ShouldNotBeNull().ShouldBe(["Admin"]);
         row.Parameters.ShouldNotBeNull().ShouldHaveSingleItem().Name.ShouldBe("Region");
     }

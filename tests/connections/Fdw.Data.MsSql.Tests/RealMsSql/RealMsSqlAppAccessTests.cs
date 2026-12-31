@@ -112,7 +112,7 @@ public sealed class RealMsSqlAppAccessTests(AppDatabaseFixture fixture) : IClass
     {
         var listed = await access.ForOrganization(organization, TestContext.Current.CancellationToken);
         Succeeds(listed);
-        return [.. listed.Value!.Where(state => state.Enabled).Select(state => state.Name)];
+        return [.. listed.ShouldHaveSucceeded().Where(state => state.Enabled).Select(state => state.Name)];
     }
 
     // The provider over the scratch database, with two apps saved; every organization is one of the tenant.
@@ -126,9 +126,9 @@ public sealed class RealMsSqlAppAccessTests(AppDatabaseFixture fixture) : IClass
             NullLogger<AppImplementationConfigurationProvider>.Instance, gateway, AppDatabaseFixture.StoreName, AppDatabaseFixture.Schema, "AppConfiguration"));
 
         var authority = new Mock<IScopeAuthority>();
-        authority.Setup(a => a.May(It.IsAny<string>(), It.IsAny<ThingScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        authority.Setup(a => a.May(It.IsAny<string>(), It.IsAny<ThingScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var organizations = new Mock<IOrganizationScope>();
-        organizations.Setup(o => o.TenantOf(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(tenant));
+        organizations.Setup(o => o.TenantOf(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(tenant));
         return (
             new AppAccessProvider(
                 apps, gateway, new AppAccessTables(AppDatabaseFixture.StoreName, AppDatabaseFixture.Schema, "TenantApp", "OrganizationAppRemoval"), authority.Object,
@@ -155,9 +155,12 @@ public sealed class RealMsSqlAppAccessTests(AppDatabaseFixture fixture) : IClass
     {
         var listed = await access.ForTenant(tenant, TestContext.Current.CancellationToken);
         Succeeds(listed);
-        return listed.Value!.Single(state => string.Equals(state.Name, app, StringComparison.Ordinal)).Enabled;
+        return listed.ShouldHaveSucceeded().Single(state => string.Equals(state.Name, app, StringComparison.Ordinal)).Enabled;
     }
 
-    private static void Succeeds(IGenericResult result)
+    private static void Succeeds(Result result)
+        => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
+
+    private static void Succeeds<T>(Result<T> result)
         => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
 }

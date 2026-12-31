@@ -48,38 +48,47 @@ public abstract class DeletePolicyEndpointBase : CrudDeleteEndpointBase<PolicyId
 
     /// <inheritdoc />
     /// <remarks>A policy Id no policy has is refused with <c>PolicyNotFound</c> (OPS-31010) through the result mapper, as the read of it is.</remarks>
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(PolicyIdRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(PolicyIdRequest request, CancellationToken ct)
     {
         var existing = await _policies.Get(request.Id, ct).ConfigureAwait(false);
-        if (existing.IsFailure)
+        if (existing.IsNone)
+            return PolicyReads.NotFound(request.Id, Logger).PassUp<bool>();
+
+        if (!existing.HasSucceeded(out var existingValue))
         {
-            return existing.ToNewResult<bool>();
+            return existing.PassUp<bool>();
         }
 
-        return existing.Value is null ? PolicyReads.NotFound(request.Id, Logger).ToNewResult<bool>() : GenericResult<bool>.Success(true);
+        return existingValue is null ? PolicyReads.NotFound(request.Id, Logger).PassUp<bool>() : Result<bool>.Succeeded(true);
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult> ValidateDelete(PolicyIdRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> ValidateDelete(PolicyIdRequest request, CancellationToken ct)
     {
         var usages = await PolicyReads.Usages(_evaluations, request.Id, Logger, ct).ConfigureAwait(false);
-        if (usages.IsFailure || usages.Value is not { } rules)
+        if (!usages.HasSucceeded(out var usagesValue) || usagesValue is not { } rules)
         {
-            return usages;
+            return usages.PassUp();
         }
 
         return rules.Count == 0
-            ? GenericResult.Success()
-            : GenericResult.Failure(
+            ? Result.Succeeded()
+            : Failure.From(
                 OperationsResultCodes.ByName("PolicyInUse"),
                 Logger,
                 ResultDetails.Create().With("PolicyId", request.Id).With("Rules", string.Join(", ", rules.Select(rule => $"{rule.EvaluationName} rule {rule.RuleNumber}"))));
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult> Delete(PolicyIdRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result> Delete(PolicyIdRequest request, CancellationToken ct)
     {
-        PolicyEndpointLog.Deleting(Logger, request.Id);
+        PolicyEndpointLog<CrudDeleteEndpointBase<PolicyIdRequest>>.Deleting(Logger, request.Id);
         return _policies.Delete(request.Id, ct);
     }
 }

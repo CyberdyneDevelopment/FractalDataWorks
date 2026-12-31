@@ -5,7 +5,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Fdw.Services.Data.Results;
@@ -42,141 +44,152 @@ public sealed class DataSetRuntimeProvider : IDataSetProvider
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IDataSet>> Get(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataSet>> Get(string name, CancellationToken cancellationToken = default)
     {
-        DataSetRuntimeProviderLog.TraceGet(_logger, name);
+        DataSetRuntimeProviderLog<DataSetRuntimeProvider>.TraceGet(_logger, name);
 
         if (string.IsNullOrWhiteSpace(name))
         {
-            return GenericResult<IDataSet>.Failure(
-                DataServiceResultCodes.ByName("DataSetNameRequired"), _logger);
+            return Failure.From(DataServiceResultCodes.ByName("DataSetNameRequired"), _logger);
         }
 
         var configResult = await _configurationProvider.Get(name, cancellationToken).ConfigureAwait(false);
-        if (!configResult.IsSuccess)
-        {
-            if (!configResult.Messages.Any())
-                return GenericResult<IDataSet>.Failure(
-                    DataServiceResultCodes.ByName("DataSetNotFound"),
-                    _logger,
-                    ResultDetails.Create().With("DataSetName", name));
+        // The domain provider answers a row that is not configured with a None; that, and only that, is a data set that is not there.
+        if (configResult.IsCancelled)
+            return configResult.PassUp<IDataSet>();
 
-            DataSetRuntimeProviderLog.ConfigurationNotFound(_logger, name);
-            return configResult.ToNewResult<IDataSet>();
-        }
-
-        // The domain provider answers a row that is not configured with a success that holds nothing; that, and only that, is a data set that is not there.
-        if (configResult.Value is null)
+        if (configResult.IsNone)
         {
-            return GenericResult<IDataSet>.Failure(
+            return Failure.From(
                 DataServiceResultCodes.ByName("DataSetNotFound"),
                 _logger,
                 ResultDetails.Create().With("DataSetName", name));
         }
 
-        var configured = _factory.Configure(configResult.Value);
-        if (!configured.IsSuccess)
-            return configured.ToNewResult<IDataSet>();
-
-        var buildResult = await _factory.Build(cancellationToken).ConfigureAwait(false);
-        if (!buildResult.IsSuccess)
+        if (!configResult.HasSucceeded(out var configValue))
         {
-            return buildResult.Messages.Any()
-                ? buildResult
-                : GenericResult<IDataSet>.Failure(
-                    DataSetRuntimeProviderLog.BuildFailed(_logger, name));
+            DataSetRuntimeProviderLog<DataSetRuntimeProvider>.ConfigurationNotFound(_logger, name);
+            return configResult.PassUp<IDataSet>();
         }
 
-        DataSetRuntimeProviderLog.Retrieved(_logger, name);
+        var configured = _factory.Configure(configValue!);
+        if (!configured.IsSuccess)
+            return configured.PassUp<IDataSet>();
+
+        var buildResult = await _factory.Build(cancellationToken).ConfigureAwait(false);
+        if (buildResult.IsCancelled)
+            return buildResult.PassUp<IDataSet>();
+
+        if (buildResult.IsNone)
+            return Failure.From(DataSetRuntimeProviderLog<DataSetRuntimeProvider>.BuildFailed(_logger, name));
+
+        if (!buildResult.IsSuccess)
+            return buildResult;
+
+        DataSetRuntimeProviderLog<DataSetRuntimeProvider>.Retrieved(_logger, name);
         return buildResult;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IDataSet>> Get(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataSet>> Get(Guid id, CancellationToken cancellationToken = default)
     {
-        DataSetRuntimeProviderLog.TraceGetById(_logger, id);
+        DataSetRuntimeProviderLog<DataSetRuntimeProvider>.TraceGetById(_logger, id);
 
         var configResult = await _configurationProvider.Get(id, cancellationToken).ConfigureAwait(false);
-        if (!configResult.IsSuccess)
-        {
-            if (!configResult.Messages.Any())
-                return GenericResult<IDataSet>.Failure(
-                    DataServiceResultCodes.ByName("DataSetNotFound"),
-                    _logger,
-                    ResultDetails.Create().With("DataSetId", id));
+        // See Get(string): a configuration read that answers a None is a data set that is not there.
+        if (configResult.IsCancelled)
+            return configResult.PassUp<IDataSet>();
 
-            DataSetRuntimeProviderLog.ConfigurationNotFoundById(_logger, id);
-            return configResult.ToNewResult<IDataSet>();
-        }
-
-        // See Get(string): a configuration read that succeeded and holds nothing is a data set that is not there.
-        if (configResult.Value is null)
+        if (configResult.IsNone)
         {
-            return GenericResult<IDataSet>.Failure(
+            return Failure.From(
                 DataServiceResultCodes.ByName("DataSetNotFound"),
                 _logger,
                 ResultDetails.Create().With("DataSetId", id));
         }
 
-        var configured = _factory.Configure(configResult.Value);
-        if (!configured.IsSuccess)
-            return configured.ToNewResult<IDataSet>();
-
-        var buildResult = await _factory.Build(cancellationToken).ConfigureAwait(false);
-        if (!buildResult.IsSuccess)
+        if (!configResult.HasSucceeded(out var configValue))
         {
-            return buildResult.Messages.Any()
-                ? buildResult
-                : GenericResult<IDataSet>.Failure(
-                    DataSetRuntimeProviderLog.BuildFailed(_logger, configResult.Value.Name));
+            DataSetRuntimeProviderLog<DataSetRuntimeProvider>.ConfigurationNotFoundById(_logger, id);
+            return configResult.PassUp<IDataSet>();
         }
 
-        DataSetRuntimeProviderLog.RetrievedById(_logger, id);
+        var configured = _factory.Configure(configValue!);
+        if (!configured.IsSuccess)
+            return configured.PassUp<IDataSet>();
+
+        var buildResult = await _factory.Build(cancellationToken).ConfigureAwait(false);
+        if (buildResult.IsCancelled)
+            return buildResult.PassUp<IDataSet>();
+
+        if (buildResult.IsNone)
+            return Failure.From(DataSetRuntimeProviderLog<DataSetRuntimeProvider>.BuildFailed(_logger, configValue!.Name));
+
+        if (!buildResult.IsSuccess)
+            return buildResult;
+
+        DataSetRuntimeProviderLog<DataSetRuntimeProvider>.RetrievedById(_logger, id);
         return buildResult;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<IDataSet>>> Get(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<IDataSet>>> Get(CancellationToken cancellationToken = default)
     {
-        DataSetRuntimeProviderLog.TraceGetAll(_logger);
+        DataSetRuntimeProviderLog<DataSetRuntimeProvider>.TraceGetAll(_logger);
 
         var allConfigsResult = await _configurationProvider.Get(cancellationToken).ConfigureAwait(false);
-        if (!allConfigsResult.IsSuccess)
-        {
-            return allConfigsResult.Messages.Any()
-                ? allConfigsResult.ToNewResult<IReadOnlyList<IDataSet>>()
-                : GenericResult<IReadOnlyList<IDataSet>>.Failure(
-                    DataSetRuntimeProviderLog.AllConfigsLoadFailed(_logger));
-        }
+        if (allConfigsResult.IsCancelled)
+            return allConfigsResult.PassUp<IReadOnlyList<IDataSet>>();
 
-        var dataSets = new List<IDataSet>(allConfigsResult.Value!.Count);
-        var failureCount = 0;
-        foreach (var config in allConfigsResult.Value!)
+        if (allConfigsResult.IsNone)
+            return Failure.From(DataSetRuntimeProviderLog<DataSetRuntimeProvider>.AllConfigsLoadFailed(_logger));
+
+        if (!allConfigsResult.HasSucceeded(out var allConfigs))
+            return allConfigsResult.PassUp<IReadOnlyList<IDataSet>>();
+
+        var dataSets = new List<IDataSet>(allConfigs!.Count);
+        var leftOut = new List<IGenericMessage>();
+        foreach (var config in allConfigs!)
         {
             var configured = _factory.Configure(config);
+            if (configured.IsCancelled)
+                return configured.PassUp<IReadOnlyList<IDataSet>>();
+
             if (!configured.IsSuccess)
             {
-                failureCount++;
+                leftOut.Add(LeftOutListMemberMessage.Of(config.Name, config.Implementation, configured));
                 continue;
             }
 
             var buildResult = await _factory.Build(cancellationToken).ConfigureAwait(false);
-            if (buildResult.IsSuccess)
+            if (buildResult.IsCancelled)
             {
-                dataSets.Add(buildResult.Value!);
+                // A cancel: the load did not finish, so no list is answered, and it passes up whole (FDW-7070).
+                return buildResult.PassUp<IReadOnlyList<IDataSet>>();
+            }
+
+            if (buildResult.HasSucceeded(out var dataSet) && dataSet is not null)
+            {
+                dataSets.Add(dataSet);
             }
             else
             {
-                failureCount++;
+                leftOut.Add(LeftOutListMemberMessage.Of(config.Name, config.Implementation, buildResult.PassUp()));
             }
         }
 
-        if (failureCount > 0)
+        if (leftOut.Count > 0)
         {
-            DataSetRuntimeProviderLog.SomeBuildsFailed(_logger, failureCount, allConfigsResult.Value!.Count);
+            DataSetRuntimeProviderLog<DataSetRuntimeProvider>.SomeBuildsFailed(_logger, leftOut.Count, allConfigs!.Count);
         }
 
-        DataSetRuntimeProviderLog.AllRetrieved(_logger, dataSets.Count);
-        return GenericResult<IReadOnlyList<IDataSet>>.Success(dataSets.AsReadOnly());
+        DataSetRuntimeProviderLog<DataSetRuntimeProvider>.AllRetrieved(_logger, dataSets.Count);
+        return Result<IReadOnlyList<IDataSet>>.Succeeded(dataSets.AsReadOnly(), [.. leftOut]);
     }
 }

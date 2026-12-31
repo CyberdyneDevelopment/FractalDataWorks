@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Services.Connections.MsSql.Logging;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Connections.MsSql.ErrorHandlers;
 
@@ -28,6 +30,7 @@ public sealed class NullViolationHandler : SqlErrorHandlerBase
     public override bool IsRetryable => false;
 
     /// <inheritdoc />
+    [ReturnsResultCodes(90000)]
     public override IGenericMessage CreateFailureMessage(ILogger logger, Exception ex, string commandText)
-        => MsSqlConnectionLogger.SqlStatementRefused(logger, ex, commandText, 515, ex.Message);
+        => MsSqlConnectionLogger<NullViolationHandler>.SqlStatementRefused(logger.ForOwner<NullViolationHandler>(), ex, commandText, 515, ex.Message);
 }

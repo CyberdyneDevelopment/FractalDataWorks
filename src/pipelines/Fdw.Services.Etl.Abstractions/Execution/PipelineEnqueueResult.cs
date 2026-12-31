@@ -1,3 +1,5 @@
+using Fdw.Results;
+
 namespace Fdw.Services.Etl.Abstractions.Execution;
 
 /// <summary>
@@ -29,6 +31,11 @@ public sealed record PipelineEnqueueResult(bool IsAccepted, string Code, string 
     /// <param name="reason">Why, naming the pipeline and the failure to remove the request.</param>
     /// <returns>The result.</returns>
     public static PipelineEnqueueResult NotForgotten(string reason) => new(false, RefusalNotRecordedCode, reason);
+
+    /// <summary>The full queue refused the request, and its stored request could not be forgotten.</summary>
+    /// <param name="refused">The failure of the forgetting.</param>
+    /// <returns>The answer, with the failure's message as its reason.</returns>
+    public static PipelineEnqueueResult NotForgotten(Result refused) => NotForgotten(string.Concat(refused.CurrentMessage));
 
     /// <summary>Gets the result for a run an evaluation on waiting runs stopped.</summary>
     /// <param name="reason">Why, naming the evaluation.</param>

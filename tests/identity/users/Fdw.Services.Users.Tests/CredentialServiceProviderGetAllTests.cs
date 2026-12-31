@@ -31,8 +31,8 @@ public sealed class CredentialServiceProviderGetAllTests
 
         var result = await provider.Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe([first, second]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe([first, second]);
     }
 
     [Fact]
@@ -59,14 +59,14 @@ public sealed class CredentialServiceProviderGetAllTests
 
         var store = new Mock<IDomainConfigurationProvider<ICredentialServiceImplementationConfiguration>>();
         store.Setup(s => s.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ICredentialServiceImplementationConfiguration>>.Success(configurations));
+            .ReturnsAsync(Result<IReadOnlyList<ICredentialServiceImplementationConfiguration>>.Succeeded(configurations));
 
         var implementation = new Mock<IImplementationServiceProvider<ICredentialService, ICredentialServiceImplementationConfiguration>>();
         implementation.Setup(i => i.Create(It.IsAny<ICredentialServiceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((ICredentialServiceImplementationConfiguration configuration, CancellationToken _) =>
                 members.Single(m => string.Equals(m.Name, configuration.Name, StringComparison.Ordinal)).Service is { } service
-                    ? GenericResult<ICredentialService>.Success(service)
-                    : GenericResult<ICredentialService>.Failure(new Fdw.Messages.GenericMessage("cannot build")));
+                    ? Result<ICredentialService>.Succeeded(service)
+                    : Failure.From(new Fdw.Messages.GenericMessage("cannot build")));
 
         var provider = new CredentialServiceProvider(NullLogger<CredentialServiceProvider>.Instance);
         provider.Register(store.Object).IsSuccess.ShouldBeTrue();

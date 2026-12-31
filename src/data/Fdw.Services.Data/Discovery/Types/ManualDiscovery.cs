@@ -40,8 +40,9 @@ public sealed class ManualDiscovery : DiscoveryMethodBase
     public override DiscoveryMethodBase CreateInstance() => new ManualDiscovery();
 
     /// <inheritdoc/>
-    public override IGenericResult Validate(ILogger logger)
+    [ReturnsResultCodes]
+    public override Result Validate(ILogger logger)
     {
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

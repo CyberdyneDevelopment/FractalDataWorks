@@ -14,12 +14,12 @@ namespace Fdw.Roslyn.Commands.Search.Translators;
 /// </summary>
 internal sealed class NamespaceGlobMatcher
 {
-    private static readonly NamespaceGlobMatcher AcceptAll = new(null, NullLogger.Instance);
+    private static readonly NamespaceGlobMatcher AcceptAll = new(null, NullLogger<Abstractions.RoslynCommandTranslatorBase>.Instance);
 
     private readonly Regex? _regex;
-    private readonly ILogger _logger;
+    private readonly ILogger<Abstractions.RoslynCommandTranslatorBase> _logger;
 
-    private NamespaceGlobMatcher(Regex? regex, ILogger logger)
+    private NamespaceGlobMatcher(Regex? regex, ILogger<Abstractions.RoslynCommandTranslatorBase> logger)
     {
         _regex = regex;
         _logger = logger;
@@ -30,12 +30,12 @@ internal sealed class NamespaceGlobMatcher
     /// </summary>
     /// <param name="pattern">The glob pattern (or null/empty for accept-all).</param>
     /// <param name="logger">Optional logger; defaults to <see cref="NullLogger.Instance"/>.</param>
-    public static NamespaceGlobMatcher Create(string? pattern, ILogger? logger = null)
+    public static NamespaceGlobMatcher Create(string? pattern, ILogger<Abstractions.RoslynCommandTranslatorBase>? logger = null)
     {
-        var log = logger ?? NullLogger.Instance;
+        var log = logger ?? NullLogger<Abstractions.RoslynCommandTranslatorBase>.Instance;
         if (string.IsNullOrEmpty(pattern))
         {
-            NamespaceGlobMatcherLog.CreateAcceptAll(log);
+            NamespaceGlobMatcherLog<Abstractions.RoslynCommandTranslatorBase>.CreateAcceptAll(log);
             return AcceptAll;
         }
 
@@ -51,7 +51,7 @@ internal sealed class NamespaceGlobMatcher
         sb.Append('$');
 
         var regexPattern = sb.ToString();
-        NamespaceGlobMatcherLog.CompiledRegex(log, pattern, regexPattern);
+        NamespaceGlobMatcherLog<Abstractions.RoslynCommandTranslatorBase>.CompiledRegex(log, pattern, regexPattern);
         return new NamespaceGlobMatcher(new Regex(regexPattern, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)), log);
     }
 #pragma warning restore MA0009
@@ -63,11 +63,11 @@ internal sealed class NamespaceGlobMatcher
     {
         if (_regex is null)
         {
-            NamespaceGlobMatcherLog.IsMatchResult(_logger, ns ?? string.Empty, true);
+            NamespaceGlobMatcherLog<Abstractions.RoslynCommandTranslatorBase>.IsMatchResult(_logger, ns ?? string.Empty, true);
             return true;
         }
         var matched = _regex.IsMatch(ns ?? string.Empty);
-        NamespaceGlobMatcherLog.IsMatchResult(_logger, ns ?? string.Empty, matched);
+        NamespaceGlobMatcherLog<Abstractions.RoslynCommandTranslatorBase>.IsMatchResult(_logger, ns ?? string.Empty, matched);
         return matched;
     }
 }

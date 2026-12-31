@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
@@ -32,7 +33,7 @@ internal sealed class OpenRunRecords
     private readonly PipelineRunControl _runs;
     private readonly IEffectiveSettingsProvider _settings;
     private readonly string? _store;
-    private readonly ILogger _logger;
+    private readonly ILogger<OpenRunRecords> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="OpenRunRecords"/> class.</summary>
     /// <param name="tracker">The execution tracker.</param>
@@ -41,24 +42,25 @@ internal sealed class OpenRunRecords
     /// <param name="settings">The settings.</param>
     /// <param name="store">The operational store.</param>
     /// <param name="logger">The logger.</param>
-    public OpenRunRecords(IExecutionTracker tracker, IExecutionItemTransactions items, PipelineRunControl runs, IEffectiveSettingsProvider settings, string? store, ILogger? logger = null)
+    public OpenRunRecords(IExecutionTracker tracker, IExecutionItemTransactions items, PipelineRunControl runs, IEffectiveSettingsProvider settings, string? store, ILogger<OpenRunRecords>? logger = null)
     {
         _tracker = tracker;
         _items = items;
         _runs = runs;
         _settings = settings;
         _store = store;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<OpenRunRecords>.Instance;
     }
 
     /// <summary>Makes the records from a host's services.</summary>
+    /// <typeparam name="TOwner">The class that logs.</typeparam>
     /// <param name="services">The services.</param>
     /// <param name="store">The operational store.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The records.</returns>
-    internal static OpenRunRecords Of(IServiceProvider services, string? store, ILogger logger) => new(
+    internal static OpenRunRecords Of<TOwner>(IServiceProvider services, string? store, ILogger<TOwner> logger) => new(
         services.GetRequiredService<IExecutionTracker>(), services.GetRequiredService<IExecutionItemTransactions>(), services.GetRequiredService<PipelineRunControl>(),
-        services.GetRequiredService<IEffectiveSettingsProvider>(), store, logger);
+        services.GetRequiredService<IEffectiveSettingsProvider>(), store, logger.ForOwner<OpenRunRecords>());
 
     /// <summary>Closes the open records under a run, then the run, each in the state <see cref="EndOf"/> gives.</summary>
     /// <param name="runId">The run's execution id.</param>
@@ -67,59 +69,65 @@ internal sealed class OpenRunRecords
     /// <param name="message">The reason the run ended.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success, or the first record that could not be closed (the others are still tried).</returns>
-    public async Task<IGenericResult> Close(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Close(
         Guid runId, IExecutionStateType finalState, string resultCode, string message, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(resultCode))
-            return GenericResult.Failure(PipelineRunRecoveryLog.CloseResultCodeRequired(_logger, runId));
+            return Failure.From(PipelineRunRecoveryLog<OpenRunRecords>.CloseResultCodeRequired(_logger, runId));
 
         if (string.IsNullOrWhiteSpace(message))
-            return GenericResult.Failure(PipelineRunRecoveryLog.CloseMessageRequired(_logger, runId));
+            return Failure.From(PipelineRunRecoveryLog<OpenRunRecords>.CloseMessageRequired(_logger, runId));
 
-        var closing = new Closing(runId, finalState, resultCode, message, new PipelineChildStopWait(_settings, _logger));
+        var closing = new Closing(runId, finalState, resultCode, message, new PipelineChildStopWait(_settings, _logger.ForOwner<PipelineChildStopWait>()));
         var failure = await CloseUnder(runId, closing, cancellationToken).ConfigureAwait(false);
         var run = await _tracker.GetItem(runId, cancellationToken).ConfigureAwait(false);
-        if (run.IsFailure || run.Value is null)
+        if (!run.HasSucceeded(out var runValue) || runValue is null)
         {
-            return run;
+            return run.PassUp();
         }
 
-        var self = await CloseIfOpen(run.Value, closing, cancellationToken).ConfigureAwait(false);
-        PipelineRunRecoveryLog.OpenRecordsClosed(_logger, runId, closing.Closed, finalState.Name);
-        return failure.IsFailure ? failure : self;
+        var self = await CloseIfOpen(runValue, closing, cancellationToken).ConfigureAwait(false);
+        PipelineRunRecoveryLog<OpenRunRecords>.OpenRecordsClosed(_logger, runId, closing.Closed, finalState.Name);
+        return !failure.IsSuccess ? failure : self;
     }
 
     /// <summary>Holds the open records under a run, children first, then the run when it is open.</summary>
     /// <param name="runId">The run's execution id.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The held records, or the first failed read.</returns>
-    public async Task<IGenericResult<IReadOnlyList<HeldExecutionItem>>> Hold(Guid runId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<HeldExecutionItem>>> Hold(Guid runId, CancellationToken cancellationToken = default)
     {
         var run = await _tracker.GetItem(runId, cancellationToken).ConfigureAwait(false);
-        if (run.IsFailure || run.Value is null)
+        if (!run.HasSucceeded(out var runValue) || runValue is null)
         {
-            return run.ToNewResult<IReadOnlyList<HeldExecutionItem>>();
+            return run.PassUp<IReadOnlyList<HeldExecutionItem>>();
         }
 
         var held = new List<HeldExecutionItem>();
-        var all = await HoldOpen(run.Value, held, cancellationToken).ConfigureAwait(false);
-        return all.IsFailure
-            ? all.ToNewResult<IReadOnlyList<HeldExecutionItem>>()
-            : GenericResult<IReadOnlyList<HeldExecutionItem>>.Success(held);
+        var all = await HoldOpen(runValue, held, cancellationToken).ConfigureAwait(false);
+        return !all.IsSuccess
+            ? all.PassUp<IReadOnlyList<HeldExecutionItem>>()
+            : Result<IReadOnlyList<HeldExecutionItem>>.Succeeded(held);
     }
 
-    private async Task<IGenericResult> HoldOpen(IExecutionItem item, List<HeldExecutionItem> held, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> HoldOpen(IExecutionItem item, List<HeldExecutionItem> held, CancellationToken cancellationToken)
     {
         var children = await _tracker.GetChildren(item.Id, cancellationToken).ConfigureAwait(false);
-        if (children.IsFailure || children.Value is null)
+        if (!children.HasSucceeded(out var childrenValue) || childrenValue is null)
         {
-            return children;
+            return children.PassUp();
         }
 
-        foreach (var child in children.Value.Where(EndsWithParent))
+        foreach (var child in childrenValue.Where(EndsWithParent))
         {
             var below = await HoldOpen(child, held, cancellationToken).ConfigureAwait(false);
-            if (below.IsFailure)
+            if (!below.IsSuccess)
             {
                 return below;
             }
@@ -127,13 +135,13 @@ internal sealed class OpenRunRecords
 
         if (item.State.IsTerminal)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var own = await _tracker.Hold(item.Id, cancellationToken).ConfigureAwait(false);
-        if (own.IsFailure || own.Value is not { } open)
+        if (!own.HasSucceeded(out var open) || open is null)
         {
-            return own;
+            return own.PassUp();
         }
 
         if (!open.Item.State.IsTerminal)
@@ -141,7 +149,7 @@ internal sealed class OpenRunRecords
             held.Add(open);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Gets the state a record under a stopped run ends in.</summary>
@@ -163,46 +171,52 @@ internal sealed class OpenRunRecords
     /// <returns><see langword="true"/> when it does.</returns>
     internal static bool EndsWithParent(IExecutionItem item) => !AnswerRequests.IsContinuation(item);
 
-    private async Task<IGenericResult> CloseUnder(Guid parentId, Closing closing, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> CloseUnder(Guid parentId, Closing closing, CancellationToken cancellationToken)
     {
         var children = await _tracker.GetChildren(parentId, cancellationToken).ConfigureAwait(false);
-        if (children.IsFailure || children.Value is null)
+        if (!children.HasSucceeded(out var childrenValue) || childrenValue is null)
         {
-            return children;
+            return children.PassUp();
         }
 
         // Every running child is told before the first wait, so they stop at the same time.
-        List<IExecutionItem> ending = [.. children.Value.Where(EndsWithParent)];
+        List<IExecutionItem> ending = [.. childrenValue.Where(EndsWithParent)];
         var runs = ending.Where(IsOpenRun).ToDictionary(run => run.Id, run => ReasonOf(run, closing));
         foreach (var (id, reason) in runs)
         {
             _ = _runs.TryStopWithParent(id, reason, closing.IsHostStop, out _);
         }
 
-        IGenericResult outcome = GenericResult.Success();
+        var outcome = Result.Succeeded();
         foreach (var child in ending)
         {
             var closed = runs.TryGetValue(child.Id, out var reason)
                 ? await EndRunUnder(child, reason, closing, cancellationToken).ConfigureAwait(false)
                 : await CloseWithRecordsUnder(child, closing, cancellationToken).ConfigureAwait(false);
-            outcome = outcome.IsFailure ? outcome : closed;
+            outcome = !outcome.IsSuccess ? outcome : closed;
         }
 
         return outcome;
     }
 
-    private async Task<IGenericResult> CloseWithRecordsUnder(IExecutionItem item, Closing closing, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> CloseWithRecordsUnder(IExecutionItem item, Closing closing, CancellationToken cancellationToken)
     {
         var below = await CloseUnder(item.Id, closing, cancellationToken).ConfigureAwait(false);
         var self = await CloseIfOpen(item, closing, cancellationToken).ConfigureAwait(false);
-        return below.IsFailure ? below : self;
+        return !below.IsSuccess ? below : self;
     }
 
-    private async Task<IGenericResult> CloseIfOpen(IExecutionItem item, Closing closing, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> CloseIfOpen(IExecutionItem item, Closing closing, CancellationToken cancellationToken)
     {
         if (item.State.IsTerminal)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         return Count(
@@ -211,15 +225,20 @@ internal sealed class OpenRunRecords
             closing);
     }
 
-    private IGenericResult Count(Guid id, IGenericResult closed, Closing closing)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result Count(Guid id, Result closed, Closing closing)
     {
         if (closed.IsFailure)
         {
-            PipelineRunRecoveryLog.RecordNotClosed(_logger, id, closed.CurrentMessage);
-            return closed;
+            PipelineRunRecoveryLog<OpenRunRecords>.RecordNotClosed(_logger, id, closed.CurrentMessage);
         }
 
-        closing.Closed++;
+        if (closed.IsSuccess)
+        {
+            closing.Closed++;
+        }
+
         return closed;
     }
 
@@ -227,18 +246,25 @@ internal sealed class OpenRunRecords
         !item.State.IsTerminal && string.Equals(item.ItemType.Name, ExecutionItemTypes.Job.Name, StringComparison.Ordinal);
 
     private string ReasonOf(IExecutionItem run, Closing closing) =>
-        PipelineRunRecoveryLog.RunEndsWithStoppedRun(_logger, run.Id, run.Name, closing.RunId, closing.FinalState.Name, closing.Message).Message;
+        PipelineRunRecoveryLog<OpenRunRecords>.RunEndsWithStoppedRun(_logger, run.Id, run.Name, closing.RunId, closing.FinalState.Name, closing.Message).Message;
 
     // A run this host holds ends itself, with the runs it started (FDW-10512). Only a run no longer held is ended here.
-    private async Task<IGenericResult> EndRunUnder(IExecutionItem run, string reason, Closing closing, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> EndRunUnder(IExecutionItem run, string reason, Closing closing, CancellationToken cancellationToken)
     {
         while (true)
         {
             var held = await _tracker.Hold(run.Id, cancellationToken).ConfigureAwait(false);
-            if (held.IsFailure || held.Value is not { } open)
+            if (held.IsCancelled)
             {
-                PipelineRunRecoveryLog.RecordNotClosed(_logger, run.Id, held.CurrentMessage);
-                return held;
+                return held.PassUp();
+            }
+
+            if (!held.HasSucceeded(out var open) || open is null)
+            {
+                PipelineRunRecoveryLog<OpenRunRecords>.RecordNotClosed(_logger, run.Id, held.CurrentMessage);
+                return held.PassUp();
             }
 
             if (open.Item.State.IsTerminal)
@@ -254,33 +280,37 @@ internal sealed class OpenRunRecords
                     continue;
                 }
 
-                PipelineRunRecoveryLog.StoppedRunStillRuns(_logger, run.Id, run.Name, closing.RunId, closing.FinalState.Name);
+                PipelineRunRecoveryLog<OpenRunRecords>.StoppedRunStillRuns(_logger, run.Id, run.Name, closing.RunId, closing.FinalState.Name);
                 return await TellUnder(run.Id, closing, cancellationToken).ConfigureAwait(false);
             }
 
-            var below = PipelineRunStartGate.IsWaiting(open.Item) ? GenericResult.Success() : await CloseUnder(run.Id, closing, cancellationToken).ConfigureAwait(false);
+            var below = PipelineRunStartGate.IsWaiting(open.Item) ? Result.Succeeded() : await CloseUnder(run.Id, closing, cancellationToken).ConfigureAwait(false);
             var ended = await EndRun(open, reason, closing, cancellationToken).ConfigureAwait(false);
             if (ended.IsFailure && _runs.Holds(run.Id))
             {
+                // This copy started the run after its state was read: the next round stops it. The write has logged its refusal.
+                ended.LogAndEnd(refused => refused);
                 continue;
             }
 
             var self = Count(run.Id, ended, closing);
-            return below.IsFailure ? below : self;
+            return !below.IsSuccess ? below : self;
         }
     }
 
     // A run that goes on after its stop cannot stop the runs it started.
-    private async Task<IGenericResult> TellUnder(Guid parentId, Closing closing, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> TellUnder(Guid parentId, Closing closing, CancellationToken cancellationToken)
     {
         var children = await _tracker.GetChildren(parentId, cancellationToken).ConfigureAwait(false);
-        if (children.IsFailure || children.Value is null)
+        if (!children.HasSucceeded(out var childrenValue) || childrenValue is null)
         {
-            return children;
+            return children.PassUp();
         }
 
-        IGenericResult outcome = GenericResult.Success();
-        foreach (var child in children.Value.Where(EndsWithParent))
+        var refused = new List<Result>();
+        foreach (var child in childrenValue.Where(EndsWithParent))
         {
             if (IsOpenRun(child))
             {
@@ -288,17 +318,27 @@ internal sealed class OpenRunRecords
             }
 
             var below = await TellUnder(child.Id, closing, cancellationToken).ConfigureAwait(false);
-            outcome = outcome.IsFailure ? outcome : below;
+            if (below.IsCancelled)
+            {
+                return below;
+            }
+
+            if (below.IsFailure)
+            {
+                refused.Add(below);
+            }
         }
 
-        return outcome;
+        return refused.Count == 0 ? Result.Succeeded() : Failure.Combine(refused);
     }
 
     // The item, the history row and the stored request of a run end in one transaction (FDW-10509).
-    private async Task<IGenericResult> EndRun(HeldExecutionItem open, string reason, Closing closing, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> EndRun(HeldExecutionItem open, string reason, Closing closing, CancellationToken cancellationToken)
     {
         if (_store is not { Length: > 0 } store)
-            return GenericResult.Failure(PipelineRunRecoveryLog.StoreNotNamed(_logger));
+            return Failure.From(PipelineRunRecoveryLog<OpenRunRecords>.StoreNotNamed(_logger));
 
         var endedAt = DateTimeOffset.UtcNow;
         var state = EndOf(open.Item.State, closing.FinalState);
@@ -309,10 +349,11 @@ internal sealed class OpenRunRecords
             DurationMs = open.Item.StartedAt is { } startedAt ? (long)(endedAt - startedAt).TotalMilliseconds : null,
             ErrorMessage = reason,
         };
-        return await _items.Write(
+        var written = await _items.Write(
             [ExecutionItemWrite.Changing(open) with { End = new ExecutionItemEnd(state, endedAt, closing.ResultCode, reason) }],
             (unit, token) => PipelineRunRows.End(unit, store, open.Item.Id, ended, token),
             cancellationToken).ConfigureAwait(false);
+        return written.WithoutValue();
     }
 
     private sealed record Closing(Guid RunId, IExecutionStateType FinalState, string ResultCode, string Message, PipelineChildStopWait Wait)

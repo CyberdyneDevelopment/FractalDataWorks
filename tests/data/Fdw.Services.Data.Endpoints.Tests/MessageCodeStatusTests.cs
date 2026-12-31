@@ -18,11 +18,11 @@ public sealed class MessageCodeStatusTests
     private static int StatusOf(IGenericMessage message)
     {
         var code = message.Code.ShouldNotBeNull();
-        return ResultCategories.ById(int.Parse(code[(code.LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
+        return ResultCategories.ById(int.Parse(code[(code.AsSpan().LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AStandInWithoutAStrategyAnswersServerError()
-        => StatusOf(StandInEndpointLog.StandInHasNoStrategy(NullLogger.Instance, "Amount", Guid.Empty)).ShouldBe(500);
+        => StatusOf(StandInEndpointLog<MessageCodeStatusTests>.StandInHasNoStrategy(NullLogger<MessageCodeStatusTests>.Instance, "Amount", Guid.Empty)).ShouldBe(500);
 }

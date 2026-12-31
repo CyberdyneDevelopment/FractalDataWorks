@@ -56,21 +56,31 @@ public sealed class FlowUnionAll : IFlowComponent
     public IReadOnlyList<string> Outputs => [OutputName];
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
     {
         var output = ports.Output(OutputName);
         var results = await Task.WhenAll(Inputs.Select(input => Forward(ports.Input(input), output, cancellationToken)))
             .ConfigureAwait(false);
-        return results.FirstOrDefault(r => r.IsFailure) is { } failed ? failed : GenericResult.Success();
+        // Why a loop over every non-success (FDW-8212): FirstOrDefault over results answers a default union, which holds no case, when no input
+        // failed; and a cancelled input is not a success of the union, though 1.x IsFailure was false for a cancel and passed it as one.
+        foreach (var forwarded in results)
+        {
+            if (!forwarded.IsSuccess) return forwarded;
+        }
+
+        return Result.Succeeded();
     }
 
-    private static async Task<IGenericResult> Forward(IFlowInput input, IFlowOutput output, CancellationToken cancellationToken)
+    [ReturnsResultCodes]
+    private static async Task<Result> Forward(IFlowInput input, IFlowOutput output, CancellationToken cancellationToken)
     {
         while (await input.Read(cancellationToken).ConfigureAwait(false) is { } batch)
         {
             await output.Write(batch, cancellationToken).ConfigureAwait(false);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

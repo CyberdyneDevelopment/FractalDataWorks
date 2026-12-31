@@ -18,7 +18,7 @@ internal sealed class StubLanguageModel : LanguageModelBase
         StubLanguageModelConfiguration configuration,
         Func<LanguageModelRequest, LanguageModelReply>? reply,
         IReadOnlyList<LanguageModelStreamEvent>? events)
-        : base(configuration, NullLogger.Instance)
+        : base(configuration, NullLogger<LanguageModelBase>.Instance)
     {
         _reply = reply;
         _events = events;
@@ -34,12 +34,12 @@ internal sealed class StubLanguageModel : LanguageModelBase
     public static StubLanguageModel Streaming(StubLanguageModelConfiguration configuration, IReadOnlyList<LanguageModelStreamEvent> events)
         => new(configuration, null, events);
 
-    protected override Task<IGenericResult<LanguageModelReply>> ReplyCore(LanguageModelRequest request, CancellationToken cancellationToken)
+    protected override Task<Result<LanguageModelReply>> ReplyCore(LanguageModelRequest request, CancellationToken cancellationToken)
     {
         Calls++;
         LastRequest = request;
         var reply = _reply ?? throw new InvalidOperationException("The stub was not scripted to reply.");
-        return Task.FromResult(GenericResult<LanguageModelReply>.Success(reply(request)));
+        return Task.FromResult(Result<LanguageModelReply>.Succeeded(reply(request)));
     }
 
     protected override async IAsyncEnumerable<LanguageModelStreamEvent> StreamCore(
@@ -52,6 +52,7 @@ internal sealed class StubLanguageModel : LanguageModelBase
         foreach (var streamEvent in events)
         {
             await Task.Yield();
+            cancellationToken.ThrowIfCancellationRequested();
             yield return streamEvent;
         }
     }

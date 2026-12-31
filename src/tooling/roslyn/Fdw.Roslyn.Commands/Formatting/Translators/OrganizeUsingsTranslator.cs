@@ -31,34 +31,31 @@ public sealed class OrganizeUsingsTranslator : RoslynCommandTranslatorBase<Organ
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult<OrganizedUsingsData>>> Translate(
+    [ReturnsResultCodes(31001, 91006, 91009)]
+    public override async Task<Result<MutationResult<OrganizedUsingsData>>> Translate(
         OrganizeUsingsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        OrganizeUsingsTranslatorLog.Organizing(Logger, command.FilePath, command.SystemFirst);
+        OrganizeUsingsTranslatorLog<RoslynCommandTranslatorBase>.Organizing(Logger, command.FilePath, command.SystemFirst);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<MutationResult<OrganizedUsingsData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<MutationResult<OrganizedUsingsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var syntaxRoot = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         if (syntaxRoot is null)
         {
-            return GenericResult<MutationResult<OrganizedUsingsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSyntaxRoot"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetSyntaxRoot"), Logger);
         }
 
         // Get all using directives
@@ -68,15 +65,14 @@ public sealed class OrganizeUsingsTranslator : RoslynCommandTranslatorBase<Organ
 
         if (usings.Count == 0)
         {
-            OrganizeUsingsTranslatorLog.NoUsingsToOrganize(Logger, command.FilePath);
+            OrganizeUsingsTranslatorLog<RoslynCommandTranslatorBase>.NoUsingsToOrganize(Logger, command.FilePath);
             var emptyData = new OrganizedUsingsData
             {
                 UsingCount = 0,
                 OrganizedUsings = Array.Empty<UsingInfo>()
             };
 
-            return GenericResult<MutationResult<OrganizedUsingsData>>.Success(
-                new MutationResult<OrganizedUsingsData>(
+            return Result<MutationResult<OrganizedUsingsData>>.Succeeded(new MutationResult<OrganizedUsingsData>(
                     "No using directives to organize",
                     solution,
                     Array.Empty<FileChange>(),
@@ -131,10 +127,9 @@ public sealed class OrganizeUsingsTranslator : RoslynCommandTranslatorBase<Organ
             OrganizedUsings = organizedUsings
         };
 
-        OrganizeUsingsTranslatorLog.Organized(Logger, command.FilePath, usings.Count);
+        OrganizeUsingsTranslatorLog<RoslynCommandTranslatorBase>.Organized(Logger, command.FilePath, usings.Count);
 
-        return GenericResult<MutationResult<OrganizedUsingsData>>.Success(
-            new MutationResult<OrganizedUsingsData>(
+        return Result<MutationResult<OrganizedUsingsData>>.Succeeded(new MutationResult<OrganizedUsingsData>(
                 $"Organized {usings.Count} using directives",
                 newSolution,
                 fileChanges,

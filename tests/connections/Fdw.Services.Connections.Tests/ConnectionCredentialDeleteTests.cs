@@ -38,7 +38,7 @@ public class ConnectionCredentialDeleteTests
         var type = new Mock<IConnectionType>();
         type.SetupGet(t => t.Name).Returns("MsSql");
         type.Setup(t => t.CredentialSlots(connection.Object, It.IsAny<ILogger>()))
-            .Returns(() => GenericResult<ConnectionCredentialSlots>.Success(ConnectionCredentialSlots.From("SqlAuth", [Password], values)));
+            .Returns(() => Result<ConnectionCredentialSlots>.Succeeded(ConnectionCredentialSlots.From("SqlAuth", [Password], values)));
         return (type, connection.Object);
     }
 
@@ -46,20 +46,18 @@ public class ConnectionCredentialDeleteTests
     {
         var events = new List<string>();
         var manager = new Mock<ISecretManager>();
-        manager.Setup(m => m.Execute(It.IsAny<ISecretManagerCommand<IGenericResult>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((ISecretManagerCommand<IGenericResult> command, CancellationToken _) =>
+        manager.Setup(m => m.Execute(It.IsAny<ISecretManagerCommand<Result>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((ISecretManagerCommand<Result> command, CancellationToken _) =>
             {
                 events.Add($"secret:{command.SecretKey}");
                 return secretDeleteSucceeds
-                    ? GenericResult<IGenericResult>.Success(GenericResult.Success())
-                    : GenericResult<IGenericResult>.Failure(
-                        ConnectionsResultCodes.ByName("CredentialsUndetermined"),
-                        ResultDetails.Create("name", "Warehouse", "reason", "the secret manager refused the delete"));
+                    ? Result<Result>.Succeeded(Result.Succeeded())
+                    : Failure.From(ConnectionsResultCodes.ByName("CredentialsUndetermined"), ResultDetails.Create("name", "Warehouse", "reason", "the secret manager refused the delete"));
             });
 
         var secrets = new Mock<ISecretManagerProvider>();
         secrets.Setup(p => p.Get(Store, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ISecretManager>.Success(manager.Object));
+            .ReturnsAsync(Result<ISecretManager>.Succeeded(manager.Object));
 
         var services = new Mock<IServiceProvider>();
         services.Setup(s => s.GetService(typeof(ISecretManagerProvider))).Returns(secrets.Object);
@@ -67,14 +65,12 @@ public class ConnectionCredentialDeleteTests
         return (services.Object, events);
     }
 
-    private static Func<CancellationToken, Task<IGenericResult>> DeleteThat(List<string> events, bool succeeds) => _ =>
+    private static Func<CancellationToken, Task<Result>> DeleteThat(List<string> events, bool succeeds) => _ =>
     {
         events.Add("connection");
-        return Task.FromResult<IGenericResult>(succeeds
-            ? GenericResult.Success()
-            : GenericResult.Failure(
-                ConnectionsResultCodes.ByName("CredentialsUndetermined"),
-                ResultDetails.Create("name", "Warehouse", "reason", "the delete was refused")));
+        return Task.FromResult<Result>(succeeds
+            ? Result.Succeeded()
+            : Failure.From(ConnectionsResultCodes.ByName("CredentialsUndetermined"), ResultDetails.Create("name", "Warehouse", "reason", "the delete was refused")));
     };
 
     private static Dictionary<string, string?> Stored() =>
@@ -87,7 +83,7 @@ public class ConnectionCredentialDeleteTests
         var (services, events) = Services();
 
         var result = await ConnectionCredentialStore.DeleteConnection(
-            type.Object, connection, DeleteThat(events, succeeds: true), services, NullLogger.Instance, TestContext.Current.CancellationToken);
+            type.Object, connection, DeleteThat(events, succeeds: true), services, NullLogger<ConnectionCredentialDeleteTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         events.ShouldBe(["connection", $"secret:{Secret}"]);
@@ -100,7 +96,7 @@ public class ConnectionCredentialDeleteTests
         var (services, events) = Services();
 
         var result = await ConnectionCredentialStore.DeleteConnection(
-            type.Object, connection, DeleteThat(events, succeeds: true), services, NullLogger.Instance, TestContext.Current.CancellationToken);
+            type.Object, connection, DeleteThat(events, succeeds: true), services, NullLogger<ConnectionCredentialDeleteTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         events.ShouldBe(["connection"]);
@@ -113,7 +109,7 @@ public class ConnectionCredentialDeleteTests
         var (services, events) = Services();
 
         await ConnectionCredentialStore.DeleteConnection(
-            type.Object, connection, DeleteThat(events, succeeds: true), services, NullLogger.Instance, TestContext.Current.CancellationToken);
+            type.Object, connection, DeleteThat(events, succeeds: true), services, NullLogger<ConnectionCredentialDeleteTests>.Instance, TestContext.Current.CancellationToken);
 
         events.ShouldBe(["connection", $"secret:{OlderSecret}"]);
     }
@@ -127,7 +123,7 @@ public class ConnectionCredentialDeleteTests
             [new StoredSecret(Store, OperatorSecret), new StoredSecret(Store, Secret)],
             "Warehouse",
             services,
-            NullLogger.Instance,
+            NullLogger<ConnectionCredentialDeleteTests>.Instance,
             TestContext.Current.CancellationToken);
 
         events.ShouldBe([$"secret:{Secret}"]);
@@ -140,7 +136,7 @@ public class ConnectionCredentialDeleteTests
         var (services, events) = Services();
 
         await ConnectionCredentialStore.DeleteConnection(
-            type.Object, connection, DeleteThat(events, succeeds: true), services, NullLogger.Instance, TestContext.Current.CancellationToken);
+            type.Object, connection, DeleteThat(events, succeeds: true), services, NullLogger<ConnectionCredentialDeleteTests>.Instance, TestContext.Current.CancellationToken);
 
         events.IndexOf("connection").ShouldBeLessThan(events.IndexOf($"secret:{Secret}"));
     }
@@ -152,7 +148,7 @@ public class ConnectionCredentialDeleteTests
         var (services, events) = Services();
 
         var result = await ConnectionCredentialStore.DeleteConnection(
-            type.Object, connection, DeleteThat(events, succeeds: true), services, NullLogger.Instance, TestContext.Current.CancellationToken);
+            type.Object, connection, DeleteThat(events, succeeds: true), services, NullLogger<ConnectionCredentialDeleteTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         events.ShouldBe(["connection"]);
@@ -165,7 +161,7 @@ public class ConnectionCredentialDeleteTests
         var (services, events) = Services();
 
         var result = await ConnectionCredentialStore.DeleteConnection(
-            type.Object, connection, DeleteThat(events, succeeds: false), services, NullLogger.Instance, TestContext.Current.CancellationToken);
+            type.Object, connection, DeleteThat(events, succeeds: false), services, NullLogger<ConnectionCredentialDeleteTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         events.ShouldBe(["connection"]);
@@ -178,7 +174,7 @@ public class ConnectionCredentialDeleteTests
         var (services, events) = Services(secretDeleteSucceeds: false);
 
         var result = await ConnectionCredentialStore.DeleteConnection(
-            type.Object, connection, DeleteThat(events, succeeds: true), services, NullLogger.Instance, TestContext.Current.CancellationToken);
+            type.Object, connection, DeleteThat(events, succeeds: true), services, NullLogger<ConnectionCredentialDeleteTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
         events.ShouldBe(["connection", $"secret:{Secret}"]);
@@ -190,13 +186,11 @@ public class ConnectionCredentialDeleteTests
         var connection = new Mock<IConnectionImplementationConfiguration>();
         connection.SetupGet(c => c.Name).Returns("Warehouse");
         var type = new Mock<IConnectionType>();
-        type.Setup(t => t.CredentialSlots(connection.Object, It.IsAny<ILogger>())).Returns(GenericResult<ConnectionCredentialSlots>.Failure(
-            ConnectionsResultCodes.ByName("CredentialsUndetermined"),
-            ResultDetails.Create("name", "Warehouse", "reason", "its type is not registered")));
+        type.Setup(t => t.CredentialSlots(connection.Object, It.IsAny<ILogger>())).Returns(Failure.From(ConnectionsResultCodes.ByName("CredentialsUndetermined"), ResultDetails.Create("name", "Warehouse", "reason", "its type is not registered")));
         var (services, events) = Services();
 
         var result = await ConnectionCredentialStore.DeleteConnection(
-            type.Object, connection.Object, DeleteThat(events, succeeds: true), services, NullLogger.Instance, TestContext.Current.CancellationToken);
+            type.Object, connection.Object, DeleteThat(events, succeeds: true), services, NullLogger<ConnectionCredentialDeleteTests>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Code!.Name.ShouldBe("CredentialsUndetermined");

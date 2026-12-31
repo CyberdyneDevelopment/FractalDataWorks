@@ -41,7 +41,7 @@ public sealed class GraphDataSetContributionTests
         var gateway = new Mock<IDataGateway>();
         gateway
             .Setup(g => g.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
-            .Returns(() => Task.FromResult(GenericResult<IRecordSource<DataRecord>>.Success((IRecordSource<DataRecord>)new RowListRecordSource(RowListRecordSource.SchemaOfRows(rows), rows))));
+            .Returns(() => Task.FromResult(Result<IRecordSource<DataRecord>>.Succeeded((IRecordSource<DataRecord>)new RowListRecordSource(RowListRecordSource.SchemaOfRows(rows), rows))));
         return gateway.Object;
     }
 
@@ -58,8 +58,8 @@ public sealed class GraphDataSetContributionTests
 
         var result = await Runner(services).Read(ServingRows(3), Graph(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().Count.ShouldBe(3);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().Count.ShouldBe(3);
     }
 
     [Fact]
@@ -113,8 +113,8 @@ public sealed class GraphDataSetContributionTests
         var first = await runner.Read(ServingRows(1), Graph(), TestContext.Current.CancellationToken);
         var second = await runner.Read(ServingRows(1), Graph(), TestContext.Current.CancellationToken);
 
-        first.IsSuccess.ShouldBeTrue(first.CurrentMessage);
-        second.IsSuccess.ShouldBeTrue(second.CurrentMessage);
+        first.HasSucceeded(out _).ShouldBeTrue(first.CurrentMessage);
+        second.HasSucceeded(out _).ShouldBeTrue(second.CurrentMessage);
         created.Count.ShouldBe(2);
         created[0].ShouldNotBeSameAs(created[1]);
         created.ShouldAllBe(contribution => contribution.Used);

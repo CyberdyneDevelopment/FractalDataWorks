@@ -39,7 +39,7 @@ public sealed class FrameworkPermissionHandler : AuthorizationHandler<FdwPermiss
     {
         if (context.User.Identity?.IsAuthenticated != true)
         {
-            FrameworkAuthorizationLog.RequirementSkippedUnauthenticated(
+            FrameworkAuthorizationLog<FrameworkPermissionHandler>.RequirementSkippedUnauthenticated(
                 _logger, requirement.Resource, requirement.Action);
             return;
         }
@@ -49,18 +49,19 @@ public sealed class FrameworkPermissionHandler : AuthorizationHandler<FdwPermiss
         var authContext = new ClaimsPrincipalAuthenticationContext(context.User);
         foreach (var (resource, action) in Accepted(requirement))
         {
-            FrameworkAuthorizationLog.CheckingRequirement(_logger, resource, action);
+            FrameworkAuthorizationLog<FrameworkPermissionHandler>.CheckingRequirement(_logger, resource, action);
 
             var result = await _fdwAuthorizationService.Authorize(authContext, resource, action).ConfigureAwait(false);
-            if (result.IsFailure)
+            if (!result.HasSucceeded(out var resultValue))
             {
-                FrameworkAuthorizationLog.RequirementCheckFailed(_logger, resource, action, result.CurrentMessage);
+                // ASP.NET Core takes no result here: a check that cannot be made leaves the requirement unmet, so the request is refused.
+                result.LogAndEnd(reason => FrameworkAuthorizationLog<FrameworkPermissionHandler>.RequirementCheckFailed(_logger, resource, action, reason.Message));
                 continue;
             }
 
-            if (result.Value)
+            if (resultValue)
             {
-                FrameworkAuthorizationLog.RequirementSatisfied(_logger, resource, action);
+                FrameworkAuthorizationLog<FrameworkPermissionHandler>.RequirementSatisfied(_logger, resource, action);
                 context.Succeed(requirement);
                 return;
             }

@@ -45,10 +45,10 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<CreateUserEndpointBase<TRequest>> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="CreateUserEndpointBase{TRequest}"/> class.</summary>
-    protected CreateUserEndpointBase(ILogger logger, IUserConfigurationProvider userProvider,
+    protected CreateUserEndpointBase(ILogger<CreateUserEndpointBase<TRequest>> logger, IUserConfigurationProvider userProvider,
         IUserTenantConfigurationProvider tenantProvider,
         IUserRoleConfigurationProvider userRoleProvider,
         IRoleConfigurationProvider roleProvider,
@@ -111,32 +111,40 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
 
         var result = await Create(req, ct).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var created) || created is null)
         {
-            await SendRefusal(result, result.FailureReason(), req.Username, ct).ConfigureAwait(false);
+            if (result.IsCancelled || !result.IsNone)
+            {
+                await SendRefusal(result, req.Username, ct).ConfigureAwait(false);
+                return;
+            }
+
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<CreateUserEndpointBase<TRequest>>.CreateUserReturnedNothing(EndpointLogger, req.Username)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (result.Value is null)
+        OnUserCreated(req.Username, created.UserId);
+
+        var loadResult = await _userProvider.Get(created.UserId, ct).ConfigureAwait(false);
+        if (loadResult.IsCancelled)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreateUserReturnedNothing(EndpointLogger, req.Username)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(loadResult.WithoutValue(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        OnUserCreated(req.Username, result.Value.UserId);
-
-        var loadResult = await _userProvider.Get(result.Value.UserId, ct).ConfigureAwait(false);
-        if (!loadResult.IsSuccess || loadResult.Value is null)
+        if (!loadResult.HasSucceeded(out var loaded) || loaded is null)
         {
-            // The account exists, so the endpoint's own failure comes first: a read answered as "not found" would say that nothing was created.
+            // The account exists, so the answer's own failure comes first: a read answered as "not found" would say that nothing was created.
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                GenericResult.Failure([UserEndpointLog.CreateUserCreatedButNotReRead(EndpointLogger, req.Username, result.Value.UserId), .. loadResult.Messages]),
+                Failure.Combine([
+                    Failure.From(UserEndpointLog<CreateUserEndpointBase<TRequest>>.CreateUserCreatedButNotReRead(EndpointLogger, req.Username, created.UserId)),
+                    loadResult.WithoutValue()]),
                 HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var response = MapToResponse(loadResult.Value);
-        response.ApiKey = result.Value.ApiKey;
+        var response = MapToResponse(loaded);
+        response.ApiKey = created.ApiKey;
         await Send.ResponseAsync(response, 201, ct).ConfigureAwait(false);
     }
 
@@ -144,7 +152,7 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
     // and answers 400. A step that failed after the account row exists is the platform's,
     // and the caller needs the account's id and what landed to finish it -- that is a 500
     // carrying both, never a 400 that reads as "nothing happened".
-    private async Task SendRefusal(IGenericResult<UserCreated> result, IGenericMessage reason, string username, CancellationToken ct)
+    private async Task SendRefusal(Result<UserCreated> result, string username, CancellationToken ct)
     {
         var details = result.Details?.Data;
         var partial = details is not null && details.ContainsKey("userId");
@@ -154,13 +162,13 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
 
         if (!partial)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(result.WithoutValue(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // Why the partial answer keeps its own fields: the caller needs the account's id and what landed to finish it, and the mapper's body has no place for them,
         // so they ride as extensions on the same ProblemDetails every other failure answers.
-        var (statusCode, problem) = ResultHttpStatusMapper.Map(GenericResult.Failure(UserEndpointLog.CreateUserPartiallyCreated(EndpointLogger, username, details!["userId"]!)), HttpContext);
+        var (statusCode, problem) = ResultHttpStatusMapper.Map(Failure.From(UserEndpointLog<CreateUserEndpointBase<TRequest>>.CreateUserPartiallyCreated(EndpointLogger, username, details!["userId"]!)), HttpContext);
         problem.Extensions["userId"] = details["userId"];
         problem.Extensions["created"] = details["created"];
         problem.Extensions["failed"] = details["failed"];
@@ -169,13 +177,13 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
 
     // The refusals that answer 409, each scoped to its own field so a client can tell them apart.
     // Returns whether one was sent.
-    private async Task<bool> SendConflict(IGenericResult<UserCreated> result, string username, CancellationToken ct)
+    private async Task<bool> SendConflict(Result<UserCreated> result, string username, CancellationToken ct)
     {
         // A taken username is a conflict (FDW-1056): 409, scoped to Username so a client can tell it
         // from the Roles refusal below. Names match ignoring case, so 'Jane' is taken by 'jane'.
         if (result.CodeChain.Contains(UserResultCodes.ByName("UserAlreadyExists")))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreateUserUsernameTaken(EndpointLogger, username)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<CreateUserEndpointBase<TRequest>>.CreateUserUsernameTaken(EndpointLogger, username)), HttpContext)).WaitAsync(ct).ConfigureAwait(false);
             return true;
         }
 
@@ -184,7 +192,7 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
         // the taken-username refusal above also answers 409 and a client has to tell them apart.
         if (result.CodeChain.Contains(UserResultCodes.ByName("PasswordNotUsable")))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreateUserPasswordNotUsable(EndpointLogger, username)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<CreateUserEndpointBase<TRequest>>.CreateUserPasswordNotUsable(EndpointLogger, username)), HttpContext)).WaitAsync(ct).ConfigureAwait(false);
             return true;
         }
 
@@ -229,32 +237,34 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
     private static readonly string[] OutcomeMissingMessage = ["The create reported success without an outcome."];
     private const string UserRoleImplementation = "UserRole";
 
-    protected virtual async Task<IGenericResult<UserCreated>> Create(TRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual async Task<Result<UserCreated>> Create(TRequest request, CancellationToken ct)
     {
         var admitted = await Admit(request.Username, ct).ConfigureAwait(false);
-        if (admitted.IsFailure)
-            return admitted.ToNewResult<UserCreated>();
+        if (!admitted.HasSucceeded(out var admittedTenant))
+            return admitted.PassUp<UserCreated>();
 
-        var tenantId = admitted.Value;
+        var tenantId = admittedTenant;
         var methods = request.SignInMethods;
 
         var usable = await MethodsAreUsable(methods, ct).ConfigureAwait(false);
-        if (usable.IsFailure)
-            return usable.ToNewResult<UserCreated>();
+        if (!usable.IsSuccess)
+            return usable.PassUp<UserCreated>();
 
         // Why before anything is written: the caller may give a new account only the roles whose rights they hold
         // themselves (FDW-1577), the same rule as assigning a role to an existing one. An empty list gives nothing.
         if (request.Roles!.Count > 0)
         {
             var allowed = await Resolve<IGrantRule>().CanGive([.. request.Roles], tenantId, ct).ConfigureAwait(false);
-            if (allowed.IsFailure)
-                return allowed.ToNewResult<UserCreated>();
+            if (!allowed.IsSuccess)
+                return allowed.PassUp<UserCreated>();
         }
 
         // Validated present before the handler runs; an empty list is an account with no roles.
         var passwordUsable = await PasswordIsUsable(request.Username, methods, request.Roles!, ct).ConfigureAwait(false);
-        if (passwordUsable.IsFailure)
-            return passwordUsable.ToNewResult<UserCreated>();
+        if (!passwordUsable.IsSuccess)
+            return passwordUsable.PassUp<UserCreated>();
 
         // Name, Domain and Implementation are not set here: Save stamps them from its arguments,
         // and the implementation row does not persist them -- they belong to the domain row.
@@ -271,7 +281,7 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
             .Save(user, UserDomain, UserImplementation, request.Username, ct)
             .ConfigureAwait(false);
         if (!createResult.IsSuccess)
-            return createResult.ToNewResult<UserCreated>();
+            return createResult.PassUp<UserCreated>();
 
         var userId = user.Id;
         var outcome = new UserCreated { UserId = userId };
@@ -291,8 +301,11 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
         var grantResult = await _tenantProvider
             .Save(tenantLink, UserTenantDomain, UserTenantImplementation, $"{request.Username}:{tenantId}", ct)
             .ConfigureAwait(false);
+        if (grantResult.IsCancelled)
+            return grantResult.PassUp<UserCreated>();
+
         if (!grantResult.IsSuccess)
-            return Partial(grantResult.FailureReason(), outcome, "membership");
+            return Partial(grantResult, outcome, "membership");
 
         outcome.Created.Add("membership");
 
@@ -300,8 +313,11 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
         foreach (var roleName in request.Roles!)
         {
             var assignResult = await AssignRole(userId, roleName, tenantId, ct).ConfigureAwait(false);
+            if (assignResult.IsCancelled)
+                return assignResult.PassUp<UserCreated>();
+
             if (!assignResult.IsSuccess)
-                return Partial(assignResult.FailureReason(), outcome, "roles");
+                return Partial(assignResult, outcome, "roles");
         }
 
         outcome.Created.Add("roles");
@@ -322,19 +338,22 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
     /// <param name="username">The requested username.</param>
     /// <param name="ct">Cancels the lookup.</param>
     /// <returns>The caller's tenant id, or the refusal.</returns>
-    private async Task<IGenericResult<Guid>> Admit(string username, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Guid>> Admit(string username, CancellationToken ct)
     {
         var tenantClaim = HttpContext.User.FindFirst(ClaimDefinitions.tenantId.Name)?.Value;
         if (string.IsNullOrEmpty(tenantClaim) || !Guid.TryParse(tenantClaim, out var tenantId))
-            return GenericResult<Guid>.Failure(UserResultCodes.ByName("MissingTenantClaim"), EndpointLogger);
+            return Failure.From(UserResultCodes.ByName("MissingTenantClaim"), EndpointLogger);
 
         var existing = await _userProvider.Get(username, ct).ConfigureAwait(false);
-        if (!existing.IsSuccess)
-            return existing.ToNewResult<Guid>();
+        if (existing.IsNone)
+            return Result<Guid>.Succeeded(tenantId);
 
-        return existing.Value is null
-            ? GenericResult<Guid>.Success(tenantId)
-            : GenericResult<Guid>.Failure(UserResultCodes.ByName("UserAlreadyExists"), EndpointLogger);
+        if (!existing.IsSuccess)
+            return existing.PassUp<Guid>();
+
+        return Failure.From(UserResultCodes.ByName("UserAlreadyExists"), EndpointLogger);
     }
 
     /// <summary>
@@ -355,56 +374,68 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
     /// given, expanded the same way a token's are. Nothing is granted to make a password usable: that
     /// would be a privilege the caller never asked for.
     /// </remarks>
-    private async Task<IGenericResult> PasswordIsUsable(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> PasswordIsUsable(
         string username, SignInMethodsRequest methods, IList<string> roles, CancellationToken ct)
     {
         if (methods.Password is null)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         IReadOnlyCollection<string> held = [];
         if (roles.Count > 0)
         {
             var granted = await Resolve<IRoleGrants>().Get([.. roles], ct).ConfigureAwait(false);
-            if (granted.IsFailure || granted.Value is null)
-                return (IGenericResult)granted;
-            held = granted.Value;
+            // Roles whose grants answer nothing cannot show a password is usable, so it is refused, never let through (FDW-8934).
+            if (granted.IsNone)
+                return Failure.From(UserResultCodes.ByName("PasswordNotUsable"), EndpointLogger);
+
+            if (!granted.HasSucceeded(out var grantedRoles))
+                return granted.PassUp();
+            held = grantedRoles!;
         }
 
         var usable = await Resolve<ISignInMethodAdmission>().MayUse(held, PasswordAdmission.Method, ct).ConfigureAwait(false);
-        if (usable.IsFailure)
-            return usable;
+        if (!usable.HasSucceeded(out var mayUse))
+            return usable.PassUp();
 
-        if (usable.Value)
-            return GenericResult.Success();
+        if (mayUse)
+            return Result.Succeeded();
 
-        return GenericResult.Failure(UserResultCodes.ByName("PasswordNotUsable"), EndpointLogger);
+        return Failure.From(UserResultCodes.ByName("PasswordNotUsable"), EndpointLogger);
     }
 
-    private async Task<IGenericResult> MethodsAreUsable(SignInMethodsRequest methods, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 20002)]
+    [ReturnsResultCodeRange(60000, 99999)]
+    private async Task<Result> MethodsAreUsable(SignInMethodsRequest methods, CancellationToken ct)
     {
         if (methods.Password is null && methods.External is null && methods.ApiKey is null)
-            return GenericResult.Failure(UserResultCodes.ByName("NoSignInMethod"), EndpointLogger);
+            return Failure.From(UserResultCodes.ByName("NoSignInMethod"), EndpointLogger);
 
         if (methods.ApiKey is not null && ReferenceEquals(ApiKeyKinds.ByNameInAnyCase(methods.ApiKey.Kind), ApiKeyKinds.NotFound))
         {
-            return GenericResult.Failure(UserResultCodes.ByName("UnknownApiKeyKind"), EndpointLogger);
+            return Failure.From(UserResultCodes.ByName("UnknownApiKeyKind"), EndpointLogger);
         }
 
         if (methods.External is null)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var issuers = await Resolve<IExternalIssuerCatalog>().Read(ct).ConfigureAwait(false);
-        if (issuers.IsFailure || issuers.Value is null)
-            return (IGenericResult)issuers;
+        // A catalog that answers nothing cannot vouch for the issuer: it is unreadable, never accepted (FDW-8934).
+        if (issuers.IsNone)
+            return Failure.From(UserResultCodes.ByName("ExternalIssuersUnreadable"), EndpointLogger);
 
-        if (issuers.Value.Knows(methods.External.Issuer))
-            return GenericResult.Success();
+        if (!issuers.HasSucceeded(out var issuerSet))
+            return issuers.PassUp();
+
+        if (issuerSet!.Knows(methods.External.Issuer))
+            return Result.Succeeded();
 
         // An incomplete set cannot justify "unknown" -- the issuer may live on the one authority
         // that would not answer -- so the answer becomes "cannot determine", which is retryable.
-        return issuers.Value.IsComplete
-            ? GenericResult.Failure(UserResultCodes.ByName("UnknownExternalIssuer"), EndpointLogger)
-            : GenericResult.Failure(UserResultCodes.ByName("ExternalIssuersUnreadable"), EndpointLogger);
+        return issuerSet.IsComplete
+            ? Failure.From(UserResultCodes.ByName("UnknownExternalIssuer"), EndpointLogger)
+            : Failure.From(UserResultCodes.ByName("ExternalIssuersUnreadable"), EndpointLogger);
     }
 
     /// <summary>
@@ -415,22 +446,30 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
     /// Password first, because it is the method most requests carry; the key last, because its raw
     /// value exists only in the response and re-minting one is cheaper than re-creating an account.
     /// </remarks>
-    private async Task<IGenericResult<UserCreated>> CreateSignInMethods(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<UserCreated>> CreateSignInMethods(
         string username, SignInMethodsRequest methods, UserCreated outcome, CancellationToken ct)
     {
         if (methods.Password is not null)
         {
             var storeResult = await _credentialService
                 .Store(outcome.UserId, "Password", methods.Password.InitialPassword, ct).ConfigureAwait(false);
+            if (storeResult.IsCancelled)
+                return storeResult.PassUp<UserCreated>();
+
             if (!storeResult.IsSuccess)
-                return Partial(storeResult.FailureReason(), outcome, "password");
+                return Partial(storeResult, outcome, "password");
 
             // Why the flag after the store: Store clears it, and a password an administrator chose
             // is not one the account's owner has chosen yet.
             var forceResult = await _credentialService
                 .ForcePasswordChange(outcome.UserId, ct).ConfigureAwait(false);
+            if (forceResult.IsCancelled)
+                return forceResult.PassUp<UserCreated>();
+
             if (!forceResult.IsSuccess)
-                return Partial(forceResult.FailureReason(), outcome, "password");
+                return Partial(forceResult, outcome, "password");
 
             outcome.Created.Add("password");
         }
@@ -438,8 +477,11 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
         if (methods.External is not null)
         {
             var bindResult = await BindExternalIdentity(outcome.UserId, methods.External, ct).ConfigureAwait(false);
+            if (bindResult.IsCancelled)
+                return bindResult.PassUp<UserCreated>();
+
             if (!bindResult.IsSuccess)
-                return Partial(bindResult.FailureReason(), outcome, "external");
+                return Partial(bindResult, outcome, "external");
 
             outcome.Created.Add("external");
         }
@@ -447,14 +489,17 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
         if (methods.ApiKey is not null)
         {
             var keyResult = await MintApiKey(outcome.UserId, username, methods.ApiKey, ct).ConfigureAwait(false);
-            if (!keyResult.IsSuccess || keyResult.Value is null)
-                return Partial(keyResult.NoValueReason(), outcome, "apiKey");
+            if (keyResult.IsCancelled)
+                return keyResult.PassUp<UserCreated>();
 
-            outcome.ApiKey = keyResult.Value;
+            if (!keyResult.HasSucceeded(out var keyValue))
+                return Partial(keyResult.PassUp(), outcome, "apiKey");
+
+            outcome.ApiKey = keyValue!;
             outcome.Created.Add("apiKey");
         }
 
-        return GenericResult<UserCreated>.Success(outcome);
+        return Result<UserCreated>.Succeeded(outcome);
     }
 
     /// <summary>
@@ -465,14 +510,15 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
     /// transaction to roll back. Saying which step failed, and naming what already landed, is what
     /// lets the caller finish through the per-method routes rather than create the account twice.
     /// </remarks>
-    private GenericResult<UserCreated> Partial(IGenericMessage reason, UserCreated outcome, string step)
-        => (GenericResult<UserCreated>)GenericResult<UserCreated>.Failure(
+    [ReturnsResultCodes(40004)]
+    private Result<UserCreated> Partial(Result reason, UserCreated outcome, string step)
+        => Failure.From(
             UserResultCodes.ByName("UserPartiallyCreated"),
             EndpointLogger,
             ResultDetails.Create(
                 "userId", outcome.UserId,
                 "created", string.Join(",", outcome.Created),
-                "failed", step + ": " + reason.Message));
+                "failed", step + ": " + reason.CurrentMessage));
 
     /// <summary>
     /// Binds an external identity to the account before its first sign-in, so that sign-in resolves
@@ -482,7 +528,9 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
     /// The subject is what the issuer asserts. When only an email is known an invitation is written
     /// against the email and the issuer's subject is recorded the first time it signs in (FDW-910).
     /// </remarks>
-    private async Task<IGenericResult> BindExternalIdentity(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> BindExternalIdentity(
         Guid userId, ExternalSignInMethod method, CancellationToken ct)
     {
         var row = ExternalIdentityRow.For(userId, method.Issuer, method.Subject, method.InvitedEmail);
@@ -493,26 +541,31 @@ public abstract class CreateUserEndpointBase<TRequest> : Endpoint<TRequest, User
     /// <summary>
     /// Mints the account's first API key. The raw key is returned once, in the create response.
     /// </summary>
-    private async Task<IGenericResult<ApiKeyIssued>> MintApiKey(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ApiKeyIssued>> MintApiKey(
         Guid userId, string username, ApiKeySignInMethod method, CancellationToken ct)
     {
         var kind = ApiKeyKinds.ByNameInAnyCase(method.Kind);
-        return ReferenceEquals(kind, ApiKeyKinds.NotFound)
-            ? GenericResult<ApiKeyIssued>.Failure(UserResultCodes.ByName("UnknownApiKeyKind"), EndpointLogger)
-            : await ApiKeyIssuance.Mint(
-                kind, HttpContext.RequestServices,
-                userId, username, method.Label, method.ExpiresAt, [], EndpointLogger, ct).ConfigureAwait(false);
+        if (ReferenceEquals(kind, ApiKeyKinds.NotFound))
+            return Failure.From(UserResultCodes.ByName("UnknownApiKeyKind"), EndpointLogger);
+
+        return await ApiKeyIssuance.Mint(
+            kind, HttpContext.RequestServices,
+            userId, username, method.Label, method.ExpiresAt, [], EndpointLogger, ct).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult> AssignRole(Guid userId, string roleName, Guid tenantId, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> AssignRole(Guid userId, string roleName, Guid tenantId, CancellationToken ct)
     {
         // A failed read is passed up with its own code; only a role that is not there answers RoleNotFoundDuringCreate (FDW-8952).
         var roleResult = (await _roleProvider.Get(roleName, ct).ConfigureAwait(false)).WhenAbsent(
-            () => GenericResult<IRoleImplementationConfiguration>.Failure(UserEndpointLog.RoleNotFoundDuringCreate(EndpointLogger, roleName)));
-        if (roleResult.IsFailure)
-            return roleResult;
+            () => Failure.From(UserEndpointLog<CreateUserEndpointBase<TRequest>>.RoleNotFoundDuringCreate(EndpointLogger, roleName)));
+        if (!roleResult.HasSucceeded(out var roleValue))
+            return roleResult.PassUp();
 
-        var role = roleResult.Value!;
+        var role = roleValue!;
 
         var config = new UserRoleImplementationConfiguration
         {

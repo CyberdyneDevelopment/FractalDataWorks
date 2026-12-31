@@ -18,9 +18,8 @@ namespace Fdw.Services.Data.Endpoints.Tests.DataQuery;
 /// </summary>
 public sealed class DataQueryStreamTests
 {
-    private static IGenericResult<IEnumerable<Dictionary<string, object?>>> Rows(params string[] names)
-        => GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
-            names.Select(name => DataSetQueryTests.Row(("Name", name))).ToList());
+    private static Result<IEnumerable<Dictionary<string, object?>>> Rows(params string[] names)
+        => Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(names.Select(name => DataSetQueryTests.Row(("Name", name))).ToList());
 
     private static async Task<List<string>> Names(DataQueryStream stream)
     {
@@ -42,16 +41,16 @@ public sealed class DataQueryStreamTests
             .ReturnsAsync(Rows("Ada", "Grace", "Edsger"))
             .ReturnsAsync(Rows("Edsger", "Alan", "Barbara"))
             .ReturnsAsync(Rows("Barbara"));
-        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger.Instance);
+        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger<DataSetQuery>.Instance);
 
         var opened = await DataQueryStream.Open(
             query, DataSetQueryTests.People(), new DataQueryRequest { DataSetName = "People" }, 2, 100, DataSetQuery.Unscoped,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
-        var stream = opened.Value.ShouldNotBeNull();
+            NullLogger<DataQueryStreamTests>.Instance, TestContext.Current.CancellationToken);
+        var stream = opened.ShouldHaveSucceeded().ShouldNotBeNull();
         var names = await Names(stream);
 
         names.ShouldBe(new[] { "Ada", "Grace", "Edsger", "Alan", "Barbara" });
-        stream.Failure.ShouldBeNull();
+        stream.Failure.IsSuccess.ShouldBeTrue();
         stream.RowCount.ShouldBe(names.Count);
         stream.Complete.ShouldBeTrue();
         gateway.Invocations.Count.ShouldBe(3);
@@ -67,12 +66,12 @@ public sealed class DataQueryStreamTests
             .SetupSequence(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Rows("Ada", "Grace", "Edsger"))
             .ReturnsAsync(Rows("Edsger"));
-        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger.Instance);
+        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger<DataSetQuery>.Instance);
 
         var opened = await DataQueryStream.Open(
             query, DataSetQueryTests.People(), new DataQueryRequest { DataSetName = "People", Skip = 10 }, 2, 100, DataSetQuery.Unscoped,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
-        await Names(opened.Value.ShouldNotBeNull());
+            NullLogger<DataQueryStreamTests>.Instance, TestContext.Current.CancellationToken);
+        await Names(opened.ShouldHaveSucceeded().ShouldNotBeNull());
 
         var skips = gateway.Invocations.Select(i => ((IQueryCommand)i.Arguments[0]).Paging.ShouldNotBeNull().Skip).ToList();
         skips.ShouldBe(new[] { 10, 12 });
@@ -89,13 +88,13 @@ public sealed class DataQueryStreamTests
         gateway
             .SetupSequence(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Rows("Ada", "Grace", "Edsger"))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Failure(new GenericMessage("the store went away")));
-        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger.Instance);
+            .ReturnsAsync(Failure.From(new GenericMessage("the store went away")));
+        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger<DataSetQuery>.Instance);
 
         var opened = await DataQueryStream.Open(
             query, DataSetQueryTests.People(), new DataQueryRequest { DataSetName = "People" }, 2, 100, DataSetQuery.Unscoped,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
-        var stream = opened.Value.ShouldNotBeNull();
+            NullLogger<DataQueryStreamTests>.Instance, TestContext.Current.CancellationToken);
+        var stream = opened.ShouldHaveSucceeded().ShouldNotBeNull();
         var names = new List<string>();
 
         var thrown = await Should.ThrowAsync<DataQueryStreamException>(async () =>
@@ -107,8 +106,8 @@ public sealed class DataQueryStreamTests
         names.ShouldBe(new[] { "Ada", "Grace" });
         thrown.RowsWritten.ShouldBe(2);
         thrown.DataSetName.ShouldBe("People");
-        thrown.Failure.ShouldNotBeNull().IsFailure.ShouldBeTrue();
-        stream.Failure.ShouldNotBeNull().IsFailure.ShouldBeTrue();
+        thrown.Failure.IsFailure.ShouldBeTrue();
+        stream.Failure.IsFailure.ShouldBeTrue();
         stream.RowCount.ShouldBe(2);
         stream.Complete.ShouldBeFalse();
     }
@@ -118,7 +117,7 @@ public sealed class DataQueryStreamTests
     [Trait("Category", "Api")]
     public void TheStreamsOwnFailureIsFoundWhetherThrownDirectlyOrCarriedByAnother()
     {
-        var failure = GenericResult<IEnumerable<Dictionary<string, object?>>>.Failure(new GenericMessage("the store went away"));
+        var failure = Failure.From(new GenericMessage("the store went away"));
         var own = new DataQueryStreamException("People", 2, failure);
 
         DataQueryStream.CausedBy(own).ShouldBeSameAs(own);
@@ -134,12 +133,12 @@ public sealed class DataQueryStreamTests
         var gateway = new Mock<IDataGateway>();
         gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Failure(new GenericMessage("the store went away")));
-        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger.Instance);
+            .ReturnsAsync(Failure.From(new GenericMessage("the store went away")));
+        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger<DataSetQuery>.Instance);
 
         var opened = await DataQueryStream.Open(
             query, DataSetQueryTests.People(), new DataQueryRequest { DataSetName = "People" }, 2, 100, DataSetQuery.Unscoped,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<DataQueryStreamTests>.Instance, TestContext.Current.CancellationToken);
 
         opened.IsFailure.ShouldBeTrue();
     }
@@ -160,16 +159,16 @@ public sealed class DataQueryStreamTests
             DataSetQueryTests.Row(("Name", "Grace")),
             DataSetQueryTests.Row(("Name", "Edsger")),
         ]);
-        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger.Instance);
+        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger<DataSetQuery>.Instance);
 
         var opened = await DataQueryStream.Open(
             query, keyless, new DataQueryRequest { DataSetName = "People" }, 2, 100, DataSetQuery.Unscoped,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
-        var stream = opened.Value.ShouldNotBeNull();
+            NullLogger<DataQueryStreamTests>.Instance, TestContext.Current.CancellationToken);
+        var stream = opened.ShouldHaveSucceeded().ShouldNotBeNull();
         var names = await Names(stream);
 
         names.ShouldBe(new[] { "Ada", "Grace", "Edsger" });
-        stream.Failure.ShouldBeNull();
+        stream.Failure.IsSuccess.ShouldBeTrue();
         stream.RowCount.ShouldBe(3);
         stream.Complete.ShouldBeTrue();
         gateway.Invocations.Count.ShouldBe(1);
@@ -185,14 +184,52 @@ public sealed class DataQueryStreamTests
             .SetupSequence(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(Rows("Ada", "Grace", "Edsger"))
             .ReturnsAsync(Rows("Edsger"));
-        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger.Instance);
+        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger<DataSetQuery>.Instance);
         var request = new DataQueryRequest { DataSetName = "People" };
 
         var opened = await DataQueryStream.Open(
-            query, DataSetQueryTests.People(), request, 2, 100, DataSetQuery.Unscoped, NullLogger.Instance, TestContext.Current.CancellationToken);
-        await Names(opened.Value.ShouldNotBeNull());
+            query, DataSetQueryTests.People(), request, 2, 100, DataSetQuery.Unscoped, NullLogger<DataQueryStreamTests>.Instance, TestContext.Current.CancellationToken);
+        await Names(opened.ShouldHaveSucceeded().ShouldNotBeNull());
 
         request.Filter.ShouldBeNull();
         request.Skip.ShouldBe(0);
+    }
+
+    // FDW-11127: the rows end with the token the stream was opened with, also while a batch is being read.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Api")]
+    public async Task ACancelledRequestEndsTheBatchUnderWay()
+    {
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var underWay = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var batches = 0;
+        var gateway = new Mock<IDataGateway>();
+        gateway
+            .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
+            .Returns((IDataCommand _, DataSetTarget _, CancellationToken token) =>
+                ++batches == 1 ? Task.FromResult(Rows("Ada", "Grace", "Edsger")) : Held(underWay, token));
+        var query = new DataSetQuery(DataSetQueryTests.Provider(gateway), NullLogger<DataSetQuery>.Instance);
+
+        var opened = await DataQueryStream.Open(
+            query, DataSetQueryTests.People(), new DataQueryRequest { DataSetName = "People" }, 2, 100, DataSetQuery.Unscoped,
+            NullLogger<DataQueryStreamTests>.Instance, request.Token);
+        var stream = opened.ShouldHaveSucceeded().ShouldNotBeNull();
+        var read = Names(stream);
+        var batch = await underWay.Task.WaitAsync(TestContext.Current.CancellationToken);
+
+        await request.CancelAsync();
+
+        batch.IsCancellationRequested.ShouldBeTrue();
+        await Should.ThrowAsync<System.Exception>(() => read);
+        stream.Complete.ShouldBeFalse();
+    }
+
+    // A batch that ends only when its token is cancelled.
+    private static async Task<Result<IEnumerable<Dictionary<string, object?>>>> Held(TaskCompletionSource<CancellationToken> underWay, CancellationToken token)
+    {
+        underWay.SetResult(token);
+        await Task.Delay(Timeout.InfiniteTimeSpan, token);
+        return Rows();
     }
 }

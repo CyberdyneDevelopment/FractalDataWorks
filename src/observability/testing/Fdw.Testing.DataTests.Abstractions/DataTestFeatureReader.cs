@@ -20,6 +20,7 @@ namespace Fdw.Testing.DataTests.Abstractions;
 public static class DataTestFeatureReader
 {
     /// <summary>Reads a feature text.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="vocabulary">The keywords, checked.</param>
     /// <param name="source">The text, where it came from and its language.</param>
     /// <param name="logger">The logger.</param>
@@ -27,43 +28,46 @@ public static class DataTestFeatureReader
     /// The document, its Undefined steps among its pickles' steps; or the refusal when the text is not Gherkin, holds no Feature or is in a language
     /// no keyword states words for.
     /// </returns>
-    public static IGenericResult<DataTestDocument> Read(DataTestVocabulary vocabulary, DataTestSource source, ILogger logger)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(21101, 21103)]
+    public static Result<DataTestDocument> Read<TOwner>(DataTestVocabulary vocabulary, DataTestSource source, ILogger<TOwner> logger)
     {
         if (!vocabulary.Reads(source.Language))
-            return GenericResult<DataTestDocument>.Failure(DataTestReaderLog.LanguageNotRead(
+            return Failure.From(DataTestReaderLog<TOwner>.LanguageNotRead(
                 logger, source.Uri, source.Language, string.Join(", ", vocabulary.Languages)));
 
         var parsed = Parse(vocabulary, source, logger);
-        if (parsed.IsFailure) return parsed.ToNewResult<DataTestDocument>();
+        if (!parsed.HasSucceeded(out var parsedValue)) return parsed.PassUp<DataTestDocument>();
 
         // Why one id generator: the pickles refer to the document's steps and rows by id, and an incrementing one keeps reading pure.
         var ids = new IncrementingIdGenerator();
-        var gherkin = new AstMessagesConverter(ids).ConvertGherkinDocumentToEventArgs(parsed.Value!, source.Uri);
-        if (gherkin.Feature is null) return GenericResult<DataTestDocument>.Failure(DataTestReaderLog.NoFeature(logger, source.Uri));
+        var gherkin = new AstMessagesConverter(ids).ConvertGherkinDocumentToEventArgs(parsedValue!, source.Uri);
+        if (gherkin.Feature is null) return Failure.From(DataTestReaderLog<TOwner>.NoFeature(logger, source.Uri));
 
         var steps = StepsById(gherkin.Feature);
         var pickles = new PickleCompiler(ids).Compile(gherkin).Select(pickle => DataTestPickleBinder.Bind(vocabulary, pickle, steps, logger)).ToList();
-        DataTestReaderLog.FeatureRead(logger, source.Uri, pickles.Count, pickles.Sum(pickle => pickle.Steps.Count),
+        DataTestReaderLog<TOwner>.FeatureRead(logger, source.Uri, pickles.Count, pickles.Sum(pickle => pickle.Steps.Count),
             pickles.Sum(pickle => pickle.Steps.Count(step => step.IsUndefined)));
-        return GenericResult<DataTestDocument>.Success(new DataTestDocument(gherkin, pickles));
+        return Result<DataTestDocument>.Succeeded(new DataTestDocument(gherkin, pickles));
     }
 
-    private static IGenericResult<AstDocument> Parse(DataTestVocabulary vocabulary, DataTestSource source, ILogger logger)
+    [ReturnsResultCodes(21102)]
+    private static Result<AstDocument> Parse<TOwner>(DataTestVocabulary vocabulary, DataTestSource source, ILogger<TOwner> logger)
     {
         try
         {
             using var reader = new StringReader(source.Text);
-            return GenericResult<AstDocument>.Success(new Parser().Parse(
+            return Result<AstDocument>.Succeeded(new Parser().Parse(
                 new TokenScanner(reader), new DataTestTokenMatcher(new DataTestDialectProvider(vocabulary, source.Language))));
         }
         catch (CompositeParserException ex)
         {
-            return GenericResult<AstDocument>.Failure(DataTestReaderLog.NotGherkin(
+            return Failure.From(DataTestReaderLog<TOwner>.NotGherkin(
                 logger, source.Uri, string.Join("; ", ex.Errors.Select(error => error.Message))));
         }
         catch (ParserException ex)
         {
-            return GenericResult<AstDocument>.Failure(DataTestReaderLog.NotGherkin(logger, source.Uri, ex.Message));
+            return Failure.From(DataTestReaderLog<TOwner>.NotGherkin(logger, source.Uri, ex.Message));
         }
     }
 

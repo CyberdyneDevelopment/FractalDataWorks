@@ -53,22 +53,22 @@ internal sealed class GraphDataSetsARunReachesSteps(DataSetSourcesARunReachesSce
     [Given("the data set {string} is not visible to the caller")]
     public void GivenTheDataSetIsNotVisible(string dataSet)
         => scenario.DataSets.Setup(p => p.Get(dataSet, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.NoValue());
 
     [Given("the lookup of the data set {string} breaks")]
     public void GivenTheDataSetLookupBreaks(string dataSet)
         => scenario.DataSets.Setup(p => p.Get(dataSet, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the lookup broke")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the lookup broke")));
 
     [Given("the nesting check of {string} answers {string}")]
     public void GivenTheNestingCheckAnswers(string dataSet, string code)
         => scenario.Nesting.Setup(n => n.Check(dataSet, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(DataServiceResultCodes.ByName(code)));
+            .ReturnsAsync(Failure.From(DataServiceResultCodes.ByName(code)));
 
     [Given("the container {string}.{string} of {string} is visible to the caller")]
     public void GivenTheContainerIsVisible(string path, string container, string store)
         => scenario.DataStores.Setup(p => p.Get(store, path, container, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataContainer>.Success(Mock.Of<IDataContainer>()));
+            .ReturnsAsync(Result<IDataContainer>.Succeeded(Mock.Of<IDataContainer>()));
 
     [Then("the run may not start, with the data code {string}")]
     public void ThenTheRunMayNotStartWithTheDataCode(string code)

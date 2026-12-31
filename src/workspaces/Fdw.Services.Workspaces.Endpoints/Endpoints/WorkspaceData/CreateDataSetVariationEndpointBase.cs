@@ -93,80 +93,84 @@ public abstract class CreateDataSetVariationEndpointBase
     /// policy's own answer. A variation never shares a name with a data set, so the data route's answer for a name is
     /// never ambiguous.
     /// </remarks>
-    protected override async Task<IGenericResult<bool>> CheckExists(CreateDataSetVariationRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(CreateDataSetVariationRequest request, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.WorkspaceName))
-            return GenericResult<bool>.Success(false);
+            return Result<bool>.Succeeded(false);
 
         var workspace = await _workspaces.Get(request.WorkspaceName, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<bool>();
-        if (workspace.Value is null) return GenericResult<bool>.Success(false);
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace.PassUp<bool>();
+        if (workspaceValue is null) return Result<bool>.Succeeded(false);
 
-        var permitted = await _access.MayAddItems(workspace.Value, "DataSet", ct).ConfigureAwait(false);
-        if (WorkspaceAccessRefusals.IsUndetermined(permitted)) return permitted.ToNewResult<bool>();
-        if (permitted.IsFailure) return GenericResult<bool>.Success(false);
+        var permitted = await _access.MayAddItems(workspaceValue, "DataSet", ct).ConfigureAwait(false);
+        if (WorkspaceAccessRefusals.IsRefusal(permitted)) return Result<bool>.Succeeded(false);
+        if (!permitted.IsSuccess) return permitted.PassUp<bool>();
 
-        var variation = await _variations.Get($"{workspace.Value.Name}/{request.Name}", ct).ConfigureAwait(false);
-        if (variation.IsFailure) return variation.ToNewResult<bool>();
-        if (variation.Value is not null) return GenericResult<bool>.Success(true);
+        var variation = await _variations.Get($"{workspaceValue.Name}/{request.Name}", ct).ConfigureAwait(false);
+        if (!variation.HasSucceeded(out var variationValue)) return variation.PassUp<bool>();
+        if (variationValue is not null) return Result<bool>.Succeeded(true);
 
         var dataSet = await _dataSets.Get(request.Name, ct).ConfigureAwait(false);
-        return dataSet.IsFailure
-            ? dataSet.ToNewResult<bool>()
-            : GenericResult<bool>.Success(dataSet.Value is not null);
+        return !dataSet.HasSucceeded(out var dataSetValue)
+            ? dataSet.PassUp<bool>()
+            : Result<bool>.Succeeded(dataSetValue is not null);
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult> ValidateCreate(CreateDataSetVariationRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result> ValidateCreate(CreateDataSetVariationRequest request, CancellationToken ct)
     {
         var invalid = string.IsNullOrWhiteSpace(request.Name) || request.Name.Contains('/', StringComparison.Ordinal) ? "name"
             : string.IsNullOrWhiteSpace(request.BaseDataSetName) && string.IsNullOrWhiteSpace(request.ParentName) ? "baseDataSetName"
             : null;
         if (invalid is not null)
         {
-            return Task.FromResult<IGenericResult>(GenericResult.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), Logger,
-                ResultDetails.Create("name", request.WorkspaceName, "field", invalid, "value", request.Name)));
+            return Task.FromResult<Result>(Failure.From(WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), Logger, ResultDetails.Create("name", request.WorkspaceName, "field", invalid, "value", request.Name)));
         }
 
         var named = DataSetNames.Check(request.DisplayName, request.Abbreviation, request.Name, Logger);
-        return Task.FromResult<IGenericResult>(named.IsFailure ? named : DataClassificationValidator.Validate(request.ClassificationId, Logger));
+        return Task.FromResult<Result>(!named.HasSucceeded(out _) ? named.PassUp() : DataClassificationValidator.Validate(request.ClassificationId, Logger));
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataSetVariationResponse>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataSetVariationResponse>> Create(
         CreateDataSetVariationRequest request, CancellationToken ct)
     {
         var workspace = await _workspaces.Get(request.WorkspaceName, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<DataSetVariationResponse>();
-        if (workspace.Value is null) return WorkspaceAccessRefusals.Absent<DataSetVariationResponse>(request.WorkspaceName, Logger);
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace.PassUp<DataSetVariationResponse>();
+        if (workspaceValue is null) return WorkspaceAccessRefusals.Absent<DataSetVariationResponse>(request.WorkspaceName, Logger);
 
         // What the view is a view of: a data set by name, or a view of this workspace by name, whose root data set it shares.
-        var based = await DataSetVariationParent.Resolve(_dataSets, _variations, workspace.Value, request, Logger, ct).ConfigureAwait(false);
-        if (based.IsFailure) return based.ToNewResult<DataSetVariationResponse>();
+        var based = await DataSetVariationParent.Resolve(_dataSets, _variations, workspaceValue, request, Logger, ct).ConfigureAwait(false);
+        if (!based.HasSucceeded(out var basedValue)) return based.PassUp<DataSetVariationResponse>();
 
-        var main = based.Value!.Main;
+        var main = basedValue!.Main;
         var filter = await DataViewFilter.Translate(
             request.Filters,
             main.Fields.Where(f => f.IsCurrent && !f.IsDeleted).ToList(),
             new DataViewRefusals(request.Name, Logger, "DataSetVariationInvalid"),
             _calculations,
             ct).ConfigureAwait(false);
-        if (filter.IsFailure) return filter.ToNewResult<DataSetVariationResponse>();
+        if (!filter.HasSucceeded(out _)) return filter.PassUp<DataSetVariationResponse>();
 
-        var permitted = await _access.MayAttachDataSet(workspace.Value, main.Id, ct).ConfigureAwait(false);
-        if (permitted.IsFailure) return permitted.ToNewResult<DataSetVariationResponse>();
+        var permitted = await _access.MayAttachDataSet(workspaceValue, main.Id, ct).ConfigureAwait(false);
+        if (!permitted.IsSuccess) return permitted.PassUp<DataSetVariationResponse>();
 
-        DataSetVariationLog.CreatingVariation(Logger, request.Name, workspace.Value.Name, main.Name);
+        DataSetVariationLog<CrudCreateEndpointBase<CreateDataSetVariationRequest, DataSetVariationResponse>>.CreatingVariation(Logger, request.Name, workspaceValue.Name, main.Name);
         var variation = new VariationDataSetConfiguration
         {
-            Name = $"{workspace.Value.Name}/{request.Name}",
+            Name = $"{workspaceValue.Name}/{request.Name}",
             VariationName = request.Name,
             ClassificationId = request.ClassificationId,
-            OwnerWorkspaceId = workspace.Value.Id,
+            OwnerWorkspaceId = workspaceValue.Id,
             // The root data set whatever the parent is, so every view of a data set lists with it and a view of a view runs it.
             BaseDataSetId = main.Id,
-            ParentVariationId = based.Value.Parent?.Id,
+            ParentVariationId = basedValue.Parent?.Id,
             StoredFilters = request.Filters,
             // Stamped here for the reason the other creates stamp it: the insert writes every mapped column, so an
             // unset date would overwrite the column default (FDW-793).
@@ -174,18 +178,18 @@ public abstract class CreateDataSetVariationEndpointBase
         };
         DataSetNames.Set(variation, request.DisplayName, request.Abbreviation);
         var saved = await _variations.Create(variation, variation.Name, ct).ConfigureAwait(false);
-        if (saved.IsFailure) return saved.ToNewResult<DataSetVariationResponse>();
+        if (!saved.IsSuccess) return saved.PassUp<DataSetVariationResponse>();
 
-        DataSetVariationLog.CreatedVariation(Logger, request.Name, workspace.Value.Name, main.Name);
-        return GenericResult<DataSetVariationResponse>.Success(new DataSetVariationResponse
+        DataSetVariationLog<CrudCreateEndpointBase<CreateDataSetVariationRequest, DataSetVariationResponse>>.CreatedVariation(Logger, request.Name, workspaceValue.Name, main.Name);
+        return Result<DataSetVariationResponse>.Succeeded(new DataSetVariationResponse
         {
             Id = variation.Id,
             Name = variation.VariationName,
             DisplayName = variation.DisplayName,
             Abbreviation = variation.Abbreviation,
-            WorkspaceName = workspace.Value.Name,
+            WorkspaceName = workspaceValue.Name,
             BaseDataSetName = main.Name,
-            ParentName = based.Value.Parent?.VariationName,
+            ParentName = basedValue.Parent?.VariationName,
             Filters = variation.StoredFilters,
             ClassificationId = variation.ClassificationId,
         });

@@ -32,7 +32,7 @@ public sealed class StreamEventTests
     [Fact]
     public async Task AFailedStreamEndsWithAFailedEventThatCarriesTheCodedMessage()
     {
-        var failure = GenericResult.Failure(LanguageModelLog.RateLimited(NullLogger.Instance, "Stub"));
+        var failure = Failure.From(LanguageModelLog<StreamEventTests>.RateLimited(NullLogger<StreamEventTests>.Instance, "Stub"));
         var model = StubLanguageModel.Streaming(StubLanguageModelConfiguration.Carrying(["Chat"], Efforts),
         [
             new TextPieceEvent("a"),

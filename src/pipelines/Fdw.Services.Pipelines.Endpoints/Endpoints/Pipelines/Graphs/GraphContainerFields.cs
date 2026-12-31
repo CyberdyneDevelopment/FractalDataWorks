@@ -18,15 +18,17 @@ public static class GraphContainerFields
     /// <param name="logger">The logger a failure's result code is written to.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The fields, or why they could not be read: the data store or container is not there, the path does not hold it, or it is in several paths and none is stated.</returns>
-    public static async Task<IGenericResult<IReadOnlyList<GraphField>>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<GraphField>>> Read(
         IGraphDataSetSources sources, ContainerFieldsRequest request, ILogger logger, CancellationToken cancellationToken = default)
     {
         var read = await sources.ContainerFields(request.Component, request.DataStore, request.Path, request.Container, logger, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            return read.ToNewResult<IReadOnlyList<GraphField>>();
+            return read.PassUp<IReadOnlyList<GraphField>>();
         }
 
-        return GenericResult<IReadOnlyList<GraphField>>.Success([.. read.Value.Select(field => new GraphField(field.Name, field.TypeName))]);
+        return Result<IReadOnlyList<GraphField>>.Succeeded([.. readValue.Select(field => new GraphField(field.Name, field.TypeName))]);
     }
 }

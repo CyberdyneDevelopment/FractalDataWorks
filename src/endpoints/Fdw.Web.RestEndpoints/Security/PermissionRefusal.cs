@@ -15,12 +15,13 @@ namespace Fdw.Web.RestEndpoints.Security;
 internal static class PermissionRefusal
 {
     /// <summary>Logs the refusal and returns the status and problem body to send.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="httpContext">The refused request.</param>
     /// <param name="logger">The logger of the refusing component.</param>
     /// <param name="requiredPermission">The permission, or the policy name, the endpoint states.</param>
-    internal static (int StatusCode, ProblemDetails Problem) Of(HttpContext httpContext, ILogger logger, string requiredPermission) =>
+    internal static (int StatusCode, ProblemDetails Problem) Of<TOwner>(HttpContext httpContext, ILogger<TOwner> logger, string requiredPermission) =>
         ResultHttpStatusMapper.Map(
-            GenericResult.Failure(EndpointLogger.PermissionDeniedByPreProcessor(
+            Failure.From(EndpointLogger<TOwner>.PermissionDeniedByPreProcessor(
                 logger,
                 CallerClaims.UserId(httpContext.User) ?? string.Empty,
                 requiredPermission,

@@ -38,7 +38,7 @@ internal interface IPipelineRunRecords
     /// <param name="failure">The failure the run ended with.</param>
     /// <param name="cancellationToken">Ends the caller's wait for room in the queue.</param>
     /// <returns>A task that completes when the record is queued.</returns>
-    Task FailureKind(Guid executionId, IGenericResult failure, CancellationToken cancellationToken = default);
+    Task FailureKind(Guid executionId, Result failure, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Records how the run ended: its row in the metrics table, then its execution item completed. The caller has read that the run is not already closed (the

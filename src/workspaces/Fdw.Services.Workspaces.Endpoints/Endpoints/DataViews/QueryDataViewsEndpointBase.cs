@@ -20,7 +20,7 @@ public abstract class QueryDataViewsEndpointBase : QueryDomainEndpointBase<DataS
     /// <summary>Initializes a new instance of the <see cref="QueryDataViewsEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="variations">Reads the page from the variation domain table.</param>
-    protected QueryDataViewsEndpointBase(ILogger logger, IDataSetVariationConfigurationProvider variations)
+    protected QueryDataViewsEndpointBase(ILogger<QueryDataViewsEndpointBase> logger, IDataSetVariationConfigurationProvider variations)
         : base(logger, variations)
     {
     }

@@ -41,20 +41,20 @@ public sealed class AResultFileIsReadIntoEachScenariosOutcomeTests
         var read = Read(Fixture("not-ours-all-statuses.ndjson"));
 
         read.IsSuccess.ShouldBeTrue(Said(read));
-        read.Value!.Scenarios.Select(s => (s.Name, s.Outcome.Name)).ShouldBe(EveryStatus);
-        read.Value!.Implementation.ShouldBe("fake-cucumber 123.45.6");
-        read.Value!.ProtocolVersion.ShouldBe("35.0.0");
-        read.Value!.FailedRunHooks.ShouldBeEmpty();
+        read.ShouldHaveSucceeded().Scenarios.Select(s => (s.Name, s.Outcome.Name)).ShouldBe(EveryStatus);
+        read.ShouldHaveSucceeded().Implementation.ShouldBe("fake-cucumber 123.45.6");
+        read.ShouldHaveSucceeded().ProtocolVersion.ShouldBe("35.0.0");
+        read.ShouldHaveSucceeded().FailedRunHooks.ShouldBeEmpty();
 
-        var failing = read.Value!.Scenarios.Single(s => s.Name == "Failing");
+        var failing = read.ShouldHaveSucceeded().Scenarios.Single(s => s.Name == "Failing");
         failing.DecidingStep.ShouldBe("a failing step");
         failing.Message.ShouldBe("whoops");
         failing.StepsWritten.ShouldBe(3);
 
-        var passing = read.Value!.Scenarios.Single(s => s.Name == "Passing");
+        var passing = read.ShouldHaveSucceeded().Scenarios.Single(s => s.Name == "Passing");
         passing.DecidingStep.ShouldBeNull();
         passing.Message.ShouldBeNull();
-        read.Value!.Scenarios.Single(s => s.Name == "Pending").DecidingStep.ShouldBe("a pending step");
+        read.ShouldHaveSucceeded().Scenarios.Single(s => s.Name == "Pending").DecidingStep.ShouldBe("a pending step");
     }
 
     [Fact]
@@ -63,18 +63,18 @@ public sealed class AResultFileIsReadIntoEachScenariosOutcomeTests
         var read = Read(Fixture("not-ours-hooks-conditional.ndjson"));
 
         read.IsSuccess.ShouldBeTrue(Said(read));
-        read.Value!.Scenarios.Select(s => s.Outcome.Name).ShouldBe(HookOutcomes);
+        read.ShouldHaveSucceeded().Scenarios.Select(s => s.Outcome.Name).ShouldBe(HookOutcomes);
 
-        var before = read.Value!.Scenarios[0];
+        var before = read.ShouldHaveSucceeded().Scenarios[0];
         before.DecidingStep.ShouldBe("BEFORE_TEST_CASE hook samples/hooks-conditional/hooks-conditional.ts:7");
         before.Message.ShouldBe("Exception in conditional hook");
         before.Tags.ShouldBe(BeforeHookTags);
 
         // A failing after hook fails a scenario whose step passed.
-        read.Value!.Scenarios[1].DecidingStep.ShouldBe("AFTER_TEST_CASE hook samples/hooks-conditional/hooks-conditional.ts:15");
+        read.ShouldHaveSucceeded().Scenarios[1].DecidingStep.ShouldBe("AFTER_TEST_CASE hook samples/hooks-conditional/hooks-conditional.ts:15");
 
         // Hook steps are no scenario steps.
-        read.Value!.Scenarios[2].StepsWritten.ShouldBe(1);
+        read.ShouldHaveSucceeded().Scenarios[2].StepsWritten.ShouldBe(1);
     }
 
     [Fact]
@@ -83,10 +83,10 @@ public sealed class AResultFileIsReadIntoEachScenariosOutcomeTests
         var read = Read(Fixture("reqnroll-all-skipped-r179.ndjson"));
 
         read.IsSuccess.ShouldBeTrue(Said(read));
-        read.Value!.Implementation.ShouldBe("Reqnroll 3.3.4");
-        read.Value!.ProtocolVersion.ShouldBe("30.1.0");
+        read.ShouldHaveSucceeded().Implementation.ShouldBe("Reqnroll 3.3.4");
+        read.ShouldHaveSucceeded().ProtocolVersion.ShouldBe("30.1.0");
 
-        var scenarios = read.Value!.Scenarios;
+        var scenarios = read.ShouldHaveSucceeded().Scenarios;
         scenarios.Count.ShouldBe(35);
 
         // Each before hook passed nothing: it skipped, carrying the reason, and every step after it skipped. A passing after hook does not
@@ -110,10 +110,10 @@ public sealed class AResultFileIsReadIntoEachScenariosOutcomeTests
         var read = Read(Fixture("reqnroll-passed-r282.ndjson"));
 
         read.IsSuccess.ShouldBeTrue(Said(read));
-        read.Value!.Implementation.ShouldBe("Reqnroll 3.3.4");
-        read.Value!.ProtocolVersion.ShouldBe("30.1.0");
+        read.ShouldHaveSucceeded().Implementation.ShouldBe("Reqnroll 3.3.4");
+        read.ShouldHaveSucceeded().ProtocolVersion.ShouldBe("30.1.0");
 
-        var scenarios = read.Value!.Scenarios;
+        var scenarios = read.ShouldHaveSucceeded().Scenarios;
         scenarios.Count.ShouldBe(55);
         scenarios.ShouldAllBe(s => s.Outcome.Name == "Passed");
 
@@ -137,7 +137,7 @@ public sealed class AResultFileIsReadIntoEachScenariosOutcomeTests
         var read = Read(Fixture("reqnroll-failed-undefined-r285-scratch.ndjson"));
 
         read.IsSuccess.ShouldBeTrue(Said(read));
-        var scenarios = read.Value!.Scenarios;
+        var scenarios = read.ShouldHaveSucceeded().Scenarios;
         scenarios.Count.ShouldBe(56);
         scenarios.Count(s => s.Outcome.Name == "Passed").ShouldBe(54);
 
@@ -174,8 +174,8 @@ public sealed class AResultFileIsReadIntoEachScenariosOutcomeTests
         var read = Read(Joined(lines));
 
         read.IsSuccess.ShouldBeTrue(Said(read));
-        read.Value!.Scenarios.Single(s => s.Name == "Passing").Outcome.Name.ShouldBe("NoEvidence");
-        read.Value!.Scenarios.Single(s => s.Name == "Failing").Outcome.Name.ShouldBe("Failed");
+        read.ShouldHaveSucceeded().Scenarios.Single(s => s.Name == "Passing").Outcome.Name.ShouldBe("NoEvidence");
+        read.ShouldHaveSucceeded().Scenarios.Single(s => s.Name == "Failing").Outcome.Name.ShouldBe("Failed");
     }
 
     [Fact]
@@ -184,7 +184,7 @@ public sealed class AResultFileIsReadIntoEachScenariosOutcomeTests
         var read = Read(Without(Fixture("not-ours-all-statuses.ndjson"), line => line["testCaseStarted"]?["id"]?.GetValue<string>() == "79"));
 
         read.IsSuccess.ShouldBeTrue(Said(read));
-        var passing = read.Value!.Scenarios.Single(s => s.Name == "Passing");
+        var passing = read.ShouldHaveSucceeded().Scenarios.Single(s => s.Name == "Passing");
         passing.Outcome.Name.ShouldBe("NoEvidence");
         passing.DecidingStep.ShouldBeNull();
     }
@@ -207,7 +207,7 @@ public sealed class AResultFileIsReadIntoEachScenariosOutcomeTests
         var read = Read(Joined(lines));
 
         read.IsSuccess.ShouldBeTrue(Said(read));
-        read.Value!.Scenarios.Single(s => s.Name == "Failing").Outcome.Name.ShouldBe("Passed");
+        read.ShouldHaveSucceeded().Scenarios.Single(s => s.Name == "Failing").Outcome.Name.ShouldBe("Passed");
     }
 
     [Fact]
@@ -269,13 +269,13 @@ public sealed class AResultFileIsReadIntoEachScenariosOutcomeTests
             """{"testRunFinished":{"success":true}}"""));
 
         read.IsSuccess.ShouldBeTrue(Said(read));
-        read.Value!.Scenarios.Select(s => (s.Scenario, s.Name, s.ExamplesOrdinal, s.RowOrdinal)).ShouldBe(OutlineRows);
+        read.ShouldHaveSucceeded().Scenarios.Select(s => (s.Scenario, s.Name, s.ExamplesOrdinal, s.RowOrdinal)).ShouldBe(OutlineRows);
 
         // A test case that never ran is no evidence.
-        read.Value!.Scenarios.ShouldAllBe(s => s.Outcome.Name == "NoEvidence");
+        read.ShouldHaveSucceeded().Scenarios.ShouldAllBe(s => s.Outcome.Name == "NoEvidence");
     }
 
-    private static IGenericResult<RunReading> Read(string content) => new CucumberMessagesResultFormat().Read(content, NullLogger.Instance);
+    private static Result<RunReading> Read(string content) => new CucumberMessagesResultFormat().Read(content, NullLogger.Instance);
 
     private static List<JsonObject> Lines(string content)
         => [.. content.Split('\n').Where(line => !string.IsNullOrWhiteSpace(line)).Select(Line)];
@@ -288,5 +288,5 @@ public sealed class AResultFileIsReadIntoEachScenariosOutcomeTests
 
     private static string Fixture(string name) => CucumberFixtures.Read(name);
 
-    private static string Said<T>(IGenericResult<T> result) => string.Join(" | ", result.Messages.Select(m => m.Message));
+    private static string Said<T>(Result<T> result) => string.Join(" | ", result.Messages.Select(m => m.Message));
 }

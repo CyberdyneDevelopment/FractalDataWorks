@@ -65,11 +65,11 @@ public sealed class IngestEndpoint
 
     public IngestEndpoint(IConnectorProvider connectors) => _connectors = connectors;
 
-    public async Task<IGenericResult<string>> ReadAsync(string connectorName, CancellationToken ct)
+    public async Task<Result<string>> ReadAsync(string connectorName, CancellationToken ct)
     {
         var connector = _connectors.GetByName(connectorName);
         if (connector is not ISourceConnector<string> source)
-            return GenericResult.Failure<string>(ConnectorResultCodes.WrongShape);
+            return Failure.From(ConnectorResultCodes.WrongShape);
 
         return await source.ReadAsync(location, ct).ConfigureAwait(false);
     }

@@ -3,6 +3,7 @@ using System.Linq;
 using System.Linq.Expressions;
 using FastEndpoints;
 using FluentValidation;
+using FluentValidation.Results;
 using Fdw.Validation.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -89,14 +90,15 @@ public abstract class FdwEndpointValidator<T> : Validator<T> where T : notnull
     {
         RuleFor(request => request).Custom((request, context) =>
         {
-            var found = ConfigurationValidatorResolver.Find(typeof(TConfiguration), NullLogger.Instance);
-            if (found.IsFailure)
+            var found = ConfigurationValidatorResolver.Find(typeof(TConfiguration), NullLogger<FdwEndpointValidator<T>>.Instance);
+            if (!found.HasSucceeded(out var foundValue))
             {
-                context.AddFailure(typeof(TConfiguration).Name, found.CurrentMessage ?? string.Empty);
+                // The whole failure travels with the validation failure, so a reader has its code and cause.
+                context.AddFailure(new ValidationFailure(typeof(TConfiguration).Name, found.CurrentMessage ?? string.Empty) { CustomState = found.PassUp() });
                 return;
             }
 
-            if (found.Value!.Validator is not { } validator)
+            if (foundValue!.Validator is not { } validator)
                 return;
 
             var validated = validator.Validate(new FluentValidation.ValidationContext<object>(describe(request)));

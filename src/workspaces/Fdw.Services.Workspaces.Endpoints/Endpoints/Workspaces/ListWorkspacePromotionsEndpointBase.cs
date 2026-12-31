@@ -38,7 +38,7 @@ public abstract class ListWorkspacePromotionsEndpointBase : Endpoint<WorkspaceNa
     public override async Task HandleAsync(WorkspaceNameRequest req, CancellationToken ct)
     {
         var listed = await _promotion.List(req.Name, ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is not { } listing)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is not { } listing)
         {
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(listed, HttpContext);
             await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);

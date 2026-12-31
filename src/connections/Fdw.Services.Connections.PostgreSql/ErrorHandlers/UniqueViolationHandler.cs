@@ -1,9 +1,11 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Services.Connections.PostgreSql.Logging;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using Fdw.Results;
 
 namespace Fdw.Services.Connections.PostgreSql.ErrorHandlers;
 
@@ -19,6 +21,7 @@ public sealed class UniqueViolationHandler : PostgreSqlErrorHandlerBase
     }
 
     /// <inheritdoc />
+    [ReturnsResultCodes(40001)]
     public override IGenericMessage CreateFailureMessage(ILogger logger, PostgresException exception, string commandText)
-        => PostgreSqlConnectionLog.UniqueViolation(logger, exception, commandText);
+        => PostgreSqlConnectionLog<UniqueViolationHandler>.UniqueViolation(logger.ForOwner<UniqueViolationHandler>(), exception, commandText);
 }

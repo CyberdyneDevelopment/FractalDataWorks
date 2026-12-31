@@ -8,4 +8,5 @@ GO
 DROP TABLE IF EXISTS [$(Schema)].KindOrders;
 DROP TABLE IF EXISTS [$(Schema)].KindCustomers;
 DROP TABLE IF EXISTS [$(Schema)].KindRegions;
+DROP TABLE IF EXISTS [$(Schema)].KindClosed;
 GO

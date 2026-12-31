@@ -23,7 +23,8 @@ public static class ScriptPayloadReader
     /// <param name="id">The identity the stored script takes: a new one, or the one a save replaces.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The stored script, or the refusal that names the first problem.</returns>
-    public static IGenericResult<SqlScriptConfiguration> Read(ScriptPayload payload, Guid id, ILogger logger)
+    [ReturnsResultCodes(20004)]
+    public static Result<SqlScriptConfiguration> Read(ScriptPayload payload, Guid id, ILogger logger)
     {
         var problems = ScriptChecker.Problems(payload);
         if (problems.Count > 0)
@@ -51,6 +52,6 @@ public static class ScriptPayloadReader
             });
         }
 
-        return GenericResult<SqlScriptConfiguration>.Success(script);
+        return Result<SqlScriptConfiguration>.Succeeded(script);
     }
 }

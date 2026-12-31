@@ -53,12 +53,12 @@ public sealed class CalculationDescriptionsTests
                         if (texts.TryGetValue(idOf(thing), out var text)) fill(thing, text);
                     }
                 })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
     private void TheReaderFails<T>(string type)
         => _reader
             .Setup(r => r.Fill(type, "Text", It.IsAny<IReadOnlyList<T>>(), It.IsAny<Func<T, Guid>>(), It.IsAny<Action<T, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -97,7 +97,7 @@ public sealed class CalculationDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Calculation", "Text", Margin, "Margin", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Calculations().Written(new WindowedCalculationConfiguration { Id = Margin, Name = "Margin", Description = text }, null!, TestContext.Current.CancellationToken);
 
@@ -111,7 +111,7 @@ public sealed class CalculationDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("CalculationVersion", "Text", Growth, "Margin", "Margin as the north region reports it", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Versions().Written(
             new CalculationVersionImplementationConfiguration { Id = Growth, Name = "Margin", Description = "Margin as the north region reports it" }, null!, TestContext.Current.CancellationToken);
@@ -126,7 +126,7 @@ public sealed class CalculationDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Calculation", "Text", Margin, "Margin", "Revenue less cost, over revenue", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Calculations().Written(
             new WindowedCalculationConfiguration { Id = Margin, Name = "Margin", Description = "Revenue less cost, over revenue" }, null!, TestContext.Current.CancellationToken);
@@ -194,7 +194,7 @@ public sealed class CalculationDescriptionsTests
             .Setup(r => r.Fill(
                 "Calculation", "Text", It.IsAny<IReadOnlyList<ICalculationEntityImplementationConfiguration>>(), It.IsAny<Func<ICalculationEntityImplementationConfiguration, Guid>>(),
                 It.IsAny<Action<ICalculationEntityImplementationConfiguration, string>>(), cancelled.Token))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         await Calculations().Read([new WindowedCalculationConfiguration { Id = Margin, Name = "Margin" }], null, cancelled.Token);
 
@@ -205,8 +205,8 @@ public sealed class CalculationDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingACalculationOrAVersionRemovesItsDescriptionsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("Calculation", Margin, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        _writer.Setup(w => w.DeleteAbout("CalculationVersion", Growth, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("Calculation", Margin, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        _writer.Setup(w => w.DeleteAbout("CalculationVersion", Growth, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         (await Calculations().RemoveReferences(Margin, null!, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         (await Versions().RemoveReferences(Growth, null!, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();

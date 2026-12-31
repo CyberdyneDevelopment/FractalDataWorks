@@ -2,6 +2,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Etl.Execution.Claims;
@@ -38,16 +39,16 @@ public abstract class ListPipelineKeyHoldsEndpointBase : Endpoint<ListPipelineKe
     /// <param name="authentication">Says who the caller is.</param>
     /// <param name="users">Reads the persons who placed the holds.</param>
     /// <param name="authorization">Asks whether the caller may read users.</param>
-    protected ListPipelineKeyHoldsEndpointBase(ILogger logger, IPipelineKeyHolds holds, IAuthenticationContextAccessor authentication, IUserConfigurationProvider users, IAuthorizationService authorization)
+    protected ListPipelineKeyHoldsEndpointBase(ILogger<ListPipelineKeyHoldsEndpointBase> logger, IPipelineKeyHolds holds, IAuthenticationContextAccessor authentication, IUserConfigurationProvider users, IAuthorizationService authorization)
     {
         EndpointLogger = logger;
         _holds = holds;
         _authentication = authentication;
-        _people = new PersonNames(users, authorization, logger);
+        _people = new PersonNames(users, authorization, logger.ForOwner<PersonNames>());
     }
 
     /// <summary>Gets the logger.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListPipelineKeyHoldsEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -66,26 +67,26 @@ public abstract class ListPipelineKeyHoldsEndpointBase : Endpoint<ListPipelineKe
     {
         if (RunTenant.Of(_authentication.Current) is not { } tenant)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PipelineRunClaimLog.HoldsCallerHasNoTenant(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(PipelineRunClaimLog<ListPipelineKeyHoldsEndpointBase>.HoldsCallerHasNoTenant(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var paging = await PaginationQuery.ResolvePage(HttpContext, EndpointLogger, req.Page, req.PageSize, ct).ConfigureAwait(false);
-        if (paging.IsFailure || paging.Value is not { } page)
+        if (!paging.HasSucceeded(out var pagingValue) || pagingValue is not { } page)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(paging, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var listed = await _holds.List(tenant, page.Skip, page.Take, ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is not { } holds)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is not { } holds)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(listed, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var people = await _people.Read([.. holds.Holds.Select(hold => hold.HeldBy)], User, ct).ConfigureAwait(false);
-        if (people.IsFailure || people.Value is not { } names)
+        if (!people.HasSucceeded(out var peopleValue) || peopleValue is not { } names)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(people, HttpContext)).ConfigureAwait(false);
             return;

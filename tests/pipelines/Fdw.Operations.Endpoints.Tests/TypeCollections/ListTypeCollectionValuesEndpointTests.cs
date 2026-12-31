@@ -22,7 +22,7 @@ public class ListTypeCollectionValuesEndpointTests
         {
         }
 
-        public Task<Fdw.Results.IGenericResult<System.Collections.Generic.List<TypeCollectionValueSummaryDto>>> Load(string name) =>
+        public Task<Fdw.Results.Result<System.Collections.Generic.List<TypeCollectionValueSummaryDto>>> Load(string name) =>
             LoadItems(new GetTypeCollectionValuesRequest { CollectionName = name }, CancellationToken.None);
     }
 
@@ -31,7 +31,7 @@ public class ListTypeCollectionValuesEndpointTests
     {
         var result = await new Endpoint().Load("NoSuchThing");
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]

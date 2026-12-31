@@ -18,12 +18,13 @@ public static class WorkspaceSubjectFilter
     /// <param name="subjectId">The subject Id the read states, or null when it states none.</param>
     /// <param name="logger">Records the refusal.</param>
     /// <returns>True when both are stated; false when neither is; a <c>WorkspaceSubjectFilterIncomplete</c> failure when only one is.</returns>
-    public static IGenericResult<bool> Stated(string workspaceName, string? subjectKind, Guid? subjectId, ILogger logger)
+    [ReturnsResultCodes(20036)]
+    public static Result<bool> Stated(string workspaceName, string? subjectKind, Guid? subjectId, ILogger logger)
     {
         var kindStated = !string.IsNullOrWhiteSpace(subjectKind);
-        if (kindStated == subjectId.HasValue) return GenericResult<bool>.Success(kindStated);
+        if (kindStated == subjectId.HasValue) return Result<bool>.Succeeded(kindStated);
 
-        return GenericResult<bool>.Failure(
+        return Failure.From(
             WorkspacesResultCodes.ByName("WorkspaceSubjectFilterIncomplete"), logger,
             ResultDetails.Create("name", workspaceName, "missing", kindStated ? "subject id" : "subject kind"));
     }

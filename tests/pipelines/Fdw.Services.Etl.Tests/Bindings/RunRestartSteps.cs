@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data;
+using Fdw.Messages;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Execution;
@@ -22,10 +23,15 @@ namespace Fdw.Services.Etl.Tests.Bindings;
 [Binding]
 internal sealed class RunRestartSteps(RunRequestStoreScenario scenario)
 {
-    private IGenericResult<IReadOnlyList<CommittedLoad>>? _loads;
+    private Result<IReadOnlyList<CommittedLoad>>? _loads;
 
     [Given("the tracker answers every run as an open run")]
     public void TheRunsAreOpen() => scenario.RunsAreOpen();
+
+    [Given("the close of the run {string} is cancelled")]
+    public void TheCloseIsCancelled(string run) => scenario.Tracker
+        .Setup(t => t.Close(scenario.IdOf(run), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+        .ReturnsAsync((Result)Cancelled.From(new GenericMessage("the close was cancelled")));
 
     [Given("the run {string} has one record under it, {string}, that is {string}")]
     public void TheRunHasOneRecordUnderIt(string run, string record, string state)
@@ -62,10 +68,10 @@ internal sealed class RunRestartSteps(RunRequestStoreScenario scenario)
         => _loads = await scenario.Store.CommittedLoads(new InterruptedRun(scenario.Run(run), 0), TestContext.Current.CancellationToken);
 
     [Then("the start-again succeeds")]
-    public void TheStartAgainSucceeds() => Assert.True(scenario.StartedAgain!.IsSuccess, scenario.StartedAgain.CurrentMessage);
+    public void TheStartAgainSucceeds() => Assert.True(scenario.StartedAgain.ShouldNotBeNull().IsSuccess, scenario.StartedAgain.ShouldNotBeNull().CurrentMessage);
 
     [Then("the start-again fails")]
-    public void TheStartAgainFails() => Assert.True(scenario.StartedAgain!.IsFailure);
+    public void TheStartAgainFails() => Assert.True(scenario.StartedAgain.ShouldNotBeNull().IsFailure);
 
     [Then("the new run acts for the person {string}")]
     public void TheNewRunActsFor(string person) => Assert.Equal(Guid.Parse(person), NewRun().PersonId);
@@ -133,18 +139,18 @@ internal sealed class RunRestartSteps(RunRequestStoreScenario scenario)
     [Then("the committed loads are")]
     public void TheCommittedLoadsAre(DataTable loads)
     {
-        Assert.True(_loads!.IsSuccess, _loads.CurrentMessage);
+        Assert.True(_loads.ShouldNotBeNull().IsSuccess, _loads.ShouldNotBeNull().CurrentMessage);
         Assert.Equal(
             loads.Rows.Select(row => new CommittedLoad(row["destination"], long.Parse(row["rows"], CultureInfo.InvariantCulture), bool.Parse(row["repeats"]))).ToList(),
-            Assert.IsAssignableFrom<IReadOnlyList<CommittedLoad>>(_loads.Value).OrderBy(load => load.Destination, StringComparer.Ordinal).ToList());
+            Assert.IsAssignableFrom<IReadOnlyList<CommittedLoad>>(_loads.ShouldNotBeNull().ShouldHaveSucceeded()).OrderBy(load => load.Destination, StringComparer.Ordinal).ToList());
     }
 
     [Then("the committed loads cannot be read")]
-    public void TheCommittedLoadsCannotBeRead() => Assert.True(_loads!.IsFailure);
+    public void TheCommittedLoadsCannotBeRead() => Assert.True(_loads.ShouldNotBeNull().IsFailure);
 
     private PipelineExecutionRequest NewRun()
     {
-        Assert.True(scenario.StartedAgain!.IsSuccess, scenario.StartedAgain.CurrentMessage);
-        return scenario.StartedAgain.Value!;
+        Assert.True(scenario.StartedAgain.ShouldNotBeNull().IsSuccess, scenario.StartedAgain.ShouldNotBeNull().CurrentMessage);
+        return scenario.StartedAgain.ShouldNotBeNull().ShouldHaveSucceeded();
     }
 }

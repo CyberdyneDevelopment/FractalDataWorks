@@ -4,6 +4,7 @@ using Fdw.ServiceTypes;
 using Fdw.Services.Workspaces;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -34,7 +35,7 @@ public class CalculationVersionEndpointTests
 {
     // The most versions one read holds, as the place option's registration registers it (FDW-7104); the endpoint reads it from the services.
     private static readonly Action<DefaultHttpContext> WithVersionLimits =
-        ctx => ctx.AddTestServices(services => services.AddSingleton(new PlaceVersionLimits(DeclaredSetting.Count(new DefaultPlaceServiceType(), nameof(PlaceVersionLimits.MaxVersions), null).Value)));
+        ctx => ctx.AddTestServices(services => services.AddSingleton(new PlaceVersionLimits(DeclaredSetting.Count<CalculationVersionEndpointTests>(new DefaultPlaceServiceType(), nameof(PlaceVersionLimits.MaxVersions), null).ShouldHaveSucceeded())));
 
     private static readonly Guid Tenant = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     private static readonly Guid OtherTenant = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
@@ -117,40 +118,37 @@ public class CalculationVersionEndpointTests
 
         setup.Calculations.Setup(c => c.Get(CalculationId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(calculationExists
-                ? GenericResult<ICalculationEntityImplementationConfiguration>.Success(Calculation())
-                : GenericResult<ICalculationEntityImplementationConfiguration>.Success(default!));
+                ? Result<ICalculationEntityImplementationConfiguration>.Succeeded(Calculation())
+                : Result<ICalculationEntityImplementationConfiguration>.NoValue());
 
         setup.Versions.Setup(v => v.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<CalculationVersionDomainConfiguration>>.Success(
-                new ConfigurationPage<CalculationVersionDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(held))));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<CalculationVersionDomainConfiguration>>.Succeeded(new ConfigurationPage<CalculationVersionDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(held))));
         setup.Versions.Setup(v => v.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string name, CancellationToken _) => GenericResult<ICalculationVersionImplementationConfiguration>.Success(
-                Existing(held.FirstOrDefault(row => row.Name == name))!));
+            .ReturnsAsync((string name, CancellationToken _) => (Existing(held.FirstOrDefault(row => row.Name == name)) is { } existing ? Result<ICalculationVersionImplementationConfiguration>.Succeeded(existing) : Result<ICalculationVersionImplementationConfiguration>.NoValue()));
         setup.Versions.Setup(v => v.Save(It.IsAny<ICalculationVersionImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback((ICalculationVersionImplementationConfiguration saved, string _, string _, string _, CancellationToken _) => setup.Saved = saved)
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         setup.Versions.Setup(v => v.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback((string name, CancellationToken _) => setup.Deleted.Add(name))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         setup.Ancestry.Setup(a => a.Get(PlaceKinds.Organization, Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<PlaceStep>>.Success([new PlaceStep(PlaceKinds.Organization, Finance, 0), new PlaceStep(PlaceKinds.Tenant, Tenant, 1)]));
+            .ReturnsAsync(Result<IReadOnlyList<PlaceStep>>.Succeeded([new PlaceStep(PlaceKinds.Organization, Finance, 0), new PlaceStep(PlaceKinds.Tenant, Tenant, 1)]));
         setup.Ancestry.Setup(a => a.Get(PlaceKinds.Workspace, Workspace, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<PlaceStep>>.Success(
-                [new PlaceStep(PlaceKinds.Workspace, Workspace, 0), new PlaceStep(PlaceKinds.Organization, Finance, 1), new PlaceStep(PlaceKinds.Tenant, Tenant, 2)]));
+            .ReturnsAsync(Result<IReadOnlyList<PlaceStep>>.Succeeded([new PlaceStep(PlaceKinds.Workspace, Workspace, 0), new PlaceStep(PlaceKinds.Organization, Finance, 1), new PlaceStep(PlaceKinds.Tenant, Tenant, 2)]));
         setup.Ancestry.Setup(a => a.Get(PlaceKinds.Tenant, Tenant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<PlaceStep>>.Success([new PlaceStep(PlaceKinds.Tenant, Tenant, 0)]));
+            .ReturnsAsync(Result<IReadOnlyList<PlaceStep>>.Succeeded([new PlaceStep(PlaceKinds.Tenant, Tenant, 0)]));
         setup.Ancestry.Setup(a => a.Get(PlaceKinds.Organization, Legal, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<PlaceStep>>.Success([new PlaceStep(PlaceKinds.Organization, Legal, 0), new PlaceStep(PlaceKinds.Tenant, OtherTenant, 1)]));
+            .ReturnsAsync(Result<IReadOnlyList<PlaceStep>>.Succeeded([new PlaceStep(PlaceKinds.Organization, Legal, 0), new PlaceStep(PlaceKinds.Tenant, OtherTenant, 1)]));
 
         setup.Authority.Setup(a => a.May(It.IsAny<string>(), It.IsAny<ThingScope>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, ThingScope scope, CancellationToken _) => allowed(scope)
-                ? GenericResult.Success()
-                : GenericResult.Failure(new GenericMessage("the caller does not hold the right there")));
+                ? Result.Succeeded()
+                : Failure.From(new GenericMessage("the caller does not hold the right there")));
 
-        setup.Names.Setup(n => n.Get(PlaceKinds.Organization, Finance, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success("Finance"));
-        setup.Names.Setup(n => n.Get(PlaceKinds.Organization, Legal, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success("Legal"));
-        setup.Names.Setup(n => n.Get(PlaceKinds.Workspace, Workspace, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success("Desk"));
+        setup.Names.Setup(n => n.Get(PlaceKinds.Organization, Finance, It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded("Finance"));
+        setup.Names.Setup(n => n.Get(PlaceKinds.Organization, Legal, It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded("Legal"));
+        setup.Names.Setup(n => n.Get(PlaceKinds.Workspace, Workspace, It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded("Desk"));
 
         var context = new Mock<IAuthenticationContext>();
         context.SetupGet(c => c.IsAuthenticated).Returns(signedIn);
@@ -234,7 +232,7 @@ public class CalculationVersionEndpointTests
     {
         var setup = Create();
         setup.Ancestry.Setup(a => a.Get(PlaceKinds.Workspace, Workspace, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<PlaceStep>>.Success([new PlaceStep(PlaceKinds.Workspace, Workspace, 0), new PlaceStep(PlaceKinds.Tenant, OtherTenant, 1)]));
+            .ReturnsAsync(Result<IReadOnlyList<PlaceStep>>.Succeeded([new PlaceStep(PlaceKinds.Workspace, Workspace, 0), new PlaceStep(PlaceKinds.Tenant, OtherTenant, 1)]));
         var endpoint = Factory.Create<ListVersions>(WithVersionLimits, setup.Calculations.Object, setup.Versions.Object, setup.Ancestry.Object, setup.Authority.Object, setup.Context.Object, setup.Names.Object);
 
         await endpoint.HandleAsync(new CalculationVersionsRequest { Id = CalculationId, WorkspaceId = Workspace }, CancellationToken.None);
@@ -344,6 +342,28 @@ public class CalculationVersionEndpointTests
         await endpoint.HandleAsync(Request(), CancellationToken.None);
 
         endpoint.HttpContext.Response.StatusCode.ShouldBeGreaterThanOrEqualTo(400);
+        setup.Saved.ShouldBeNull();
+    }
+
+    // FDW-6637: each reason a version is refused answers its own code. The 2001-character row (22792) is gone: FDW-8303 (80a495e4ef) moved the
+    // description length limit to the description service, and the version write no longer caps a description; the row came into the 2.0
+    // line with the 1.8.0 work after that change.
+    [Theory]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Api")]
+    [InlineData(0, "ENDPOINTS-22791")]
+    public async Task EachReasonAVersionIsRefusedAnswersItsOwnCode(int description, string code)
+    {
+        var setup = Create();
+        var endpoint = Factory.Create<SaveVersion>(
+            context => context.Response.Body = new MemoryStream(),
+            setup.Calculations.Object, setup.Versions.Object, setup.Ancestry.Object, setup.Authority.Object, setup.Context.Object);
+
+        await endpoint.HandleAsync(Request(description: new string('d', description)), CancellationToken.None);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(400);
+        endpoint.HttpContext.Response.Body.Position = 0;
+        (await new StreamReader(endpoint.HttpContext.Response.Body).ReadToEndAsync(CancellationToken.None)).ShouldContain(code);
         setup.Saved.ShouldBeNull();
     }
 

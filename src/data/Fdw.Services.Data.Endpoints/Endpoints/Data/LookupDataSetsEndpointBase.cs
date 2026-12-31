@@ -42,12 +42,14 @@ public abstract class LookupDataSetsEndpointBase : LookupEndpointBase<DomainConf
     protected override string ResourceName => "datasets";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> Read(DomainQuery query, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<DomainConfiguration>>> Read(DomainQuery query, CancellationToken ct)
     {
         var kinds = RequestedDataSetKinds.Of(HttpContext.Request, Logger);
-        if (kinds.IsFailure)
-            return kinds.ToNewResult<ConfigurationPage<DomainConfiguration>>();
+        if (!kinds.HasSucceeded(out var kindsValue))
+            return kinds.PassUp<ConfigurationPage<DomainConfiguration>>();
 
-        return await _dataSetProvider.Get(kinds.Value!.Count == 0 ? query : RequestedDataSetKinds.Narrow(query, kinds.Value), ct).ConfigureAwait(false);
+        return await _dataSetProvider.Get(kindsValue!.Count == 0 ? query : RequestedDataSetKinds.Narrow(query, kindsValue), ct).ConfigureAwait(false);
     }
 }

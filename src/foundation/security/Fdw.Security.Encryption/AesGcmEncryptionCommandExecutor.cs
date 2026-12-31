@@ -73,25 +73,27 @@ public sealed class AesGcmEncryptionCommandExecutor : IEncryptionCommandExecutor
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<byte[]>> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<byte[]>> Execute(
         EncryptCommand command, CancellationToken cancellationToken = default)
     {
         if (command is null)
-            return GenericResult<byte[]>.Failure(EncryptionLog.RequiredValueMissing(_logger, nameof(EncryptCommand)));
+            return Failure.From(EncryptionLog<AesGcmEncryptionCommandExecutor>.RequiredValueMissing(_logger, nameof(EncryptCommand)));
 
         if (command.Plaintext is null)
-            return GenericResult<byte[]>.Failure(EncryptionLog.RequiredValueMissing(_logger, nameof(EncryptCommand.Plaintext)));
+            return Failure.From(EncryptionLog<AesGcmEncryptionCommandExecutor>.RequiredValueMissing(_logger, nameof(EncryptCommand.Plaintext)));
 
         var key = await ResolveKey(command.SecretManagerName, command.SecretKeyName, cancellationToken)
             .ConfigureAwait(false);
-        if (key.IsFailure)
-            return key.ToNewResult<byte[]>();
+        if (!key.HasSucceeded(out var keyValue))
+            return key.PassUp<byte[]>();
 
         var nonce = RandomNumberGenerator.GetBytes(NonceSizeBytes);
         var ciphertext = new byte[command.Plaintext.Length];
         var tag = new byte[TagSizeBytes];
 
-        using (var aes = new AesGcm(key.Value!, TagSizeBytes))
+        using (var aes = new AesGcm(keyValue!, TagSizeBytes))
         {
             aes.Encrypt(nonce, command.Plaintext, ciphertext, tag);
         }
@@ -101,27 +103,29 @@ public sealed class AesGcmEncryptionCommandExecutor : IEncryptionCommandExecutor
         Buffer.BlockCopy(ciphertext, 0, blob, NonceSizeBytes, ciphertext.Length);
         Buffer.BlockCopy(tag, 0, blob, NonceSizeBytes + ciphertext.Length, TagSizeBytes);
 
-        EncryptionLog.Encrypted(_logger, command.SecretManagerName, command.SecretKeyName);
-        return GenericResult<byte[]>.Success(blob);
+        EncryptionLog<AesGcmEncryptionCommandExecutor>.Encrypted(_logger, command.SecretManagerName, command.SecretKeyName);
+        return Result<byte[]>.Succeeded(blob);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<byte[]>> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<byte[]>> Execute(
         DecryptCommand command, CancellationToken cancellationToken = default)
     {
         if (command is null)
-            return GenericResult<byte[]>.Failure(EncryptionLog.RequiredValueMissing(_logger, nameof(DecryptCommand)));
+            return Failure.From(EncryptionLog<AesGcmEncryptionCommandExecutor>.RequiredValueMissing(_logger, nameof(DecryptCommand)));
 
         if (command.Ciphertext is null)
-            return GenericResult<byte[]>.Failure(EncryptionLog.RequiredValueMissing(_logger, nameof(DecryptCommand.Ciphertext)));
+            return Failure.From(EncryptionLog<AesGcmEncryptionCommandExecutor>.RequiredValueMissing(_logger, nameof(DecryptCommand.Ciphertext)));
 
         if (command.Ciphertext.Length < NonceSizeBytes + TagSizeBytes)
-            return GenericResult<byte[]>.Failure(EncryptionLog.CiphertextTooShort(_logger));
+            return Failure.From(EncryptionLog<AesGcmEncryptionCommandExecutor>.CiphertextTooShort(_logger));
 
         var key = await ResolveKey(command.SecretManagerName, command.SecretKeyName, cancellationToken)
             .ConfigureAwait(false);
-        if (key.IsFailure)
-            return key.ToNewResult<byte[]>();
+        if (!key.HasSucceeded(out var keyValue))
+            return key.PassUp<byte[]>();
 
         var nonce = new byte[NonceSizeBytes];
         var tag = new byte[TagSizeBytes];
@@ -135,37 +139,38 @@ public sealed class AesGcmEncryptionCommandExecutor : IEncryptionCommandExecutor
 
         try
         {
-            using var aes = new AesGcm(key.Value!, TagSizeBytes);
+            using var aes = new AesGcm(keyValue!, TagSizeBytes);
             aes.Decrypt(nonce, ciphertext, tag, plaintext);
         }
         catch (CryptographicException ex)
         {
             // Carried rather than swallowed: a tag mismatch means tampering or the wrong key, and
             // neither leaks any material — the exception's own message names neither plaintext nor key.
-            return GenericResult<byte[]>.Failure(
-                EncryptionLog.DecryptionFailed(_logger, ex, command.SecretKeyName));
+            return Failure.From(EncryptionLog<AesGcmEncryptionCommandExecutor>.DecryptionFailed(_logger, ex, command.SecretKeyName));
         }
 
-        EncryptionLog.Decrypted(_logger, command.SecretManagerName, command.SecretKeyName);
-        return GenericResult<byte[]>.Success(plaintext);
+        EncryptionLog<AesGcmEncryptionCommandExecutor>.Decrypted(_logger, command.SecretManagerName, command.SecretKeyName);
+        return Result<byte[]>.Succeeded(plaintext);
     }
 
-    private async Task<IGenericResult<byte[]>> ResolveKey(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<byte[]>> ResolveKey(
         string secretManagerName, string keyName, CancellationToken cancellationToken)
     {
         // Why checked here and not left to the secret manager: GetSecretManagerCommand throws on an
         // empty key name, and an empty manager name would only fail later as "unresolved".
         if (string.IsNullOrWhiteSpace(secretManagerName))
-            return GenericResult<byte[]>.Failure(EncryptionLog.RequiredValueMissing(_logger, nameof(EncryptCommand.SecretManagerName)));
+            return Failure.From(EncryptionLog<AesGcmEncryptionCommandExecutor>.RequiredValueMissing(_logger, nameof(EncryptCommand.SecretManagerName)));
 
         if (string.IsNullOrWhiteSpace(keyName))
-            return GenericResult<byte[]>.Failure(EncryptionLog.RequiredValueMissing(_logger, nameof(EncryptCommand.SecretKeyName)));
+            return Failure.From(EncryptionLog<AesGcmEncryptionCommandExecutor>.RequiredValueMissing(_logger, nameof(EncryptCommand.SecretKeyName)));
 
         var cacheKey = CacheKey(secretManagerName, keyName);
         if (_cache.TryGetValue(cacheKey, out var hit) && hit.LoadedAt.Add(_cacheLifetime) > DateTimeOffset.UtcNow)
         {
-            EncryptionLog.KeyReused(_logger, secretManagerName, keyName);
-            return GenericResult<byte[]>.Success(hit.Key);
+            EncryptionLog<AesGcmEncryptionCommandExecutor>.KeyReused(_logger, secretManagerName, keyName);
+            return Result<byte[]>.Succeeded(hit.Key);
         }
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -173,35 +178,42 @@ public sealed class AesGcmEncryptionCommandExecutor : IEncryptionCommandExecutor
         {
             // Why checked again: another caller may have loaded the key while this one waited.
             if (_cache.TryGetValue(cacheKey, out hit) && hit.LoadedAt.Add(_cacheLifetime) > DateTimeOffset.UtcNow)
-                return GenericResult<byte[]>.Success(hit.Key);
+                return Result<byte[]>.Succeeded(hit.Key);
 
             // The manager is the one the platform's own option names (the stores that encrypt state state it), so it is resolved, and the key read, in the platform's scope (FDW-9246).
             var manager = await _secrets.Resolve(_authenticationContext, secretManagerName, cancellationToken).ConfigureAwait(false);
-            if (manager.IsFailure || manager.Value is null)
-                return GenericResult<byte[]>.Failure(EncryptionLog.SecretManagerUnresolved(_logger, secretManagerName));
+            // Why Caused: the received result passes up whole, so a cancel stays cancelled (FDW-6830).
+            if (!manager.HasSucceeded(out var managerValue))
+                return manager.Caused(EncryptionLog<AesGcmEncryptionCommandExecutor>.SecretManagerUnresolved(_logger, secretManagerName)).WithoutValue().PassUp<byte[]>();
 
-            var secret = await manager.Value
+            if (managerValue is null)
+                return Failure.From(EncryptionLog<AesGcmEncryptionCommandExecutor>.SecretManagerUnresolved(_logger, secretManagerName));
+
+            var secret = await managerValue
                 .ExecuteInPlatformScope(_authenticationContext, new GetSecretManagerCommand(container: null, secretKey: keyName), cancellationToken)
                 .ConfigureAwait(false);
-            if (secret.IsFailure || secret.Value is null)
-                return GenericResult<byte[]>.Failure(EncryptionLog.KeyUnreadable(_logger, keyName));
+            if (!secret.HasSucceeded(out var secretValue))
+                return secret.Caused(EncryptionLog<AesGcmEncryptionCommandExecutor>.KeyUnreadable(_logger, keyName)).WithoutValue().PassUp<byte[]>();
+
+            if (secretValue is null)
+                return Failure.From(EncryptionLog<AesGcmEncryptionCommandExecutor>.KeyUnreadable(_logger, keyName));
 
             byte[] key;
             try
             {
-                key = secret.Value.AccessStringValue(Convert.FromBase64String);
+                key = secretValue.AccessStringValue(Convert.FromBase64String);
             }
             catch (FormatException ex)
             {
-                return GenericResult<byte[]>.Failure(EncryptionLog.KeyNotBase64(_logger, ex, keyName));
+                return Failure.From(EncryptionLog<AesGcmEncryptionCommandExecutor>.KeyNotBase64(_logger, ex, keyName));
             }
 
             if (key.Length != KeySizeBytes)
-                return GenericResult<byte[]>.Failure(EncryptionLog.KeyMalformed(_logger, keyName));
+                return Failure.From(EncryptionLog<AesGcmEncryptionCommandExecutor>.KeyMalformed(_logger, keyName));
 
             _cache[cacheKey] = new CachedKey(key, DateTimeOffset.UtcNow);
-            EncryptionLog.KeyLoaded(_logger, secretManagerName, keyName);
-            return GenericResult<byte[]>.Success(key);
+            EncryptionLog<AesGcmEncryptionCommandExecutor>.KeyLoaded(_logger, secretManagerName, keyName);
+            return Result<byte[]>.Succeeded(key);
         }
         finally
         {

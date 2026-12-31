@@ -7,5 +7,7 @@ public interface ILimitsScripts
 {
     /// <summary>Checks that a script on this connection is kept inside its database.</summary>
     /// <returns>Success, or the coded refusal.</returns>
-    IGenericResult ScriptsAreLimited();
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Result ScriptsAreLimited();
 }

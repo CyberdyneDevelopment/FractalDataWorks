@@ -50,28 +50,28 @@ public sealed class ScheduleRunAsTests
     public ScheduleRunAsTests()
     {
         _roles.Setup(r => r.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(["datasets:read", "pipelines:execute"]));
+            .ReturnsAsync(Result<IReadOnlyCollection<string>>.Succeeded(["datasets:read", "pipelines:execute"]));
         _eligibility
             .Setup(e => e.MayBeIssued(It.IsAny<Principal>(), _access.Object, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Decision>.Success(new Decision { Permitted = true, Reason = "the account is active" }));
+            .ReturnsAsync(Result<Decision>.Succeeded(new Decision { Permitted = true, Reason = "the account is active" }));
         _permissions.Setup(p => p.Get(Person.ToString(), Tenant, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(["datasets:read", "pipelines:execute"], ["Analyst"], null)));
-        _tenants.Setup(t => t.Get(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IEnumerable<ITenant>>.Success([]));
+            .ReturnsAsync(Result<EffectiveAuthorization>.Succeeded(new EffectiveAuthorization(["datasets:read", "pipelines:execute"], ["Analyst"], null)));
+        _tenants.Setup(t => t.Get(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IEnumerable<ITenant>>.Succeeded([]));
         GrantIs(new RunGrant { Id = Grant, PersonId = Person, ExpiresAt = Now.AddDays(1), Permissions = ["datasets:read", "pipelines:execute"] });
         _schedules.Add(new ScheduleGrantLinkRecord { Id = Schedule, PipelineId = Pipeline, TenantId = Tenant, RunGrantId = Grant });
     }
 
     private void GrantIs(RunGrant grant) =>
-        _grants.Setup(g => g.Read(Grant, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<RunGrant>.Success(grant));
+        _grants.Setup(g => g.Read(Grant, It.IsAny<CancellationToken>())).ReturnsAsync(Result<RunGrant>.Succeeded(grant));
 
     private ScheduleRunAs Sut()
     {
         var gateway = new Mock<IConfigurationGateway>();
         gateway
             .Setup(g => g.Execute<IEnumerable<ScheduleGrantLinkRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IEnumerable<ScheduleGrantLinkRecord>>.Success(_schedules.ToList()));
+            .ReturnsAsync(() => Result<IEnumerable<ScheduleGrantLinkRecord>>.Succeeded(_schedules.ToList()));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var services = new ServiceCollection();
         services.AddSingleton(_roles.Object);
         services.AddSingleton(_permissions.Object);
@@ -91,8 +91,8 @@ public sealed class ScheduleRunAsTests
     {
         var result = await Sut().Resolve(Fire(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().PersonId.ShouldBe(Person);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().PersonId.ShouldBe(Person);
     }
 
     // The trigger asks who a fire acts as before it judges the start, when no run is recorded yet (FDW-8673): the person is the same.
@@ -103,8 +103,8 @@ public sealed class ScheduleRunAsTests
     {
         var result = await Sut().Resolve(Fire() with { ExecutionId = null }, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().PersonId.ShouldBe(Person);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().PersonId.ShouldBe(Person);
     }
 
     // A refusal before the run is recorded is still the refusal of the rule, with its own code (FDW-8673).
@@ -130,8 +130,8 @@ public sealed class ScheduleRunAsTests
 
         var result = await Sut().Resolve(Fire(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().PersonId.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().PersonId.ShouldBeNull();
         _grants.Verify(g => g.Read(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -210,7 +210,7 @@ public sealed class ScheduleRunAsTests
     {
         _eligibility
             .Setup(e => e.MayBeIssued(It.IsAny<Principal>(), _access.Object, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Decision>.Success(new Decision { Permitted = false, Reason = "the account is disabled" }));
+            .ReturnsAsync(Result<Decision>.Succeeded(new Decision { Permitted = false, Reason = "the account is disabled" }));
 
         var result = await Sut().Resolve(Fire(), TestContext.Current.CancellationToken);
 
@@ -224,7 +224,7 @@ public sealed class ScheduleRunAsTests
     public async Task APersonWhoNoLongerHoldsWhatTheRunRolesCarryRefusesTheFire()
     {
         _permissions.Setup(p => p.Get(Person.ToString(), Tenant, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(["datasets:read"], ["Analyst"], null)));
+            .ReturnsAsync(Result<EffectiveAuthorization>.Succeeded(new EffectiveAuthorization(["datasets:read"], ["Analyst"], null)));
 
         var result = await Sut().Resolve(Fire(), TestContext.Current.CancellationToken);
 
@@ -238,7 +238,7 @@ public sealed class ScheduleRunAsTests
     public async Task AGrantThatCannotBeReadRefusesTheFireAndNeverRunsAsNobody()
     {
         _grants.Setup(g => g.Read(Grant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<RunGrant>.Failure(new GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the store is down", "STORE-71000")));
 
         var result = await Sut().Resolve(Fire(), TestContext.Current.CancellationToken);
 

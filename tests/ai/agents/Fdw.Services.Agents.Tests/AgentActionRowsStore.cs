@@ -34,15 +34,15 @@ internal sealed class AgentActionRowsStore
         var gateway = new Mock<IConfigurationGateway>(MockBehavior.Loose);
         gateway
             .Setup(g => g.Execute<IEnumerable<AgentActionRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Locked(() => GenericResult<IEnumerable<AgentActionRecord>>.Success(Matching(command))));
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Locked(() => ReadAnswer ?? Result<IEnumerable<AgentActionRecord>>.Succeeded(Matching(command))));
         gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Locked(() => Update(command)));
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Locked(() => WriteAnswer ?? Update(command)));
 
         var gateways = new Mock<IConfigurationGatewayProvider>(MockBehavior.Loose);
         gateways
             .Setup(p => p.Get(It.IsAny<string>()))
-            .Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+            .Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
 
         var accessor = new StubAccessor();
         Accessor = accessor;
@@ -51,6 +51,12 @@ internal sealed class AgentActionRowsStore
 
     /// <summary>Gets the rows of <c>agent.AgentAction</c>.</summary>
     public List<AgentActionRecord> Actions { get; } = [];
+
+    /// <summary>Gets or sets what every read answers; null answers with the rows the filter matches.</summary>
+    public Result<IEnumerable<AgentActionRecord>>? ReadAnswer { get; set; }
+
+    /// <summary>Gets or sets what every write answers, changing no row; null changes the rows the filter matches.</summary>
+    public Result<int>? WriteAnswer { get; set; }
 
     /// <summary>Gets the real agent action service over these rows.</summary>
     public AgentActionService Service { get; }
@@ -105,7 +111,7 @@ internal sealed class AgentActionRowsStore
     private IEnumerable<AgentActionRecord> Matching(IDataCommand command)
         => [.. Actions.Where(row => Matches(row, FilterOf(command)))];
 
-    private IGenericResult<int> Update(IDataCommand command)
+    private Result<int> Update(IDataCommand command)
     {
         var matched = Matching(command).ToList();
         var data = command.GetType().GetProperty("Data")?.GetValue(command) ?? throw new InvalidOperationException("An update with no data.");
@@ -118,7 +124,7 @@ internal sealed class AgentActionRowsStore
             }
         }
 
-        return GenericResult<int>.Success(matched.Count);
+        return Result<int>.Succeeded(matched.Count);
     }
 
     private static IFilterExpression? FilterOf(IDataCommand command) => command.GetType().GetProperty("Filter")?.GetValue(command) as IFilterExpression;

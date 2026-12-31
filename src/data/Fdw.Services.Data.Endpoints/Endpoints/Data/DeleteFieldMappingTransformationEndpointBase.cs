@@ -57,66 +57,71 @@ public abstract class DeleteFieldMappingTransformationEndpointBase : CrudDeleteE
     protected override string GetResourceIdentifier(DeleteFieldMappingTransformationRequest request) => request.TransformationName;
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(DeleteFieldMappingTransformationRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(DeleteFieldMappingTransformationRequest request, CancellationToken ct)
     {
         var attachment = await FindAttachment(request, ct).ConfigureAwait(false);
-        if (attachment.IsFailure)
-            return attachment.ToNewResult<bool>();
+        if (!attachment.HasSucceeded(out var attachmentValue))
+            return attachment.PassUp<bool>();
 
-        return GenericResult<bool>.Success(attachment.Value is not null);
+        return Result<bool>.Succeeded(attachmentValue is not null);
     }
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult> Delete(DeleteFieldMappingTransformationRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Delete(DeleteFieldMappingTransformationRequest request, CancellationToken ct)
     {
-        FieldMappingTransformationEndpointLog.DeletingTransform(Logger, request.TransformationName);
+        FieldMappingTransformationEndpointLog<CrudDeleteEndpointBase<DeleteFieldMappingTransformationRequest>>.DeletingTransform(Logger, request.TransformationName);
 
         var attachment = await FindAttachment(request, ct).ConfigureAwait(false);
-        if (attachment.IsFailure)
-            return attachment;
-        if (attachment.Value is null)
-            return GenericResult.Failure(FieldMappingTransformationEndpointLog.TransformationNotAttached(
+        if (!attachment.HasSucceeded(out var attachmentValue))
+            return attachment.PassUp();
+        if (attachmentValue is null)
+            return Failure.From(FieldMappingTransformationEndpointLog<CrudDeleteEndpointBase<DeleteFieldMappingTransformationRequest>>.TransformationNotAttached(
                 Logger, request.FieldMappingId, request.TransformationName));
 
         var gateway = _configurationGateways.Get(_transformations.DataStoreName);
-        if (gateway.IsFailure)
-            return gateway;
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.PassUp();
 
         var retired = await FieldMappingTransformations
-            .Retire(gateway.Value!, _transformations.DataStoreName, attachment.Value.Id, ct)
+            .Retire(gatewayValue!, _transformations.DataStoreName, attachmentValue.Id, ct)
             .ConfigureAwait(false);
-        if (retired.IsFailure)
+        if (!retired.IsSuccess)
         {
-            FieldMappingTransformationEndpointLog.DeleteTransformFailed(Logger, request.TransformationName);
+            FieldMappingTransformationEndpointLog<CrudDeleteEndpointBase<DeleteFieldMappingTransformationRequest>>.DeleteTransformFailed(Logger, request.TransformationName);
             return retired;
         }
 
-        FieldMappingTransformationEndpointLog.DeletedTransform(Logger, request.TransformationName);
-        return GenericResult.Success();
+        FieldMappingTransformationEndpointLog<CrudDeleteEndpointBase<DeleteFieldMappingTransformationRequest>>.DeletedTransform(Logger, request.TransformationName);
+        return Result.Succeeded();
     }
 
     // The attachment is addressed by the pair (field mapping, transformation name); its own Id is
     // only what the retire command needs.
-    private async Task<IGenericResult<FieldMappingTransformationConfiguration?>> FindAttachment(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<FieldMappingTransformationConfiguration?>> FindAttachment(
         DeleteFieldMappingTransformationRequest request, CancellationToken ct)
     {
         var transformation = await _transformations.Get(request.TransformationName, ct).ConfigureAwait(false);
-        if (transformation.IsFailure)
-            return transformation.ToNewResult<FieldMappingTransformationConfiguration?>();
-        if (transformation.Value is null)
-            return GenericResult<FieldMappingTransformationConfiguration?>.Success(null);
+        if (!transformation.HasSucceeded(out var transformationValue))
+            return transformation.PassUp<FieldMappingTransformationConfiguration?>();
+        if (transformationValue is null)
+            return Result<FieldMappingTransformationConfiguration?>.NoValue();
 
         var gateway = _configurationGateways.Get(_transformations.DataStoreName);
-        if (gateway.IsFailure)
-            return gateway.ToNewResult<FieldMappingTransformationConfiguration?>();
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.PassUp<FieldMappingTransformationConfiguration?>();
 
         var attached = await FieldMappingTransformations
-            .ForFieldMapping(gateway.Value!, _transformations.DataStoreName, request.FieldMappingId, ct)
+            .ForFieldMapping(gatewayValue!, _transformations.DataStoreName, request.FieldMappingId, ct)
             .ConfigureAwait(false);
-        if (attached.IsFailure)
-            return attached.ToNewResult<FieldMappingTransformationConfiguration?>();
+        if (!attached.HasSucceeded(out var attachedValue))
+            return attached.PassUp<FieldMappingTransformationConfiguration?>();
 
-        return GenericResult<FieldMappingTransformationConfiguration?>.Success(
-            attached.Value!.FirstOrDefault(a => a.TransformationId == transformation.Value.Id));
+        return (attachedValue!.FirstOrDefault(a => a.TransformationId == transformationValue.Id)) is { } found ? Result<FieldMappingTransformationConfiguration?>.Succeeded(found) : Result<FieldMappingTransformationConfiguration?>.NoValue();
     }
 }

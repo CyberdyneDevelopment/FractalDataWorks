@@ -27,21 +27,25 @@ public abstract class DeleteWebhookEndpointBase : CrudDeleteEndpointBase<Webhook
     protected override string GetResourceIdentifier(WebhookNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(WebhookNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(WebhookNameRequest request, CancellationToken ct)
     {
         var existing = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value is not null);
+        return !existing.HasSucceeded(out var existingValue) ? existing.PassUp<bool>() : Result<bool>.Succeeded(existingValue is not null);
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult> Delete(WebhookNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Delete(WebhookNameRequest request, CancellationToken ct)
     {
         var existing = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        if (existing.IsFailure)
-            return existing;
+        if (!existing.HasSucceeded(out var existingValue))
+            return existing.PassUp();
 
-        return existing.Value is { } found
+        return existingValue is { } found
             ? await _provider.Delete(found.Id, ct).ConfigureAwait(false)
-            : GenericResult.Success();
+            : Result.Succeeded();
     }
 }

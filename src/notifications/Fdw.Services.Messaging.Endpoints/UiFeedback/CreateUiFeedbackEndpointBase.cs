@@ -18,7 +18,7 @@ public abstract class CreateUiFeedbackEndpointBase : Endpoint<CreateUiFeedbackEn
     /// </summary>
     /// <param name="feedback">The UI comment service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected CreateUiFeedbackEndpointBase(IUiFeedbackService feedback, ILogger logger)
+    protected CreateUiFeedbackEndpointBase(IUiFeedbackService feedback, ILogger<CreateUiFeedbackEndpointBase> logger)
     {
         Feedback = feedback;
         EndpointLogger = logger;
@@ -28,7 +28,7 @@ public abstract class CreateUiFeedbackEndpointBase : Endpoint<CreateUiFeedbackEn
     protected IUiFeedbackService Feedback { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<CreateUiFeedbackEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -49,7 +49,7 @@ public abstract class CreateUiFeedbackEndpointBase : Endpoint<CreateUiFeedbackEn
     /// <inheritdoc/>
     public override async Task HandleAsync(CreateUiFeedbackEndpointRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.TraceUiFeedbackEndpoint(EndpointLogger, "create");
+        MessagingEndpointLog<CreateUiFeedbackEndpointBase>.TraceUiFeedbackEndpoint(EndpointLogger, "create");
 
         var saved = await Feedback.Create(
             new CreateUiFeedbackRequest
@@ -67,9 +67,9 @@ public abstract class CreateUiFeedbackEndpointBase : Endpoint<CreateUiFeedbackEn
             },
             ct).ConfigureAwait(false);
 
-        if (!saved.IsSuccess || saved.Value is not { } comment)
+        if (!saved.HasSucceeded(out var savedValue) || savedValue is not { } comment)
         {
-            await Send.ResultAsync(MessagingFailures.Of(saved, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(saved.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

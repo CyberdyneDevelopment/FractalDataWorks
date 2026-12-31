@@ -7,9 +7,11 @@ namespace Fdw.Services.Data.Endpoints;
 internal static class StandInParameterValidator
 {
     /// <summary>Confirms every required parameter for <paramref name="strategy"/> is present on <paramref name="request"/>.</summary>
-    public static IGenericResult Validate(string dataSetName, string fieldName, string strategy, SetDataSetFieldStandInRequest request, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result Validate(string dataSetName, string fieldName, string strategy, SetDataSetFieldStandInRequest request, ILogger logger)
     {
         var handler = StandInHandlers.For(dataSetName, fieldName, strategy, logger);
-        return handler.IsFailure ? handler : handler.Value!.Validate(dataSetName, fieldName, request, logger);
+        return !handler.HasSucceeded(out var handlerValue) ? handler.PassUp() : handlerValue!.Validate(dataSetName, fieldName, request, logger);
     }
 }

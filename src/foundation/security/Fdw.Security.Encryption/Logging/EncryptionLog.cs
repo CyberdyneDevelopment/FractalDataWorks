@@ -9,30 +9,31 @@ namespace Fdw.Security.Encryption.Logging;
 /// MessageLogging for <see cref="AesGcmEncryptionCommandExecutor"/>.
 /// </summary>
 /// <remarks>
-/// EventId range: 7000–7019. Neither plaintext, ciphertext, nor key material ever appears here at
+/// EventId range: 11006–11009 for the log lines (band 1); the failures keep their own numbers. Neither plaintext, ciphertext, nor key material ever appears here at
 /// any level — a log is the wrong place for any of the three, and a key name is the only thing about
 /// a key that is ever safe to record.
 /// </remarks>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("ENCRYPT")]
-internal static partial class EncryptionLog
+internal static partial class EncryptionLog<T>
 {
     /// <summary>Bytes were encrypted.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="secretManagerName">The secret manager the key came from.</param>
     /// <param name="keyName">The key's name.</param>
-    [MessageLogging(EventId = 7000, Level = LogLevel.Trace,
+    [MessageLogging(EventId = 11006, Level = LogLevel.Trace,
         Message = "Encrypted using key '{keyName}' from secret manager '{secretManagerName}'")]
     internal static partial IGenericMessage Encrypted(
-        ILogger<AesGcmEncryptionCommandExecutor> logger, string secretManagerName, string keyName);
+        ILogger<T> logger, string secretManagerName, string keyName);
 
     /// <summary>Bytes were decrypted.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="secretManagerName">The secret manager the key came from.</param>
     /// <param name="keyName">The key's name.</param>
-    [MessageLogging(EventId = 7001, Level = LogLevel.Trace,
+    [MessageLogging(EventId = 11007, Level = LogLevel.Trace,
         Message = "Decrypted using key '{keyName}' from secret manager '{secretManagerName}'")]
     internal static partial IGenericMessage Decrypted(
-        ILogger<AesGcmEncryptionCommandExecutor> logger, string secretManagerName, string keyName);
+        ILogger<T> logger, string secretManagerName, string keyName);
 
     /// <summary>The named secret manager could not be resolved.</summary>
     /// <param name="logger">The logger.</param>
@@ -41,7 +42,7 @@ internal static partial class EncryptionLog
         Message = "Secret manager '{secretManagerName}' could not be resolved",
         ClientMessage = "Secret manager could not be resolved")]
     internal static partial IGenericMessage SecretManagerUnresolved(
-        ILogger<AesGcmEncryptionCommandExecutor> logger, string secretManagerName);
+        ILogger<T> logger, string secretManagerName);
 
     /// <summary>The named key could not be read from its secret manager.</summary>
     /// <param name="logger">The logger.</param>
@@ -50,7 +51,7 @@ internal static partial class EncryptionLog
         Message = "Key '{keyName}' could not be read from its secret manager",
         ClientMessage = "Key could not be read from its secret manager")]
     internal static partial IGenericMessage KeyUnreadable(
-        ILogger<AesGcmEncryptionCommandExecutor> logger, string keyName);
+        ILogger<T> logger, string keyName);
 
     /// <summary>The resolved key material is not a valid AES-256 key.</summary>
     /// <param name="logger">The logger.</param>
@@ -59,7 +60,7 @@ internal static partial class EncryptionLog
         Message = "Key '{keyName}' is not valid base64-encoded 256-bit key material",
         ClientMessage = "Key is not valid base64-encoded 256-bit key material")]
     internal static partial IGenericMessage KeyMalformed(
-        ILogger<AesGcmEncryptionCommandExecutor> logger, string keyName);
+        ILogger<T> logger, string keyName);
 
     /// <summary>A key's stored value is not base64.</summary>
     /// <param name="logger">The logger.</param>
@@ -69,7 +70,7 @@ internal static partial class EncryptionLog
         Message = "Key '{keyName}' is not base64 and cannot be used as key material",
         ClientMessage = "Key is not base64 and cannot be used as key material")]
     internal static partial IGenericMessage KeyNotBase64(
-        ILogger<AesGcmEncryptionCommandExecutor> logger, Exception ex, string keyName);
+        ILogger<T> logger, Exception ex, string keyName);
 
     /// <summary>Decryption failed integrity verification.</summary>
     /// <param name="logger">The logger.</param>
@@ -79,7 +80,7 @@ internal static partial class EncryptionLog
         Message = "Decryption with key '{keyName}' failed integrity verification",
         ClientMessage = "Decryption with key failed integrity verification")]
     internal static partial IGenericMessage DecryptionFailed(
-        ILogger<AesGcmEncryptionCommandExecutor> logger, Exception ex, string keyName);
+        ILogger<T> logger, Exception ex, string keyName);
 
     /// <summary>Ciphertext was too short to contain a nonce and tag.</summary>
     /// <param name="logger">The logger.</param>
@@ -87,25 +88,25 @@ internal static partial class EncryptionLog
         Message = "Ciphertext is too short to contain a nonce and authentication tag",
         ClientMessage = "Ciphertext is too short to contain a nonce and authentication tag")]
     internal static partial IGenericMessage CiphertextTooShort(
-        ILogger<AesGcmEncryptionCommandExecutor> logger);
+        ILogger<T> logger);
 
     /// <summary>A key was read from its secret manager and cached.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="secretManagerName">The secret manager the key came from.</param>
     /// <param name="keyName">The key's name.</param>
-    [MessageLogging(EventId = 7007, Level = LogLevel.Debug,
+    [MessageLogging(EventId = 11008, Level = LogLevel.Debug,
         Message = "Loaded key '{keyName}' from secret manager '{secretManagerName}'")]
     internal static partial IGenericMessage KeyLoaded(
-        ILogger<AesGcmEncryptionCommandExecutor> logger, string secretManagerName, string keyName);
+        ILogger<T> logger, string secretManagerName, string keyName);
 
     /// <summary>A cached key was reused without calling its secret manager.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="secretManagerName">The secret manager the key came from.</param>
     /// <param name="keyName">The key's name.</param>
-    [MessageLogging(EventId = 7008, Level = LogLevel.Trace,
+    [MessageLogging(EventId = 11009, Level = LogLevel.Trace,
         Message = "Reused cached key '{keyName}' from secret manager '{secretManagerName}'")]
     internal static partial IGenericMessage KeyReused(
-        ILogger<AesGcmEncryptionCommandExecutor> logger, string secretManagerName, string keyName);
+        ILogger<T> logger, string secretManagerName, string keyName);
 
     /// <summary>A required input to an encrypt or decrypt was null or empty.</summary>
     /// <param name="logger">The logger.</param>
@@ -114,5 +115,5 @@ internal static partial class EncryptionLog
         Message = "'{member}' is required to encrypt or decrypt and was null or empty",
         ClientMessage = "'{member}' is required to encrypt or decrypt and was null or empty")]
     internal static partial IGenericMessage RequiredValueMissing(
-        ILogger<AesGcmEncryptionCommandExecutor> logger, string member);
+        ILogger<T> logger, string member);
 }

@@ -24,13 +24,15 @@ public sealed class WindowsAuthConfiguration : MsSqlAuthenticationConfiguration
     }
 
     /// <inheritdoc/>
-    public override IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger) => GenericResult.Success();
+    [ReturnsResultCodes]
+    public override Result Validate(IReadOnlyDictionary<string, string?> values, ILogger logger) => Result.Succeeded();
 
     /// <inheritdoc/>
-    public override IGenericResult ApplyAuthentication(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
+    [ReturnsResultCodes]
+    public override Result ApplyAuthentication(SqlConnectionStringBuilder builder, IReadOnlyDictionary<string, string?> values, string? resolvedPassword, ILogger logger)
     {
         builder.IntegratedSecurity = true;
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />

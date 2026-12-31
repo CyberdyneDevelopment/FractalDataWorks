@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.DataNodes;
@@ -34,7 +35,7 @@ public sealed class GenericDataStoreBuilder : DataStoreBuilderBase
     /// declares none — a missing default fails loud at read time rather than defaulting silently.
     /// </param>
     /// <param name="logger">Logger for build diagnostics.</param>
-    public GenericDataStoreBuilder(IFormatType defaultResponseFormat, ILogger? logger = null)
+    public GenericDataStoreBuilder(IFormatType defaultResponseFormat, ILogger<GenericDataStoreBuilder>? logger = null)
         : base(logger)
     {
         _defaultResponseFormat = defaultResponseFormat;
@@ -46,7 +47,8 @@ public sealed class GenericDataStoreBuilder : DataStoreBuilderBase
     /// </summary>
     /// <param name="config">The store configuration.</param>
     /// <returns>Success, or a failure naming the first container whose type is not registered.</returns>
-    protected override IGenericResult ValidateConfiguration(IDataStoreImplementationConfiguration config)
+    [ReturnsResultCodes(31029, 31042, 90002, 91010)]
+    protected override Result ValidateConfiguration(IDataStoreImplementationConfiguration config)
     {
         foreach (var path in config.Paths)
         {
@@ -55,12 +57,12 @@ public sealed class GenericDataStoreBuilder : DataStoreBuilderBase
                 // The type a container states is the rule's (FDW-6428, FDW-6387): stated and registered. This builder is transport-agnostic, so which types a store holds is
                 // not asked here; the data store types' own builders and the store's save ask it with the store type.
                 var stated = DataContainerTypeRule.Stated(container, Logger);
-                if (stated.IsFailure)
-                    return stated;
+                if (!stated.HasSucceeded(out _))
+                    return stated.PassUp();
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // ValidateConfiguration has refused a container with no TypeId, so the type is the one the configuration states. This builder is
@@ -80,12 +82,12 @@ public sealed class GenericDataStoreBuilder : DataStoreBuilderBase
         IDataNodePath parent,
         IReadOnlyList<IDataField> fields,
         IReadOnlyList<IContainerKey> keys,
-        IGenericResult<IReadOnlyList<ReferencingKeyBinding>> referencingKeys)
+        Result<IReadOnlyList<ReferencingKeyBinding>> referencingKeys)
     {
         var containerType = ContainerTypeOf(containerCfg);
 
-        DataStoreLoaderLog.ContainerSubtypeChosen(Logger, containerCfg.Name, containerType.Name);
-        DataStoreLoaderLog.ContainerFieldsBuilt(Logger, containerCfg.Name, fields.Count);
+        DataStoreLoaderLog<DataStoreBuilderBase>.ContainerSubtypeChosen(Logger, containerCfg.Name, containerType.Name);
+        DataStoreLoaderLog<DataStoreBuilderBase>.ContainerFieldsBuilt(Logger, containerCfg.Name, fields.Count);
 
         var format = ContainerComposition.ResolveFormat(containerCfg, _defaultResponseFormat);
 
@@ -98,9 +100,9 @@ public sealed class GenericDataStoreBuilder : DataStoreBuilderBase
             referencingKeys,
             containerType,
             format,
-            new GenericContainerPath(parent.Name),
+            new GenericContainerPath(PhysicalPathOf(parent)),
             [.. containerType.SupportedOperations],
             ContainerComposition.BuildMetadata(containerCfg, format),
-            Logger);
+            Logger.ForOwner<DataContainer>());
     }
 }

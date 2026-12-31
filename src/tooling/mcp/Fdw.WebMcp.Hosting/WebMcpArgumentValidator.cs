@@ -50,14 +50,16 @@ public static class WebMcpArgumentValidator
     };
 
     /// <summary>Checks one call.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="plan">The tool's plan.</param>
     /// <param name="arguments">What the agent supplied, or <see langword="null"/> for none.</param>
     /// <param name="logger">Receives the refusal, or a trace when the call matches.</param>
     /// <returns>Success, or one refusal naming every member that does not match.</returns>
-    public static IGenericResult Validate(
+    [ReturnsResultCodes(20002)]
+    public static Result Validate<TOwner>(
         WebMcpToolPlan plan,
         IReadOnlyDictionary<string, JsonElement>? arguments,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         // MCP lets a caller omit `arguments` entirely, and an omitted set IS an empty set: a tool that
         // requires a member still refuses below, naming it.
@@ -81,11 +83,11 @@ public static class WebMcpArgumentValidator
 
         if (problems.Count > 0)
         {
-            return GenericResult.Failure(WebMcpLog.ArgumentsInvalid(logger, plan.Tool.Name, string.Join("; ", problems)));
+            return Failure.From(WebMcpLog<TOwner>.ArgumentsInvalid(logger, plan.Tool.Name, string.Join("; ", problems)));
         }
 
-        WebMcpLog.ArgumentsChecked(logger, plan.Tool.Name, supplied.Count);
-        return GenericResult.Success();
+        WebMcpLog<TOwner>.ArgumentsChecked(logger, plan.Tool.Name, supplied.Count);
+        return Result.Succeeded();
     }
 
     /// <summary>Whether an input of the request is held to its type: everything in a JSON body, and a list or object wherever it is.</summary>

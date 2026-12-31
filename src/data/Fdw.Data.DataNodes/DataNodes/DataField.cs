@@ -52,9 +52,9 @@ public sealed class DataField : IDataField, IField
     /// <summary>A field has no children, so this always fails.</summary>
     /// <param name="name">The child name that was looked up.</param>
     /// <returns>A failure result naming this field and the requested child.</returns>
-    public IGenericResult<IDataNode> Node(string name) =>
-        GenericResult<IDataNode>.Failure(
-            DataStoreLoaderLog.LeafFieldHasNoChild(NullLogger.Instance, Name, name));
+    [ReturnsResultCodes(31574)]
+    public Result<IDataNode> Node(string name) =>
+        Failure.From(DataStoreLoaderLog<DataField>.LeafFieldHasNoChild(NullLogger<DataField>.Instance, Name, name));
 
     // -------------------------------------------------------
     // IField / IPropertyDefinition implementation. No native-type system here (that's what

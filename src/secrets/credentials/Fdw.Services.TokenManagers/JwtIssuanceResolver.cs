@@ -55,25 +55,29 @@ internal sealed class JwtIssuanceResolver : IDisposable
 
     /// <summary>Gets the issuer this host mints with.</summary>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    public async Task<IGenericResult<ITokenIssuer>> Issuer(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ITokenIssuer>> Issuer(CancellationToken cancellationToken = default)
     {
         var ensured = await Ensure(cancellationToken).ConfigureAwait(false);
 
-        return ensured.IsFailure
-            ? ensured.ToNewResult<ITokenIssuer>()
-            : GenericResult<ITokenIssuer>.Success(_issuer!);
+        return !ensured.HasSucceeded(out var issuance)
+            ? ensured.PassUp<ITokenIssuer>()
+            : Result<ITokenIssuer>.Succeeded(issuance.Issuer);
     }
 
     /// <summary>Gets the key this host signs and validates with.</summary>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    public async Task<IGenericResult<ISigningCredentialProvider>> Credentials(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ISigningCredentialProvider>> Credentials(
         CancellationToken cancellationToken = default)
     {
         var ensured = await Ensure(cancellationToken).ConfigureAwait(false);
 
-        return ensured.IsFailure
-            ? ensured.ToNewResult<ISigningCredentialProvider>()
-            : GenericResult<ISigningCredentialProvider>.Success(_credentials!);
+        return !ensured.HasSucceeded(out var issuance)
+            ? ensured.PassUp<ISigningCredentialProvider>()
+            : Result<ISigningCredentialProvider>.Succeeded(issuance.Credentials);
     }
 
     /// <inheritdoc />
@@ -83,19 +87,23 @@ internal sealed class JwtIssuanceResolver : IDisposable
         (_credentials as IDisposable)?.Dispose();
     }
 
-    private async Task<IGenericResult> Ensure(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    // Why the pair is the answer (FDW-8862): the callers used to read the fields after a bare success, forced with `!`; the issuer and key are
+    // now handed over by the call that made or found them, so no caller reads a field that may be null.
+    private async Task<Result<(JwtTokenIssuer Issuer, ISigningCredentialProvider Credentials)>> Ensure(CancellationToken cancellationToken)
     {
-        if (_issuer is not null && _credentials is not null)
-            return GenericResult.Success();
+        if (_issuer is { } heldIssuer && _credentials is { } heldCredentials)
+            return Result<(JwtTokenIssuer Issuer, ISigningCredentialProvider Credentials)>.Succeeded((heldIssuer, heldCredentials));
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         try
         {
-            if (_issuer is not null && _credentials is not null)
-                return GenericResult.Success();
+            if (_issuer is { } madeIssuer && _credentials is { } madeCredentials)
+                return Result<(JwtTokenIssuer Issuer, ISigningCredentialProvider Credentials)>.Succeeded((madeIssuer, madeCredentials));
 
-            IssuerLog.ResolvingIssuance(_logger);
+            IssuerLog<JwtIssuanceResolver>.ResolvingIssuance(_logger);
 
             using var systemScope = new SystemAuthenticationContextScope(_authContextAccessor);
 
@@ -104,12 +112,15 @@ internal sealed class JwtIssuanceResolver : IDisposable
                 .Get(cancellationToken)
                 .ConfigureAwait(false);
 
-            if (headers.IsFailure || headers.Value is not { } rows)
-                return GenericResult.Failure(
-                    IssuerLog.HeadersUnreadable(_logger, headers.CurrentMessage));
+            // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+            if (headers.IsCancelled)
+                return headers.PassUp<(JwtTokenIssuer Issuer, ISigningCredentialProvider Credentials)>();
+
+            if (!headers.HasSucceeded(out var headersValue) || headersValue is not { } rows)
+                return headers.Caused(IssuerLog<JwtIssuanceResolver>.HeadersUnreadable(_logger, headers.CurrentMessage)).PassUp<(JwtTokenIssuer Issuer, ISigningCredentialProvider Credentials)>();
 
             if (Select(rows) is not { } body)
-                return GenericResult.Failure(IssuerLog.NoJwtTokenManager(
+                return Failure.From(IssuerLog<JwtIssuanceResolver>.NoJwtTokenManager(
                     _logger,
                     rows.Count == 0
                         ? "no rows"
@@ -117,14 +128,14 @@ internal sealed class JwtIssuanceResolver : IDisposable
 
             if (body.SecretManagerName is not { Length: > 0 } secretManager
                 || body.SecretKeyName is not { Length: > 0 } secretKey)
-                return GenericResult.Failure(IssuerLog.SigningKeyNotLocatable(_logger, body.Name));
+                return Failure.From(IssuerLog<JwtIssuanceResolver>.SigningKeyNotLocatable(_logger, body.Name));
 
             if (body.Issuer is not { Length: > 0 } issuer)
-                return GenericResult.Failure(IssuerLog.IssuerMissing(_logger, body.Name));
+                return Failure.From(IssuerLog<JwtIssuanceResolver>.IssuerMissing(_logger, body.Name));
 
             var lifetime = Lifetime(body.AccessTokenLifetime, body.Name);
-            if (lifetime.IsFailure)
-                return lifetime;
+            if (!lifetime.HasSucceeded(out var lifetimeValue))
+                return lifetime.PassUp<(JwtTokenIssuer Issuer, ISigningCredentialProvider Credentials)>();
 
             var credentials = new SecretManagerSigningCredentialProvider(
                 _services.GetRequiredService<ISecretManagerProvider>(),
@@ -134,15 +145,16 @@ internal sealed class JwtIssuanceResolver : IDisposable
                 _authContextAccessor,
                 _services.GetService<ILogger<SecretManagerSigningCredentialProvider>>());
 
-            _issuer = new JwtTokenIssuer(
-                new JwtTokenIssuerConfiguration { Issuer = issuer, Lifetime = lifetime.Value },
+            var made = new JwtTokenIssuer(
+                new JwtTokenIssuerConfiguration { Issuer = issuer, Lifetime = lifetimeValue },
                 credentials,
                 _services.GetService<ILogger<JwtTokenIssuer>>());
 
+            _issuer = made;
             _credentials = credentials;
 
-            IssuerLog.IssuanceResolved(_logger, body.Name, issuer);
-            return GenericResult.Success();
+            IssuerLog<JwtIssuanceResolver>.IssuanceResolved(_logger, body.Name, issuer);
+            return Result<(JwtTokenIssuer Issuer, ISigningCredentialProvider Credentials)>.Succeeded((made, credentials));
         }
         finally
         {
@@ -155,19 +167,19 @@ internal sealed class JwtIssuanceResolver : IDisposable
     private static JwtTokenManagerConfiguration? Select(IReadOnlyList<ITokenManagerImplementationConfiguration> rows) =>
         rows.OfType<JwtTokenManagerConfiguration>().FirstOrDefault();
 
-    private IGenericResult<TimeSpan> Lifetime(string? configured, string name)
+    [ReturnsResultCodes(91192, 91194)]
+    private Result<TimeSpan> Lifetime(string? configured, string name)
     {
         if (configured is not { Length: > 0 } value)
-            return GenericResult<TimeSpan>.Failure(IssuerLog.LifetimeMissing(_logger, name));
+            return Failure.From(IssuerLog<JwtIssuanceResolver>.LifetimeMissing(_logger, name));
 
         try
         {
-            return GenericResult<TimeSpan>.Success(XmlConvert.ToTimeSpan(value));
+            return Result<TimeSpan>.Succeeded(XmlConvert.ToTimeSpan(value));
         }
         catch (FormatException ex)
         {
-            return GenericResult<TimeSpan>.Failure(
-                IssuerLog.LifetimeUnreadable(_logger, ex, name, value));
+            return Failure.From(IssuerLog<JwtIssuanceResolver>.LifetimeUnreadable(_logger, ex, name, value));
         }
     }
 }

@@ -25,12 +25,12 @@ public sealed class GraphHostStoreAccessTests
 
     private void Finds(string store, bool declaredByHost) =>
         _stores.Setup(s => s.GetReference(store, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreReference>.Success(new DataStoreReference(store, declaredByHost ? null : Guid.CreateVersion7(), declaredByHost)));
+            .ReturnsAsync(Result<DataStoreReference>.Succeeded(new DataStoreReference(store, declaredByHost ? null : Guid.CreateVersion7(), declaredByHost)));
 
     private void Fails(string store, GenericMessage why) =>
-        _stores.Setup(s => s.GetReference(store, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<DataStoreReference>.Failure(why));
+        _stores.Setup(s => s.GetReference(store, It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(why));
 
-    private Task<IGenericResult> Check(Guid tenant, params PipelineComponentConfiguration[] steps) =>
+    private Task<Result> Check(Guid tenant, params PipelineComponentConfiguration[] steps) =>
         new GraphHostStoreAccess(_stores.Object, new TenantRunAuthenticationContext(Guid.CreateVersion7(), "caller", tenant, [], []))
             .Check(Graph([.. steps], []), NullLogger.Instance, TestContext.Current.CancellationToken);
 

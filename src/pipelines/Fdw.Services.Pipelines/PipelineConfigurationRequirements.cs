@@ -13,13 +13,14 @@ namespace Fdw.Services.Pipelines;
 public static class PipelineConfigurationRequirements
 {
     /// <summary>Finds the requirements a type's configuration cannot state because it does not implement the interface that carries the fact.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="type">The pipeline type.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>One message for each such requirement, naming the type and the fact; empty when every one can be stated.</returns>
-    public static IReadOnlyList<IGenericMessage> Gaps(IPipelineType type, ILogger logger)
+    public static IReadOnlyList<IGenericMessage> Gaps<TOwner>(IPipelineType type, ILogger<TOwner> logger)
         => [.. type.ConfigurationRequirements
             .Where(requirement => !requirement.ConfigurationInterface.IsAssignableFrom(type.ConfigurationType))
-            .Select(requirement => PipelineTypesLog.ConfigurationCannotStateRequirement(logger, type.Name, requirement.FactName, requirement.ConfigurationInterface.Name))];
+            .Select(requirement => PipelineTypesLog<TOwner>.ConfigurationCannotStateRequirement(logger, type.Name, requirement.FactName, requirement.ConfigurationInterface.Name))];
 
     /// <summary>Finds the requirements a row of the type leaves out.</summary>
     /// <param name="type">The pipeline type.</param>
@@ -29,10 +30,11 @@ public static class PipelineConfigurationRequirements
         => [.. type.ConfigurationRequirements.Where(requirement => !requirement.IsStatedBy(configuration))];
 
     /// <summary>Refuses a row that leaves out a fact its type requires.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="type">The pipeline type.</param>
     /// <param name="configuration">The implementation row.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>One message for each fact left out, naming the type and the fact; empty when the row states every one.</returns>
-    public static IReadOnlyList<IGenericMessage> Missing(IPipelineType type, object configuration, ILogger logger)
-        => [.. Unstated(type, configuration).Select(requirement => PipelineTypesLog.RequiredFactNotStated(logger, type.Name, requirement.FactName))];
+    public static IReadOnlyList<IGenericMessage> Missing<TOwner>(IPipelineType type, object configuration, ILogger<TOwner> logger)
+        => [.. Unstated(type, configuration).Select(requirement => PipelineTypesLog<TOwner>.RequiredFactNotStated(logger, type.Name, requirement.FactName))];
 }

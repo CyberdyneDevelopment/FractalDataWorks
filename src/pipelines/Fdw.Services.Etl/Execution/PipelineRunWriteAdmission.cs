@@ -38,29 +38,33 @@ internal sealed class PipelineRunWriteAdmission
         _tenants = tenants;
     }
 
-    internal async Task<IGenericResult> Admit(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result> Admit<TOwner>(
         PipelineReach reach, IReadOnlyList<string> roles, IReadOnlyCollection<string> permissions, PipelineRunActor actor, IAuthenticationContext? known,
-        ILogger logger, CancellationToken cancellationToken)
+        ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var targets = await Written(reach, cancellationToken).ConfigureAwait(false);
-        if (!targets.IsSuccess || targets.Value is null)
-            return targets;
+        if (!targets.HasSucceeded(out var targetsValue) || targetsValue is null)
+            return targets.PassUp();
 
-        if (targets.Value.Count == 0)
-            return GenericResult.Success();
+        if (targetsValue.Count == 0)
+            return Result.Succeeded();
 
         // The identity made for the judgment when it was made there (FDW-8747), so the tenant is read once.
         if (known is not null)
-            return await _runWrites.Admit(known, reach.PipelineName, targets.Value, cancellationToken).ConfigureAwait(false);
+            return await _runWrites.Admit(known, reach.PipelineName, targetsValue, cancellationToken).ConfigureAwait(false);
 
         var runner = await Identity(reach, roles, permissions, actor, logger, cancellationToken).ConfigureAwait(false);
-        return !runner.IsSuccess || runner.Value is null
-            ? runner
-            : await _runWrites.Admit(runner.Value, reach.PipelineName, targets.Value, cancellationToken).ConfigureAwait(false);
+        return !runner.HasSucceeded(out var runnerValue) || runnerValue is null
+            ? runner.PassUp()
+            : await _runWrites.Admit(runnerValue, reach.PipelineName, targetsValue, cancellationToken).ConfigureAwait(false);
     }
 
     // Every container the run writes that can have an owner, each once.
-    private async Task<IGenericResult<IReadOnlyList<DataStoreRunTarget>>> Written(PipelineReach reach, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<DataStoreRunTarget>>> Written(PipelineReach reach, CancellationToken ct)
     {
         var targets = new List<DataStoreRunTarget>();
         foreach (var container in reach.Containers.Where(container => container.Writes))
@@ -69,10 +73,10 @@ internal sealed class PipelineRunWriteAdmission
             if (container.Maintains)
             {
                 var store = await _dataStores.GetReference(container.DataStore, ct).ConfigureAwait(false);
-                if (store.IsFailure || store.Value is null)
-                    return store.ToNewResult<IReadOnlyList<DataStoreRunTarget>>();
+                if (!store.HasSucceeded(out var storeValue) || storeValue is null)
+                    return store.PassUp<IReadOnlyList<DataStoreRunTarget>>();
 
-                if (store.Value.DeclaredByHost)
+                if (storeValue.DeclaredByHost)
                     continue;
             }
 
@@ -82,68 +86,72 @@ internal sealed class PipelineRunWriteAdmission
         foreach (var written in reach.DataSets.Where(dataSet => dataSet.Writes))
         {
             var sources = await Sources(written.Name, ct).ConfigureAwait(false);
-            if (!sources.IsSuccess || sources.Value is null)
-                return sources.ToNewResult<IReadOnlyList<DataStoreRunTarget>>();
+            if (!sources.HasSucceeded(out var sourcesValue) || sourcesValue is null)
+                return sources.PassUp<IReadOnlyList<DataStoreRunTarget>>();
 
-            targets.AddRange(sources.Value.Where(source => !string.IsNullOrWhiteSpace(source.ContainerName))
+            targets.AddRange(sourcesValue.Where(source => !string.IsNullOrWhiteSpace(source.ContainerName))
                 .Select(source => new DataStoreRunTarget(source.DataStoreName, source.PathValue, source.ContainerName)));
         }
 
         foreach (var stage in reach.Stages)
         {
             var beside = await Beside(stage, ct).ConfigureAwait(false);
-            if (!beside.IsSuccess || beside.Value is null)
+            if (!beside.HasSucceeded(out var besideValue) || besideValue is null)
                 return beside;
 
-            targets.AddRange(beside.Value);
+            targets.AddRange(besideValue);
         }
 
-        return GenericResult<IReadOnlyList<DataStoreRunTarget>>.Success([.. targets.Distinct()]);
+        return Result<IReadOnlyList<DataStoreRunTarget>>.Succeeded([.. targets.Distinct()]);
     }
 
     // A stage container sits in the store and path of the load's target: the data set's source, or what the component names.
-    private async Task<IGenericResult<IReadOnlyList<DataStoreRunTarget>>> Beside(PipelineStageUse stage, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<DataStoreRunTarget>>> Beside(PipelineStageUse stage, CancellationToken ct)
     {
         if (!string.IsNullOrWhiteSpace(stage.DataSetName))
         {
             var sources = await Sources(stage.DataSetName, ct).ConfigureAwait(false);
-            return !sources.IsSuccess || sources.Value is null
-                ? sources.ToNewResult<IReadOnlyList<DataStoreRunTarget>>()
-                : GenericResult<IReadOnlyList<DataStoreRunTarget>>.Success(
-                    [.. sources.Value.Select(source => new DataStoreRunTarget(source.DataStoreName, source.PathValue, stage.StageContainer))]);
+            return !sources.HasSucceeded(out var sourcesValue) || sourcesValue is null
+                ? sources.PassUp<IReadOnlyList<DataStoreRunTarget>>()
+                : Result<IReadOnlyList<DataStoreRunTarget>>.Succeeded([.. sourcesValue.Select(source => new DataStoreRunTarget(source.DataStoreName, source.PathValue, stage.StageContainer))]);
         }
 
-        return GenericResult<IReadOnlyList<DataStoreRunTarget>>.Success(string.IsNullOrWhiteSpace(stage.DataStoreName)
+        return Result<IReadOnlyList<DataStoreRunTarget>>.Succeeded(string.IsNullOrWhiteSpace(stage.DataStoreName)
             ? []
             : [new DataStoreRunTarget(stage.DataStoreName, stage.PathName ?? string.Empty, stage.StageContainer)]);
     }
 
-    private async Task<IGenericResult<IReadOnlyList<DataSetSourceConfiguration>>> Sources(string dataSetName, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<DataSetSourceConfiguration>>> Sources(string dataSetName, CancellationToken ct)
     {
         // Record-only: a run reads the data set's sources, not its description; it needs no DescriptionLanguage (FDW-10803). The level and caller are unchanged.
         var dataSet = await _dataSets.Get(dataSetName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
-        return !dataSet.IsSuccess || dataSet.Value is null
-            ? dataSet.ToNewResult<IReadOnlyList<DataSetSourceConfiguration>>()
-            : GenericResult<IReadOnlyList<DataSetSourceConfiguration>>.Success([.. dataSet.Value.Sources]);
+        return !dataSet.HasSucceeded(out var dataSetValue) || dataSetValue is null
+            ? dataSet.PassUp<IReadOnlyList<DataSetSourceConfiguration>>()
+            : Result<IReadOnlyList<DataSetSourceConfiguration>>.Succeeded([.. dataSetValue.Sources]);
     }
 
     // The identity the run acts as, made as the executor makes it: the person narrowed to the run's roles, else the pipeline's tenant run.
-    internal async Task<IGenericResult<IAuthenticationContext>> Identity(
-        PipelineReach reach, IReadOnlyList<string> roles, IReadOnlyCollection<string> permissions, PipelineRunActor actor, ILogger logger,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<IAuthenticationContext>> Identity<TOwner>(
+        PipelineReach reach, IReadOnlyList<string> roles, IReadOnlyCollection<string> permissions, PipelineRunActor actor, ILogger<TOwner> logger,
         CancellationToken ct)
     {
         if (actor.PersonId is not { } person)
         {
-            return GenericResult<IAuthenticationContext>.Success(
-                new TenantRunAuthenticationContext(reach.PipelineId, reach.PipelineName, actor.TenantId, roles, [.. permissions]));
+            return Result<IAuthenticationContext>.Succeeded(new TenantRunAuthenticationContext(reach.PipelineId, reach.PipelineName, actor.TenantId, roles, [.. permissions]));
         }
 
         var tenant = await _tenants.Get(actor.TenantId, ct).ConfigureAwait(false);
-        if (tenant.IsFailure)
-            return tenant.ToNewResult<IAuthenticationContext>();
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp<IAuthenticationContext>();
 
-        return tenant.Value is { } read
-            ? GenericResult<IAuthenticationContext>.Success(PipelineRunContexts.OfPerson(person, actor.TenantId, read.IsGlobal, roles, permissions))
-            : GenericResult<IAuthenticationContext>.Failure(PipelineRunAuthorityLog.RunTenantNotRead(logger, actor.TenantId, reach.PipelineName));
+        return tenantValue is { } read
+            ? Result<IAuthenticationContext>.Succeeded(PipelineRunContexts.OfPerson(person, actor.TenantId, read.IsGlobal, roles, permissions))
+            : Failure.From(PipelineRunAuthorityLog<TOwner>.RunTenantNotRead(logger, actor.TenantId, reach.PipelineName));
     }
 }

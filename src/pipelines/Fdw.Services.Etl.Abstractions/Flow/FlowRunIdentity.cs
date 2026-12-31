@@ -1,3 +1,4 @@
+using Fdw.Services.Pipelines.Abstractions.Content;
 using System;
 using System.Collections.Generic;
 
@@ -16,6 +17,9 @@ public sealed record FlowRunIdentity(Guid ExecutionId, Guid TenantId, IReadOnlyL
     /// pipeline layer refuses a start that states any other.
     /// </summary>
     public Guid? PersonId { get; init; }
+
+    /// <summary>The content the run's rights were given for.</summary>
+    public IReadOnlyList<RunContentEntry>? Content { get; init; }
 
     /// <summary>
     /// Gets the run this one continues (FDW-6139): the first run of a chain of restarts, or null for a run that is not a restart. A step with an outside effect is claimed under

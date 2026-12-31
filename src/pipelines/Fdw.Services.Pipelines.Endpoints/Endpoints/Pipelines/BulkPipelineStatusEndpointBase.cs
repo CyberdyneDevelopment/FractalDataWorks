@@ -29,7 +29,7 @@ public abstract class BulkPipelineStatusEndpointBase : EndpointWithoutRequest<Bu
         private readonly IConfigurationGatewayProvider _configurationGateways;
 
     /// <summary>Initializes a new instance of the <see cref="BulkPipelineStatusEndpointBase"/> class.</summary>
-    protected BulkPipelineStatusEndpointBase(ILogger logger, IConfigurationGatewayProvider configurationGateways)
+    protected BulkPipelineStatusEndpointBase(ILogger<BulkPipelineStatusEndpointBase> logger, IConfigurationGatewayProvider configurationGateways)
     {
         EndpointLogger = logger;
         _configurationGateways = configurationGateways;
@@ -43,15 +43,23 @@ public abstract class BulkPipelineStatusEndpointBase : EndpointWithoutRequest<Bu
     /// </summary>
     // The platform's own rows are read through the configuration gateway onto that store, never the request-facing
     // Main gateway (FDW-1068): Main runs whatever data store a request names, and these rows are not a request's to name.
-    protected IDataGateway DataGateway => _configurationGateways.Get(PlatformConfigurationConnection) is { IsSuccess: true, Value: { } gateway }
-        ? gateway
-        : throw new InvalidOperationException(
-            $"No configuration gateway is available for connection '{PlatformConfigurationConnection}'. It must be declared in the host's configurationSchema.json.");
+    protected IDataGateway DataGateway
+    {
+        get
+        {
+            var found = _configurationGateways.Get(PlatformConfigurationConnection);
+            return found.HasSucceeded(out var foundValue) && foundValue is { } gateway
+                ? gateway
+                : throw new InvalidOperationException(
+                    $"No configuration gateway is available for connection '{PlatformConfigurationConnection}'. It must be declared in the host's configurationSchema.json. Reason: {found.NoValueReason().Message}",
+                    new UnsuccessfulResultException(found.PassUp()));
+        }
+    }
 
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<BulkPipelineStatusEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -80,7 +88,7 @@ public abstract class BulkPipelineStatusEndpointBase : EndpointWithoutRequest<Bu
         OnFetchingBulkStatus();
 
         var pipelines = await ReadPipelines(ct).ConfigureAwait(false);
-        if (pipelines.IsFailure || pipelines.Value is not { } rows)
+        if (!pipelines.HasSucceeded(out var pipelinesValue) || pipelinesValue is not { } rows)
         {
             OnPipelineFetchFailed("pipe.Pipeline", pipelines.CurrentMessage ?? string.Empty);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(pipelines, HttpContext)).ConfigureAwait(false);
@@ -89,14 +97,14 @@ public abstract class BulkPipelineStatusEndpointBase : EndpointWithoutRequest<Bu
 
         // A caller that reaches no tenant is refused, as in the run history.
         var reach = await PipelineExecutionHistory.ReachOf(HttpContext.RequestServices, EndpointLogger, ct).ConfigureAwait(false);
-        if (reach.IsFailure)
+        if (!reach.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(reach, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var running = await ReadRunningPipelines(ct).ConfigureAwait(false);
-        if (running.IsFailure || running.Value is not { } executing)
+        if (!running.HasSucceeded(out var runningValue) || runningValue is not { } executing)
         {
             OnPipelineFetchFailed("ops.ExecutionItem", running.CurrentMessage ?? string.Empty);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(running, HttpContext)).ConfigureAwait(false);
@@ -104,38 +112,42 @@ public abstract class BulkPipelineStatusEndpointBase : EndpointWithoutRequest<Bu
         }
 
         var statuses = rows.Select(row => WithExecuting(MapToStatusInfo(row), executing.Contains(row.Id))).ToList();
-        PipelineEndpointLog.StatusRead(EndpointLogger, statuses.Count, statuses.Count(s => s.IsExecuting));
+        PipelineEndpointLog<BulkPipelineStatusEndpointBase>.StatusRead(EndpointLogger, statuses.Count, statuses.Count(s => s.IsExecuting));
         OnBulkStatusRetrieved(statuses.Count);
 
         await Send.OkAsync(new BulkPipelineStatusResponse { Pipelines = statuses }, ct).ConfigureAwait(false);
     }
 
     // The rows of the pipelines the caller may see, as the list of pipelines reads them: no implementation is read.
-    private async Task<IGenericResult<IReadOnlyList<PipelineStatusRecord>>> ReadPipelines(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<PipelineStatusRecord>>> ReadPipelines(CancellationToken ct)
     {
         var read = await Resolve<PipelineServiceConfigurationProvider>().ReadEveryRecord<DomainConfiguration>(ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } pipelines)
-            return read.ToNewResult<IReadOnlyList<PipelineStatusRecord>>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } pipelines)
+            return read.PassUp<IReadOnlyList<PipelineStatusRecord>>();
 
         List<PipelineStatusRecord> rows = [];
         foreach (var pipeline in pipelines.Where(pipeline => !string.IsNullOrWhiteSpace(pipeline.Name)))
         {
             if (string.IsNullOrEmpty(pipeline.Implementation))
-                return GenericResult<IReadOnlyList<PipelineStatusRecord>>.Failure(PipelineEndpointLog.PipelineMissingKind(EndpointLogger, pipeline.Name));
+                return Failure.From(PipelineEndpointLog<BulkPipelineStatusEndpointBase>.PipelineMissingKind(EndpointLogger, pipeline.Name));
 
             rows.Add(new PipelineStatusRecord(pipeline.Id, pipeline.Name, pipeline.Implementation));
         }
 
-        return GenericResult<IReadOnlyList<PipelineStatusRecord>>.Success(rows);
+        return Result<IReadOnlyList<PipelineStatusRecord>>.Succeeded(rows);
     }
 
     // The Ids of the pipelines that have a run in the state Running, among the runs the caller reaches. A name is not enough: two tenants may have a pipeline of one name.
-    private async Task<IGenericResult<IReadOnlySet<Guid>>> ReadRunningPipelines(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlySet<Guid>>> ReadRunningPipelines(CancellationToken ct)
     {
         var read = await Resolve<IExecutionTracker>().Running(ExecutionItemTypes.Job, null, ct).ConfigureAwait(false);
-        return read.IsFailure || read.Value is not { } runs
-            ? read.ToNewResult<IReadOnlySet<Guid>>()
-            : GenericResult<IReadOnlySet<Guid>>.Success(
+        return !read.HasSucceeded(out var readValue) || readValue is not { } runs
+            ? read.PassUp<IReadOnlySet<Guid>>()
+            : Result<IReadOnlySet<Guid>>.Succeeded(
                 runs.Where(run => run.State.Id == ExecutionStateTypes.Running.Id).Select(run => run.SubjectId).OfType<Guid>().ToHashSet());
     }
 

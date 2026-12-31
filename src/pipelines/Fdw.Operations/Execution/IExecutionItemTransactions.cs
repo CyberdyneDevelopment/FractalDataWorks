@@ -16,9 +16,11 @@ public interface IExecutionItemTransactions
     /// <param name="ownRows">Writes the caller's rows on the open transaction. A failure rolls everything back.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The held item, or the failure.</returns>
-    Task<IGenericResult<HeldExecutionItem>> Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<HeldExecutionItem>> Write(
         ExecutionItemWrite write,
-        Func<IDataGatewayTransaction, CancellationToken, Task<IGenericResult>> ownRows,
+        Func<IDataGatewayTransaction, CancellationToken, Task<Result>> ownRows,
         CancellationToken cancellationToken = default);
 
     /// <summary>Writes several items after the caller's own rows, in one transaction (FDW-10398).</summary>
@@ -26,8 +28,10 @@ public interface IExecutionItemTransactions
     /// <param name="ownRows">Writes the caller's rows on the open transaction. A failure rolls everything back.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The held items in the same order, or the failure.</returns>
-    Task<IGenericResult<IReadOnlyList<HeldExecutionItem>>> Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IReadOnlyList<HeldExecutionItem>>> Write(
         IReadOnlyList<ExecutionItemWrite> writes,
-        Func<IDataGatewayTransaction, CancellationToken, Task<IGenericResult>> ownRows,
+        Func<IDataGatewayTransaction, CancellationToken, Task<Result>> ownRows,
         CancellationToken cancellationToken = default);
 }

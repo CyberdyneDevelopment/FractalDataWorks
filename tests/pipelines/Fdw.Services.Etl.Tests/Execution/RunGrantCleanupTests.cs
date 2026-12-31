@@ -51,8 +51,8 @@ public sealed class RunGrantCleanupTests
         return grant.Id;
     }
 
-    private static IGenericResult<IEnumerable<T>> Rows<T>(bool fails, IEnumerable<T> rows) =>
-        fails ? GenericResult<IEnumerable<T>>.Failure(new GenericMessage("the store is down")) : GenericResult<IEnumerable<T>>.Success([.. rows]);
+    private static Result<IEnumerable<T>> Rows<T>(bool fails, IEnumerable<T> rows) =>
+        fails ? Failure.From(new GenericMessage("the store is down")) : Result<IEnumerable<T>>.Succeeded([.. rows]);
 
     private RunGrantCleanup Sut()
     {
@@ -68,17 +68,17 @@ public sealed class RunGrantCleanupTests
                 .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
                 {
                     _deletes.Add((command.ShouldBeOfType<DeleteCommand>(), _authentication.Current?.ActiveTenantId));
-                    return _deleteFails ? GenericResult<int>.Failure(new GenericMessage("the store is down")) : GenericResult<int>.Success(1);
+                    return _deleteFails ? Failure.From(new GenericMessage("the store is down")) : Result<int>.Succeeded(1);
                 });
             transaction.Setup(t => t.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
             {
                 _commits++;
-                return GenericResult.Success();
+                return Result.Succeeded();
             });
-            return GenericResult<IDataGatewayTransaction>.Success(transaction.Object);
+            return Result<IDataGatewayTransaction>.Succeeded(transaction.Object);
         });
         var configuration = new Mock<IConfigurationGatewayProvider>();
-        configuration.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(platform.Object));
+        configuration.Setup(p => p.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(platform.Object));
 
         var operational = new Mock<IDataGateway>();
         operational.Setup(g => g.Execute<IEnumerable<EtlPipelineAnswerRequestRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
@@ -89,7 +89,7 @@ public sealed class RunGrantCleanupTests
 
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
         settings.Setup(s => s.Read<int>(SettingDefinitions.RunGrantRetentionSeconds, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<StatedSetting<int>>.Success(_retention is { } stated ? StatedSetting<int>.Of(stated) : StatedSetting<int>.Nothing));
+            .ReturnsAsync(() => Result<StatedSetting<int>>.Succeeded(_retention is { } stated ? StatedSetting<int>.Of(stated) : StatedSetting<int>.Nothing));
         return new RunGrantCleanup(configuration.Object, gateways.Object, settings.Object, new StatedPipelineRuns("OpsDb"), _authentication, new FixedClock(), NullLogger<RunGrantCleanup>.Instance);
     }
 
@@ -107,7 +107,7 @@ public sealed class RunGrantCleanupTests
         var one = Ended();
         var other = Ended(OtherTenant);
 
-        (await Sut().Remove(TestContext.Current.CancellationToken)).Value.ShouldBe(2);
+        (await Sut().Remove(TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBe(2);
 
         Removed("GrantId").ShouldBe([one, other]);
         Removed("Id").ShouldBe([one, other]);
@@ -139,7 +139,7 @@ public sealed class RunGrantCleanupTests
         Ended();
         _retention = retention;
 
-        (await Sut().Remove(TestContext.Current.CancellationToken)).Value.ShouldBe(0);
+        (await Sut().Remove(TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBe(0);
 
         _reads.ShouldBeEmpty();
         _deletes.ShouldBeEmpty();
@@ -154,7 +154,7 @@ public sealed class RunGrantCleanupTests
         var free = Ended();
         _schedules.Add(new ScheduleGrantLinkRecord { RunGrantId = named });
 
-        (await Sut().Remove(TestContext.Current.CancellationToken)).Value.ShouldBe(1);
+        (await Sut().Remove(TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBe(1);
 
         Removed("Id").ShouldBe([free]);
     }
@@ -173,7 +173,7 @@ public sealed class RunGrantCleanupTests
         var grant = Ended();
         _requests.Add(new EtlPipelineAnswerRequestRecord { GrantId = grant, StateName = state, ExpiresAt = Now.AddHours(expiresInHours) });
 
-        (await Sut().Remove(TestContext.Current.CancellationToken)).Value.ShouldBe(stays ? 0 : 1);
+        (await Sut().Remove(TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBe(stays ? 0 : 1);
 
         _deletes.Count.ShouldBe(stays ? 0 : 2);
     }

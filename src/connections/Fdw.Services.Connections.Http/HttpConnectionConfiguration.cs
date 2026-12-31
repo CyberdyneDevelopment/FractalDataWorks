@@ -21,7 +21,8 @@ public sealed partial class HttpConnectionConfiguration : HttpConnectionConfigur
     /// <summary>
     /// Validates this configuration.
     /// </summary>
-    public IGenericResult<ValidationResult> Validate()
+    [ReturnsResultCodes]
+    public Result<ValidationResult> Validate()
     {
         var result = new ValidationResult();
 
@@ -40,6 +41,6 @@ public sealed partial class HttpConnectionConfiguration : HttpConnectionConfigur
             result.Errors.Add(new FluentValidation.Results.ValidationFailure(nameof(Protocol), "Protocol must be specified (Rest, Soap11, Soap12, GraphQL, OData, etc.)"));
         }
 
-        return GenericResult<ValidationResult>.Success(result);
+        return Result<ValidationResult>.Succeeded(result);
     }
 }

@@ -8,6 +8,8 @@ namespace Fdw.Orchestration.Abstractions;
 /// <summary>
 /// Executes orchestrations.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IOrchestrationExecutor
 {
     /// <summary>
@@ -17,7 +19,7 @@ public interface IOrchestrationExecutor
     /// <param name="context">The execution context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The execution result.</returns>
-    Task<IGenericResult<IOrchestrationResult>> Execute(
+    Task<Result<IOrchestrationResult>> Execute(
         IOrchestration orchestration,
         IOrchestrationContext context,
         CancellationToken cancellationToken = default);
@@ -27,6 +29,8 @@ public interface IOrchestrationExecutor
 /// Generic executor interface for typed orchestrations.
 /// </summary>
 /// <typeparam name="TOrchestration">The orchestration type.</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IOrchestrationExecutor<TOrchestration> : IOrchestrationExecutor
     where TOrchestration : class, IOrchestration
 {
@@ -37,7 +41,7 @@ public interface IOrchestrationExecutor<TOrchestration> : IOrchestrationExecutor
     /// <param name="context">The execution context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The execution result.</returns>
-    Task<IGenericResult<IOrchestrationResult>> Execute(
+    Task<Result<IOrchestrationResult>> Execute(
         TOrchestration orchestration,
         IOrchestrationContext<TOrchestration> context,
         CancellationToken cancellationToken = default);
@@ -48,6 +52,8 @@ public interface IOrchestrationExecutor<TOrchestration> : IOrchestrationExecutor
 /// </summary>
 /// <typeparam name="TOrchestration">The orchestration type.</typeparam>
 /// <typeparam name="TOutput">The output type.</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IOrchestrationExecutor<TOrchestration, TOutput> : IOrchestrationExecutor<TOrchestration>
     where TOrchestration : class, IOrchestration
 {
@@ -58,7 +64,7 @@ public interface IOrchestrationExecutor<TOrchestration, TOutput> : IOrchestratio
     /// <param name="context">The execution context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The typed execution result.</returns>
-    new Task<IGenericResult<IOrchestrationResult<TOutput>>> Execute(
+    new Task<Result<IOrchestrationResult<TOutput>>> Execute(
         TOrchestration orchestration,
         IOrchestrationContext<TOrchestration> context,
         CancellationToken cancellationToken = default);

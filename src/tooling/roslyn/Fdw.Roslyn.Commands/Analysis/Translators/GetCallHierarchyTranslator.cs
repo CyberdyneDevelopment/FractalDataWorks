@@ -34,27 +34,25 @@ public sealed class GetCallHierarchyTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<CallHierarchyData>>> Translate(
+    [ReturnsResultCodes(21020, 31001, 91003, 91009)]
+    public override async Task<Result<QueryResult<CallHierarchyData>>> Translate(
         GetCallHierarchyCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        GetCallHierarchyTranslatorLog.Building(Logger, command.FilePath, command.Line, command.Column, command.Direction, command.MaxDepth);
+        GetCallHierarchyTranslatorLog<RoslynCommandTranslatorBase>.Building(Logger, command.FilePath, command.Line, command.Column, command.Direction, command.MaxDepth);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<QueryResult<CallHierarchyData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<QueryResult<CallHierarchyData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -63,8 +61,7 @@ public sealed class GetCallHierarchyTranslator
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            return GenericResult<QueryResult<CallHierarchyData>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -73,8 +70,7 @@ public sealed class GetCallHierarchyTranslator
 
         if (symbol is not IMethodSymbol methodSymbol)
         {
-            return GenericResult<QueryResult<CallHierarchyData>>.Failure(
-                RoslynResultCodes.ByName("SymbolNotMethod"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("SymbolNotMethod"), Logger);
         }
 
         var hierarchy = new List<CallHierarchyEntry>();
@@ -100,9 +96,9 @@ public sealed class GetCallHierarchyTranslator
             $"Built {command.Direction} hierarchy for '{methodSymbol.Name}' with {hierarchy.Count} entries",
             data);
 
-        GetCallHierarchyTranslatorLog.Built(Logger, methodSymbol.ToDisplayString(), command.Direction, hierarchy.Count);
+        GetCallHierarchyTranslatorLog<RoslynCommandTranslatorBase>.Built(Logger, methodSymbol.ToDisplayString(), command.Direction, hierarchy.Count);
 
-        return GenericResult<QueryResult<CallHierarchyData>>.Success(result);
+        return Result<QueryResult<CallHierarchyData>>.Succeeded(result);
     }
 
     private static async Task FindCallers(

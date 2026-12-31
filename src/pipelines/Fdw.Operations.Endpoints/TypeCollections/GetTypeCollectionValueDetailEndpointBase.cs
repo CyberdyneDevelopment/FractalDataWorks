@@ -43,11 +43,13 @@ public abstract class GetTypeCollectionValueDetailEndpointBase
         => $"{request.CollectionName}/{request.TypeName}";
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<TypeCollectionValueDetailDto?>> FindByIdentifier(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<TypeCollectionValueDetailDto?>> FindByIdentifier(
         GetTypeCollectionValueRequest request, CancellationToken ct)
     {
         var detail = FindTypeOptionDetail(request.CollectionName, request.TypeName);
-        return Task.FromResult(GenericResult<TypeCollectionValueDetailDto?>.Success(detail));
+        return Task.FromResult(detail is null ? Result<TypeCollectionValueDetailDto?>.NoValue() : Result<TypeCollectionValueDetailDto?>.Succeeded(detail));
     }
 
     private static TypeCollectionValueDetailDto? FindTypeOptionDetail(string collectionName, string typeName)

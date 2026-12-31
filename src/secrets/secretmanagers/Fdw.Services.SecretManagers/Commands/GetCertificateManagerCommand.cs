@@ -26,9 +26,9 @@ namespace Fdw.Services.SecretManagers.Commands;
 /// var command = GetCertificateManagerCommand.Latest("my-vault", "my-cert", includePrivateKey: true);
 /// var result = await secretManager.Execute(command, cancellationToken);
 ///
-/// if (result.IsSuccess)
+/// if (result.HasSucceeded(out var secret) &amp;&amp; secret is not null)
 /// {
-///     var certBytes = result.Value.GetBinaryValue();
+///     var certBytes = secret.GetBinaryValue();
 ///     var x509 = new X509Certificate2(certBytes);
 /// }
 /// </code>
@@ -54,11 +54,11 @@ public sealed class GetCertificateManagerCommand : SecretManagerCommandBase, ISe
     {
         if (string.IsNullOrWhiteSpace(certificateName))
         {
-            GetCertificateManagerCommandLog.RequiredValueMissing(NullLogger<GetCertificateManagerCommand>.Instance, nameof(certificateName));
+            GetCertificateManagerCommandLog<GetCertificateManagerCommand>.RequiredValueMissing(NullLogger<GetCertificateManagerCommand>.Instance, nameof(certificateName));
             throw new ArgumentException("Certificate name cannot be null or empty for GetCertificate operation.", nameof(certificateName));
         }
 
-        GetCertificateManagerCommandLog.Constructed(NullLogger<GetCertificateManagerCommand>.Instance, container, certificateName);
+        GetCertificateManagerCommandLog<GetCertificateManagerCommand>.Constructed(NullLogger<GetCertificateManagerCommand>.Instance, container, certificateName);
     }
 
     /// <inheritdoc/>
@@ -118,7 +118,7 @@ public sealed class GetCertificateManagerCommand : SecretManagerCommandBase, ISe
     {
         if (string.IsNullOrWhiteSpace(version))
         {
-            GetCertificateManagerCommandLog.RequiredValueMissing(NullLogger<GetCertificateManagerCommand>.Instance, nameof(version));
+            GetCertificateManagerCommandLog<GetCertificateManagerCommand>.RequiredValueMissing(NullLogger<GetCertificateManagerCommand>.Instance, nameof(version));
             throw new ArgumentException("Version cannot be null or empty.", nameof(version));
         }
 

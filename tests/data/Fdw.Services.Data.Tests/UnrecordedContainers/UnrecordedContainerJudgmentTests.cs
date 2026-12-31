@@ -42,18 +42,17 @@ public sealed class UnrecordedContainerJudgmentTests
     }
 
     private void Allowed(bool allowed)
-        => _policy.Setup(p => p.Allows(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(allowed));
+        => _policy.Setup(p => p.Allows(Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(Result<bool>.Succeeded(allowed));
 
     private UnrecordedContainerJudgment Build(IUnrecordedContainerPolicy? policy)
-        => new(_stores.Provider.Object, policy, _accessor, NullLogger.Instance);
+        => new(_stores.Provider.Object, policy, _accessor, NullLogger<UnrecordedContainerJudgment>.Instance);
 
-    private Task<IGenericResult<UnrecordedContainerStanding>> Judge(IUnrecordedContainerPolicy? policy = null)
+    private Task<Result<UnrecordedContainerStanding>> Judge(IUnrecordedContainerPolicy? policy = null)
         => Build(policy ?? _policy.Object).Judge("Feeds", "tmp", "orders", TestContext.Current.CancellationToken);
 
-    private static UnrecordedContainerStanding Standing(IGenericResult<UnrecordedContainerStanding> judged)
+    private static UnrecordedContainerStanding Standing(Result<UnrecordedContainerStanding> judged)
     {
-        judged.IsSuccess.ShouldBeTrue(judged.CurrentMessage);
-        return judged.Value.ShouldNotBeNull();
+        return judged.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     [Fact]
@@ -108,7 +107,7 @@ public sealed class UnrecordedContainerJudgmentTests
         _stores.CallerSees("Feeds", Connection, ("tmp", "staging", []));
         _stores.SystemSees("Feeds", Connection, ("tmp", "staging", ["ORDERS"]));
 
-        (await Judge()).Value.ShouldNotBeNull().MayLookUp.ShouldBeFalse();
+        (await Judge()).ShouldHaveSucceeded().ShouldNotBeNull().MayLookUp.ShouldBeFalse();
     }
 
     [Fact]
@@ -119,7 +118,7 @@ public sealed class UnrecordedContainerJudgmentTests
         _stores.CallerSees("Feeds", Connection, ("tmp", "staging", []));
         _stores.SystemSees("Feeds", Connection, ("tmp", "staging", []), ("landing", "STAGING", ["orders"]));
 
-        (await Judge()).Value.ShouldNotBeNull().MayLookUp.ShouldBeFalse();
+        (await Judge()).ShouldHaveSucceeded().ShouldNotBeNull().MayLookUp.ShouldBeFalse();
     }
 
     [Fact]
@@ -131,7 +130,7 @@ public sealed class UnrecordedContainerJudgmentTests
         _stores.SystemSees("Feeds", Connection, ("tmp", "staging", []));
         _stores.SystemSees("Secrets", Connection, ("vault", "staging", ["orders"]));
 
-        (await Judge()).Value.ShouldNotBeNull().MayLookUp.ShouldBeFalse();
+        (await Judge()).ShouldHaveSucceeded().ShouldNotBeNull().MayLookUp.ShouldBeFalse();
     }
 
     [Fact]
@@ -163,7 +162,7 @@ public sealed class UnrecordedContainerJudgmentTests
         _stores.SystemSees("Feeds", Connection, ("tmp", "staging", []));
         _stores.SystemSees("Elsewhere", OtherConnection, ("tmp", "staging", ["orders"]));
 
-        (await Judge()).Value.ShouldNotBeNull().MayLookUp.ShouldBeTrue();
+        (await Judge()).ShouldHaveSucceeded().ShouldNotBeNull().MayLookUp.ShouldBeTrue();
     }
 
     [Fact]
@@ -203,7 +202,7 @@ public sealed class UnrecordedContainerJudgmentTests
     public async Task ASettingThatCouldNotBeReadIsTheAnswerAndNotARefusal()
     {
         _policy.Setup(p => p.Allows(Tenant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Failure(new GenericMessage(MessageSeverity.Error, "the setting could not be read", "UNRECORDEDUSE-72961")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the setting could not be read", "UNRECORDEDUSE-72961")));
 
         var judged = await Judge();
 
@@ -227,7 +226,7 @@ public sealed class UnrecordedContainerJudgmentTests
     [Trait("Category", "CoreFramework")]
     public async Task ACallersReadThatBrokeIsReturnedAndNeverAnsweredAsARefusal()
     {
-        _stores.CallerAnswer = GenericResult<IDataStoreImplementationConfiguration>.Failure(new GenericMessage("the read broke"));
+        _stores.CallerAnswer = Failure.From(new GenericMessage("the read broke"));
 
         var judged = await Judge();
 
@@ -241,7 +240,7 @@ public sealed class UnrecordedContainerJudgmentTests
     public async Task AnElevatedReadThatBrokeIsReturnedAndNeverAnsweredAsNotRecorded()
     {
         _stores.CallerSees("Feeds", Connection, ("tmp", "staging", []));
-        _stores.ListAnswer = GenericResult<System.Collections.Generic.IReadOnlyList<IDataStoreImplementationConfiguration>>.Failure(new GenericMessage("the list broke"));
+        _stores.ListAnswer = Failure.From(new GenericMessage("the list broke"));
 
         var judged = await Judge();
 
@@ -257,7 +256,7 @@ public sealed class UnrecordedContainerJudgmentTests
     {
         using var cancel = new CancellationTokenSource();
         await cancel.CancelAsync();
-        _stores.CallerAnswer = GenericResult<IDataStoreImplementationConfiguration>.Failure(new GenericMessage("cancelled"));
+        _stores.CallerAnswer = Failure.From(new GenericMessage("cancelled"));
 
         await Should.ThrowAsync<OperationCanceledException>(() => Build(_policy.Object).Judge("Feeds", "tmp", "orders", cancel.Token));
     }

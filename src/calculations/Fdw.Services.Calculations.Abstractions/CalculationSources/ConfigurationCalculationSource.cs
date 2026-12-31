@@ -24,64 +24,66 @@ public sealed class ConfigurationCalculationSource : CalculationSourceTypeBase
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<IReadOnlyList<CalculationCatalogItem>>> List(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyList<CalculationCatalogItem>>> List(
         CalculationSourceContext context,
         CancellationToken cancellationToken = default)
     {
         var result = await context.EntityService.ListCalculations(cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess)
-            return result.ToNewResult<IReadOnlyList<CalculationCatalogItem>>();
+        if (!result.HasSucceeded(out var resultValue) || resultValue is null)
+            return result.PassUp<IReadOnlyList<CalculationCatalogItem>>();
 
-        IReadOnlyList<CalculationCatalogItem> items = (result.Value ?? [])
+        IReadOnlyList<CalculationCatalogItem> items = resultValue
             .Where(e => string.Equals(e.CalculationSource, Name, StringComparison.Ordinal))
             .Select(ToCatalogItem)
             .ToList();
 
-        return GenericResult<IReadOnlyList<CalculationCatalogItem>>.Success(items);
+        return Result<IReadOnlyList<CalculationCatalogItem>>.Succeeded(items);
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<CalculationCatalogItem>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<CalculationCatalogItem>> Resolve(
         string name,
         CalculationSourceContext context,
         CancellationToken cancellationToken = default)
     {
         var result = await context.EntityService.GetCalculation(name, cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess)
-            return result.ToNewResult<CalculationCatalogItem>();
+        if (!result.HasSucceeded(out var resultValue))
+            return result.PassUp<CalculationCatalogItem>();
 
-        var entity = result.Value!;
+        var entity = resultValue!;
         if (!string.Equals(entity.CalculationSource, Name, StringComparison.Ordinal))
         {
-            return GenericResult<CalculationCatalogItem>.Failure(
-                CalculationEntityResultCodes.ByName("CalculationNotFound"),
-                context.LoggerFactory.CreateLogger<ConfigurationCalculationSource>(),
+            return Failure.From(CalculationEntityResultCodes.ByName("CalculationNotFound"), context.LoggerFactory.CreateLogger<ConfigurationCalculationSource>(),
                 ResultDetails.Create("Name", name));
         }
 
-        return GenericResult<CalculationCatalogItem>.Success(ToCatalogItem(entity));
+        return Result<CalculationCatalogItem>.Succeeded(ToCatalogItem(entity));
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<CalculationCatalogItem>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<CalculationCatalogItem>> Resolve(
         Guid id,
         CalculationSourceContext context,
         CancellationToken cancellationToken = default)
     {
         var result = await context.EntityService.GetCalculationById(id, cancellationToken).ConfigureAwait(false);
-        if (!result.IsSuccess)
-            return result.ToNewResult<CalculationCatalogItem>();
+        if (!result.HasSucceeded(out var resultValue))
+            return result.PassUp<CalculationCatalogItem>();
 
-        var entity = result.Value!;
+        var entity = resultValue!;
         if (!string.Equals(entity.CalculationSource, Name, StringComparison.Ordinal))
         {
-            return GenericResult<CalculationCatalogItem>.Failure(
-                CalculationEntityResultCodes.ByName("CalculationNotFound"),
-                context.LoggerFactory.CreateLogger<ConfigurationCalculationSource>(),
+            return Failure.From(CalculationEntityResultCodes.ByName("CalculationNotFound"), context.LoggerFactory.CreateLogger<ConfigurationCalculationSource>(),
                 ResultDetails.Create("Name", id.ToString()));
         }
 
-        return GenericResult<CalculationCatalogItem>.Success(ToCatalogItem(entity));
+        return Result<CalculationCatalogItem>.Succeeded(ToCatalogItem(entity));
     }
 
     private CalculationCatalogItem ToCatalogItem(ICalculationEntity entity) => new()

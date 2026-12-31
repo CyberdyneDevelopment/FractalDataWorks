@@ -32,7 +32,7 @@ public sealed class WorkspaceTemplatesTests
     private static WorkspaceTemplates Templates(string? limit, params WorkspaceTemplateConfiguration[] templates)
         => new(WorkspaceTemplateDoubles.Reading(templates), WorkspaceTemplateDoubles.Limit(limit));
 
-    private static Task<IGenericResult<IWorkspaceTemplateImplementationConfiguration>> Choose(WorkspaceTemplates templates, string? name, bool offeredOnly = true)
+    private static Task<Result<IWorkspaceTemplateImplementationConfiguration>> Choose(WorkspaceTemplates templates, string? name, bool offeredOnly = true)
         => templates.Choose(new WorkspaceTemplateRequest("Quakes", Acme, name, offeredOnly), TestContext.Current.CancellationToken);
 
     private static StatedTemplate Stated(string name, bool isDefault = false, IReadOnlyList<string>? itemTypes = null, params StatedRole[] roles)
@@ -44,10 +44,10 @@ public sealed class WorkspaceTemplatesTests
         var own = WorkspaceTemplateDoubles.Template("Data", tenant: Acme);
         var templates = Templates(null, WorkspaceTemplateDoubles.Template("Data"), WorkspaceTemplateDoubles.Template("Chat"), own, WorkspaceTemplateDoubles.Template("Secret", tenant: Other));
 
-        var listed = await templates.Of(Acme, TestContext.Current.CancellationToken);
+        var listed = (await templates.Of(Acme, TestContext.Current.CancellationToken)).ShouldHaveSucceeded();
 
-        listed.Value!.Select(template => template.Name).ShouldBe(["Chat", "Data"]);
-        listed.Value![1].ShouldBeSameAs(own);
+        listed.Select(template => template.Name).ShouldBe(["Chat", "Data"]);
+        listed[1].ShouldBeSameAs(own);
         (await Choose(templates, "Secret")).Code.ShouldBeOfType<WorkspaceTemplateUnknownCode>();
     }
 
@@ -57,8 +57,8 @@ public sealed class WorkspaceTemplatesTests
         var shared = WorkspaceTemplateDoubles.Template("Data", isDefault: true);
         var own = WorkspaceTemplateDoubles.Template("Acme", isDefault: true, tenant: Acme);
 
-        (await Choose(Templates(null, shared, own), null)).Value.ShouldBeSameAs(own);
-        (await Choose(Templates(null, shared), " ")).Value.ShouldBeSameAs(shared);
+        (await Choose(Templates(null, shared, own), null)).ShouldHaveSucceeded().ShouldBeSameAs(own);
+        (await Choose(Templates(null, shared), " ")).ShouldHaveSucceeded().ShouldBeSameAs(shared);
     }
 
     [Fact]
@@ -119,8 +119,9 @@ public sealed class WorkspaceTemplatesTests
         var saved = await templates.Save(Acme, Stated("Data"), TestContext.Current.CancellationToken);
         var removed = await templates.Remove(Acme, "Data", TestContext.Current.CancellationToken);
 
-        saved.Value.ShouldNotBeNull().TenantId.ShouldBe(Acme);
-        saved.Value.Id.ShouldNotBe(shared.Id);
+        var mine = saved.ShouldHaveSucceeded();
+        mine.TenantId.ShouldBe(Acme);
+        mine.Id.ShouldNotBe(shared.Id);
         removed.Code.ShouldBeOfType<WorkspaceTemplateNotFoundCode>();
         provider.Verify(p => p.Create(It.IsAny<IWorkspaceTemplateImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), "Data", It.IsAny<CancellationToken>()), Times.Once);
         provider.Verify(p => p.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -137,7 +138,7 @@ public sealed class WorkspaceTemplatesTests
             Acme, Stated("Data", itemTypes: ["DataSet", "Document"], roles: new StatedRole("Consumer", 25, false, false, [new StatedRoleRight("DataSet", WorkspaceItemRights.All)])),
             TestContext.Current.CancellationToken);
 
-        saved.Value.ShouldBeSameAs(own);
+        saved.ShouldHaveSucceeded().ShouldBeSameAs(own);
         own.ItemTypes.Select(type => type.Name).ShouldBe(["DataSet", "Document"]);
         own.ItemTypes[0].Id.ShouldBe(dataSet);
         own.Roles.ShouldHaveSingleItem().ShouldSatisfyAllConditions(role => role.Id.ShouldBe(consumer), role => role.Rank.ShouldBe(25));

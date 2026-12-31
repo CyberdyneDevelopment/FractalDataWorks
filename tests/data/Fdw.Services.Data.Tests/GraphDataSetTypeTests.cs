@@ -36,8 +36,8 @@ public sealed class GraphDataSetTypeTests
                 gateways.Object,
                 new TransformationConfigurationProvider(
                     NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries())),
-            NullLogger.Instance,
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries(), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded())))),
+            NullLogger.Instance, new ContainerReader(null, null, null),
             gateway,
             runner);
     }
@@ -56,7 +56,7 @@ public sealed class GraphDataSetTypeTests
     private static IReadOnlyList<IDictionary<string, object?>> Rows(params int[] ids) =>
         [.. ids.Select(id => (IDictionary<string, object?>)new Dictionary<string, object?> { ["Id"] = id, ["Name"] = $"row{id}" })];
 
-    private static IGraphDataSetRunner Runs(IGenericResult<IReadOnlyList<IDictionary<string, object?>>> answer)
+    private static IGraphDataSetRunner Runs(Result<IReadOnlyList<IDictionary<string, object?>>> answer)
     {
         var runner = new Mock<IGraphDataSetRunner>();
         runner.Setup(r => r.Read(It.IsAny<IDataGateway>(), It.IsAny<IGraphDataSetConfiguration>(), It.IsAny<CancellationToken>()))
@@ -102,7 +102,7 @@ public sealed class GraphDataSetTypeTests
     public async Task ARunThatCannotFinishAnswersItsOwnNamedFailureAndNoRows()
     {
         var graph = Bound("GasPrices");
-        var failure = GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Failure(DataServiceResultCodes.ByName("GraphDataSetNotBound"));
+        var failure = Failure.From(DataServiceResultCodes.ByName("GraphDataSetNotBound"));
 
         var result = await new GraphDataSetType().Execute<IEnumerable<Dictionary<string, object?>>>(
             Context(graph, Runs(failure), new Mock<IDataGateway>().Object), new QueryCommand<Dictionary<string, object?>>(), TestContext.Current.CancellationToken);
@@ -117,13 +117,13 @@ public sealed class GraphDataSetTypeTests
     public async Task ARunThatFinishesAnswersEveryRowWhenTheReadStatesNoFilterOrderOrPage()
     {
         var graph = Bound("GasPrices");
-        var runner = Runs(GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Success(Rows(3, 1, 2)));
+        var runner = Runs(Result<IReadOnlyList<IDictionary<string, object?>>>.Succeeded(Rows(3, 1, 2)));
 
         var result = await new GraphDataSetType().Execute<IEnumerable<Dictionary<string, object?>>>(
             Context(graph, runner, new Mock<IDataGateway>().Object), new QueryCommand<Dictionary<string, object?>>(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Select(row => (int)row["Id"]!).ShouldBe([3, 1, 2]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Select(row => (int)row["Id"]!).ShouldBe([3, 1, 2]);
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public sealed class GraphDataSetTypeTests
     public async Task TheCallersFilterOrderAndPageAreAppliedToTheRowsInThatOrder()
     {
         var graph = Bound("GasPrices");
-        var runner = Runs(GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Success(Rows(5, 1, 4, 2, 3, 6)));
+        var runner = Runs(Result<IReadOnlyList<IDictionary<string, object?>>>.Succeeded(Rows(5, 1, 4, 2, 3, 6)));
         var command = new QueryCommand<Dictionary<string, object?>>
         {
             Filter = new FilterExpression { Root = new FilterCondition { PropertyName = "Id", Operator = FilterOperators.ByName("GreaterThan"), Value = 1 } },
@@ -143,8 +143,8 @@ public sealed class GraphDataSetTypeTests
         var result = await new GraphDataSetType().Execute<IEnumerable<Dictionary<string, object?>>>(
             Context(graph, runner, new Mock<IDataGateway>().Object), command, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Select(row => (int)row["Id"]!).ShouldBe([5, 4]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Select(row => (int)row["Id"]!).ShouldBe([5, 4]);
     }
 
     [Fact]

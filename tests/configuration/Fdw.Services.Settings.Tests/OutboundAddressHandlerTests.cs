@@ -27,7 +27,7 @@ public sealed class OutboundAddressHandlerTests
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
         settings
             .Setup(s => s.Read<string>(SettingDefinitions.AllowedOutboundAddresses, null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<string>>.Success(StatedSetting<string>.Of(list)));
+            .ReturnsAsync(Result<StatedSetting<string>>.Succeeded(StatedSetting<string>.Of(list)));
         return new OutboundAddressPolicy(NullLogger<OutboundAddressPolicy>.Instance, settings.Object);
     }
 
@@ -218,10 +218,14 @@ public sealed class OutboundAddressHandlerTests
     [Trait("Category", "Settings.FDW9244")]
     public void ARefusalTheHttpStackWrappedIsFoundInsideItsException()
     {
-        var refusal = GenericResult.Failure(Fdw.Services.Results.ServicesResultCodes.ByName("OutboundAddressNotAllowed"));
+        var refusal = Failure.From(Fdw.Services.Results.ServicesResultCodes.ByName("OutboundAddressNotAllowed"));
         var wrapped = new HttpRequestException("The SSL connection could not be established", new OutboundAddressRefusedException(refusal));
 
-        OutboundAddressRefusedException.RefusalIn(wrapped).ShouldBeSameAs(refusal);
+        // Why the refusal's parts and not the instance: the exception holds a Result, the struct over the Failure case, so the same instance cannot come back.
+        var found = OutboundAddressRefusedException.RefusalIn(wrapped).ShouldNotBeNull();
+        found.IsFailure.ShouldBeTrue();
+        found.Code.ShouldBeSameAs(refusal.Code);
+        found.Messages.ShouldBe(refusal.Messages);
         OutboundAddressRefusedException.RefusalIn(new HttpRequestException("connection refused")).ShouldBeNull();
         OutboundAddressRefusedException.RefusalIn(new OutboundAddressRefusedException("states only a message")).ShouldBeNull();
     }
@@ -266,7 +270,7 @@ public sealed class OutboundAddressHandlerTests
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
         settings
             .Setup(s => s.Read<string>(SettingDefinitions.AllowedOutboundAddresses, null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<string>>.Success(StatedSetting<string>.Nothing));
+            .ReturnsAsync(Result<StatedSetting<string>>.Succeeded(StatedSetting<string>.Nothing));
         return new OutboundAddressPolicy(NullLogger<OutboundAddressPolicy>.Instance, settings.Object);
     }
 }

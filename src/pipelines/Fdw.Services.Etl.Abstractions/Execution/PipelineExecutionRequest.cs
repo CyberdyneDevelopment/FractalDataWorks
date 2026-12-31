@@ -1,3 +1,4 @@
+using Fdw.Services.Pipelines.Abstractions.Content;
 using System;
 using System.Collections.Generic;
 using Fdw.Services.Pipelines.Abstractions.Runs;
@@ -131,6 +132,9 @@ public sealed class PipelineExecutionRequest
     /// </summary>
     /// <remarks>Why on the request: the executor runs on a separate flow from the caller, so the person rides here, as the tenant and the roles do.</remarks>
     public Guid? PersonId { get; init; }
+
+    /// <summary>The content the run's rights were given for.</summary>
+    public IReadOnlyList<RunContentEntry>? Content { get; init; }
 
     /// <summary>
     /// Gets the first run of the chain of restarts this run belongs to (FDW-6139), or null for a run that is not a restart. A run that starts again after a host went down carries the run it

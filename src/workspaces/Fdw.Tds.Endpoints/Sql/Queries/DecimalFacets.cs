@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System;
+using Fdw.Abstractions;
 
 namespace Fdw.Tds.Endpoints.Sql.Queries;
 
@@ -26,7 +27,7 @@ public readonly record struct DecimalFacets(byte Precision, byte Scale)
         var scale = 0;
         foreach (var value in values)
         {
-            var number = Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+            var number = DecimalValues.From(value);
             scale = Math.Max(scale, number.Scale);
             var integral = decimal.Truncate(Math.Abs(number));
             whole = Math.Max(whole, integral == 0m ? 1 : integral.ToString(CultureInfo.InvariantCulture).Length);

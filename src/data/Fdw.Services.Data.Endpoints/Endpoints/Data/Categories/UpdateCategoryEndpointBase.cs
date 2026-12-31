@@ -44,11 +44,15 @@ public abstract class UpdateCategoryEndpointBase : CrudUpdateEndpointBase<Catego
     protected override string GetResourceIdentifier(CategoryPayload request) => request.Name;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<CategoryPayload?>> FindForUpdate(CategoryPayload request, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<CategoryPayload?>> FindForUpdate(CategoryPayload request, CancellationToken ct) =>
         CategoryReads.Find(_categories, request.Name, Logger, ct);
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<CategoryPayload>> Update(CategoryPayload request, CategoryPayload existing, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<CategoryPayload>> Update(CategoryPayload request, CategoryPayload existing, CancellationToken ct)
     {
         if (!string.Equals(request.Type, existing.Type, StringComparison.Ordinal))
         {
@@ -56,62 +60,63 @@ public abstract class UpdateCategoryEndpointBase : CrudUpdateEndpointBase<Catego
         }
 
         var tree = await CategoryTrees.Load(_categories, Logger, ct).ConfigureAwait(false);
-        if (tree.IsFailure || tree.Value is null)
+        if (!tree.HasSucceeded(out var treeValue) || treeValue is null)
         {
-            return tree.ToNewResult<CategoryPayload>();
+            return tree.PassUp<CategoryPayload>();
         }
 
-        var parent = CategoryRules.Parent(request, tree.Value, Logger, tree.Value.Find(existing.Id)?.Node.ParentId);
-        if (parent.IsFailure)
+        var parent = CategoryRules.Parent(request, treeValue, Logger, treeValue.Find(existing.Id)?.Node.ParentId);
+        if (!parent.HasSucceeded(out var parentValue))
         {
-            return parent.ToNewResult<CategoryPayload>();
+            return parent.PassUp<CategoryPayload>();
         }
 
-        var scope = ParentScope(tree.Value, existing.Id, parent.Value);
-        if (scope.IsFailure)
+        var scope = ParentScope(treeValue, existing.Id, parentValue);
+        if (!scope.IsSuccess)
         {
-            return scope.ToNewResult<CategoryPayload>();
+            return scope.PassUp<CategoryPayload>();
         }
 
-        var move = CategoryRules.Move(tree.Value, existing.Id, parent.Value, Logger);
-        if (move.IsFailure)
+        var move = CategoryRules.Move(treeValue, existing.Id, parentValue, Logger);
+        if (!move.IsSuccess)
         {
-            return move.ToNewResult<CategoryPayload>();
+            return move.PassUp<CategoryPayload>();
         }
 
         var stored = await _categories.Get(request.Name, ct).ConfigureAwait(false);
-        if (stored.IsFailure || stored.Value is not { } category)
+        if (!stored.HasSucceeded(out var storedValue) || storedValue is not { } category)
         {
-            return stored.IsFailure
-                ? stored.ToNewResult<CategoryPayload>()
-                : GenericResult<CategoryPayload>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound"), Logger);
+            return !stored.IsNone
+                ? stored.PassUp<CategoryPayload>()
+                : Failure.From(ServicesResultCodes.ByName("ConfigurationNotFound"), Logger);
         }
 
-        CategoryEndpointLog.Changing(Logger, request.Name, request.DisplayName, request.Parent);
+        CategoryEndpointLog<CrudUpdateEndpointBase<CategoryPayload, CategoryPayload>>.Changing(Logger, request.Name, request.DisplayName, request.Parent);
         category.DisplayName = request.DisplayName;
         category.Description = request.Description;
-        category.ParentCategoryId = parent.Value;
+        category.ParentCategoryId = parentValue;
         var saved = await _categories.Update(category, CategoryDomainConfiguration.DomainName, existing.Type, request.Name, ct).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<CategoryPayload>()
+        return !saved.IsSuccess
+            ? saved.PassUp<CategoryPayload>()
             : await CategoryReads.Read(_categories, request.Name, Logger, ct).ConfigureAwait(false);
     }
 
     // Only a category that is given a new parent is checked: one that already sits under a parent keeps it for an edit of its other fields.
-    private IGenericResult ParentScope(CategoryTree tree, Guid categoryId, Guid? parentId)
+    [ReturnsResultCodes(20016)]
+    private Result ParentScope(CategoryTree tree, Guid categoryId, Guid? parentId)
     {
         if (tree.Find(categoryId) is not { } held)
         {
-            return CategoryRefusal.Of<bool>("the category is not in the tree", Logger);
+            return CategoryRefusal.Of("the category is not in the tree", Logger);
         }
 
         if (parentId == held.Node.ParentId)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         return held.Node.TenantId is { } tenantId
             ? CategoryRules.Scope(tree, parentId, tenantId, held.Node.VisibilityGroupId, Logger)
-            : CategoryRefusal.Of<bool>("the category is not in a tenant", Logger);
+            : CategoryRefusal.Of("the category is not in a tenant", Logger);
     }
 }

@@ -30,13 +30,13 @@ public sealed class StageChainLookupTests
         provider
             .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => Found(known.FirstOrDefault(item => item.Id == id)));
-        return new StageChainLookup(provider.Object, NullLogger.Instance);
+        return new StageChainLookup(provider.Object, NullLogger<StageChainLookup>.Instance);
     }
 
-    private static IGenericResult<ITransformationImplementationConfiguration> Found(ITransformationImplementationConfiguration? found) =>
+    private static Result<ITransformationImplementationConfiguration> Found(ITransformationImplementationConfiguration? found) =>
         found is null
-            ? GenericResult<ITransformationImplementationConfiguration>.Success(null!)
-            : GenericResult<ITransformationImplementationConfiguration>.Success(found);
+            ? Result<ITransformationImplementationConfiguration>.NoValue()
+            : Result<ITransformationImplementationConfiguration>.Succeeded(found);
 
     private static FieldTransformationConfiguration Trim() => new()
     {
@@ -72,7 +72,7 @@ public sealed class StageChainLookupTests
 
         // Assert
         chains.Problems.ShouldBeEmpty();
-        chains.Refusal<int>(NullLogger.Instance).ShouldBeNull();
+        chains.Refusal(NullLogger.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class StageChainLookupTests
         problem.Stage.ShouldBe("Shape");
         problem.Field.ShouldBe("Maps[0].Transformations[0].Transformation");
         problem.Reason.ShouldContain("Missing");
-        chains.Refusal<int>(NullLogger.Instance)!.Code!.Id.ShouldBe(20001);
+        chains.Refusal(NullLogger.Instance).Code!.Id.ShouldBe(20001);
     }
 
     [Fact]
@@ -113,8 +113,8 @@ public sealed class StageChainLookupTests
         var provider = new Mock<ITransformationConfigurationProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
-        var lookup = new StageChainLookup(provider.Object, NullLogger.Instance);
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+        var lookup = new StageChainLookup(provider.Object, NullLogger<StageChainLookup>.Instance);
 
         // Act
         var chains = await lookup.Resolve("Nightly", null, Maps(new PipelineFieldTransformationReference { Transformation = "Trim", Ordinal = 1 }), TestContext.Current.CancellationToken);

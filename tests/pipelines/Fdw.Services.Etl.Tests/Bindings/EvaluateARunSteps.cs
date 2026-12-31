@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Results;
@@ -26,9 +27,9 @@ namespace Fdw.Services.Etl.Tests.Bindings;
 internal sealed class EvaluateARunSteps(EvaluateARunScenario scenario)
 {
     // Why this message stands for what a component called: it is a coded failure of FDW's own, as a connection's refusal is.
-    private static IGenericResult CodedFailure() => GenericResult.Failure(RunEvaluationLog.ReportFailed(NullLogger.Instance, "the callee", "it refused"));
+    private static Result CodedFailure() => Failure.From(RunEvaluationLog<EvaluateARunSteps>.ReportFailed(NullLogger<EvaluateARunSteps>.Instance, "the callee", "it refused"));
 
-    private static string CodeOf(IGenericResult? failure) => Assert.IsType<FailureMessage>(Assert.IsAssignableFrom<IGenericResult>(failure).FirstFailureMessage()).Code;
+    private static string CodeOf(Result? failure) => Assert.IsType<FailureMessage>(Assert.IsAssignableFrom<Result>(failure).FirstFailureMessage()).Code;
 
     [Given("a flow that loads {int} rows from {string} into {string}")]
     public void GivenAFlow(int rows, string source, string sink)
@@ -73,13 +74,13 @@ internal sealed class EvaluateARunSteps(EvaluateARunScenario scenario)
     [When("the flow is run and its evaluations are collected")]
     public async Task WhenTheFlowIsRun()
     {
-        var sink = new FlowDestination(scenario.Sink, (_, _) => Task.FromResult(scenario.CalledAnswers is { } failed ? failed : GenericResult.Success()));
+        var sink = new FlowDestination(scenario.Sink, (_, _) => Task.FromResult(scenario.CalledAnswers is { } failed ? failed : Result.Succeeded()));
         var graph = FlowTestKit.Graph(
             [FlowTestKit.Source(scenario.Source, scenario.Rows), sink],
             [FlowTestKit.Link(scenario.Source, scenario.Sink)]);
         var executor = new RunEvaluationFlowExecutor(
             new FlowExecutor(), "load", scenario.TenantId, Guid.Parse("66666666-6666-4666-8666-666666666664"), new Dictionary<string, Guid>(scenario.Ids, StringComparer.OrdinalIgnoreCase),
-            scenario.Evaluator, scenario.DrainLimit, TimeProvider.System, NullLogger.Instance, scenario.Findings);
+            scenario.Evaluator, scenario.DrainLimit, TimeProvider.System, NullLogger<GraphPipeline>.Instance, scenario.Findings);
 
         var outcome = await executor.Execute(graph, FlowTestKit.Options(), TestContext.Current.CancellationToken);
 
@@ -87,34 +88,34 @@ internal sealed class EvaluateARunSteps(EvaluateARunScenario scenario)
     }
 
     [Then("the run succeeds")]
-    public void ThenTheRunSucceeds() => Assert.True(Assert.IsAssignableFrom<IGenericResult>(scenario.Run).IsSuccess, scenario.Run?.CurrentMessage);
+    public void ThenTheRunSucceeds() => Assert.True(Assert.IsAssignableFrom<Result>(scenario.Run).IsSuccess, scenario.Run?.CurrentMessage);
 
     [Then("the run fails")]
-    public void ThenTheRunFails() => Assert.True(Assert.IsAssignableFrom<IGenericResult>(scenario.Run).IsFailure);
+    public void ThenTheRunFails() => Assert.True(Assert.IsAssignableFrom<Result>(scenario.Run).IsFailure);
 
     [Then("the answer has the unmet rule of {string}")]
     public void ThenTheAnswerHasTheUnmetRule(string subject)
     {
         Assert.Contains(subject, scenario.Evaluator.Reported.Keys);
-        Assert.Equal("watch", Assert.Single(scenario.Findings.Answer(scenario.Rows).Fired).EvaluationName);
+        Assert.Equal("watch", Assert.Single(scenario.Findings.Snapshot().Fired).EvaluationName);
     }
 
     [Then("the answer has no unmet rule")]
-    public void ThenNothingIsUnmet() => Assert.Empty(scenario.Findings.Answer(scenario.Rows).Fired);
+    public void ThenNothingIsUnmet() => Assert.Empty(scenario.Findings.Snapshot().Fired);
 
     [Then("no figures are left unjudged")]
-    public void ThenNothingIsUnjudged() => Assert.Empty(scenario.Findings.Answer(scenario.Rows).NotJudged);
+    public void ThenNothingIsUnjudged() => Assert.Empty(scenario.Findings.Snapshot().NotJudged);
 
     [Then("the figures of {string} and {string} are said to be unjudged")]
     public void ThenTheFiguresAreUnjudged(string first, string second) =>
         Assert.Equal(
             new[] { first, second }.OrderBy(name => name, StringComparer.Ordinal),
-            scenario.Findings.Answer(scenario.Rows).NotJudged.Select(unjudged => unjudged.SubjectName).OrderBy(name => name, StringComparer.Ordinal));
+            scenario.Findings.Snapshot().NotJudged.Select(unjudged => unjudged.SubjectName).OrderBy(name => name, StringComparer.Ordinal));
 
     [Then("the answer says {string} was not judged by {string}, saying {string}")]
     public void ThenTheAnswerSaysNotJudgedBy(string subject, string evaluation, string detail)
     {
-        var unjudged = Assert.Single(scenario.Findings.Answer(scenario.Rows).NotJudged);
+        var unjudged = Assert.Single(scenario.Findings.Snapshot().NotJudged);
         Assert.Equal(subject, unjudged.SubjectName);
         Assert.Equal(evaluation + ": " + detail, unjudged.Reason);
     }
@@ -148,24 +149,50 @@ internal sealed class EvaluateARunSteps(EvaluateARunScenario scenario)
         var subject = new ComponentRunSubject(Guid.Parse("66666666-6666-4666-8666-666666666665"), "load/check", scenario.TenantId, null, DateTimeOffset.UnixEpoch);
 
         scenario.Judged = await Assert.IsAssignableFrom<IFlowComponent>(scenario.Component).Evaluate(
-            new ListPorts(scenario.Rows), subject, scenario.Evaluator, NullLogger.Instance, TestContext.Current.CancellationToken);
-        scenario.Evaluation = scenario.Judged;
+            new ListPorts(scenario.Rows), subject, scenario.Evaluator, NullLogger<EvaluateARunSteps>.Instance, TestContext.Current.CancellationToken);
+        scenario.Evaluation = scenario.Judged?.ToResult();
     }
+
+    // Why the switch has no default arm: the build fails on CS8509 unless the compiler sees, from this assembly, that every case is handled (FDW-7475).
+    private static string CaseOf(Evaluated answer) => answer switch
+    {
+        Met => "met",
+        Unmet => "not met",
+        Failure => "failed",
+        Cancelled => "cancelled",
+    };
+
+    [Then("the answer is that every rule is met")]
+    public void ThenEveryRuleIsMet() => Assert.Equal("met", CaseOf(Assert.IsType<Evaluated>(scenario.Judged)));
+
+    [Then("the answer is that the rule of {string} is not met")]
+    public void ThenTheRuleIsNotMet(string evaluation)
+    {
+        var judged = Assert.IsType<Evaluated>(scenario.Judged);
+        Assert.Equal("not met", CaseOf(judged));
+        Assert.Equal(evaluation, judged is Unmet unmet ? Assert.Single(unmet.Fired).EvaluationName : string.Empty);
+    }
+
+    [Then("the answer is a failure")]
+    public void ThenTheAnswerIsAFailure() => Assert.Equal("failed", CaseOf(Assert.IsType<Evaluated>(scenario.Judged)));
+
+    [Then("the answer is a cancel")]
+    public void ThenTheAnswerIsACancel() => Assert.Equal("cancelled", CaseOf(Assert.IsType<Evaluated>(scenario.Judged)));
 
     [Then("the findings say {string} was not judged")]
     public void ThenTheFindingsSayNotJudged(string subject) =>
-        Assert.Equal(subject, Assert.Single(Assert.IsType<EvaluationFindings>(Assert.IsAssignableFrom<IGenericResult<EvaluationFindings>>(scenario.Judged).Value).NotJudged).SubjectName);
+        Assert.Equal(subject, Assert.IsType<Evaluated>(scenario.Judged) is Met met ? Assert.Single(met.NotJudged).SubjectName : string.Empty);
 
     [Then("the failure lists the unmet rule")]
     public void ThenTheFailureListsTheRule() =>
-        Assert.Equal("watch", Assert.Single(Assert.IsType<EvaluationFindings>(EvaluatedFailures.FindingsOf(Assert.IsAssignableFrom<IGenericResult>(scenario.Evaluation))).Fired).EvaluationName);
+        Assert.Equal("watch", Assert.Single(Assert.IsType<EvaluationFindings>(EvaluatedFailures.FindingsOf(Assert.IsAssignableFrom<Result>(scenario.Evaluation))).Fired).EvaluationName);
 
     [Then("the failure lists no unmet rule")]
     public void ThenTheFailureListsNoRule() =>
-        Assert.Empty(Assert.IsType<EvaluationFindings>(EvaluatedFailures.FindingsOf(Assert.IsAssignableFrom<IGenericResult>(scenario.Evaluation))).Fired);
+        Assert.Empty(Assert.IsType<EvaluationFindings>(EvaluatedFailures.FindingsOf(Assert.IsAssignableFrom<Result>(scenario.Evaluation))).Fired);
 
     [Then("the evaluation succeeds")]
-    public void ThenTheEvaluationSucceeds() => Assert.True(Assert.IsAssignableFrom<IGenericResult>(scenario.Evaluation).IsSuccess, scenario.Evaluation?.CurrentMessage);
+    public void ThenTheEvaluationSucceeds() => Assert.True(Assert.IsAssignableFrom<Result>(scenario.Evaluation).IsSuccess, scenario.Evaluation?.CurrentMessage);
 
     [Then("the evaluation fails with that code")]
     public void ThenTheEvaluationFailsWithThatCode() => Assert.Equal(CodeOf(scenario.CalledAnswers), CodeOf(scenario.Evaluation));
@@ -185,6 +212,32 @@ internal sealed class EvaluateARunSteps(EvaluateARunScenario scenario)
     [Then("the component reported that result code")]
     public void ThenTheComponentReportedTheCode() => ThenTheSubjectReportedTheCode("load/check");
 
+    [Given("a component whose call answers a cancel")]
+    public void GivenACancellingComponent() =>
+        scenario.Component = new ScriptedComponent("check", ["input"], ["output"], (_, _) => Task.FromResult(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult()));
+
+    [When("the component is evaluated by a caller that has cancelled")]
+    public async Task WhenTheComponentIsEvaluatedByACancelledCaller()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        var subject = new ComponentRunSubject(Guid.Parse("66666666-6666-4666-8666-666666666665"), "load/check", scenario.TenantId, null, DateTimeOffset.UnixEpoch);
+
+        scenario.Judged = await Assert.IsAssignableFrom<IFlowComponent>(scenario.Component).Evaluate(
+            new ListPorts(scenario.Rows), subject, scenario.Evaluator, NullLogger<EvaluateARunSteps>.Instance, cancelled.Token);
+        scenario.Evaluation = scenario.Judged?.ToResult();
+    }
+
+    [Then("the evaluation is cancelled, not failed")]
+    public void ThenTheEvaluationIsCancelled()
+    {
+        var evaluation = scenario.Evaluation.ShouldNotBeNull();
+        evaluation.IsSuccess.ShouldBeFalse();
+        evaluation.IsFailure.ShouldBeFalse();
+    }
+
+    [Then("the cancel carries no findings")]
+    public void ThenTheCancelCarriesNoFindings() => EvaluatedFailures.FindingsOf(scenario.Evaluation.ShouldNotBeNull()).ShouldBeNull();
     [Given("a graph pipeline")]
     public static void GivenAGraphPipeline()
     {
@@ -203,13 +256,13 @@ internal sealed class EvaluateARunSteps(EvaluateARunScenario scenario)
             UnmatchedKeySample = 10,
         };
 
-        scenario.Evaluation = await pipeline.Evaluate(new PipelineExecutionOptions { TenantId = scenario.TenantId }, TestContext.Current.CancellationToken);
+        scenario.Evaluation = (await pipeline.Evaluate(new PipelineExecutionOptions { TenantId = scenario.TenantId }, TestContext.Current.CancellationToken)).ToResult().WithoutValue();
     }
 
     [Then("the evaluation fails saying there is no execution id")]
     public void ThenThereIsNoExecutionId()
     {
-        var evaluation = Assert.IsAssignableFrom<IGenericResult>(scenario.Evaluation);
+        var evaluation = Assert.IsAssignableFrom<Result>(scenario.Evaluation);
         Assert.True(evaluation.IsFailure);
         Assert.Contains("no execution id", evaluation.CurrentMessage ?? string.Empty, StringComparison.Ordinal);
     }

@@ -27,7 +27,7 @@ public sealed class ThemeClientType : ApiClientTypeBase<ThemeApiClient>
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -37,7 +37,7 @@ public sealed class ThemeClientType : ApiClientTypeBase<ThemeApiClient>
                 var logger = sp.GetService<ILogger<ThemeApiClient>>() ?? NullLogger<ThemeApiClient>.Instance;
                 return new ThemeApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

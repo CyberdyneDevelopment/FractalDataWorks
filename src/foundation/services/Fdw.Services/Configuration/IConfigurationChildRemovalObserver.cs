@@ -26,6 +26,8 @@ namespace Fdw.Services.Configuration;
 /// A provider that does not declare this is written exactly as before.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IConfigurationChildRemovalObserver<in TImplementationConfiguration>
     where TImplementationConfiguration : IImplementationConfiguration
 {
@@ -38,5 +40,5 @@ public interface IConfigurationChildRemovalObserver<in TImplementationConfigurat
     /// <param name="unit">The unit the write runs in; what is written here commits or rolls back with it.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success; otherwise the failure that stops the write: the unit rolls back, so nothing lands half.</returns>
-    Task<IGenericResult> Removed(Type childType, IReadOnlyCollection<Guid> childIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
+    Task<Result> Removed(Type childType, IReadOnlyCollection<Guid> childIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 }

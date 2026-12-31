@@ -86,7 +86,7 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
 
         // The flow provider writes each flow's description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this collection
         // without the Descriptions service type is refused here with a coded message, never given a provider that fails on its first save.
-        Requires<IDescriptionWriter>(AuthenticationFlowDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
+        Requires<IDescriptionWriter>(AuthenticationFlowDescriptionsRegistrationLog<ServiceRequirement>.DescriptionWriterNotRegistered);
 
         // The authentication flow list is searched by the descriptions in its one query (FDW-8147): a store that holds the authentication flow table and declares no descriptions is
         // refused here, not at the first list. The collection's own initialization runs first.
@@ -94,11 +94,11 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
         Initialization((host, loggerFactory) =>
         {
             var initialized = initializeOptions(host, loggerFactory);
-            if (initialized.IsFailure)
+            if (!initialized.HasSucceeded(out _))
                 return initialized;
 
             var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "AuthenticationFlow");
-            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            return !declared.IsSuccess ? declared.PassUp<IHost>() : Result<IHost>.Succeeded(host);
         });
 
         Registration((builder, loggerFactory) =>
@@ -163,8 +163,8 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
 
             builder.Services.TryAddSingleton<IAuthenticationExecutionStore, DatabaseExecutionStore>();
             var signIns = SignInLogRegistration.Register(builder.Services, (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<AuthenticationStepTypes>());
-            if (signIns.IsFailure)
-                return signIns.ToNewResult<IHostApplicationBuilder>();
+            if (!signIns.IsSuccess)
+                return signIns.PassUp<IHostApplicationBuilder>();
             builder.Services.TryAddSingleton<ISignInCaller, HttpSignInCaller>();
             builder.Services.TryAddSingleton<IAuthorizationCodeStore, DatabaseAuthorizationCodeStore>();
             // The authorization details an API key was created with (FDW-9649), in AuthDb beside the other authentication state: the key routes
@@ -277,7 +277,7 @@ public partial class AuthenticationStepTypes : ServiceTypeCollectionBase<
                 sp.GetRequiredService<IAccessRecheck>(),
                 sp.GetService<ILogger<AuthenticationRunner>>()));
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
     }

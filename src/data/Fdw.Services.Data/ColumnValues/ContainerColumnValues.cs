@@ -50,48 +50,51 @@ public sealed class ContainerColumnValues : IContainerColumnValues
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<ColumnValuesPage>> Search(ColumnValuesQuery query, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ColumnValuesPage>> Search(ColumnValuesQuery query, CancellationToken cancellationToken = default)
     {
         var take = query.Take ?? _paging.DefaultTake;
         if (Refusal(query, take) is { } refused)
-            return GenericResult<ColumnValuesPage>.Failure(refused);
+            return Failure.From(refused);
 
-        ColumnValuesLog.Searching(_logger, query.Column, query.Container, query.DataStore, query.Skip, take);
+        ColumnValuesLog<ContainerColumnValues>.Searching(_logger, query.Column, query.Container, query.DataStore, query.Skip, take);
 
         var container = await _stores.Get(query.DataStore, query.Path, query.Container, cancellationToken).ConfigureAwait(false);
-        if (container.IsFailure || container.Value is null)
+        if (!container.HasSucceeded(out var containerValue) || containerValue is null)
         {
-            ColumnValuesLog.ContainerUnreachable(_logger, query.Container, query.Path, query.DataStore);
-            return container.ToNewResult<ColumnValuesPage>();
+            ColumnValuesLog<ContainerColumnValues>.ContainerUnreachable(_logger, query.Container, query.Path, query.DataStore);
+            return container.PassUp<ColumnValuesPage>();
         }
 
-        if (!container.Value.Schema.Fields.Any(field => string.Equals(field.Name, query.Column, StringComparison.OrdinalIgnoreCase)))
-            return GenericResult<ColumnValuesPage>.Failure(ColumnValuesLog.ColumnNotDiscovered(_logger, query.Column, query.Container, query.DataStore));
+        if (!containerValue.Schema.Fields.Any(field => string.Equals(field.Name, query.Column, StringComparison.OrdinalIgnoreCase)))
+            return Failure.From(ColumnValuesLog<ContainerColumnValues>.ColumnNotDiscovered(_logger, query.Column, query.Container, query.DataStore));
 
         var rows = await _gateways.ByName(DataGatewayNames.Main)
             .Execute<IEnumerable<Dictionary<string, object?>>>(Command(query, take), new DataStoreTarget(query.DataStore, query.Path, query.Container), cancellationToken)
             .ConfigureAwait(false);
-        if (rows.IsFailure || rows.Value is null)
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
         {
-            ColumnValuesLog.ValuesUnreadable(_logger, query.Column, query.Container, query.DataStore);
-            return rows.ToNewResult<ColumnValuesPage>();
+            ColumnValuesLog<ContainerColumnValues>.ValuesUnreadable(_logger, query.Column, query.Container, query.DataStore);
+            return rows.PassUp<ColumnValuesPage>();
         }
 
-        return Page(query, take, [.. rows.Value]);
+        return Page(query, take, [.. rowsValue]);
     }
 
+    [ReturnsResultCodeRange(21660, 21663)]
     private IGenericMessage? Refusal(ColumnValuesQuery query, int take)
     {
         if (take < 1)
-            return ColumnValuesLog.TakeNotPositive(_logger, take);
+            return ColumnValuesLog<ContainerColumnValues>.TakeNotPositive(_logger, take);
 
         if (take > _paging.MaximumTake)
-            return ColumnValuesLog.TakeAboveMaximum(_logger, take, _paging.MaximumTake);
+            return ColumnValuesLog<ContainerColumnValues>.TakeAboveMaximum(_logger, take, _paging.MaximumTake);
 
         if (query.Skip < 0)
-            return ColumnValuesLog.SkipNegative(_logger, query.Skip);
+            return ColumnValuesLog<ContainerColumnValues>.SkipNegative(_logger, query.Skip);
 
-        return query.Chosen.Any(string.IsNullOrWhiteSpace) ? ColumnValuesLog.ChosenValueEmpty(_logger, query.Column) : null;
+        return query.Chosen.Any(string.IsNullOrWhiteSpace) ? ColumnValuesLog<ContainerColumnValues>.ChosenValueEmpty(_logger, query.Column) : null;
     }
 
     private static QueryCommand<Dictionary<string, object?>> Command(ColumnValuesQuery query, int take)
@@ -120,22 +123,23 @@ public sealed class ContainerColumnValues : IContainerColumnValues
         return conditions;
     }
 
-    private IGenericResult<ColumnValuesPage> Page(ColumnValuesQuery query, int take, List<Dictionary<string, object?>> rows)
+    [ReturnsResultCodes(91660)]
+    private Result<ColumnValuesPage> Page(ColumnValuesQuery query, int take, List<Dictionary<string, object?>> rows)
     {
         var chosen = new HashSet<string>(query.Chosen, StringComparer.Ordinal);
         var items = new List<ColumnValue>();
         foreach (var row in rows.Take(take))
         {
             if (!TryCount(row, out var count))
-                return GenericResult<ColumnValuesPage>.Failure(ColumnValuesLog.RowCountNotWhole(_logger, query.Column));
+                return Failure.From(ColumnValuesLog<ContainerColumnValues>.RowCountNotWhole(_logger, query.Column));
 
             var value = Convert.ToString(Value(row, query.Column), CultureInfo.InvariantCulture) ?? string.Empty;
             items.Add(new ColumnValue { Value = value, Rows = count, Chosen = chosen.Contains(value) });
         }
 
         var hasMore = rows.Count > take;
-        ColumnValuesLog.Searched(_logger, items.Count, query.Column, query.Container, hasMore);
-        return GenericResult<ColumnValuesPage>.Success(new ColumnValuesPage { Items = items, HasMore = hasMore });
+        ColumnValuesLog<ContainerColumnValues>.Searched(_logger, items.Count, query.Column, query.Container, hasMore);
+        return Result<ColumnValuesPage>.Succeeded(new ColumnValuesPage { Items = items, HasMore = hasMore });
     }
 
     // The row is keyed by the column's own name as the store answers it, which may differ in case from the request's.

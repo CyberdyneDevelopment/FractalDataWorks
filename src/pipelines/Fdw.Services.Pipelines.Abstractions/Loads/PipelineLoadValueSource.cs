@@ -3,16 +3,13 @@ using System.Collections.Generic;
 namespace Fdw.Services.Pipelines.Clients.Abstractions;
 
 /// <summary>
-/// Where a column's value comes from (<c>source</c>): a differently named source field, a constant, the current
+/// Where a column's value comes from (<c>source</c>): a constant, the current
 /// timestamp, or the next value of a sequence. Only the fields of the stated <see cref="Kind"/> are used.
 /// </summary>
 public sealed class PipelineLoadValueSource
 {
     /// <summary>Gets or sets the kind name, from the ValueSourceKinds type collection.</summary>
     public string Kind { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the source field (kind Column).</summary>
-    public string? SourceField { get; set; }
 
     /// <summary>Gets or sets the constant's type name, from the DataTypes type collection (kind Constant).</summary>
     public string? ValueType { get; set; }

@@ -74,8 +74,8 @@ internal sealed class ExecutionSubjectSteps
     public async Task WhenTheLastExecutionIsRead(string type, string subject)
     {
         var last = await Tracker().Last(ExecutionItemTypes.ByName(type), Known(subject), TestContext.Current.CancellationToken);
-        _scenario.Last = last;
-        _read = last.IsSuccess ? [.. last.Value!.Found.Select(item => item.Name)] : [];
+        _scenario.Last = last.WithoutValue();
+        _read = last.HasSucceeded(out var lastValue) ? [.. lastValue!.Found.Select(item => item.Name)] : [];
     }
 
     [When("the {string} executions of {string} that ended from {string} to {string} are read")]
@@ -114,14 +114,14 @@ internal sealed class ExecutionSubjectSteps
         _scenario.ItemsBefore = _scenario.Store.Items.Count;
         var recorded = await Tracker().CreateItem(
             ExecutionItemTypes.ByName(type), "Recorded", Global, Subject(subject), dueAt: null, parentId: parentId, cancellationToken: TestContext.Current.CancellationToken);
-        _scenario.Last = recorded;
-        _recorded = recorded.IsSuccess ? recorded.Value : null;
+        _scenario.Last = recorded.WithoutValue();
+        _recorded = recorded.HasSucceeded(out var recordedValue) ? recordedValue : null;
     }
 
-    private void Read(IGenericResult<IReadOnlyList<IExecutionItem>> read)
+    private void Read(Result<IReadOnlyList<IExecutionItem>> read)
     {
-        _scenario.Last = read;
-        _read = read.IsSuccess ? [.. read.Value!.Select(item => item.Name)] : [];
+        _scenario.Last = read.WithoutValue();
+        _read = read.HasSucceeded(out var readValue) ? [.. readValue!.Select(item => item.Name)] : [];
     }
 
     private IExecutionItem Recorded()

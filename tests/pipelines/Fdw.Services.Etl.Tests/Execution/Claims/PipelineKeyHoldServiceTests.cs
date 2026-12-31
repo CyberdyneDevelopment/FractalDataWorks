@@ -31,6 +31,7 @@ public sealed class PipelineKeyHoldServiceTests
 
     private readonly Mock<IDataGateway> _gateway = new(MockBehavior.Strict);
     private IDataCommand? _sent;
+    private IDataCommand? _runs;
     private DataStoreTarget? _target;
 
     private PipelineKeyHoldService Sut(string? connection = Connection, RunTenantReach? reach = null) =>
@@ -47,7 +48,14 @@ public sealed class PipelineKeyHoldServiceTests
                 _sent = command;
                 _target = target;
             })
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows));
+
+    // The read of which of the promoted runs are the tenant's.
+    private void RunsOfTheTenant(Result<IEnumerable<EtlPipelineExecutionRecord>> answer) =>
+        _gateway
+            .Setup(g => g.Execute<IEnumerable<EtlPipelineExecutionRecord>>(It.IsAny<IDataCommand>(), new DataStoreTarget(Connection, "etl", "PipelineExecution"), It.IsAny<CancellationToken>()))
+            .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, _, _) => _runs = command)
+            .ReturnsAsync(answer);
 
     // The two reads of a list: the page of rows, and the count of the tenant's holds.
     private void Stand(int total, params EtlPipelineKeyHoldRecord[] rows)
@@ -59,10 +67,10 @@ public sealed class PipelineKeyHoldServiceTests
                 _sent = command;
                 _target = target;
             })
-            .ReturnsAsync(GenericResult<IEnumerable<EtlPipelineKeyHoldRecord>>.Success(rows));
+            .ReturnsAsync(Result<IEnumerable<EtlPipelineKeyHoldRecord>>.Succeeded(rows));
         _gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([Row(("Total", total))]));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([Row(("Total", total))]));
     }
 
     [Fact]
@@ -98,9 +106,9 @@ public sealed class PipelineKeyHoldServiceTests
 
         var listed = await Sut().List(Tenant, 2, 1, TestContext.Current.CancellationToken);
 
-        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
-        listed.Value.ShouldNotBeNull().Total.ShouldBe(3);
-        listed.Value.Holds.ShouldHaveSingleItem().ShouldBe(new PipelineKeyStandingHold("chat-9", Person, at, "waiting"));
+        listed.HasSucceeded(out var listedValue).ShouldBeTrue(listed.CurrentMessage);
+        listedValue.ShouldNotBeNull().Total.ShouldBe(3);
+        listedValue.Holds.ShouldHaveSingleItem().ShouldBe(new PipelineKeyStandingHold("chat-9", Person, at, "waiting"));
         _target.ShouldBe(new DataStoreTarget(Connection, "etl", "PipelineKeyHold"));
         var query = _sent.ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull();
         var tenant = query.Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterCondition>();
@@ -137,7 +145,7 @@ public sealed class PipelineKeyHoldServiceTests
     }
 
     // The one read of the holds that stand on keys.
-    private void Held(IGenericResult<IEnumerable<EtlPipelineKeyHoldRecord>> answered) =>
+    private void Held(Result<IEnumerable<EtlPipelineKeyHoldRecord>> answered) =>
         _gateway
             .Setup(g => g.Execute<IEnumerable<EtlPipelineKeyHoldRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, target, _) =>
@@ -147,7 +155,7 @@ public sealed class PipelineKeyHoldServiceTests
             })
             .ReturnsAsync(answered);
 
-    private void Held(params EtlPipelineKeyHoldRecord[] rows) => Held(GenericResult<IEnumerable<EtlPipelineKeyHoldRecord>>.Success(rows));
+    private void Held(params EtlPipelineKeyHoldRecord[] rows) => Held(Result<IEnumerable<EtlPipelineKeyHoldRecord>>.Succeeded(rows));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -160,8 +168,8 @@ public sealed class PipelineKeyHoldServiceTests
 
         var standing = await Sut().Standing(asked, TestContext.Current.CancellationToken);
 
-        standing.IsSuccess.ShouldBeTrue(standing.CurrentMessage);
-        var held = standing.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        standing.HasSucceeded(out var standingValue).ShouldBeTrue(standing.CurrentMessage);
+        var held = standingValue.ShouldNotBeNull().ShouldHaveSingleItem();
         held.Key.ShouldBe(new PipelineTenantKey(Tenant, "chat-9"));
         held.Value.ShouldBe(new PipelineKeyStandingHold("Chat-9", Person, at, "waiting"), "the database compares keys without regard to case, and the hold keeps the text it was placed with");
         _target.ShouldBe(new DataStoreTarget(Connection, "etl", "PipelineKeyHold"));
@@ -187,8 +195,8 @@ public sealed class PipelineKeyHoldServiceTests
 
         var standing = await Sut().Standing([new PipelineTenantKey(Tenant, key)], TestContext.Current.CancellationToken);
 
-        standing.IsSuccess.ShouldBeTrue(standing.CurrentMessage);
-        var held = standing.Value.ShouldNotBeNull().ShouldHaveSingleItem();
+        standing.HasSucceeded(out var standingValue).ShouldBeTrue(standing.CurrentMessage);
+        var held = standingValue.ShouldNotBeNull().ShouldHaveSingleItem();
         held.Key.ShouldBe(new PipelineTenantKey(Tenant, key));
         held.Value.Key.ShouldBe(new string('k', 363), "the hold carries the text as it is stored");
         var filters = _sent.ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull().Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>().Nodes.Cast<FilterCondition>().ToArray();
@@ -206,8 +214,8 @@ public sealed class PipelineKeyHoldServiceTests
 
         var standing = await Sut().Standing(asked, TestContext.Current.CancellationToken);
 
-        standing.IsSuccess.ShouldBeTrue(standing.CurrentMessage);
-        standing.Value.ShouldNotBeNull().Keys.ShouldBe(asked, ignoreOrder: true);
+        standing.HasSucceeded(out var standingValue).ShouldBeTrue(standing.CurrentMessage);
+        standingValue.ShouldNotBeNull().Keys.ShouldBe(asked, ignoreOrder: true);
         var filters = _sent.ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull().Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>().Nodes.Cast<FilterCondition>().ToArray();
         filters[1].Value.ShouldBeAssignableTo<IEnumerable<string>>().ShouldBe([$"{Tenant:D}:{shared}"]);
     }
@@ -219,8 +227,8 @@ public sealed class PipelineKeyHoldServiceTests
     {
         var standing = await Sut().Standing([], TestContext.Current.CancellationToken);
 
-        standing.IsSuccess.ShouldBeTrue(standing.CurrentMessage);
-        standing.Value.ShouldNotBeNull().ShouldBeEmpty();
+        standing.HasSucceeded(out var standingValue).ShouldBeTrue(standing.CurrentMessage);
+        standingValue.ShouldNotBeNull().ShouldBeEmpty();
         _gateway.VerifyNoOtherCalls();
     }
 
@@ -229,7 +237,7 @@ public sealed class PipelineKeyHoldServiceTests
     [Trait("Category", "DataIntegrity")]
     public async Task HoldsThatCannotBeReadAreAFailureAndNoKeyIsAnsweredAsNotHeld()
     {
-        Held(GenericResult<IEnumerable<EtlPipelineKeyHoldRecord>>.Failure(PipelineRunClaimLog.HoldsNotRead(NullLogger.Instance, "the database is away")));
+        Held(Failure.From(PipelineRunClaimLog<PipelineKeyHoldServiceTests>.HoldsNotRead(NullLogger<PipelineKeyHoldServiceTests>.Instance, "the database is away")));
 
         var standing = await Sut().Standing([new PipelineTenantKey(Tenant, "chat-9")], TestContext.Current.CancellationToken);
 
@@ -260,8 +268,8 @@ public sealed class PipelineKeyHoldServiceTests
 
         var placed = await Sut().Place(Tenant, "chat-9", Person, "waiting for the person to answer", TestContext.Current.CancellationToken);
 
-        placed.IsSuccess.ShouldBeTrue(placed.CurrentMessage);
-        placed.Value.ShouldBe(new PipelineKeyHold(Person, at, "waiting for the person to answer"));
+        placed.HasSucceeded(out var placedValue).ShouldBeTrue(placed.CurrentMessage);
+        placedValue.ShouldBe(new PipelineKeyHold(Person, at, "waiting for the person to answer"));
         _target.ShouldBe(new DataStoreTarget(Connection, "etl", "PlaceKeyHold"));
         var call = _sent.ShouldBeAssignableTo<IExecuteProcedureCommand>().ShouldNotBeNull();
         call.Parameters["TenantId"].ShouldBe(Tenant);
@@ -305,15 +313,40 @@ public sealed class PipelineKeyHoldServiceTests
     public async Task AReleaseCallsTheReleaseProcedureAndListsTheRunsItPromoted()
     {
         Answers(Row(("Released", true), ("HeldBy", Person)), Row(("ExecutionId", Run), ("ExecutingHost", "FdwReference.Etl.Server"), ("ExecutingSlot", "a")));
+        RunsOfTheTenant(Result<IEnumerable<EtlPipelineExecutionRecord>>.Succeeded([new EtlPipelineExecutionRecord { Id = Run, TenantId = Tenant }]));
+
+        var released = await Sut().Release(Tenant, "chat-9", TestContext.Current.CancellationToken);
+
+        released.HasSucceeded(out var releasedValue).ShouldBeTrue(released.CurrentMessage);
+        releasedValue.ShouldNotBeNull().HeldBy.ShouldBe(Person);
+        releasedValue.Promoted.ShouldBe([new PipelinePromotedRun(Run, "FdwReference.Etl.Server", "a")]);
+        _target.ShouldBe(new DataStoreTarget(Connection, "etl", "ReleaseKeyHold"));
+        var call = _sent.ShouldBeAssignableTo<IExecuteProcedureCommand>().ShouldNotBeNull();
+        call.Parameters["ClaimKey"].ShouldBe($"{Tenant:D}:chat-9");
+    }
+
+    [Theory]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARunOfAnotherTenantThatTheReleasePromotedIsNotListed(bool read)
+    {
+        var theirs = Guid.NewGuid();
+        Answers(
+            Row(("Released", true), ("HeldBy", Person)),
+            Row(("ExecutionId", theirs), ("ExecutingHost", "other-host"), ("ExecutingSlot", null)),
+            Row(("ExecutionId", Run), ("ExecutingHost", "FdwReference.Etl.Server"), ("ExecutingSlot", "a")));
+        RunsOfTheTenant(read
+            ? Result<IEnumerable<EtlPipelineExecutionRecord>>.Succeeded([new EtlPipelineExecutionRecord { Id = Run, TenantId = Tenant }])
+            : Failure.From(PipelineRunClaimLog<PipelineKeyHoldServiceTests>.HoldsNotRead(NullLogger<PipelineKeyHoldServiceTests>.Instance, "away")));
 
         var released = await Sut().Release(Tenant, "chat-9", TestContext.Current.CancellationToken);
 
         released.IsSuccess.ShouldBeTrue(released.CurrentMessage);
-        released.Value.ShouldNotBeNull().HeldBy.ShouldBe(Person);
-        released.Value.Promoted.ShouldBe([new PipelinePromotedRun(Run, "FdwReference.Etl.Server", "a")]);
-        _target.ShouldBe(new DataStoreTarget(Connection, "etl", "ReleaseKeyHold"));
-        var call = _sent.ShouldBeAssignableTo<IExecuteProcedureCommand>().ShouldNotBeNull();
-        call.Parameters["ClaimKey"].ShouldBe($"{Tenant:D}:chat-9");
+        released.ShouldHaveSucceeded().Promoted.Select(run => run.ExecutionId).ShouldBe(read ? [Run] : []);
+        var filter = _runs.ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull().Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>();
+        filter.Nodes.OfType<FilterCondition>().ShouldContain(condition => condition.PropertyName == "TenantId" && Equals(condition.Value, Tenant));
     }
 
     [Fact]
@@ -365,13 +398,13 @@ public sealed class PipelineKeyHoldServiceTests
                 Parameters = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase) { ["conversation"] = key },
             },
             PipelineRunClaim.Of(new PipelineRunIdentity(Run, Guid.NewGuid(), "Chat", Tenant), new PipelineRunLimitValues(4, 2), cap: null),
-            "{{conversation}}", "Reference.Etl.Server", null, NullLogger.Instance);
-        var stated = claimed.Value.ShouldNotBeNull().Keys.Single(claimKey => claimKey.Type.Name == "StatedKey").ClaimKey;
+            "{{conversation}}", "Reference.Etl.Server", null, NullLogger<PipelineKeyHoldServiceTests>.Instance);
+        var stated = claimed.ShouldHaveSucceeded().ShouldNotBeNull().Keys.Single(claimKey => claimKey.Type.Name == "StatedKey").ClaimKey;
         Answers(Row(("Placed", true), ("HeldBy", Person), ("HeldAt", DateTimeOffset.UtcNow), ("Reason", "waiting")));
 
         var placed = await Sut().Place(Tenant, key, Person, "waiting", TestContext.Current.CancellationToken);
 
-        placed.IsSuccess.ShouldBeTrue(placed.CurrentMessage);
+        placed.HasSucceeded(out _).ShouldBeTrue(placed.CurrentMessage);
         stated.ShouldBe($"{Tenant:D}:{key}");
         _sent.ShouldBeAssignableTo<IExecuteProcedureCommand>().ShouldNotBeNull().Parameters["ClaimKey"].ShouldBe(stated);
     }
@@ -389,7 +422,7 @@ public sealed class PipelineKeyHoldServiceTests
 
         var placed = await Sut().Place(Tenant, "chat-9", Person, reason, TestContext.Current.CancellationToken);
 
-        placed.IsSuccess.ShouldBe(accepted, placed.CurrentMessage);
+        placed.HasSucceeded(out _).ShouldBe(accepted, placed.CurrentMessage);
         if (accepted)
         {
             _sent.ShouldBeAssignableTo<IExecuteProcedureCommand>().ShouldNotBeNull().Parameters["Reason"].ShouldBe(reason);

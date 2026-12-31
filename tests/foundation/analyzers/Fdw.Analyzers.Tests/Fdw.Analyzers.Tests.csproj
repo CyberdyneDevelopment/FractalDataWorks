@@ -1,6 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>
@@ -9,6 +8,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\foundation\analyzers\Fdw.Analyzers\Fdw.Analyzers.csproj" />
     <ProjectReference Include="..\..\..\..\src\foundation\analyzers\Fdw.CodeFixes\Fdw.CodeFixes.csproj" />
+    <ProjectReference Include="..\..\..\..\src\foundation\abstractions\Fdw.Abstractions\Fdw.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\..\src\foundation\results\Fdw.Results\Fdw.Results.csproj" />
+    <ProjectReference Include="..\..\..\..\src\foundation\messagelogging\Fdw.MessageLogging.Abstractions\Fdw.MessageLogging.Abstractions.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Override analyzer testing versions to match the analyzer project -->
@@ -16,6 +18,10 @@
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Analyzer.Testing" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.CodeFix.Testing" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Why a link: the set of result codes is internal to the analyzers; its own tests compile the same file (FDW-5806) -->
+    <Compile Include="..\..\..\..\src\foundation\analyzers\Fdw.Analyzers\ResultCodeSet.cs" Link="Shared\ResultCodeSet.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />

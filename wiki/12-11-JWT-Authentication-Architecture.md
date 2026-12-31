@@ -116,7 +116,7 @@ An API key states no permissions. `ApiKeyAuthenticationHandler` resolves the own
 
 Core abstractions and DelegatingHandlers used by every .NET client of the API (the `*.Clients` packages, the TUI):
 
-**`IAccessTokenProvider`** -- Returns the current access token. The host supplies the implementation; `Fdw.Services.Identity`'s `ManagedIdentityAccessTokenProvider` is the one in FDW (service-to-service).
+**`IAccessTokenProvider`** -- Returns the current access token as a result: a None sends the request without a token, and a failure stops it. The host supplies the implementation; `Fdw.Services.Identity`'s `ManagedIdentityAccessTokenProvider` is the one in FDW (service-to-service).
 
 **`ITokenRefreshHandler`** -- Coordinates token refresh:
 - `CanRefresh` property indicates whether refresh is supported
@@ -146,7 +146,7 @@ Custom implementations can provide distributed coordination, custom cooldown log
 
 **`IAuthExpirationNotifier`** -- Called when refresh fails (session truly dead). Clears tokens and triggers auth state change so the UI redirects to login.
 
-**`BearerTokenHandler`** -- DelegatingHandler that attaches the bearer token to every outgoing HTTP request via `IAccessTokenProvider.GetAccessToken()`.
+**`BearerTokenHandler`** -- DelegatingHandler that attaches the bearer token to every outgoing HTTP request via `IAccessTokenProvider.GetAccessToken()`. A request whose token could not be obtained is not sent: the handler raises `AccessTokenNotObtainedException`, and `ApiClientBase` answers with the failure in it.
 
 **`RetryingBearerTokenHandler`** -- Same as above, plus: on 401 response, calls `ITokenRefreshHandler.TryRefresh()`, obtains a fresh token, clones the request, and retries once. If refresh fails, notifies `IAuthExpirationNotifier`.
 

@@ -37,24 +37,24 @@ public sealed class DataStoreItemPromotionMoverTests
     {
         Id = StoreId,
         Name = "SalesStore",
-        Paths = [new DataPathConfiguration { Id = PathId, Name = "SalesPath", Containers = [new DataContainerConfiguration { Id = ContainerId, Name = "SalesTable" }] }],
+        Paths = [new DataPathConfiguration { Id = PathId, Name = "SalesPath", PathValue = "SalesPath", Containers = [new DataContainerConfiguration { Id = ContainerId, Name = "SalesTable" }] }],
     };
 
     private int Reads { get; set; }
 
-    private IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>> _read =
-        GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([]);
+    private Result<IReadOnlyList<IDataStoreImplementationConfiguration>> _read =
+        Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded([]);
 
     public DataStoreItemPromotionMoverTests()
     {
-        _read = GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([_store]);
+        _read = Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded([_store]);
         _ownership.Setup(o => o.Owners(StoreId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreItemOwners>.Success(
+            .ReturnsAsync(Result<DataStoreItemOwners>.Succeeded(
                 new DataStoreItemOwners(Guid.NewGuid(), new Dictionary<Guid, DataStoreItemOwner>(), new Dictionary<Guid, DataStoreItemOwner>())));
         _ownership.Setup(o => o.MayWrite(StoreId, It.IsAny<DataStoreItemAddress>(), It.IsAny<DataStoreItemOwner?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreWritePermit>.Success(new DataStoreWritePermit("caller", null)));
+            .ReturnsAsync(Result<DataStoreWritePermit>.Succeeded(new DataStoreWritePermit("caller", null)));
         _placement.Setup(p => p.Reown(It.IsAny<PlacementRequest>(), It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class DataStoreItemPromotionMoverTests
         var prepared = await Prepare(DataContainerItemType.KindName, ContainerId);
 
         prepared.IsSuccess.ShouldBeTrue(prepared.CurrentMessage);
-        var move = prepared.Value.ShouldNotBeNull();
+        var move = prepared.ShouldHaveSucceeded().ShouldNotBeNull();
         move.Label.ShouldBe("SalesTable");
         var reached = move.Reaches.ShouldHaveSingleItem();
         reached.Kind.Name.ShouldBe(DataPathItemType.KindName);
@@ -77,7 +77,7 @@ public sealed class DataStoreItemPromotionMoverTests
     {
         var prepared = await Prepare(DataPathItemType.KindName, PathId);
 
-        var move = prepared.Value.ShouldNotBeNull();
+        var move = prepared.ShouldHaveSucceeded().ShouldNotBeNull();
         move.Label.ShouldBe("SalesPath");
         var reached = move.Reaches.ShouldHaveSingleItem();
         reached.Kind.Name.ShouldBe("DataStore");
@@ -87,13 +87,13 @@ public sealed class DataStoreItemPromotionMoverTests
     [Fact]
     public async Task The_lend_rule_is_asked_with_the_address_of_the_item_and_its_refusal_is_the_moves()
     {
-        var refusal = GenericResult<DataStoreWritePermit>.Failure(new GenericMessage(MessageSeverity.Error, "the owner refuses the change", "Data-100301"));
+        var refusal = Failure.From(new GenericMessage(MessageSeverity.Error, "the owner refuses the change", "Data-100301"));
         _ownership.Setup(o => o.MayWrite(StoreId, new DataStoreItemAddress("SalesStore", "SalesPath", "SalesTable"), It.IsAny<DataStoreItemOwner?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(refusal);
 
         var prepared = await Prepare(DataContainerItemType.KindName, ContainerId);
 
-        var move = prepared.Value.ShouldNotBeNull();
+        var move = prepared.ShouldHaveSucceeded().ShouldNotBeNull();
         var refused = move.Refusals.ShouldHaveSingleItem();
         refused.Messages.ShouldContain(message => message.Code == "Data-100301");
     }
@@ -102,7 +102,7 @@ public sealed class DataStoreItemPromotionMoverTests
     public async Task A_failure_that_is_not_a_refusal_is_passed_up_unchanged()
     {
         _ownership.Setup(o => o.Owners(StoreId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreItemOwners>.Failure(new GenericMessage(MessageSeverity.Error, "the owner rows could not be read", "Data-90001")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the owner rows could not be read", "Data-90001")));
 
         var prepared = await Prepare(DataContainerItemType.KindName, ContainerId);
 
@@ -113,7 +113,7 @@ public sealed class DataStoreItemPromotionMoverTests
     [Fact]
     public async Task A_failed_read_of_the_stores_is_passed_up_unchanged()
     {
-        _read = GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Failure(new GenericMessage(MessageSeverity.Error, "the stores could not be read", "Data-90002"));
+        _read = Failure.From(new GenericMessage(MessageSeverity.Error, "the stores could not be read", "Data-90002"));
 
         var prepared = await Prepare(DataPathItemType.KindName, PathId);
 
@@ -132,7 +132,7 @@ public sealed class DataStoreItemPromotionMoverTests
     [Fact]
     public async Task The_move_writes_the_one_owning_link_under_the_target_and_records_nothing_when_the_permit_does_not_ask_for_it()
     {
-        var move = (await Prepare(DataContainerItemType.KindName, ContainerId)).Value.ShouldNotBeNull();
+        var move = (await Prepare(DataContainerItemType.KindName, ContainerId)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         var moved = await move.Move(await Unit(), TestContext.Current.CancellationToken);
 
@@ -153,13 +153,13 @@ public sealed class DataStoreItemPromotionMoverTests
     {
         var owner = new DataStoreItemOwner(Guid.NewGuid(), "Other", Guid.NewGuid(), "Org", Guid.NewGuid(), false);
         _ownership.Setup(o => o.MayWrite(StoreId, It.IsAny<DataStoreItemAddress>(), It.IsAny<DataStoreItemOwner?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreWritePermit>.Success(
+            .ReturnsAsync(Result<DataStoreWritePermit>.Succeeded(
                 new DataStoreWritePermit("caller", new DataStoreOwnerBypass(owner, DataStoreOwnerBypassTypes.PlatformOverride))));
         _ownership.Setup(o => o.RecordLend(
                 StoreId, It.IsAny<DataStoreItemAddress>(), It.IsAny<DataPathConfiguration>(), It.IsAny<DataContainerConfiguration?>(),
                 It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<DataStoreWritePermit>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "the record could not be written", "Data-90003")));
-        var move = (await Prepare(DataContainerItemType.KindName, ContainerId)).Value.ShouldNotBeNull();
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the record could not be written", "Data-90003")));
+        var move = (await Prepare(DataContainerItemType.KindName, ContainerId)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         var moved = await move.Move(await Unit(), TestContext.Current.CancellationToken);
 
@@ -178,14 +178,14 @@ public sealed class DataStoreItemPromotionMoverTests
             return Task.FromResult(_read);
         });
 
-        (await locator.FindPath(PathId, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
-        (await locator.FindContainer(ContainerId, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
-        (await locator.FindContainer(Guid.NewGuid(), TestContext.Current.CancellationToken)).Value.ShouldBeNull();
+        (await locator.FindPath(PathId, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
+        (await locator.FindContainer(ContainerId, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
+        (await locator.FindContainer(Guid.NewGuid(), TestContext.Current.CancellationToken)).IsNone.ShouldBeTrue();
 
         Reads.ShouldBe(1);
     }
 
-    private async Task<IGenericResult<IPreparedMove>> Prepare(string kindName, Guid itemId)
+    private async Task<Result<IPreparedMove>> Prepare(string kindName, Guid itemId)
     {
         var locator = new DataStoreItemLocator(_ =>
         {
@@ -193,8 +193,8 @@ public sealed class DataStoreItemPromotionMoverTests
             return Task.FromResult(_read);
         });
         var mover = kindName == DataContainerItemType.KindName
-            ? new DataStoreItemPromotionMover(kindName, locator.FindContainer, DataStoreItemLocation.ReachedByContainer, _placement.Object, _ownership.Object, NullLogger.Instance)
-            : new DataStoreItemPromotionMover(kindName, locator.FindPath, DataStoreItemLocation.ReachedByPath, _placement.Object, _ownership.Object, NullLogger.Instance);
+            ? new DataStoreItemPromotionMover(kindName, locator.FindContainer, DataStoreItemLocation.ReachedByContainer, _placement.Object, _ownership.Object, NullLogger<DataStoreItemPromotionMover>.Instance)
+            : new DataStoreItemPromotionMover(kindName, locator.FindPath, DataStoreItemLocation.ReachedByPath, _placement.Object, _ownership.Object, NullLogger<DataStoreItemPromotionMover>.Instance);
         var source = new WorkspaceConfiguration { Id = Guid.NewGuid(), Name = "Sandbox" };
         var target = new WorkspaceConfiguration { Id = TargetId, Name = "Production" };
         return await mover.Prepare(new PromotionMoveRequest(source, target, itemId), TestContext.Current.CancellationToken);
@@ -205,8 +205,8 @@ public sealed class DataStoreItemPromotionMoverTests
         var transaction = new Mock<IDataGatewayTransaction>();
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.BeginTransaction("Platform", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataGatewayTransaction>.Success(transaction.Object));
-        var begun = await ConfigurationWriteScope.Begin(gateway.Object, "Platform", NullLogger.Instance, TestContext.Current.CancellationToken);
-        return begun.Value.ShouldNotBeNull();
+            .ReturnsAsync(Result<IDataGatewayTransaction>.Succeeded(transaction.Object));
+        var begun = await ConfigurationWriteScope.Begin(gateway.Object, "Platform", NullLogger<DataStoreItemPromotionMoverTests>.Instance, TestContext.Current.CancellationToken);
+        return begun.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 }

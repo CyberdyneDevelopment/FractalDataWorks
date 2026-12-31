@@ -46,7 +46,7 @@ public sealed class RealMsSqlDataTestContainerStepTests(DataTestSuiteDatabaseFix
         const string text = "Feature: Orders\n  Scenario: Orders are there\n    Given the data set \"Orders\"\n";
         var harness = new DataTestRunHarness(fixture);
         var suites = await harness.Suites();
-        var saved = (await suites.Get(await harness.Save(text), TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var saved = (await suites.Get(await harness.Save(text), TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
         saved.FeatureText = text.Replace("are there", "are here", StringComparison.Ordinal);
         DataTestRunHarness.Succeeds(await suites.SaveSuite(saved, TestContext.Current.CancellationToken));
     }
@@ -59,14 +59,14 @@ public sealed class RealMsSqlDataTestContainerStepTests(DataTestSuiteDatabaseFix
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken token) => StableRead.OpenContainer(
                 command, sql.Container(target), Mock.Of<IDataConnection>(),
                 (page, ct) => sql.Execute<IEnumerable<Dictionary<string, object?>>>(page, target, ct),
-                target.Container, NullLogger.Instance, token));
+                target.Container, NullLogger<RealMsSqlDataTestContainerStepTests>.Instance, token));
 
         var document = DataTestFeatureReader.Read(
-            DataTestVocabulary.FromKeywords(NullLogger.Instance).Value!,
-            new DataTestSource("steps.feature", "Feature: f\n  Scenario: s\n    Then " + step + "\n", "en"), NullLogger.Instance);
+            DataTestVocabulary.FromKeywords(NullLogger<RealMsSqlDataTestContainerStepTests>.Instance).ShouldHaveSucceeded(),
+            new DataTestSource("steps.feature", "Feature: f\n  Scenario: s\n    Then " + step + "\n", "en"), NullLogger<RealMsSqlDataTestContainerStepTests>.Instance);
         document.IsSuccess.ShouldBeTrue(document.CurrentMessage);
         var ran = await DataTestScenarioRunner.Run(
-            document.Value!.Pickles.Single(),
+            document.ShouldHaveSucceeded().Pickles.Single(),
             new DataTestRunContext(gateway.Object, Mock.Of<IDataSetConfigurationProvider>(), Mock.Of<IConnectionConfigurationProvider>(), TimeProvider.System),
             TestContext.Current.CancellationToken);
         return ran.Outcome.Name;

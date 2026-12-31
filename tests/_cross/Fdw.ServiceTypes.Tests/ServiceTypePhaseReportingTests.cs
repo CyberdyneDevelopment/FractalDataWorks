@@ -68,7 +68,7 @@ public class ServiceTypePhaseReportingTests
         ServiceTypeCollectionBase<OptionBase, IReplacedCase>.Registration((builder, loggerFactory) =>
         {
             ran = true;
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
         ServiceTypeCollectionBase<OptionBase, IReplacedCase>.Register(NewBuilder(), log);
 
@@ -100,7 +100,7 @@ public class ServiceTypePhaseReportingTests
 
         var result = ServiceTypeCollectionBase<OptionBase, IThrowingCase>.Register(NewBuilder(), log);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         log.Messages.ShouldContain(m => m.Contains("FAILED", StringComparison.Ordinal));
     }
 
@@ -115,7 +115,7 @@ public class ServiceTypePhaseReportingTests
 
         var result = ServiceTypeCollectionBase<OptionBase, ICodedCase>.Register(NewBuilder(), log);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -129,8 +129,8 @@ public class ServiceTypePhaseReportingTests
 
         var result = ServiceTypeCollectionBase<OptionBase, IPassThroughCase>.Configure(builder, log);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeSameAs(builder);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeSameAs(builder);
     }
 
     [Fact]

@@ -111,7 +111,7 @@ internal sealed class UnrecordedContainersSettingSteps
         if (_scenario.PlatformUnreadable)
         {
             server.Setup(s => s.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Failure(new GenericMessage("the platform settings did not answer")));
+                .ReturnsAsync(Failure.From(new GenericMessage("the platform settings did not answer")));
             return server;
         }
 
@@ -119,7 +119,7 @@ internal sealed class UnrecordedContainersSettingSteps
         server.Setup(s => s.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(held ? ServerSettingStore.Records(new DomainConfiguration { Name = Name }) : ServerSettingStore.Records());
         server.Setup(s => s.Get(Name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IServerSettingImplementationConfiguration>.Success(_scenario.Platform!));
+            .ReturnsAsync((_scenario.Platform is null ? Result<IServerSettingImplementationConfiguration>.NoValue() : Result<IServerSettingImplementationConfiguration>.Succeeded(_scenario.Platform)));
         return server;
     }
 
@@ -127,15 +127,15 @@ internal sealed class UnrecordedContainersSettingSteps
     {
         var tenants = new Mock<ITenantSettingConfigurationProvider>();
         tenants.Setup(t => t.Get(It.IsAny<CancellationToken>())).ReturnsAsync(_scenario.Tenants is { } rows
-            ? GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success(rows)
-            : GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Failure(new GenericMessage("the tenant settings did not answer")));
+            ? Result<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Succeeded(rows)
+            : Failure.From(new GenericMessage("the tenant settings did not answer")));
         return tenants;
     }
 
     private bool Answered()
     {
         var answer = _scenario.Answer.ShouldNotBeNull();
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        return answer.Value;
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
+        return answerValue;
     }
 }

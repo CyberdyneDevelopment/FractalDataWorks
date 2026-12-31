@@ -44,7 +44,7 @@ public sealed class MsSqlDateValueRefusalTests
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
         var type = new Mock<IContainerType>();
         type.Setup(t => t.Name).Returns("Table");
         var container = new Mock<IDataContainer>();
@@ -89,7 +89,7 @@ public sealed class MsSqlDateValueRefusalTests
         return delete.Object;
     }
 
-    private static void ShouldBeTheCodedRefusal(IGenericResult result, string column, string kind)
+    private static void ShouldBeTheCodedRefusal(Result result, string column, string kind)
     {
         result.IsFailure.ShouldBeTrue();
         result.Code!.Name.ShouldBe("InvalidDateValue");
@@ -100,7 +100,7 @@ public sealed class MsSqlDateValueRefusalTests
 
     // ---- upsert
 
-    private static Task<IGenericResult<Microsoft.Data.SqlClient.SqlCommand>> Upsert(object day, bool bulk = false)
+    private static Task<Result<Microsoft.Data.SqlClient.SqlCommand>> Upsert(object day, bool bulk = false)
     {
         var container = Container(Field("Code", typeof(string)), Field("Day", typeof(DateOnly)));
         var rows = new List<Dictionary<string, object?>> { new() { ["Code"] = "A", ["Day"] = day } };
@@ -117,7 +117,7 @@ public sealed class MsSqlDateValueRefusalTests
     [Trait("Category", "DataIntegrity")]
     public async Task AnUpsertOfTextThatIsNotADateIsRefusedBeforeTheRowsAreStaged(string text)
     {
-        ShouldBeTheCodedRefusal(await Upsert(text), "Day", "String");
+        ShouldBeTheCodedRefusal((await Upsert(text)).WithoutValue(), "Day", "String");
     }
 
     [Fact]
@@ -127,8 +127,8 @@ public sealed class MsSqlDateValueRefusalTests
     {
         var result = await Upsert("10/27/2026");
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        ((string)result.Value!.Parameters["@fdw_rows"].Value).ShouldContain("10/27/2026");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        ((string)resultValue!.Parameters["@fdw_rows"].Value).ShouldContain("10/27/2026");
     }
 
     [Fact]
@@ -136,7 +136,7 @@ public sealed class MsSqlDateValueRefusalTests
     [Trait("Category", "DataIntegrity")]
     public async Task ABulkUpsertOfTextThatIsNotADateIsRefusedToo()
     {
-        ShouldBeTheCodedRefusal(await Upsert("not a date", bulk: true), "Day", "String");
+        ShouldBeTheCodedRefusal((await Upsert("not a date", bulk: true)).WithoutValue(), "Day", "String");
     }
 
     [Fact]
@@ -146,8 +146,8 @@ public sealed class MsSqlDateValueRefusalTests
     {
         var result = await Upsert("10/27/2026", bulk: true);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        ((string)result.Value!.Parameters["@fdw_rows"].Value).ShouldContain("10/27/2026");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        ((string)resultValue!.Parameters["@fdw_rows"].Value).ShouldContain("10/27/2026");
     }
 
     // ---- an object-typed field named DateTime
@@ -162,8 +162,8 @@ public sealed class MsSqlDateValueRefusalTests
         var refused = await new MsSqlInsertTranslator().Translate(InsertOf(new { Day = "not a date" }), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
         var written = await new MsSqlInsertTranslator().Translate(InsertOf(new { Day = new DateTime(2026, 10, 27) }), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        ShouldBeTheCodedRefusal(refused, "Day", "String");
-        written.IsSuccess.ShouldBeTrue(written.CurrentMessage);
+        ShouldBeTheCodedRefusal(refused.WithoutValue(), "Day", "String");
+        written.HasSucceeded(out _).ShouldBeTrue(written.CurrentMessage);
     }
 
     [Fact]
@@ -175,7 +175,7 @@ public sealed class MsSqlDateValueRefusalTests
 
         var result = await new MsSqlInsertTranslator().Translate(InsertOf(new { Note = "not a date" }), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
     }
 
     // ---- filters
@@ -187,9 +187,9 @@ public sealed class MsSqlDateValueRefusalTests
     {
         var container = Container(Field("Id", typeof(int)), Field("Day", typeof(DateOnly)));
 
-        var result = await new MsSqlQueryTranslator().Translate(QueryWith(Where(Same("Day", "junk"))), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await new MsSqlQueryTranslator().Translate(QueryWith(Where(Same("Day", "junk"))), container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        ShouldBeTheCodedRefusal(result, "Day", "String");
+        ShouldBeTheCodedRefusal(result.WithoutValue(), "Day", "String");
     }
 
     [Fact]
@@ -204,9 +204,9 @@ public sealed class MsSqlDateValueRefusalTests
             Nodes = [Same("Id", 1), new FilterGroup { Operator = LogicalOperator.Or, Nodes = [Same("Day", "junk")] }],
         });
 
-        var result = await new MsSqlQueryTranslator().Translate(QueryWith(filter), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await new MsSqlQueryTranslator().Translate(QueryWith(filter), container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        ShouldBeTheCodedRefusal(result, "Day", "String");
+        ShouldBeTheCodedRefusal(result.WithoutValue(), "Day", "String");
     }
 
     [Fact]
@@ -216,8 +216,8 @@ public sealed class MsSqlDateValueRefusalTests
     {
         var container = Container(Field("Id", typeof(int)), Field("Day", typeof(DateOnly)));
 
-        (await new MsSqlQueryTranslator().Translate(QueryWith(Where(Same("Day", "10/27/2026"))), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
-        (await new MsSqlQueryTranslator().Translate(QueryWith(Where(Same("Day", new DateOnly(2026, 10, 27)))), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await new MsSqlQueryTranslator().Translate(QueryWith(Where(Same("Day", "10/27/2026"))), container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await new MsSqlQueryTranslator().Translate(QueryWith(Where(Same("Day", new DateOnly(2026, 10, 27)))), container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -228,9 +228,9 @@ public sealed class MsSqlDateValueRefusalTests
         var container = Container(Field("Id", typeof(int)), Field("Day", typeof(DateOnly)));
         var like = new FilterCondition { PropertyName = "Day", Operator = new ContainsOperator(), Value = "2026" };
 
-        var result = await new MsSqlQueryTranslator().Translate(QueryWith(Where(like)), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await new MsSqlQueryTranslator().Translate(QueryWith(Where(like)), container.Object, NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
     }
 
     [Fact]
@@ -240,9 +240,9 @@ public sealed class MsSqlDateValueRefusalTests
     {
         var container = Container(Field("Id", typeof(int)), Field("Day", typeof(DateOnly)));
 
-        var result = await new MsSqlDeleteTranslator().Translate(DeleteWith(Where(Same("Day", "junk"))), container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await new MsSqlDeleteTranslator().Translate(DeleteWith(Where(Same("Day", "junk"))), container.Object, NullLogger<MsSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        ShouldBeTheCodedRefusal(result, "Day", "String");
+        ShouldBeTheCodedRefusal(result.WithoutValue(), "Day", "String");
     }
 
     [Fact]
@@ -255,8 +255,8 @@ public sealed class MsSqlDateValueRefusalTests
         update.Setup(c => c.Filter).Returns(Where(Same("Day", "junk")));
         update.As<IDataCommandWithInput>().Setup(c => c.InputData).Returns(new { Name = "n" });
 
-        var result = await new MsSqlUpdateTranslator().Translate(update.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await new MsSqlUpdateTranslator().Translate(update.Object, container.Object, NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        ShouldBeTheCodedRefusal(result, "Day", "String");
+        ShouldBeTheCodedRefusal(result.WithoutValue(), "Day", "String");
     }
 }

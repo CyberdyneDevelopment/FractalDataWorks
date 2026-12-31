@@ -9,8 +9,9 @@ namespace Fdw.Services.Pipelines.Logging;
 /// lifecycle and coalescing operations.
 /// EventId range: 9161-9175
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("PIPELINES")]
-public static partial class SignalRBroadcasterLog
+public static partial class SignalRBroadcasterLog<T>
 {
     // ═══════════════════════════════════════════════════════════════════════════
     // Startup / Configuration (9161-9163)
@@ -24,7 +25,7 @@ public static partial class SignalRBroadcasterLog
         Level = LogLevel.Information,
         Message = "PipelineStatusBroadcaster configured: BroadcastHz={broadcastHz}")]
     public static partial IGenericMessage BroadcasterConfigured(
-        ILogger logger,
+        ILogger<T> logger,
         int broadcastHz);
 
     /// <summary>
@@ -33,9 +34,9 @@ public static partial class SignalRBroadcasterLog
     [MessageLogging(
         EventId = 91006,
         Level = LogLevel.Error,
-        Message = "The pipeline hub declares no positive {key} and no host overrides it (found '{found}'); the status broadcaster is not built")]
+        Message = "The pipeline hub declares no positive {key} and no host overrides it (found '{found}'); the status broadcaster is not built", ClientMessage = "The pipeline hub declares no positive {key} and no host overrides it; the status broadcaster is not built")]
     public static partial IGenericMessage BroadcastRateNotDeclared(
-        ILogger logger,
+        ILogger<T> logger,
         string key,
         string found);
 
@@ -52,7 +53,7 @@ public static partial class SignalRBroadcasterLog
         Level = LogLevel.Trace,
         Message = "Coalescing task status broadcast for execution {executionId}, task {taskId} (Hz cap)")]
     public static partial IGenericMessage TaskStatusBroadcastCoalesced(
-        ILogger logger,
+        ILogger<T> logger,
         System.Guid executionId,
         System.Guid taskId);
 
@@ -64,7 +65,7 @@ public static partial class SignalRBroadcasterLog
         Level = LogLevel.Trace,
         Message = "Coalescing edge flow broadcast for execution {executionId}, edge {sourceTaskId}->{targetTaskId} (Hz cap)")]
     public static partial IGenericMessage EdgeFlowBroadcastCoalesced(
-        ILogger logger,
+        ILogger<T> logger,
         System.Guid executionId,
         System.Guid sourceTaskId,
         System.Guid targetTaskId);
@@ -81,7 +82,7 @@ public static partial class SignalRBroadcasterLog
         Level = LogLevel.Trace,
         Message = "Sending terminal task status broadcast for execution {executionId}, task {taskId}")]
     public static partial IGenericMessage TaskStatusTerminalBroadcast(
-        ILogger logger,
+        ILogger<T> logger,
         System.Guid executionId,
         System.Guid taskId);
 
@@ -98,7 +99,7 @@ public static partial class SignalRBroadcasterLog
         Level = LogLevel.Debug,
         Message = "Targeting org firehose org:{orgId}:pipeline-updates for execution {executionId}")]
     public static partial IGenericMessage OrgFirehoseTargeted(
-        ILogger logger,
+        ILogger<T> logger,
         System.Guid orgId,
         System.Guid executionId);
 
@@ -111,6 +112,6 @@ public static partial class SignalRBroadcasterLog
         Level = LogLevel.Debug,
         Message = "No owning org for execution {executionId}; no org firehose targeted")]
     public static partial IGenericMessage NoOrgFirehose(
-        ILogger logger,
+        ILogger<T> logger,
         System.Guid executionId);
 }

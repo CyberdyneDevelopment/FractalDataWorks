@@ -3,6 +3,7 @@ using System.Data;
 using System;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.MsSql.Logging;
 using Microsoft.Data.SqlClient;
@@ -113,5 +114,5 @@ public sealed class DenySessionContext() : MsSqlSessionContextBase("Deny")
 
     /// <inheritdoc />
     public override void LogApplied(SessionContextPlan plan, SqlConnection connection, ILogger logger)
-        => MsSqlConnectionLogger.NoAccessPrincipalContextSet(logger, connection.DataSource, connection.Database, plan.DenyReason);
+        => MsSqlConnectionLogger<DenySessionContext>.NoAccessPrincipalContextSet(logger.ForOwner<DenySessionContext>(), connection.DataSource, connection.Database, plan.DenyReason);
 }

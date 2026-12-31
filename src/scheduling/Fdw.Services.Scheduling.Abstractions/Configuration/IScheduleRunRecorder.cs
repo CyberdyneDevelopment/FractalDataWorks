@@ -24,7 +24,9 @@ public interface IScheduleRunRecorder
     /// The caller states it, so no status name is matched here. The count is then reported to the evaluations that judge the schedule.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>Success; a coded failure when the schedule has no current row, the write fails, or the evaluations that judge the count could not be read or judged (the fire's outcome is written first and stands).</returns>
-    Task<IGenericResult> RecordRun(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> RecordRun(
         IScheduleImplementationConfiguration schedule, DateTimeOffset scheduledAt, DateTimeOffset lastRunTime, DateTimeOffset? nextRunTime, string lastRunStatus, bool fireFailed,
         CancellationToken cancellationToken = default);
 }

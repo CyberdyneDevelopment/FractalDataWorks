@@ -34,10 +34,10 @@ public sealed class RoleApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/roles");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(1);
-        result.Value[0].Name.ShouldBe("Admin");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(1);
+        resultValue[0].Name.ShouldBe("Admin");
     }
 
     [Fact]
@@ -75,9 +75,9 @@ public sealed class RoleApiClientTests
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/roles/get");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Post);
         body.ShouldBe("{\"name\":\"Admin\"}");
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("Admin");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("Admin");
     }
 
     [Fact]
@@ -113,9 +113,9 @@ public sealed class RoleApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/roles");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Post);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("Editor");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("Editor");
     }
 
     [Fact]
@@ -167,9 +167,9 @@ public sealed class RoleApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/roles/Editor");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Patch);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.DisplayName.ShouldBe("Updated Editor");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.DisplayName.ShouldBe("Updated Editor");
     }
 
     [Fact]
@@ -268,9 +268,9 @@ public sealed class RoleApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/permissions");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -312,10 +312,10 @@ public sealed class RoleApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/permissions/grouped");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(1);
-        result.Value[0].Resource.ShouldBe("connections");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(1);
+        resultValue[0].Resource.ShouldBe("connections");
     }
 
     [Fact]
@@ -353,9 +353,9 @@ public sealed class RoleApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/roles/Admin/permissions");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(1);
     }
 
     [Fact]

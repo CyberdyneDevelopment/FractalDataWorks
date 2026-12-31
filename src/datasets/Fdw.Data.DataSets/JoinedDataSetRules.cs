@@ -29,11 +29,14 @@ public static class JoinedDataSetRules
     /// <c>JoinColumnsNotAllowed</c> for a join that matches no columns and states pairs, or <c>JoinColumnIncomplete</c> for a pair that leaves
     /// a field blank.
     /// </returns>
-    public static IGenericResult Validate(IJoinedDataSetConfiguration dataSet, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result Validate(IJoinedDataSetConfiguration dataSet, ILogger logger)
     {
         // How the sources combine comes first: a join or a union, stated, never neither and never both (FDW-6946).
         var combined = SourceCombinationRules.Validate(dataSet, logger);
-        if (combined.IsFailure)
+        if (!combined.IsSuccess)
             return combined;
 
         var sources = dataSet.Sources.Select(s => s.SourceName).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -43,33 +46,30 @@ public static class JoinedDataSetRules
                 : !sources.Contains(join.RightSourceName) ? join.RightSourceName
                 : null;
             if (outside is not null)
-                return GenericResult.Failure(
-                    DataSetsResultCodes.ByName("JoinSourceNotInDataSet"), logger,
-                    ResultDetails.Create("name", dataSet.Name, "ordinal", join.Ordinal, "source", outside)
+                return Failure.From(DataSetsResultCodes.ByName("JoinSourceNotInDataSet"), logger, ResultDetails.Create("name", dataSet.Name, "ordinal", join.Ordinal, "source", outside)
                         .With("sources", string.Join(", ", dataSet.Sources.Select(s => s.SourceName))));
 
             if (JoinTypeRefusal(join.JoinType) is { } refusal)
-                return GenericResult.Failure(
-                    DataSetsResultCodes.ByName(refusal), logger,
-                    ResultDetails.Create("name", dataSet.Name, "ordinal", join.Ordinal, "joinType", join.JoinType)
+                return Failure.From(DataSetsResultCodes.ByName(refusal), logger, ResultDetails.Create("name", dataSet.Name, "ordinal", join.Ordinal, "joinType", join.JoinType)
                         .With("joinTypes", string.Join(", ", JoinTypes.All().Where(StatedJoinType.Joins).Select(kind => kind.Name))));
 
             var columns = Columns(dataSet, join, logger);
-            if (columns.IsFailure)
+            if (!columns.IsSuccess)
                 return columns;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // A join on a condition states at least one pair, each with both its fields; a join of every row with every row states none (FDW-6808).
-    private static IGenericResult Columns(IJoinedDataSetConfiguration dataSet, DataSetJoinConfiguration join, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result Columns(IJoinedDataSetConfiguration dataSet, DataSetJoinConfiguration join, ILogger logger)
     {
         var matches = StatedJoinType.Of(join.JoinType).RequiresConditions;
         if (matches == (join.Columns.Count == 0))
-            return GenericResult.Failure(
-                DataSetsResultCodes.ByName(matches ? "JoinColumnsMissing" : "JoinColumnsNotAllowed"), logger,
-                ResultDetails.Create("name", dataSet.Name, "ordinal", join.Ordinal, "joinType", join.JoinType));
+            return Failure.From(DataSetsResultCodes.ByName(matches ? "JoinColumnsMissing" : "JoinColumnsNotAllowed"), logger, ResultDetails.Create("name", dataSet.Name, "ordinal", join.Ordinal, "joinType", join.JoinType));
 
         foreach (var pair in join.OrderedColumns())
         {
@@ -77,12 +77,10 @@ public static class JoinedDataSetRules
                 : string.IsNullOrWhiteSpace(pair.RightFieldName) ? "rightField"
                 : null;
             if (blank is not null)
-                return GenericResult.Failure(
-                    DataSetsResultCodes.ByName("JoinColumnIncomplete"), logger,
-                    ResultDetails.Create("name", dataSet.Name, "ordinal", join.Ordinal, "pair", pair.Ordinal).With("field", blank));
+                return Failure.From(DataSetsResultCodes.ByName("JoinColumnIncomplete"), logger, ResultDetails.Create("name", dataSet.Name, "ordinal", join.Ordinal, "pair", pair.Ordinal).With("field", blank));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The code refusing a join's type, or null when the type joins: on a condition, or every row of both sides (FDW-5099).

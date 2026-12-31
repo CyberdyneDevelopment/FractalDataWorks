@@ -15,7 +15,7 @@ public sealed class QualityNotNullEvaluator : QualityEvaluatorBase<QualityNotNul
     /// <summary>Initializes a new instance of the <see cref="QualityNotNullEvaluator"/> class.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger.</param>
-    public QualityNotNullEvaluator(QualityNotNullEvaluationConfiguration configuration, ILogger logger)
+    public QualityNotNullEvaluator(QualityNotNullEvaluationConfiguration configuration, ILogger<QualityNotNullEvaluator> logger)
         : base(configuration, logger)
     {
     }

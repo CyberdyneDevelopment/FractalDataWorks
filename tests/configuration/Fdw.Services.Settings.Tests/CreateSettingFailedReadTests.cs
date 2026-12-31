@@ -25,35 +25,35 @@ public sealed class CreateSettingFailedReadTests
     private sealed class RoleProbe(IRoleSettingConfigurationProvider provider)
         : CreateRoleSettingEndpointBase(NullLogger<CreateRoleSettingEndpointBase>.Instance, provider)
     {
-        public Task<IGenericResult<bool>> Exists(CancellationToken ct) =>
+        public Task<Result<bool>> Exists(CancellationToken ct) =>
             CheckExists(new CreateRoleSettingRequest { TenantId = Tenant, RoleName = "Admin", SettingName = "Theme" }, ct);
     }
 
     private sealed class TenantProbe(ITenantSettingConfigurationProvider provider)
         : CreateTenantSettingEndpointBase(NullLogger<CreateTenantSettingEndpointBase>.Instance, provider)
     {
-        public Task<IGenericResult<bool>> Exists(CancellationToken ct) =>
+        public Task<Result<bool>> Exists(CancellationToken ct) =>
             CheckExists(new CreateTenantSettingRequest { TenantId = Tenant, SettingName = "Theme" }, ct);
     }
 
-    private static IGenericResult<IReadOnlyList<T>> Failed<T>() => GenericResult<IReadOnlyList<T>>.Failure(new GenericMessage("the store is down"));
+    private static Result<IReadOnlyList<T>> Failed<T>() => Failure.From(new GenericMessage("the store is down"));
 
     // On internal a cancelled read is a failure carrying the data gateway's cancel message (ConnectionLimitLog.OperationCancelled, DataGatewayService.cs:240).
     private const string CancelCode = "ABSTRACTIONS6-90001";
 
-    private static IGenericResult<IReadOnlyList<T>> Cancelled<T>() =>
-        GenericResult<IReadOnlyList<T>>.Failure(new GenericMessage(MessageSeverity.Debug, "the read was cancelled", CancelCode));
+    private static Result<IReadOnlyList<T>> Cancelled<T>() =>
+        Failure.From(new GenericMessage(MessageSeverity.Debug, "the read was cancelled", CancelCode));
 
-    private static IGenericResult<IReadOnlyList<T>> Held<T>(params T[] rows) => GenericResult<IReadOnlyList<T>>.Success(rows);
+    private static Result<IReadOnlyList<T>> Held<T>(params T[] rows) => Result<IReadOnlyList<T>>.Succeeded(rows);
 
-    private static RoleProbe Roles(IGenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>> read)
+    private static RoleProbe Roles(Result<IReadOnlyList<IRoleSettingImplementationConfiguration>> read)
     {
         var provider = new Mock<IRoleSettingConfigurationProvider>(MockBehavior.Strict);
         provider.HoldsRows(() => read);
         return new RoleProbe(provider.Object);
     }
 
-    private static TenantProbe Tenants(IGenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>> read)
+    private static TenantProbe Tenants(Result<IReadOnlyList<ITenantSettingImplementationConfiguration>> read)
     {
         var provider = new Mock<ITenantSettingConfigurationProvider>(MockBehavior.Strict);
         provider.HoldsRows(() => read);
@@ -102,8 +102,8 @@ public sealed class CreateSettingFailedReadTests
     {
         var exists = await Roles(Held<IRoleSettingImplementationConfiguration>()).Exists(TestContext.Current.CancellationToken);
 
-        exists.IsSuccess.ShouldBeTrue();
-        exists.Value.ShouldBeFalse();
+        exists.HasSucceeded(out var existsValue).ShouldBeTrue();
+        existsValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -113,8 +113,8 @@ public sealed class CreateSettingFailedReadTests
 
         var exists = await Roles(Held<IRoleSettingImplementationConfiguration>(row)).Exists(TestContext.Current.CancellationToken);
 
-        exists.IsSuccess.ShouldBeTrue();
-        exists.Value.ShouldBeTrue();
+        exists.HasSucceeded(out var existsValue).ShouldBeTrue();
+        existsValue.ShouldBeTrue();
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class CreateSettingFailedReadTests
 
         var exists = await Tenants(Held<ITenantSettingImplementationConfiguration>(row)).Exists(TestContext.Current.CancellationToken);
 
-        exists.IsSuccess.ShouldBeTrue();
-        exists.Value.ShouldBeTrue();
+        exists.HasSucceeded(out var existsValue).ShouldBeTrue();
+        existsValue.ShouldBeTrue();
     }
 }

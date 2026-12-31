@@ -12,6 +12,8 @@ namespace Fdw.Testing.Results.Abstractions;
 /// What the store needs of the run that the result file does not say, stated by its owner: TechCom's report (its company, build, commit and the
 /// items its tags name), a data test's execution.
 /// </typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IScenarioResultStore<in TContext>
 {
     /// <summary>
@@ -21,5 +23,5 @@ public interface IScenarioResultStore<in TContext>
     /// <param name="run">The run's reading with each scenario placed.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>What was kept, or a failure that says why nothing was.</returns>
-    Task<IGenericResult<ScenarioRunRecorded>> Record(TContext context, ScenarioRun run, CancellationToken cancellationToken = default);
+    Task<Result<ScenarioRunRecorded>> Record(TContext context, ScenarioRun run, CancellationToken cancellationToken = default);
 }

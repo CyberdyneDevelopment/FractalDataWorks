@@ -86,7 +86,7 @@ internal sealed class OvertakenSignInScenario : IDisposable
     public OvertakenSignInScenario()
     {
         var credentials = new SigningCredentials(new RsaSecurityKey(_rsa) { KeyId = "test-key" }, SecurityAlgorithms.RsaSha256);
-        _key.Setup(k => k.Current(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<SigningCredentials>.Success(credentials));
+        _key.Setup(k => k.Current(It.IsAny<CancellationToken>())).ReturnsAsync(Result<SigningCredentials>.Succeeded(credentials));
 
         // The store's connection, as a host's configuration schema declares it. The real store comes from the domain's own registration.
         AuthConnection.Declare("AuthDb").ShouldBeTrue();
@@ -107,16 +107,16 @@ internal sealed class OvertakenSignInScenario : IDisposable
     public bool EndingsUnreadable { get; set; }
 
     /// <summary>Gets the result of the last run or resume.</summary>
-    public IGenericResult<FlowResult>? Outcome { get; private set; }
+    public Result<FlowResult>? Outcome { get; private set; }
 
     /// <summary>Gets the number of sign-ins recorded.</summary>
     public int SignInsRecorded => _signIns.Recorded.Count;
 
-    /// <summary>Gets the token forwarded by the last outbound call; null when none was.</summary>
-    public string? Forwarded { get; private set; }
+    /// <summary>Gets the result of the token the last outbound call asked for.</summary>
+    public Result<string>? Forwarded { get; private set; }
 
     /// <summary>Gets the result of the last request to act with a role.</summary>
-    public IGenericResult? Acted { get; private set; }
+    public Result? Acted { get; private set; }
 
     /// <summary>Gets the number of times a session cookie was set.</summary>
     public int CookiesSet { get; private set; }
@@ -201,12 +201,12 @@ internal sealed class OvertakenSignInScenario : IDisposable
             {
                 Id = Guid.CreateVersion7(),
                 FlowName = FlowName,
-                Context = context.Value!,
+                Context = context.ShouldHaveSucceeded()!,
                 CurrentStepIndex = Flow(false).Steps.Count,
                 ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
             },
             cancellationToken);
-        _resumeToken = stored.Value;
+        _resumeToken = stored.ShouldHaveSucceeded();
     }
 
     /// <summary>The access the issued token carries.</summary>
@@ -232,8 +232,8 @@ internal sealed class OvertakenSignInScenario : IDisposable
     public async Task AcceptARequest(CancellationToken cancellationToken)
     {
         var accepted = await Authenticate(_session.ShouldNotBeNull().AccessToken, cancellationToken);
-        accepted.IsSuccess.ShouldBeTrue(accepted.CurrentMessage);
-        Request = new DefaultHttpContext { User = accepted.Value!.Principal };
+        accepted.HasSucceeded(out var acceptedValue).ShouldBeTrue(accepted.CurrentMessage);
+        Request = new DefaultHttpContext { User = acceptedValue!.Principal };
     }
 
     /// <summary>Asks for the token the accepted request's outbound calls carry.</summary>
@@ -253,16 +253,16 @@ internal sealed class OvertakenSignInScenario : IDisposable
         role.SetupGet(r => r.Name).Returns(roleName);
         var roles = new Mock<IRoleConfigurationProvider>();
         roles.Setup(r => r.Get(roleName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoleImplementationConfiguration>.Success(role.Object));
+            .ReturnsAsync(Result<IRoleImplementationConfiguration>.Succeeded(role.Object));
         var grants = new Mock<IRoleGrants>();
         grants.Setup(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyCollection<string>>.Succeeded([]));
         var cookies = new Mock<ISessionCookieDelivery>();
         cookies.Setup(c => c.Set(It.IsAny<HttpContext>(), It.IsAny<IssuedToken>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() =>
             {
                 CookiesSet++;
-                return GenericResult.Success();
+                return Result.Succeeded();
             });
         var systemRoles = Mock.Of<ISystemRoleConfiguration>(s => s.IsPlatformAdmin(It.IsAny<System.Security.Claims.ClaimsPrincipal>()));
 
@@ -279,13 +279,13 @@ internal sealed class OvertakenSignInScenario : IDisposable
         _rsa.Dispose();
     }
 
-    private void Keep(IGenericResult<FlowResult> outcome, bool session)
+    private void Keep(Result<FlowResult> outcome, bool session)
     {
         Outcome = outcome;
-        if (!outcome.IsSuccess)
+        if (!outcome.HasSucceeded(out var outcomeValue))
             return;
 
-        if (outcome.Value is FlowResult.Completed completed)
+        if (outcomeValue is FlowResult.Completed completed)
         {
             if (session)
                 _session = completed.Token;
@@ -293,7 +293,7 @@ internal sealed class OvertakenSignInScenario : IDisposable
                 _token = completed.Token;
         }
 
-        _resumeToken = outcome.Value switch
+        _resumeToken = outcomeValue switch
         {
             FlowResult.Suspended suspended => suspended.ResumeToken,
             FlowResult.Waiting waiting => waiting.ResumeToken,
@@ -305,9 +305,7 @@ internal sealed class OvertakenSignInScenario : IDisposable
     {
         var settings = new Mock<IServerSettingConfigurationProvider>();
         settings.Setup(s => s.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(() =>
-            GenericResult<IServerSettingImplementationConfiguration>.Success(_checkSetting is { } stated
-                ? Mock.Of<IServerSettingImplementationConfiguration>(row => row.IsActive && row.SettingValue == stated)
-                : default!));
+            (_checkSetting is { } stated ? Result<IServerSettingImplementationConfiguration>.Succeeded(Mock.Of<IServerSettingImplementationConfiguration>(row => row.IsActive && row.SettingValue == stated)) : Result<IServerSettingImplementationConfiguration>.NoValue()));
         return new AccessRecheck(Revocations, Mock.Of<IAuthenticationContextAccessor>(), settings.Object);
     }
 
@@ -409,11 +407,11 @@ internal sealed class OvertakenSignInScenario : IDisposable
         sessions.Setup(s => s.Act(It.IsAny<Guid>(), It.IsAny<IssuanceRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, IssuanceRequest assertion, CancellationToken _) => Open(assertion));
         sessions.Setup(s => s.Use(It.IsAny<string>(), SessionServiceName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string raw, string _, CancellationToken _) => GenericResult<SessionRecord>.Success(_sessions[raw]));
+            .ReturnsAsync((string raw, string _, CancellationToken _) => Result<SessionRecord>.Succeeded(_sessions[raw]));
         return sessions.Object;
     }
 
-    private IGenericResult<IssuedToken> Open(IssuanceRequest assertion)
+    private Result<IssuedToken> Open(IssuanceRequest assertion)
     {
         var createdAt = DateTimeOffset.UtcNow;
         var raw = "session-" + Guid.NewGuid().ToString("N");
@@ -426,13 +424,13 @@ internal sealed class OvertakenSignInScenario : IDisposable
             AbsoluteExpiresAt = createdAt.AddHours(1),
             Assertion = assertion,
         };
-        return GenericResult<IssuedToken>.Success(new IssuedToken
+        return Result<IssuedToken>.Succeeded(new IssuedToken
         {
             AccessToken = raw, TokenType = SessionRecord.TokenType, ExpiresAt = createdAt.AddHours(1),
         });
     }
 
-    private Task<IGenericResult<AuthenticatedSession>> Authenticate(string raw, CancellationToken cancellationToken)
+    private Task<Result<AuthenticatedSession>> Authenticate(string raw, CancellationToken cancellationToken)
         => new SessionAuthenticator(Sessions(), Revocations)
             .Authenticate(raw, SessionServiceName, SessionAuthenticationType.SchemeNameFor(SessionServiceName), cancellationToken);
 
@@ -440,7 +438,7 @@ internal sealed class OvertakenSignInScenario : IDisposable
     {
         var configuration = new Mock<IAuthenticationServiceConfigurationProvider>();
         configuration.Setup(p => p.Get(ServiceName, ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IAuthenticationServiceImplementationConfiguration>.Success(new LocalKeyAuthenticationConfiguration
+            .ReturnsAsync(Result<IAuthenticationServiceImplementationConfiguration>.Succeeded(new LocalKeyAuthenticationConfiguration
             {
                 Name = ServiceName,
                 Authority = Issuer,
@@ -475,22 +473,21 @@ internal sealed class OvertakenSignInScenario : IDisposable
                 }
 
                 _cutOffs.AddRange(rows);
-                return GenericResult<int>.Success(1);
+                return Result<int>.Succeeded(1);
             });
         gateway.Setup(g => g.Execute<IEnumerable<UserTokenRevocationEntry>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => EndingsUnreadable
-                ? GenericResult<IEnumerable<UserTokenRevocationEntry>>.Failure(
-                    new GenericMessage(MessageSeverity.Error, "the database did not answer", ReadFailureCode))
-                : GenericResult<IEnumerable<UserTokenRevocationEntry>>.Success([.. _cutOffs.Where(row => Satisfies(row, command))]));
+                ? Failure.From(new GenericMessage(MessageSeverity.Error, "the database did not answer", ReadFailureCode))
+                : Result<IEnumerable<UserTokenRevocationEntry>>.Succeeded([.. _cutOffs.Where(row => Satisfies(row, command))]));
 
         // No single token is revoked here.
         gateway.Setup(g => g.Execute<IEnumerable<RevokedAccessTokenEntry>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<RevokedAccessTokenEntry>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<RevokedAccessTokenEntry>>.Succeeded([]));
 
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get("AuthDb")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get("AuthDb")).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return gateways.Object;
     }
 
@@ -503,7 +500,7 @@ internal sealed class OvertakenSignInScenario : IDisposable
                 [nameof(UserTokenRevocationEntry.RevokedAt)] = row.RevokedAt,
             },
             ((IQueryCommand)command).Filter!.Root!,
-            NullLogger.Instance).Value;
+            NullLogger.Instance).ShouldHaveSucceeded();
 
     /// <summary>A flow step that does what the scenario states.</summary>
     private sealed class ScriptedStep(
@@ -519,9 +516,9 @@ internal sealed class OvertakenSignInScenario : IDisposable
 
         public IReadOnlyList<string> AuthenticationMethods => [];
 
-        public async Task<IGenericResult<StepOutcome>> Execute(
+        public async Task<Result<StepOutcome>> Execute(
             AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
-            => GenericResult<StepOutcome>.Success(await behaviour(context, cancellationToken));
+            => Result<StepOutcome>.Succeeded(await behaviour(context, cancellationToken));
     }
 
     /// <summary>Keeps a suspended flow as the database store does: its context in the shape that is serialized and read back.</summary>
@@ -531,19 +528,19 @@ internal sealed class OvertakenSignInScenario : IDisposable
 
         public int Suspensions { get; private set; }
 
-        public Task<IGenericResult<string>> Suspend(ExecutionRecord record, CancellationToken cancellationToken = default)
+        public Task<Result<string>> Suspend(ExecutionRecord record, CancellationToken cancellationToken = default)
         {
             var token = $"resume-{++Suspensions}";
             _stored[token] = (record, JsonSerializer.Serialize(AuthenticationContextData.FromContext(record.Context)));
-            return Task.FromResult(GenericResult<string>.Success(token));
+            return Task.FromResult(Result<string>.Succeeded(token));
         }
 
-        public Task<IGenericResult<ExecutionRecord>> TryConsume(string resumeToken, CancellationToken cancellationToken = default)
+        public Task<Result<ExecutionRecord>> TryConsume(string resumeToken, CancellationToken cancellationToken = default)
         {
             _stored.Remove(resumeToken, out var held).ShouldBeTrue();
             var context = JsonSerializer.Deserialize<AuthenticationContextData>(held.Context)!.ToContext();
-            context.IsSuccess.ShouldBeTrue(context.CurrentMessage);
-            return Task.FromResult(GenericResult<ExecutionRecord>.Success(held.Record with { Context = context.Value! }));
+            context.HasSucceeded(out var contextValue).ShouldBeTrue(context.CurrentMessage);
+            return Task.FromResult(Result<ExecutionRecord>.Succeeded(held.Record with { Context = contextValue! }));
         }
     }
 }

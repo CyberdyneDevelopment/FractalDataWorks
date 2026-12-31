@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Services.Connections.MsSql.Logging;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Connections.MsSql.ErrorHandlers;
 
@@ -35,6 +37,7 @@ public sealed class IndexHintUnsatisfiableHandler : SqlErrorHandlerBase
     public override bool IsRetryable => false;
 
     /// <inheritdoc />
+    [ReturnsResultCodes(61007)]
     public override IGenericMessage CreateFailureMessage(ILogger logger, Exception ex, string commandText)
-        => MsSqlConnectionLogger.SqlIndexHintUnsatisfiable(logger, ex, commandText);
+        => MsSqlConnectionLogger<IndexHintUnsatisfiableHandler>.SqlIndexHintUnsatisfiable(logger.ForOwner<IndexHintUnsatisfiableHandler>(), ex, commandText);
 }

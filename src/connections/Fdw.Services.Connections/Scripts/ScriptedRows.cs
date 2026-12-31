@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.RowSources.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Connections.Logging;
@@ -41,17 +42,19 @@ public static class ScriptedRows
     /// Reads the first result set: each row is its columns by name, a database null as null. A name twice in the result, or more
     /// rows than the script may read, fails the read rather than keeping part of it.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="reader">The open reader.</param>
     /// <param name="take">The most rows to read; null states no limit.</param>
     /// <param name="logger">The logger a failure is written to.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The rows, or the failure that says why the result cannot be kept whole.</returns>
-    public static async Task<IGenericResult<IReadOnlyList<IDictionary<string, object?>>>> Read(
-        DbDataReader reader, int? take, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20001, 20002)]
+    public static async Task<Result<IReadOnlyList<IDictionary<string, object?>>>> Read<TOwner>(
+        DbDataReader reader, int? take, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
         if (RepeatedColumn(reader) is { } repeated)
         {
-            return GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Failure(ScriptedRowsLog.ColumnRepeated(logger, repeated));
+            return Failure.From(ScriptedRowsLog<TOwner>.ColumnRepeated(logger, repeated));
         }
 
         var names = new string[reader.FieldCount];
@@ -65,7 +68,7 @@ public static class ScriptedRows
         {
             if (take is { } most && rows.Count >= most)
             {
-                return GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Failure(ScriptedRowsLog.TooManyRows(logger, most));
+                return Failure.From(ScriptedRowsLog<TOwner>.TooManyRows(logger, most));
             }
 
             var row = new Dictionary<string, object?>(names.Length, StringComparer.OrdinalIgnoreCase);
@@ -77,8 +80,8 @@ public static class ScriptedRows
             rows.Add(row);
         }
 
-        ScriptedRowsLog.Read(logger, rows.Count);
-        return GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Success(rows);
+        ScriptedRowsLog<TOwner>.Read(logger, rows.Count);
+        return Result<IReadOnlyList<IDictionary<string, object?>>>.Succeeded(rows);
     }
 
     /// <summary>
@@ -86,18 +89,20 @@ public static class ScriptedRows
     /// reader, its command and its connection until it ends or is disposed. A name twice in the result fails here, before any
     /// row is read, and what was handed over is released.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="reader">The open reader.</param>
     /// <param name="owned">What the source releases when it ends, in order: the reader, then its command, then its connection.</param>
     /// <param name="take">The most rows to read; the row after them ends the read as a failed record. Null states no limit.</param>
     /// <param name="failed">Says what a failure of the store while reading is, as the connection that ran the script says it.</param>
     /// <param name="logger">The logger a failure is written to.</param>
     /// <returns>The record source, or the failure that says why the result cannot be read.</returns>
-    public static IGenericResult<IRecordSource<DataRecord>> Open(
+    [ReturnsResultCodes(20001)]
+    public static Result<IRecordSource<DataRecord>> Open<TOwner>(
         DbDataReader reader,
         IReadOnlyList<IDisposable> owned,
         int? take,
         Func<Exception, IEnumerable<IGenericMessage>> failed,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         if (RepeatedColumn(reader) is { } repeated)
         {
@@ -106,10 +111,10 @@ public static class ScriptedRows
                 release.Dispose();
             }
 
-            return GenericResult<IRecordSource<DataRecord>>.Failure(ScriptedRowsLog.ColumnRepeated(logger, repeated));
+            return Failure.From(ScriptedRowsLog<TOwner>.ColumnRepeated(logger, repeated));
         }
 
-        return GenericResult<IRecordSource<DataRecord>>.Success(new ScriptedRecordSource(reader, owned, take, failed, logger));
+        return Result<IRecordSource<DataRecord>>.Succeeded(new ScriptedRecordSource(reader, owned, take, failed, logger.ForOwner<ScriptedRecordSource>()));
     }
 
     // The first column whose name an earlier column already has, ignoring case; none when every name is its own.

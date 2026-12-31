@@ -79,8 +79,8 @@ public sealed class CalculateTransformTypeTests
 
         var result = await _sut.Transform(input, CreateConfig(Calc("Ratio", "Amount / Count")), CreateContext(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!["Ratio"].ShouldBe(2.5m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!["Ratio"].ShouldBe(2.5m);
     }
 
     [Fact]
@@ -93,8 +93,8 @@ public sealed class CalculateTransformTypeTests
         var result = await _sut.TransformBatch(
             [good, bad], CreateConfig(Calc("Ratio", "Amount / Count")), context, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count().ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count().ShouldBe(1);
         context.Errors.Count.ShouldBe(1);
         context.Errors[0].Message.ShouldContain("Division by zero");
         context.Errors[0].Message.ShouldContain("Ratio");

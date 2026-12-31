@@ -18,16 +18,12 @@ internal sealed class RetentionSettings : IEffectiveSettingsProvider
     public int Reads => Volatile.Read(ref _reads);
 
     /// <inheritdoc />
-    public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+    public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
     {
         Interlocked.Increment(ref _reads);
-        return GenericResult<StatedSetting<T>>.Success(
+        return Task.FromResult(Result<StatedSetting<T>>.Succeeded(
             string.Equals(settingName, SettingDefinitions.RunStreamRetentionSeconds, StringComparison.Ordinal) && RetentionSeconds is { } seconds
                 ? StatedSetting<T>.Of((T)(object)seconds)
-                : StatedSetting<T>.Nothing);
+                : StatedSetting<T>.Nothing));
     }
-
-    /// <inheritdoc />
-    public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-        => Task.FromResult(Read<T>(settingName, tenantId, roleName));
 }

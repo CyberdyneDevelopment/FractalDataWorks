@@ -45,12 +45,12 @@ public abstract class ListTenantAppsEndpointBase : Endpoint<TenantAppsRequest, L
     public override async Task HandleAsync(TenantAppsRequest req, CancellationToken ct)
     {
         var listed = await _access.ForTenant(req.TenantId, ct).ConfigureAwait(false);
-        if (listed.IsFailure)
+        if (!listed.HasSucceeded(out var listedValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(listed, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync([.. listed.Value!.Select(AppStateResponse.From)], ct).ConfigureAwait(false);
+        await Send.OkAsync([.. listedValue!.Select(AppStateResponse.From)], ct).ConfigureAwait(false);
     }
 }

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
 
@@ -17,10 +18,12 @@ internal static class LineageSnapshot
     /// <param name="readCategories">Whether each data set names the category it sits under; the groups need it, the walks do not.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="ct">The cancellation token.</param>
-    public static async Task<IGenericResult<LineageGraph>> Load(
-        MapSelection selection, MapSources sources, MapEditing editing, bool readCategories, ILogger logger, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<LineageGraph>> Load(
+        MapSelection selection, MapSources sources, MapEditing editing, bool readCategories, ILogger<LineageReader> logger, CancellationToken ct)
     {
-        var stream = new OverviewMapStream(selection, sources, editing, logger, readVariations: false, readCategories: readCategories);
+        var stream = new OverviewMapStream(selection, sources, editing, logger.ForOwner<OverviewMapStream>(), readVariations: false, readCategories: readCategories);
         var nodes = new List<MapNodeDto>();
         await foreach (var node in stream.Nodes(ct).WithCancellation(ct).ConfigureAwait(false))
             nodes.Add(node);
@@ -29,8 +32,8 @@ internal static class LineageSnapshot
         if (stream.State.Outcome.IsSuccess)
             await LineageContainerEnds.Add(stream.State, sources, nodes, edges, logger, ct).ConfigureAwait(false);
 
-        return stream.State.Outcome.IsFailure
-            ? stream.State.Outcome.ToNewResult<LineageGraph>()
+        return !stream.State.Outcome.IsSuccess
+            ? stream.State.Outcome.PassUp<LineageGraph>()
             : LineageProjection.Of(nodes, edges, stream.Scope.Workspace, logger);
     }
 }

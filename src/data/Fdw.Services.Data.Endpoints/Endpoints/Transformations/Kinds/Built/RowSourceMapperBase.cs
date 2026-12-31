@@ -20,21 +20,27 @@ public abstract class RowSourceMapperBase : TypeOptionBase<RowSourceMapperBase>,
     }
 
     /// <inheritdoc />
-    public abstract IGenericResult<RowSourceDefinition> Map(string output, RowSourcePayload rows, int maxDepth, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<RowSourceDefinition> Map(string output, RowSourcePayload rows, int maxDepth, ILogger logger);
 
     /// <summary>Refuses a rows source, naming the output and the reason.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="output">The output the rows source is for.</param>
     /// <param name="reason">What is wrong, in a sentence.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The failed result.</returns>
-    public static IGenericResult<RowSourceDefinition> Refused(string output, string reason, ILogger logger) =>
-        GenericResult<RowSourceDefinition>.Failure(BuiltTransformationEndpointLog.OutputInvalid(logger, output, reason));
+    [ReturnsResultCodes(21572)]
+    public static Result<RowSourceDefinition> Refused<TOwner>(string output, string reason, ILogger<TOwner> logger) =>
+        Failure.From(BuiltTransformationEndpointLog<TOwner>.OutputInvalid(logger, output, reason));
 
     /// <summary>Refuses a rows source whose kind is not one of the kinds, or whose members do not state what its kind needs.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="output">The output the rows source is for.</param>
     /// <param name="kind">The kind the request states.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The failed result.</returns>
-    public static IGenericResult<RowSourceDefinition> NotStated(string output, string kind, ILogger logger) =>
+    [ReturnsResultCodes(21572)]
+    public static Result<RowSourceDefinition> NotStated<TOwner>(string output, string kind, ILogger<TOwner> logger) =>
         Refused(output, $"the rows source '{kind}' is not Each (with a table), Count (with a count formula and an indexColumn) or EachGroup (with a table and by columns)", logger);
 }

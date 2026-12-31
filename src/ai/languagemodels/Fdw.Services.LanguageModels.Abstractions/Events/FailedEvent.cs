@@ -7,7 +7,7 @@ public sealed class FailedEvent : LanguageModelStreamEvent
 {
     /// <summary>Initializes a new instance of the <see cref="FailedEvent"/> class.</summary>
     /// <param name="failure">The failed result whose coded message says why the stream failed.</param>
-    public FailedEvent(IGenericResult failure)
+    public FailedEvent(Result failure)
     {
         Failure = failure;
     }
@@ -16,5 +16,5 @@ public sealed class FailedEvent : LanguageModelStreamEvent
     public override IStreamEventKind Kind => StreamEventKinds.ByName("Failed");
 
     /// <summary>Gets the failed result whose coded message says why the stream failed.</summary>
-    public IGenericResult Failure { get; }
+    public Result Failure { get; }
 }

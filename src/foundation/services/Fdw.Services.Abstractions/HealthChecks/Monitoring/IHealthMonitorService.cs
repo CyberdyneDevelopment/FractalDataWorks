@@ -17,6 +17,8 @@ namespace Fdw.Services.Abstractions.Health.Monitoring;
 /// direct registration is exactly the registration-order race the domain exists to eliminate). The
 /// domain is query-only: implementations fail loud (structured failure) on <c>Execute</c>.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IHealthMonitorService : IServiceOption
 {
     /// <summary>
@@ -24,7 +26,7 @@ public interface IHealthMonitorService : IServiceOption
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result containing the system health snapshot.</returns>
-    Task<IGenericResult<SystemHealthSnapshot>> GetSystemHealth(CancellationToken cancellationToken = default);
+    Task<Result<SystemHealthSnapshot>> GetSystemHealth(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets the current health snapshot for a specific service.
@@ -32,7 +34,7 @@ public interface IHealthMonitorService : IServiceOption
     /// <param name="serviceName">The name of the service to check.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result containing the service health snapshot.</returns>
-    Task<IGenericResult<ServiceHealthSnapshot>> GetServiceHealth(string serviceName, CancellationToken cancellationToken = default);
+    Task<Result<ServiceHealthSnapshot>> GetServiceHealth(string serviceName, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets throughput data for a service over a specified time window.
@@ -41,7 +43,7 @@ public interface IHealthMonitorService : IServiceOption
     /// <param name="window">The time window to query.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result containing the throughput data.</returns>
-    Task<IGenericResult<ThroughputData>> GetThroughput(string serviceName, TimeSpan window, CancellationToken cancellationToken = default);
+    Task<Result<ThroughputData>> GetThroughput(string serviceName, TimeSpan window, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets health check history for a service over a specified time window.
@@ -50,5 +52,5 @@ public interface IHealthMonitorService : IServiceOption
     /// <param name="window">The time window to query.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result containing the health check history.</returns>
-    Task<IGenericResult<IReadOnlyList<HealthCheckPoint>>> GetHealthHistory(string serviceName, TimeSpan window, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<HealthCheckPoint>>> GetHealthHistory(string serviceName, TimeSpan window, CancellationToken cancellationToken = default);
 }

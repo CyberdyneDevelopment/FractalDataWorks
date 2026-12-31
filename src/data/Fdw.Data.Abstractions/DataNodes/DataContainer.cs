@@ -30,10 +30,10 @@ namespace Fdw.Data.Abstractions;
 /// </remarks>
 public class DataContainer : IDataContainer
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<DataContainer> _logger;
     private readonly IReadOnlyList<IDataField> _fields;
     private readonly IReadOnlyList<IContainerKey> _keys;
-    private readonly IGenericResult<IReadOnlyList<ReferencingKeyBinding>> _referencingKeys;
+    private readonly Result<IReadOnlyList<ReferencingKeyBinding>> _referencingKeys;
     private readonly IContainerType _containerType;
     private readonly IFormatType _format;
     private readonly IPath _physicalPath;
@@ -63,13 +63,13 @@ public class DataContainer : IDataContainer
         IDataNodePath parent,
         IReadOnlyList<IDataField> fields,
         IReadOnlyList<IContainerKey> keys,
-        IGenericResult<IReadOnlyList<ReferencingKeyBinding>> referencingKeys,
+        Result<IReadOnlyList<ReferencingKeyBinding>> referencingKeys,
         IContainerType containerType,
         IFormatType format,
         IPath physicalPath,
         string[] supportedOperations,
         IReadOnlyDictionary<string, object> metadata,
-        ILogger? logger = null)
+        ILogger<DataContainer>? logger = null)
     {
         Name = name;
         Description = description;
@@ -82,7 +82,7 @@ public class DataContainer : IDataContainer
         _physicalPath = physicalPath;
         _supportedOperations = supportedOperations;
         _metadata = metadata;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<DataContainer>.Instance;
 
         _fieldIndex = new Dictionary<string, IDataField>(StringComparer.Ordinal);
         for (var i = 0; i < fields.Count; i++)
@@ -113,13 +113,13 @@ public class DataContainer : IDataContainer
         string schemaName,
         IReadOnlyList<IDataField> fields,
         IReadOnlyList<IContainerKey> keys,
-        IGenericResult<IReadOnlyList<ReferencingKeyBinding>> referencingKeys,
+        Result<IReadOnlyList<ReferencingKeyBinding>> referencingKeys,
         IContainerType containerType,
         IFormatType format,
         IPath physicalPath,
         string[] supportedOperations,
         IReadOnlyDictionary<string, object> metadata,
-        ILogger? logger = null)
+        ILogger<DataContainer>? logger = null)
         : this(
             name,
             null,
@@ -152,20 +152,20 @@ public class DataContainer : IDataContainer
     public IReadOnlyList<IDataNode> Nodes => _fields;
 
     /// <inheritdoc />
-    public IGenericResult<IDataNode> Node(string name)
+    [ReturnsResultCodes(31039)]
+    public Result<IDataNode> Node(string name)
     {
         if (_fieldIndex.TryGetValue(name, out var field))
-            return GenericResult<IDataNode>.Success(field);
+            return Result<IDataNode>.Succeeded(field);
 
-        return GenericResult<IDataNode>.Failure(
-            DataNodeTreeLog.FieldNotFoundInContainer(_logger, name, Name));
+        return Failure.From(DataNodeTreeLog<DataContainer>.FieldNotFoundInContainer(_logger, name, Name));
     }
 
     /// <inheritdoc />
     public IReadOnlyList<IContainerKey> Keys => _keys;
 
     /// <inheritdoc />
-    public IGenericResult<IReadOnlyList<ReferencingKeyBinding>> ReferencingKeys => _referencingKeys;
+    public Result<IReadOnlyList<ReferencingKeyBinding>> ReferencingKeys => _referencingKeys;
 
     /// <summary>Gets the field child nodes of this container.</summary>
     protected IReadOnlyList<IDataField> Fields => _fields;

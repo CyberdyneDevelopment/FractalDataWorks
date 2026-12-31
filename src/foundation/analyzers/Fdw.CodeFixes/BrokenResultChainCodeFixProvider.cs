@@ -3,6 +3,7 @@ using System.Composition;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Analyzers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
@@ -13,155 +14,67 @@ using Microsoft.CodeAnalysis.Formatting;
 namespace Fdw.CodeFixes;
 
 /// <summary>
-/// Code fix provider that replaces broken result chain patterns with ToNewResult() or Chain().
+/// Code fix for FDW015: a new failure made from another result's messages, code, details or reason becomes that result passed up
+/// (<see cref="ResultPassedUp"/>), so its whole chain goes with it. It is offered only where the failure stands for a result the other one can be
+/// passed up as: <c>Failure.From(...)</c> returned, assigned or handed over as a <c>Result</c> or <c>Result&lt;T&gt;</c>, or wrapped in
+/// <c>new Result&lt;T&gt;(...)</c>.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(BrokenResultChainCodeFixProvider)), Shared]
 public class BrokenResultChainCodeFixProvider : CodeFixProvider
 {
-    private const string Title = "Use ToNewResult() to preserve result chain";
+    private const string Title = "Pass the result up";
 
-    /// <summary>
-    /// Gets the diagnostic IDs that this provider can fix.
-    /// </summary>
-    public sealed override ImmutableArray<string> FixableDiagnosticIds
-        => ImmutableArray.Create("FDW015");
+    /// <inheritdoc/>
+    public sealed override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create("FDW015");
 
-    /// <summary>
-    /// Gets the fix all provider for this code fix provider.
-    /// </summary>
-    /// <returns>The fix all provider.</returns>
-    public sealed override FixAllProvider GetFixAllProvider()
-        => WellKnownFixAllProviders.BatchFixer;
+    /// <inheritdoc/>
+    public sealed override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
 
-    /// <summary>
-    /// Registers code fixes for the specified context.
-    /// </summary>
-    /// <param name="context">The code fix context.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <inheritdoc/>
     public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
-        var root = await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
-        if (root == null) return;
+        if (await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false) is not { } root ||
+            await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false) is not { } model)
+        {
+            return;
+        }
 
         var diagnostic = context.Diagnostics.First();
-        var diagnosticSpan = diagnostic.Location.SourceSpan;
-        var node = root.FindNode(diagnosticSpan);
-
-        var invocation = node.AncestorsAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault();
-        if (invocation == null) return;
-
-        context.RegisterCodeFix(
-            CodeAction.Create(
-                title: Title,
-                createChangedDocument: c => ReplaceWithToNewResultAsync(context.Document, invocation, c),
-                equivalenceKey: Title),
-            diagnostic);
+        if (Rewrite(root, root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true), model, context.CancellationToken) is { } rewritten)
+        {
+            context.RegisterCodeFix(
+                CodeAction.Create(Title, _ => Task.FromResult(context.Document.WithSyntaxRoot(rewritten)), equivalenceKey: Title),
+                diagnostic);
+        }
     }
 
-    private static async Task<Document> ReplaceWithToNewResultAsync(
-        Document document,
-        InvocationExpressionSyntax invocation,
-        CancellationToken cancellationToken)
+    private static SyntaxNode? Rewrite(SyntaxNode root, SyntaxNode node, SemanticModel model, CancellationToken cancellationToken) =>
+        node.AncestorsAndSelf().OfType<InvocationExpressionSyntax>().FirstOrDefault() is { } failure &&
+        failure.ArgumentList.Arguments.Select(argument => Received(argument.Expression)).FirstOrDefault(received => received is not null) is { } received &&
+        ResultPassedUp.As(
+            received.Identifier.ValueText,
+            model.GetTypeInfo(received, cancellationToken).Type,
+            model.GetTypeInfo(Standing(failure, model, cancellationToken), cancellationToken).ConvertedType,
+            model,
+            failure.SpanStart) is { } passedUp
+            ? root.ReplaceNode(
+                Standing(failure, model, cancellationToken),
+                SyntaxFactory.ParseExpression(passedUp).WithTriviaFrom(Standing(failure, model, cancellationToken)))
+            : null;
+
+    // What stands for the failure: the failure itself where the union converts it, or the `new Result<T>(...)` written around it where it does not.
+    private static ExpressionSyntax Standing(InvocationExpressionSyntax failure, SemanticModel model, CancellationToken cancellationToken) =>
+        failure.Parent is ArgumentSyntax { Parent: ArgumentListSyntax { Arguments.Count: 1, Parent: BaseObjectCreationExpressionSyntax created } } &&
+        ResultCodeSymbols.For(model.Compilation).IsUnion(model.GetTypeInfo(created, cancellationToken).Type)
+            ? created
+            : failure;
+
+    // The result an argument is read from: `x` in x.Messages, x.Messages.ToArray(), x.Code, x.Details and x.FailureReason().
+    private static IdentifierNameSyntax? Received(ExpressionSyntax argument) => argument switch
     {
-        var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-        if (root == null) return document;
-
-        var resultVariableName = FindResultVariable(invocation);
-        if (resultVariableName == null) return document;
-
-        var typeArgument = ExtractTypeArgument(invocation);
-
-        ExpressionSyntax replacement;
-
-        if (typeArgument != null)
-        {
-            // Generic case: result.ToNewResult<T>()
-            replacement = SyntaxFactory.InvocationExpression(
-                SyntaxFactory.MemberAccessExpression(
-                    SyntaxKind.SimpleMemberAccessExpression,
-                    SyntaxFactory.IdentifierName(resultVariableName),
-                    SyntaxFactory.GenericName(
-                        SyntaxFactory.Identifier("ToNewResult"))
-                        .WithTypeArgumentList(
-                            SyntaxFactory.TypeArgumentList(
-                                SyntaxFactory.SingletonSeparatedList(typeArgument)))));
-        }
-        else
-        {
-            // Non-generic case: just use the result variable directly
-            // since IGenericResult<T> is assignable to IGenericResult
-            replacement = SyntaxFactory.IdentifierName(resultVariableName);
-        }
-
-        replacement = replacement
-            .WithLeadingTrivia(invocation.GetLeadingTrivia())
-            .WithTrailingTrivia(invocation.GetTrailingTrivia())
-            .WithAdditionalAnnotations(Formatter.Annotation);
-
-        var newRoot = root.ReplaceNode(invocation, replacement);
-        return document.WithSyntaxRoot(newRoot);
-    }
-
-    /// <summary>
-    /// Extracts the type argument T from GenericResult&lt;T&gt;.Failure(...).
-    /// Returns null if the invocation is on non-generic GenericResult.
-    /// </summary>
-    private static TypeSyntax? ExtractTypeArgument(InvocationExpressionSyntax invocation)
-    {
-        if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
-            return null;
-
-        // GenericResult<T>.Failure — Expression is GenericNameSyntax
-        if (memberAccess.Expression is GenericNameSyntax genericName &&
-            genericName.TypeArgumentList.Arguments.Count == 1)
-        {
-            return genericName.TypeArgumentList.Arguments[0];
-        }
-
-        // Namespace.GenericResult<T>.Failure — Expression is QualifiedNameSyntax
-        if (memberAccess.Expression is QualifiedNameSyntax qualifiedName &&
-            qualifiedName.Right is GenericNameSyntax rightGeneric &&
-            rightGeneric.TypeArgumentList.Arguments.Count == 1)
-        {
-            return rightGeneric.TypeArgumentList.Arguments[0];
-        }
-
-        return null;
-    }
-
-    private static string? FindResultVariable(InvocationExpressionSyntax invocation)
-    {
-        // Look through arguments for member access on a result variable
-        foreach (var argument in invocation.ArgumentList.Arguments)
-        {
-            var expr = argument.Expression;
-
-            // Handle: result.Messages.ToArray()
-            if (expr is InvocationExpressionSyntax innerInvocation &&
-                innerInvocation.Expression is MemberAccessExpressionSyntax toArrayAccess &&
-                toArrayAccess.Expression is MemberAccessExpressionSyntax messagesAccess &&
-                messagesAccess.Expression is IdentifierNameSyntax toArrayIdentifier)
-            {
-                return toArrayIdentifier.Identifier.Text;
-            }
-
-            // Handle: result.Messages, result.Code, result.Details
-            if (expr is MemberAccessExpressionSyntax directAccess &&
-                directAccess.Expression is IdentifierNameSyntax directIdentifier)
-            {
-                return directIdentifier.Identifier.Text;
-            }
-
-            // Handle: result.Code ?? fallback (null-coalescing)
-            if (expr is BinaryExpressionSyntax binary &&
-                binary.IsKind(SyntaxKind.CoalesceExpression) &&
-                binary.Left is MemberAccessExpressionSyntax coalesceAccess &&
-                coalesceAccess.Expression is IdentifierNameSyntax coalesceIdentifier)
-            {
-                return coalesceIdentifier.Identifier.Text;
-            }
-        }
-
-        return null;
-    }
+        InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax called } => Received(called),
+        MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax received } => received,
+        MemberAccessExpressionSyntax { Expression: MemberAccessExpressionSyntax inner } => Received(inner),
+        _ => null,
+    };
 }

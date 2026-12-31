@@ -46,7 +46,7 @@ public abstract class SaveWorkspaceRoleEndpointBase : Endpoint<SaveWorkspaceRole
     {
         var stated = new StatedRole(req.Role, req.Rank, req.MayChangeWorkspace, req.MayManageMembers, [.. req.Rights.Select(WorkspaceTemplateMapper.Stated)]);
         var saved = await _contents.SaveRole(req.Name, stated, ct).ConfigureAwait(false);
-        if (saved.IsFailure || saved.Value is not { } workspace)
+        if (!saved.HasSucceeded(out var savedValue) || savedValue is not { } workspace)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(saved, HttpContext)).ConfigureAwait(false);
             return;

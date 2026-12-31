@@ -56,7 +56,8 @@ public sealed class ApiReferenceDocument
     /// <param name="json">The generated document.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The copy, or a failure when the JSON is not an OpenAPI document with paths.</returns>
-    public static IGenericResult<ApiReferenceDocument> Parse(string json, ILogger logger)
+    [ReturnsResultCodes(90003)]
+    public static Result<ApiReferenceDocument> Parse(string json, ILogger logger)
     {
         JsonNode? node;
         try
@@ -69,29 +70,32 @@ public sealed class ApiReferenceDocument
         }
 
         return node is JsonObject root && root["paths"] is JsonObject paths
-            ? GenericResult<ApiReferenceDocument>.Success(new ApiReferenceDocument(root, paths))
+            ? Result<ApiReferenceDocument>.Succeeded(new ApiReferenceDocument(root, paths))
             : Unreadable<ApiReferenceDocument>(logger, "it has no paths object");
     }
 
     /// <summary>Takes out every path the reference does not cover.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="keep">Whether a path belongs to the reference.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The number of paths taken out.</returns>
-    public int KeepPaths(Func<string, bool> keep, ILogger logger)
+    public int KeepPaths<TOwner>(Func<string, bool> keep, ILogger<TOwner> logger)
     {
         var outside = _paths.Select(entry => entry.Key).Where(path => !keep(path)).ToList();
         foreach (var path in outside)
             _paths.Remove(path);
 
-        ApiReferenceLog.PathsScoped(logger, outside.Count, _paths.Count);
+        ApiReferenceLog<TOwner>.PathsScoped(logger, outside.Count, _paths.Count);
         return outside.Count;
     }
 
     /// <summary>Takes out every operation the caller may not call, and every path left with none.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="caller">Who the document is for.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The number of operations taken out, or a failure when an operation has no record of who may call it.</returns>
-    public IGenericResult<int> KeepAdmitted(ApiReferenceCaller caller, ILogger logger)
+    [ReturnsResultCodes(90003, 91010)]
+    public Result<int> KeepAdmitted<TOwner>(ApiReferenceCaller caller, ILogger<TOwner> logger)
     {
         var removed = 0;
         foreach (var (path, node) in _paths.ToList())
@@ -100,16 +104,16 @@ public sealed class ApiReferenceDocument
                 return Unreadable<int>(logger, "path '" + path + "' is not an object");
 
             var cut = CutPath(path, item, caller, logger);
-            if (cut.IsFailure)
+            if (!cut.HasSucceeded(out var cutValue))
                 return cut;
 
-            removed += cut.Value;
+            removed += cutValue;
             if (!item.Any(IsOperation))
                 _paths.Remove(path);
         }
 
-        ApiReferenceLog.OperationsFiltered(logger, caller.Kind, OperationCount, removed);
-        return GenericResult<int>.Success(removed);
+        ApiReferenceLog<TOwner>.OperationsFiltered(logger, caller.Kind, OperationCount, removed);
+        return Result<int>.Succeeded(removed);
     }
 
     /// <summary>Finds one operation, to use as the template for others.</summary>
@@ -117,9 +121,10 @@ public sealed class ApiReferenceDocument
     /// <param name="method">The operation's HTTP method.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The operation, or a failure when the document does not hold it.</returns>
-    public IGenericResult<JsonObject> Operation(string path, string method, ILogger logger)
+    [ReturnsResultCodes(90003)]
+    public Result<JsonObject> Operation(string path, string method, ILogger logger)
         => _paths[path] is JsonObject item && item[method.ToLowerInvariant()] is JsonObject operation
-            ? GenericResult<JsonObject>.Success(operation)
+            ? Result<JsonObject>.Succeeded(operation)
             : Unreadable<JsonObject>(logger, "it has no " + method.ToUpperInvariant() + " " + path);
 
     /// <summary>Adds an operation, creating its path when the document has none.</summary>
@@ -151,20 +156,19 @@ public sealed class ApiReferenceDocument
     /// configuration. The URL is the origin only: every path in the document already begins with the API's own prefix. Any
     /// <c>servers</c> the generator wrote is replaced, since it could only have guessed.
     /// </remarks>
-    public IGenericResult SetServer(HttpRequest request, ILogger logger)
+    [ReturnsResultCodes(90003)]
+    public Result SetServer(HttpRequest request, ILogger logger)
     {
         if (!request.Host.HasValue)
         {
-            return GenericResult.Failure(
-                ApiReferenceResultCodes.ByName("DocumentUnreadable"), logger,
-                ResultDetails.Create("reason", "the request that fetched it names no host to build its server URL from"));
+            return Failure.From(ApiReferenceResultCodes.ByName("DocumentUnreadable"), logger, ResultDetails.Create("reason", "the request that fetched it names no host to build its server URL from"));
         }
 
         _root["servers"] = new JsonArray(new JsonObject
         {
             ["url"] = request.Scheme + "://" + request.Host.ToUriComponent() + request.PathBase.ToUriComponent(),
         });
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Makes every path template in the document one path: two spellings of a template become one.</summary>
@@ -179,12 +183,13 @@ public sealed class ApiReferenceDocument
     /// differ by more than case (<c>{IdOrName}</c> and <c>{Name}</c>) are refused, as is an operation declared under two
     /// spellings: those are routes that need fixing, not something to guess a name for.
     /// </remarks>
-    public IGenericResult<int> UnifyPathTemplates(ILogger logger)
+    [ReturnsResultCodes(90003)]
+    public Result<int> UnifyPathTemplates(ILogger logger)
     {
         var entries = _paths.ToList();
         var colliding = entries.GroupBy(entry => Shape(entry.Key), StringComparer.Ordinal).Where(group => group.Count() > 1).ToList();
         if (colliding.Count == 0)
-            return GenericResult<int>.Success(0);
+            return Result<int>.Succeeded(0);
 
         if (colliding.FirstOrDefault(group => group.Select(entry => ParameterNames(entry.Key)).Distinct(StringComparer.Ordinal).Count() > 1) is { } apart)
         {
@@ -199,7 +204,8 @@ public sealed class ApiReferenceDocument
         return Fold(entries, spellings, logger);
     }
 
-    private IGenericResult<int> Fold(List<KeyValuePair<string, JsonNode?>> entries, HashSet<string> spellings, ILogger logger)
+    [ReturnsResultCodes(90003)]
+    private Result<int> Fold(List<KeyValuePair<string, JsonNode?>> entries, HashSet<string> spellings, ILogger logger)
     {
         var kept = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         var folded = 0;
@@ -219,16 +225,17 @@ public sealed class ApiReferenceDocument
             }
 
             var merged = Merge(kept[template], item, template, logger);
-            if (merged.IsFailure)
+            if (!merged.HasSucceeded(out _))
                 return merged;
 
             folded++;
         }
 
-        return GenericResult<int>.Success(folded);
+        return Result<int>.Succeeded(folded);
     }
 
-    private static IGenericResult<int> Merge(JsonObject target, JsonObject source, string template, ILogger logger)
+    [ReturnsResultCodes(90003)]
+    private static Result<int> Merge(JsonObject target, JsonObject source, string template, ILogger logger)
     {
         foreach (var (name, value) in source.ToList())
         {
@@ -246,7 +253,7 @@ public sealed class ApiReferenceDocument
                 return Unreadable<int>(logger, "path " + template + " declares '" + name + "' two different ways under two spellings of it");
         }
 
-        return GenericResult<int>.Success(0);
+        return Result<int>.Succeeded(0);
     }
 
     private static string Shape(string path) => Placeholder.Replace(path, "{}");
@@ -355,6 +362,7 @@ public sealed class ApiReferenceDocument
     }
 
     /// <summary>Takes out every schema no remaining operation reaches.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="logger">The logger.</param>
     /// <returns>The number of schemas taken out.</returns>
     /// <remarks>
@@ -362,7 +370,7 @@ public sealed class ApiReferenceDocument
     /// the page lists on its own: a caller who may query one data set was shown the shape of every
     /// administrative request (FDW-919).
     /// </remarks>
-    public int PruneSchemas(ILogger logger)
+    public int PruneSchemas<TOwner>(ILogger<TOwner> logger)
     {
         if (_root["components"] is not JsonObject components || components["schemas"] is not JsonObject schemas)
             return 0;
@@ -383,7 +391,7 @@ public sealed class ApiReferenceDocument
         foreach (var name in unused)
             schemas.Remove(name);
 
-        ApiReferenceLog.SchemasPruned(logger, unused.Count, schemas.Count);
+        ApiReferenceLog<TOwner>.SchemasPruned(logger, unused.Count, schemas.Count);
         return unused.Count;
     }
 
@@ -413,27 +421,29 @@ public sealed class ApiReferenceDocument
 
     private static bool IsOperation(KeyValuePair<string, JsonNode?> entry) => OperationMethods.Contains(entry.Key);
 
-    private static IGenericResult<int> CutPath(string path, JsonObject item, ApiReferenceCaller caller, ILogger logger)
+    [ReturnsResultCodes(90003, 91010)]
+    private static Result<int> CutPath<TOwner>(string path, JsonObject item, ApiReferenceCaller caller, ILogger<TOwner> logger)
     {
         var removed = 0;
         foreach (var (method, node) in item.Where(IsOperation).ToList())
         {
             var access = AccessOf(path, method, node, logger);
-            if (access.IsFailure)
-                return access.ToNewResult<int>();
+            if (!access.HasSucceeded(out var accessValue))
+                return access.PassUp<int>();
 
-            if (caller.Refusal(access.Value.IsAnonymous, access.Value.Policies) is not { } reason)
+            if (caller.Refusal(accessValue.IsAnonymous, accessValue.Policies) is not { } reason)
                 continue;
 
             item.Remove(method);
             removed++;
-            ApiReferenceLog.OperationRemoved(logger, method.ToUpperInvariant(), path, reason);
+            ApiReferenceLog<TOwner>.OperationRemoved(logger, method.ToUpperInvariant(), path, reason);
         }
 
-        return GenericResult<int>.Success(removed);
+        return Result<int>.Succeeded(removed);
     }
 
-    private static IGenericResult<(bool IsAnonymous, IReadOnlyList<string> Policies)> AccessOf(
+    [ReturnsResultCodes(90003)]
+    private static Result<(bool IsAnonymous, IReadOnlyList<string> Policies)> AccessOf(
         string path, string method, JsonNode? node, ILogger logger)
     {
         if (node is JsonObject operation
@@ -442,7 +452,7 @@ public sealed class ApiReferenceDocument
             && operation[AuthorizationMetadataOperationProcessor.PoliciesExtension] is JsonArray policies)
         {
             IReadOnlyList<string> names = [.. policies.OfType<JsonValue>().Select(PolicyName).OfType<string>()];
-            return GenericResult<(bool IsAnonymous, IReadOnlyList<string> Policies)>.Success((isAnonymous, names));
+            return Result<(bool IsAnonymous, IReadOnlyList<string> Policies)>.Succeeded((isAnonymous, names));
         }
 
         return Unreadable<(bool IsAnonymous, IReadOnlyList<string> Policies)>(
@@ -488,7 +498,7 @@ public sealed class ApiReferenceDocument
                     .Replace("~0", "~", StringComparison.Ordinal)
                 : null;
 
-    private static IGenericResult<T> Unreadable<T>(ILogger logger, string reason)
-        => GenericResult<T>.Failure(
-            ApiReferenceResultCodes.ByName("DocumentUnreadable"), logger, ResultDetails.Create("reason", reason));
+    [ReturnsResultCodes(90003)]
+    private static Result<T> Unreadable<T>(ILogger logger, string reason)
+        => Failure.From(ApiReferenceResultCodes.ByName("DocumentUnreadable"), logger, ResultDetails.Create("reason", reason));
 }

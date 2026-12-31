@@ -7,13 +7,15 @@ using Fdw.Results;
 namespace Fdw.Services.Workspaces;
 
 /// <summary>The templates a tenant's workspaces are made from.</summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWorkspaceTemplates
 {
     /// <summary>Lists the templates of a tenant: its own, and those every tenant shares except where the tenant has its own of the same name.</summary>
     /// <param name="tenantId">The tenant.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The templates, in name order.</returns>
-    Task<IGenericResult<IReadOnlyList<IWorkspaceTemplateImplementationConfiguration>>> Of(Guid tenantId, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<IWorkspaceTemplateImplementationConfiguration>>> Of(Guid tenantId, CancellationToken cancellationToken = default);
 
     /// <summary>Finds the template a workspace is to be made from.</summary>
     /// <param name="request">What was asked for.</param>
@@ -22,7 +24,7 @@ public interface IWorkspaceTemplates
     /// The named template, or the default one when none is named: the tenant's own default before the one every tenant shares. A name the tenant has no template of, or no
     /// one default, is a coded refusal; so is a template that holds an item type the tenant does not let its workspaces hold.
     /// </returns>
-    Task<IGenericResult<IWorkspaceTemplateImplementationConfiguration>> Choose(WorkspaceTemplateRequest request, CancellationToken cancellationToken = default);
+    Task<Result<IWorkspaceTemplateImplementationConfiguration>> Choose(WorkspaceTemplateRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>Puts what a template gives on a workspace that is about to be made: the two settings, and a copy of the item types, the roles and their rights.</summary>
     /// <param name="template">The template.</param>
@@ -34,12 +36,12 @@ public interface IWorkspaceTemplates
     /// <param name="template">The template.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>The template as saved; or the refusal of an item type, of a role or of a second default. No workspace changes with it.</returns>
-    Task<IGenericResult<IWorkspaceTemplateImplementationConfiguration>> Save(Guid tenantId, StatedTemplate template, CancellationToken cancellationToken = default);
+    Task<Result<IWorkspaceTemplateImplementationConfiguration>> Save(Guid tenantId, StatedTemplate template, CancellationToken cancellationToken = default);
 
     /// <summary>Removes a template of a tenant. The workspaces made from it stay as they are.</summary>
     /// <param name="tenantId">The tenant, which is the one the caller acts in.</param>
     /// <param name="name">The template's name.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>Success; or a not-found failure when the tenant has none of its own by that name.</returns>
-    Task<IGenericResult> Remove(Guid tenantId, string name, CancellationToken cancellationToken = default);
+    Task<Result> Remove(Guid tenantId, string name, CancellationToken cancellationToken = default);
 }

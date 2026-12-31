@@ -44,25 +44,27 @@ public sealed class ConnectionOwner
     /// <param name="organizationId">The organization.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success; otherwise the reason it may not.</returns>
-    public async Task<IGenericResult> MayMakeIn(string connectionName, Guid tenantId, Guid organizationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> MayMakeIn(string connectionName, Guid tenantId, Guid organizationId, CancellationToken cancellationToken = default)
     {
         var tenant = await _scope.TenantOf(WriteRight, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
-            return tenant;
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp();
 
-        if (tenant.Value != tenantId)
-            return GenericResult.Failure(ConnectionOwnerLog.OrganizationOfAnotherTenant(_logger, connectionName, organizationId, tenant.Value, tenantId));
+        if (tenantValue != tenantId)
+            return Failure.From(ConnectionOwnerLog<ConnectionOwner>.OrganizationOfAnotherTenant(_logger, connectionName, organizationId, tenantValue, tenantId));
 
         var organization = (await _organizations.Get(organizationId, cancellationToken).ConfigureAwait(false)).WhenAbsent(
-            () => GenericResult<IOrganizationImplementationConfiguration>.Failure(ConnectionOwnerLog.OrganizationNotFound(_logger, connectionName, organizationId)));
-        if (organization.IsFailure)
-            return organization;
+            () => Failure.From(ConnectionOwnerLog<ConnectionOwner>.OrganizationNotFound(_logger, connectionName, organizationId)));
+        if (!organization.HasSucceeded(out var organizationValue))
+            return organization.PassUp();
 
-        if (!organization.Value!.IsActive)
-            return GenericResult.Failure(ConnectionOwnerLog.OrganizationNotActive(_logger, connectionName, organizationId));
+        if (!organizationValue!.IsActive)
+            return Failure.From(ConnectionOwnerLog<ConnectionOwner>.OrganizationNotActive(_logger, connectionName, organizationId));
 
-        ConnectionOwnerLog.OwnerAdmitted(_logger, connectionName, organizationId);
-        return GenericResult.Success();
+        ConnectionOwnerLog<ConnectionOwner>.OwnerAdmitted(_logger, connectionName, organizationId);
+        return Result.Succeeded();
     }
 
     /// <summary>Decides whether a connection may move from where it is to an organization, or to its tenant as a whole.</summary>
@@ -72,10 +74,12 @@ public sealed class ConnectionOwner
     /// <param name="to">The organization it goes to; null when it goes to the tenant as a whole.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success; otherwise the reason it may not.</returns>
-    public async Task<IGenericResult> MayMove(string connectionName, Guid tenantId, Guid? from, Guid? to, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> MayMove(string connectionName, Guid tenantId, Guid? from, Guid? to, CancellationToken cancellationToken = default)
     {
         var leaving = await _authority.May(WriteRight, new ThingScope(tenantId, from), cancellationToken).ConfigureAwait(false);
-        if (leaving.IsFailure)
+        if (!leaving.IsSuccess)
             return leaving;
 
         if (to is { } organizationId)
@@ -83,7 +87,7 @@ public sealed class ConnectionOwner
 
         var opened = await _authority.May(WriteRight, new ThingScope(tenantId, null), cancellationToken).ConfigureAwait(false);
         if (opened.IsSuccess)
-            ConnectionOwnerLog.OwnerAdmitted(_logger, connectionName, null);
+            ConnectionOwnerLog<ConnectionOwner>.OwnerAdmitted(_logger, connectionName, null);
 
         return opened;
     }

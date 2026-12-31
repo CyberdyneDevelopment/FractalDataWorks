@@ -11,13 +11,15 @@ namespace Fdw.Services.Data;
 /// A seam over the configuration providers so the check can be proved without a store, and so a host can say what a name means. A name is
 /// asked once per call however often a draft names it.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IGraphDataSetSources
 {
     /// <summary>Reads the named data sets.</summary>
     /// <param name="names">The data set names, without regard to case.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>One entry for every name asked, keyed without regard to case; the entry of a name that does not exist says so. Or the failure of the read.</returns>
-    Task<IGenericResult<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>> DataSets(
+    Task<Result<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>> DataSets(
         IReadOnlyCollection<string> names, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the stored fields of the named data sets (FDW-5522).</summary>
@@ -28,7 +30,7 @@ public interface IGraphDataSetSources
     /// <param name="names">The data set names, without regard to case.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>For each data set that exists, its fields in order, keyed without regard to case; a data set that does not exist is not in the answer. Or the failure of a read.</returns>
-    Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>> Fields(
+    Task<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>> Fields(
         IReadOnlyCollection<string> names, CancellationToken cancellationToken = default);
 
     /// <summary>Finds where a data store holds the named containers (FDW-5408).</summary>
@@ -37,7 +39,7 @@ public interface IGraphDataSetSources
     /// <param name="names">The container names, without regard to case.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>For each name the data store holds, the names of the paths it is held in (more than one when the data store holds that name in more than one path: the data layer makes a container name unique within a path, not within a store), keyed without regard to case; a name the data store does not hold is not in the answer. Or the failure of the read.</returns>
-    Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>> Containers(
+    Task<Result<IReadOnlyDictionary<string, IReadOnlyList<string>>>> Containers(
         string dataStore, IReadOnlyCollection<string> names, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the stored fields of one container of a data store (FDW-5523), so the describer can say what a container source's output holds.</summary>
@@ -49,13 +51,13 @@ public interface IGraphDataSetSources
     /// <param name="logger">The logger a failure's result code is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The container's fields that are not deleted, in the order the container states them; or the failure: the data store or the container is not there, the container is not in the stated path, or it is in more than one path and none is stated, or the read failed.</returns>
-    Task<IGenericResult<IReadOnlyList<GraphDataSetFieldFact>>> ContainerFields(
+    Task<Result<IReadOnlyList<GraphDataSetFieldFact>>> ContainerFields(
         string component, string dataStore, string? path, string container, ILogger logger, CancellationToken cancellationToken = default);
 
     /// <summary>Finds which of the named data stores exist.</summary>
     /// <param name="names">The data store names, without regard to case.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The names that exist, compared without regard to case, or the failure of the read.</returns>
-    Task<IGenericResult<IReadOnlySet<string>>> DataStores(
+    Task<Result<IReadOnlySet<string>>> DataStores(
         IReadOnlyCollection<string> names, CancellationToken cancellationToken = default);
 }

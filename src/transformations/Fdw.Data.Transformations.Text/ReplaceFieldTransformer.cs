@@ -42,14 +42,15 @@ public sealed class ReplaceFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         if (input is not string text)
@@ -67,6 +68,6 @@ public sealed class ReplaceFieldTransformer : FieldTransformationBase
             throw new InvalidOperationException("Replace needs the parameter 'newValue'; give it as empty text to remove the old value.");
         }
 
-        return Task.FromResult(GenericResult<object?>.Success(text.Replace(oldValue, newValue, StringComparison.Ordinal)));
+        return Task.FromResult(Result<object?>.Succeeded(text.Replace(oldValue, newValue, StringComparison.Ordinal)));
     }
 }

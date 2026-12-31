@@ -45,34 +45,41 @@ public sealed class MemorySidecar
     /// </summary>
     /// <param name="streamContent">The content to evaluate.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>A result containing the recalled context, or null if no trigger detected.</returns>
-    public async Task<IGenericResult<string?>> Evaluate(string streamContent, CancellationToken ct = default)
+    /// <returns>
+    /// A success holding the recalled context; a None when no trigger is found or nothing is recalled; the store's failure or cancel, passed up.
+    /// </returns>
+    [ReturnsResultCodes]
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string>> Evaluate(string streamContent, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(streamContent))
         {
-            return GenericResult<string?>.Success(null);
+            return Result<string>.NoValue();
         }
 
         if (!Triggers.Any(t => streamContent.Contains(t, StringComparison.OrdinalIgnoreCase)))
         {
-            return GenericResult<string?>.Success(null);
+            return Result<string>.NoValue();
         }
 
-        IntelligenceLog.TriggerDetected(_logger, streamContent);
+        IntelligenceLog<MemorySidecar>.TriggerDetected(_logger, streamContent);
 
         var query = ExtractQuery(streamContent);
-        var memoriesResult = await _memoryStore.Recall(query, 3).ConfigureAwait(false);
+        var memoriesResult = await _memoryStore.Recall(query, 3, cancellationToken: ct).ConfigureAwait(false);
+        if (!memoriesResult.HasSucceeded(out var memories))
+            return memoriesResult.PassUp<string>();
 
-        if (!memoriesResult.IsSuccess || memoriesResult.Value == null || memoriesResult.Value.Count == 0)
+        if (memories is not { Count: > 0 })
         {
-            return GenericResult<string?>.Success(null);
+            return Result<string>.NoValue();
         }
 
         var response = "[SYSTEM RECALL]: Based on your thought, I found these related items in your project memory:\n" +
-                       string.Join("\n---\n", memoriesResult.Value.Select(m => m.Content));
+                       string.Join("\n---\n", memories.Select(m => m.Content));
 
-        IntelligenceLog.RecallInjected(_logger, memoriesResult.Value.Count);
-        return GenericResult<string?>.Success(response);
+        IntelligenceLog<MemorySidecar>.RecallInjected(_logger, memories.Count);
+        return Result<string>.Succeeded(response);
     }
 
     private static string ExtractQuery(string streamContent)

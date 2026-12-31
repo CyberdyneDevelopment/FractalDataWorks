@@ -43,13 +43,13 @@ public sealed class AssertedMethodsConcurrencyTests
 
         public IReadOnlyList<string> AuthenticationMethods => [];
 
-        public async Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
+        public async Task<Result<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
         {
             var call = Interlocked.Increment(ref _calls);
             if (call == 1)
             {
                 _firstStarted.SetResult();
-                await _firstMayFinish.Task.ConfigureAwait(false);
+                await _firstMayFinish.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
 
             string[] methods = call == 1 ? ["pwd"] : ["pwd", "otp"];
@@ -64,7 +64,7 @@ public sealed class AssertedMethodsConcurrencyTests
             if (call == 2)
                 _firstMayFinish.SetResult();
 
-            return GenericResult<StepOutcome>.Success(new StepOutcome.Contributed(contribution));
+            return Result<StepOutcome>.Succeeded(new StepOutcome.Contributed(contribution));
         }
     }
 

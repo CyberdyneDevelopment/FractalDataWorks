@@ -13,25 +13,25 @@ internal sealed class MemoryEvaluationSamples : IEvaluationSamples
     public IReadOnlyList<EvaluationSample> Kept => _kept;
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IReadOnlyList<double>>> Newest(EvaluationSampleSeries series, int take, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<IReadOnlyList<double>>.Success([.. Of(series).Take(take).Select(sample => sample.Value)]));
+    public Task<Result<IReadOnlyList<double>>> Newest(EvaluationSampleSeries series, int take, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<IReadOnlyList<double>>.Succeeded([.. Of(series).Take(take).Select(sample => sample.Value)]));
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Keep(EvaluationSample sample, CancellationToken cancellationToken = default)
+    public Task<Result> Keep(EvaluationSample sample, CancellationToken cancellationToken = default)
     {
         _kept.Add(sample);
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Trim(EvaluationSampleSeries series, int keep, CancellationToken cancellationToken = default)
+    public Task<Result> Trim(EvaluationSampleSeries series, int keep, CancellationToken cancellationToken = default)
     {
         foreach (var past in Of(series).Skip(keep).ToList())
         {
             _kept.Remove(past);
         }
 
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 
     private IEnumerable<EvaluationSample> Of(EvaluationSampleSeries series) => _kept.Where(sample => sample.Series == series).OrderByDescending(sample => sample.MeasuredAt);

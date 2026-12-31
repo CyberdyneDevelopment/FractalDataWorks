@@ -23,6 +23,8 @@ public sealed class GlobalClaimExecutionCaller : ExecutionCallerKindBase
     public override bool Is(IAuthenticationContext? caller) => ServerWriters.ActsInGlobalTenant(caller);
 
     /// <inheritdoc />
-    public override Task<IGenericResult<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
         => EveryTenant(facts, cancellationToken);
 }

@@ -8,8 +8,9 @@ namespace Fdw.Services.Multitenancy.Abstractions.Logging;
 /// MessageLogging for TenantTypes initialization and registration operations.
 /// EventId range: 4410-4429
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("ABSTRACTIONS8")]
-public static partial class TenantTypesLog
+public static partial class TenantTypesLog<T>
 {
     /// <summary>
     /// Logs when Tenant IOptions bindings are configured.
@@ -19,7 +20,7 @@ public static partial class TenantTypesLog
         Level = LogLevel.Debug,
         Message = "Configured Tenant IOptions bindings")]
     public static partial IGenericMessage ConfiguredOptionsBindings(
-        ILogger logger);
+        ILogger<T> logger);
 
     /// <summary>
     /// Logs when Tenant infrastructure services are registered.
@@ -29,7 +30,7 @@ public static partial class TenantTypesLog
         Level = LogLevel.Debug,
         Message = "Registered Tenant infrastructure services")]
     public static partial IGenericMessage RegisteredInfrastructureServices(
-        ILogger logger);
+        ILogger<T> logger);
 
     /// <summary>
     /// Logs when a Tenant configuration entry is skipped due to empty Name.
@@ -39,7 +40,7 @@ public static partial class TenantTypesLog
         Level = LogLevel.Warning,
         Message = "Skipping Tenant configuration '{slug}' with empty Name")]
     public static partial IGenericMessage SkippingEmptyName(
-        ILogger logger,
+        ILogger<T> logger,
         string slug);
 
     /// <summary>
@@ -50,7 +51,7 @@ public static partial class TenantTypesLog
         Level = LogLevel.Debug,
         Message = "Tenant '{slug}' already registered, skipping configuration")]
     public static partial IGenericMessage TenantAlreadyRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string slug);
 
     /// <summary>
@@ -61,7 +62,7 @@ public static partial class TenantTypesLog
         Level = LogLevel.Information,
         Message = "Initialized {compileTimeCount} compile-time Tenants and {configCount} configured Tenants")]
     public static partial IGenericMessage InitializedWithConfigured(
-        ILogger logger,
+        ILogger<T> logger,
         int compileTimeCount,
         int configCount);
 
@@ -73,6 +74,6 @@ public static partial class TenantTypesLog
         Level = LogLevel.Information,
         Message = "Initialized {compileTimeCount} Tenant types")]
     public static partial IGenericMessage Initialized(
-        ILogger logger,
+        ILogger<T> logger,
         int compileTimeCount);
 }

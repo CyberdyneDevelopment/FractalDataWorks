@@ -50,18 +50,18 @@ public sealed class MemberAppEndpointTests
         var things = new Mock<IThings>();
         things.Setup(t => t.AppLinkKind).Returns("Thing");
         things.Setup(t => t.AppLinks).Returns(_links.Object);
-        things.Setup(t => t.WriteHolding("Orders", It.IsAny<Func<Guid, string, ConfigurationWriteScope, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()))
-            .Returns(async (string _, Func<Guid, string, ConfigurationWriteScope, Task<IGenericResult>> write, CancellationToken _) =>
+        things.Setup(t => t.WriteHolding("Orders", It.IsAny<Func<Guid, string, ConfigurationWriteScope, Task<Result>>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, Func<Guid, string, ConfigurationWriteScope, Task<Result>> write, CancellationToken _) =>
             {
                 if (_stored is not { } id)
-                    return GenericResult<Guid?>.Success(null);
+                    return Result<Guid?>.NoValue();
 
                 var written = await write(id, "Orders", null!);
-                return written.IsSuccess ? GenericResult<Guid?>.Success(id) : written.ToNewResult<Guid?>();
+                return written.IsSuccess ? Result<Guid?>.Succeeded(id) : written.PassUp<Guid?>();
             });
         things.Setup(t => t.Get("Orders", ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IAppImplementationConfiguration>.Success(there ? Orders : null!));
-        _links.Setup(l => l.AppsOf(OrdersLink, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<System.Collections.Generic.IReadOnlyList<AppLink>>.Success([Portal]));
+            .ReturnsAsync((there ? Result<IAppImplementationConfiguration>.Succeeded(Orders) : Result<IAppImplementationConfiguration>.NoValue()));
+        _links.Setup(l => l.AppsOf(OrdersLink, It.IsAny<CancellationToken>())).ReturnsAsync(Result<System.Collections.Generic.IReadOnlyList<AppLink>>.Succeeded([Portal]));
         return things.Object;
     }
 
@@ -89,7 +89,7 @@ public sealed class MemberAppEndpointTests
     [Trait("Priority", "P0")]
     public async Task EnabledPutsTheThingInTheAppAndAnswersTheAppsItIsIn()
     {
-        _links.Setup(l => l.Attach(OrdersLink, "data-portal", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _links.Setup(l => l.Attach(OrdersLink, "data-portal", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         var endpoint = await Set(true);
 
@@ -106,9 +106,9 @@ public sealed class MemberAppEndpointTests
     {
         var made = new AppLinkRequest("Thing", Guid.Parse("00000000-0000-0000-0000-0000000000d2"), "Orders");
         _stored = made.Id;
-        _links.Setup(l => l.Attach(made, "data-portal", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _links.Setup(l => l.Attach(made, "data-portal", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var things = Things();
-        _links.Setup(l => l.AppsOf(made, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<System.Collections.Generic.IReadOnlyList<AppLink>>.Success([Portal]));
+        _links.Setup(l => l.AppsOf(made, It.IsAny<CancellationToken>())).ReturnsAsync(Result<System.Collections.Generic.IReadOnlyList<AppLink>>.Succeeded([Portal]));
         var endpoint = Factory.Create<SetProbe>(things);
 
         await endpoint.HandleAsync(new SetMemberAppRequest { Name = "Orders", App = "data-portal", Enabled = true }, TestContext.Current.CancellationToken);
@@ -133,7 +133,7 @@ public sealed class MemberAppEndpointTests
     [Trait("Priority", "P0")]
     public async Task NotEnabledTakesTheThingOutOfTheApp()
     {
-        _links.Setup(l => l.Detach(OrdersLink, "data-portal", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _links.Setup(l => l.Detach(OrdersLink, "data-portal", It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         (await Set(false)).HttpContext.Response.StatusCode.ShouldBe(200);
 
@@ -162,7 +162,7 @@ public sealed class MemberAppEndpointTests
     [Trait("Priority", "P0")]
     public async Task ARefusalOfTheAppIsPassedOn()
     {
-        _links.Setup(l => l.Attach(OrdersLink, "data-portal", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Failure(new GenericMessage("the tenant does not have the app")));
+        _links.Setup(l => l.Attach(OrdersLink, "data-portal", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new GenericMessage("the tenant does not have the app")));
 
         (await Set(true)).HttpContext.Response.StatusCode.ShouldNotBe(200);
 

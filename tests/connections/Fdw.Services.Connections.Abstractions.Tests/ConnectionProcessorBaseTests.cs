@@ -23,9 +23,9 @@ public class ConnectionProcessorBaseTests
         {
         }
 
-        public override IGenericResult<string> Process(string command, TestContext context)
+        public override Result<string> Process(string command, TestContext context)
         {
-            return GenericResult<string>.Success("Processed");
+            return Result<string>.Succeeded("Processed");
         }
     }
 
@@ -150,8 +150,8 @@ public class ConnectionProcessorBaseTests
         var result = processor.Process("command", context);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("Processed");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("Processed");
     }
 
     [Fact]

@@ -38,7 +38,7 @@ public sealed class PostgreSqlErrorHandlersTests
         var message = MessageOf(Error(sqlState, "a text in any language"));
 
         message.Code.ShouldBe(code);
-        var category = ResultCategories.ById(int.Parse(code[(code.LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000);
+        var category = ResultCategories.ById(int.Parse(code[(code.AsSpan().LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000);
         category.HttpStatus.ShouldBe(status);
         category.IsRetryable.ShouldBeFalse();
     }

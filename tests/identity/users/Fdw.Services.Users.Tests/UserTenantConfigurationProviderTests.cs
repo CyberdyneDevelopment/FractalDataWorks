@@ -72,10 +72,10 @@ public class UserTenantConfigurationProviderTests
 
         var result = await store.Provider.Find(ForUser(userId), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(2);
-        var tenants = result.Value.Select(m => m.TenantId).ToList();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(2);
+        var tenants = resultValue.Select(m => m.TenantId).ToList();
         tenants.ShouldContain(tenantA);
         tenants.ShouldContain(tenantB);
     }
@@ -89,9 +89,9 @@ public class UserTenantConfigurationProviderTests
 
         var result = await store.Provider.Find(ForUser(Guid.NewGuid()), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldBeEmpty();
     }
 
     [Fact]
@@ -124,10 +124,10 @@ public class UserTenantConfigurationProviderTests
 
         var result = await store.Provider.Find(DefaultForUser(userId), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(1);
-        result.Value[0].TenantId.ShouldBe(defaultTenantId);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(1);
+        resultValue[0].TenantId.ShouldBe(defaultTenantId);
     }
 
     [Fact]
@@ -142,9 +142,9 @@ public class UserTenantConfigurationProviderTests
 
         var result = await store.Provider.Find(DefaultForUser(userId), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ShouldBeEmpty();
     }
 
     // ── Granting access ───────────────────────────────────────────────────────

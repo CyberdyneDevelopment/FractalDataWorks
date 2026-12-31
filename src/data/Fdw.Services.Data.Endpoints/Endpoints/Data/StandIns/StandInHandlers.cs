@@ -22,11 +22,10 @@ public abstract partial class StandInHandlers : TypeCollectionBase<StandInHandle
     /// <param name="strategy">The strategy name.</param>
     /// <param name="logger">The logger a failure is written to.</param>
     /// <returns>The handler, or the StandInStrategyInvalid failure when none serves the strategy.</returns>
-    public static IGenericResult<IStandInHandler> For(string dataSetName, string fieldName, string strategy, ILogger logger) =>
+    [ReturnsResultCodes(20009)]
+    public static Result<IStandInHandler> For(string dataSetName, string fieldName, string strategy, ILogger logger) =>
         ReferenceEquals(ByName(strategy), NotFound)
-            ? GenericResult<IStandInHandler>.Failure(
-                DataSetsResultCodes.ByName("StandInStrategyInvalid"),
-                logger,
-                ResultDetails.Create("name", $"{dataSetName}.{fieldName}", "strategy", strategy))
-            : GenericResult<IStandInHandler>.Success(ByName(strategy));
+            ? Failure.From(DataSetsResultCodes.ByName("StandInStrategyInvalid"),
+                logger, ResultDetails.Create("name", $"{dataSetName}.{fieldName}", "strategy", strategy))
+            : Result<IStandInHandler>.Succeeded(ByName(strategy));
 }

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFramework>$(FdwAbstractionsTargetFramework)</TargetFramework>
     <RootNamespace>Fdw.Services.Etl.Abstractions</RootNamespace>
     <Description>Abstractions for Fdw ETL pipeline services.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

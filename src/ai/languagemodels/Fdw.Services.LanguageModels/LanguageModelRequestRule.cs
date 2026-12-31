@@ -21,26 +21,29 @@ public static class LanguageModelRequestRule
     private const string ChatCapability = "Chat";
 
     /// <summary>Checks a request against a model's configuration.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="request">The request.</param>
     /// <param name="configuration">The configuration row of the model.</param>
     /// <param name="logger">The logger that records the failure.</param>
     /// <returns>A success when the model can carry the request, otherwise a failure with one coded message.</returns>
-    public static IGenericResult Check(LanguageModelRequest request, ILanguageModelImplementationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodes(20000)]
+    [ReturnsResultCodeRange(21003, 21005)]
+    public static Result Check<TOwner>(LanguageModelRequest request, ILanguageModelImplementationConfiguration configuration, ILogger<TOwner> logger)
     {
         if (string.IsNullOrWhiteSpace(configuration.ModelId))
-            return GenericResult.Failure(LanguageModelLog.ModelIdMissing(logger, configuration.Name));
+            return Failure.From(LanguageModelLog<TOwner>.ModelIdMissing(logger, configuration.Name));
 
         if (request.MaxOutputTokens < 1)
-            return GenericResult.Failure(LanguageModelLog.MaxOutputTokensInvalid(logger, configuration.Name));
+            return Failure.From(LanguageModelLog<TOwner>.MaxOutputTokensInvalid(logger, configuration.Name));
 
         if (!configuration.ReasoningEffortNames.Contains(request.ReasoningEffort.Name, StringComparer.OrdinalIgnoreCase))
-            return GenericResult.Failure(LanguageModelLog.EffortNotCarried(logger, configuration.Name, request.ReasoningEffort.Name));
+            return Failure.From(LanguageModelLog<TOwner>.EffortNotCarried(logger, configuration.Name, request.ReasoningEffort.Name));
 
         var missing = MissingCapability(request, configuration);
         if (missing is not null)
-            return GenericResult.Failure(LanguageModelLog.CapabilityNotCarried(logger, configuration.Name, missing));
+            return Failure.From(LanguageModelLog<TOwner>.CapabilityNotCarried(logger, configuration.Name, missing));
 
-        return GenericResult.Success(LanguageModelLog.RequestChecked(logger, configuration.Name));
+        return Result.Succeeded(LanguageModelLog<TOwner>.RequestChecked(logger, configuration.Name));
     }
 
     private static string? MissingCapability(LanguageModelRequest request, ILanguageModelImplementationConfiguration configuration)

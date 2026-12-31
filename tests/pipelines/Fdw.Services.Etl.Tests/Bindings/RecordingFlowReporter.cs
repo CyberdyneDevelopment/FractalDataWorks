@@ -24,7 +24,7 @@ internal sealed class RecordingFlowReporter : IFlowReporter
     }
 
     /// <inheritdoc />
-    public Task StepFinished(Guid stage, IGenericResult outcome, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
+    public Task StepFinished(Guid stage, Result outcome, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
     {
         Calls.Add($"finish {(outcome.IsSuccess ? "ok" : "failed")}");
         return Task.CompletedTask;

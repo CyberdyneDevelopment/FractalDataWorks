@@ -18,6 +18,7 @@ namespace Fdw.Services.Data.Endpoints;
 public static class DataStoreVisibility
 {
     /// <summary>The visibility group for the organizations a request names; null for none.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="stores">Reads and makes the visibility groups.</param>
     /// <param name="organizations">Reads the organizations the request names.</param>
     /// <param name="storeName">The data store, for the messages.</param>
@@ -26,23 +27,25 @@ public static class DataStoreVisibility
     /// <param name="logger">Logs a refusal.</param>
     /// <param name="ct">Cancels the reads and the write.</param>
     /// <returns>The group, null for no organizations, or a failure naming an organization that does not exist or is another tenant's.</returns>
-    public static async Task<IGenericResult<Guid?>> GroupFor(
-        IDataStoreConfigurationProvider stores, IOrganizationConfigurationProvider organizations, string storeName, Guid? ownerTenantId, IList<Guid> organizationIds, ILogger logger,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<Guid?>> GroupFor<TOwner>(
+        IDataStoreConfigurationProvider stores, IOrganizationConfigurationProvider organizations, string storeName, Guid? ownerTenantId, IList<Guid> organizationIds, ILogger<TOwner> logger,
         CancellationToken ct)
     {
         var named = organizationIds.Distinct().ToList();
-        if (named.Count == 0) return GenericResult<Guid?>.Success(null);
+        if (named.Count == 0) return Result<Guid?>.NoValue();
 
         var found = await organizations.Get(named, 0, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
-        if (found.IsFailure) return found.ToNewResult<Guid?>();
+        if (!found.HasSucceeded(out var stated)) return found.PassUp<Guid?>();
 
-        var byId = (found.Value ?? []).ToDictionary(organization => organization.Id);
+        var byId = (stated ?? []).ToDictionary(organization => organization.Id);
         foreach (var id in named)
         {
             if (!byId.TryGetValue(id, out var organization))
-                return GenericResult<Guid?>.Failure(DataStoreVisibilityLog.OrganizationNotFound(logger, storeName, id));
+                return Failure.From(DataStoreVisibilityLog<TOwner>.OrganizationNotFound(logger, storeName, id));
             if (organization.TenantId != ownerTenantId)
-                return GenericResult<Guid?>.Failure(DataStoreVisibilityLog.OrganizationOfAnotherTenant(logger, storeName, id));
+                return Failure.From(DataStoreVisibilityLog<TOwner>.OrganizationOfAnotherTenant(logger, storeName, id));
         }
 
         return await stores.VisibilityGroupOf(named, ct).ConfigureAwait(false);
@@ -54,13 +57,15 @@ public static class DataStoreVisibility
     /// <param name="visibilityGroupId">The store's group, or null.</param>
     /// <param name="ct">Cancels the read.</param>
     /// <returns>Success, or the failure of the read.</returns>
-    public static async Task<IGenericResult> Show(IDataStoreConfigurationProvider stores, DataStoreDetailResponse detail, Guid? visibilityGroupId, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Show(IDataStoreConfigurationProvider stores, DataStoreDetailResponse detail, Guid? visibilityGroupId, CancellationToken ct)
     {
         var seeing = await stores.OrganizationsSeeing(visibilityGroupId, ct).ConfigureAwait(false);
-        if (seeing.IsFailure) return seeing;
+        if (!seeing.HasSucceeded(out var seen) || seen is null) return seeing.PassUp();
 
-        detail.VisibleToOrganizations = [.. seeing.Value!];
-        return GenericResult.Success();
+        detail.VisibleToOrganizations = [.. seen];
+        return Result.Succeeded();
     }
 
     /// <summary>A store's detail with the organizations its visibility group stands for.</summary>
@@ -69,9 +74,11 @@ public static class DataStoreVisibility
     /// <param name="visibilityGroupId">The store's group, or null.</param>
     /// <param name="ct">Cancels the read.</param>
     /// <returns>The detail, or the failure of the read.</returns>
-    public static async Task<IGenericResult<DataStoreDetailResponse>> Answered(IDataStoreConfigurationProvider stores, DataStoreDetailResponse detail, Guid? visibilityGroupId, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<DataStoreDetailResponse>> Answered(IDataStoreConfigurationProvider stores, DataStoreDetailResponse detail, Guid? visibilityGroupId, CancellationToken ct)
     {
         var shown = await Show(stores, detail, visibilityGroupId, ct).ConfigureAwait(false);
-        return shown.IsFailure ? shown.ToNewResult<DataStoreDetailResponse>() : GenericResult<DataStoreDetailResponse>.Success(detail);
+        return shown.IsSuccess ? Result<DataStoreDetailResponse>.Succeeded(detail) : shown.PassUp<DataStoreDetailResponse>();
     }
 }

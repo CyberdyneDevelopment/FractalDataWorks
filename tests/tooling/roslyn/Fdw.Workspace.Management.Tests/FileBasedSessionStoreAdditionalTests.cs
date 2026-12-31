@@ -33,7 +33,7 @@ public class FileBasedSessionStoreAdditionalTests : IDisposable
         var result = await _store.Load(nonExistentId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public class FileBasedSessionStoreAdditionalTests : IDisposable
         var result = await _store.Load(sessionId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public class FileBasedSessionStoreAdditionalTests : IDisposable
         var result = await _store.Load(sessionId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public class FileBasedSessionStoreAdditionalTests : IDisposable
         var result = await _store.Delete(nonExistentId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]

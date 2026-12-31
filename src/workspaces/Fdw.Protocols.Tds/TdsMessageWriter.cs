@@ -32,7 +32,7 @@ public sealed class TdsMessageWriter
     private const int HeaderLength = 8;
 
     private readonly Stream _stream;
-    private readonly ILogger _logger;
+    private readonly ILogger<TdsMessageWriter> _logger;
     private int _packetSize = InitialPacketSize;
     private byte _packetId = 1;
     private int _packets;
@@ -40,10 +40,10 @@ public sealed class TdsMessageWriter
     /// <summary>Initializes a new instance of the <see cref="TdsMessageWriter"/> class.</summary>
     /// <param name="stream">The stream the client reads from.</param>
     /// <param name="logger">The logger.</param>
-    public TdsMessageWriter(Stream stream, ILogger? logger)
+    public TdsMessageWriter(Stream stream, ILogger<TdsMessageWriter>? logger)
     {
         _stream = stream;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<TdsMessageWriter>.Instance;
     }
 
     /// <summary>Gets or sets the packet size in bytes, header included.</summary>
@@ -67,10 +67,11 @@ public sealed class TdsMessageWriter
     /// <param name="payload">The message payload.</param>
     /// <param name="cancellationToken">A token to cancel the write.</param>
     /// <returns>Success, or the transport failure.</returns>
-    public async Task<IGenericResult> Write(byte packetType, ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(70000, 90002, 91010)]
+    public async Task<Result> Write(byte packetType, ReadOnlyMemory<byte> payload, CancellationToken cancellationToken = default)
     {
         var written = await WritePart(packetType, payload, endOfMessage: true, cancellationToken).ConfigureAwait(false);
-        return written.IsFailure ? written : GenericResult.Success();
+        return !written.HasSucceeded(out _) ? written.PassUp() : Result.Succeeded();
     }
 
     /// <summary>
@@ -87,7 +88,8 @@ public sealed class TdsMessageWriter
     /// <param name="endOfMessage">Whether this part ends the message.</param>
     /// <param name="cancellationToken">A token to cancel the write.</param>
     /// <returns>How many payload bytes were written, or the transport failure.</returns>
-    public async Task<IGenericResult<int>> WritePart(byte packetType, ReadOnlyMemory<byte> payload, bool endOfMessage, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(70000)]
+    public async Task<Result<int>> WritePart(byte packetType, ReadOnlyMemory<byte> payload, bool endOfMessage, CancellationToken cancellationToken = default)
     {
         var bodySize = _packetSize - HeaderLength;
         var sendable = endOfMessage ? payload.Length : payload.Length - (payload.Length % bodySize);
@@ -114,17 +116,17 @@ public sealed class TdsMessageWriter
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
-            return GenericResult<int>.Failure(TdsProtocolLog.TransportFailed(_logger, ex, "writing to the client"));
+            return Failure.From(TdsProtocolLog<TdsMessageWriter>.TransportFailed(_logger, ex, "writing to the client"));
         }
 
         if (endOfMessage)
         {
-            TdsProtocolLog.MessageWritten(_logger, packetType, offset, _packets);
+            TdsProtocolLog<TdsMessageWriter>.MessageWritten(_logger, packetType, offset, _packets);
             _packetId = 1;
             _packets = 0;
         }
 
-        return GenericResult<int>.Success(offset);
+        return Result<int>.Succeeded(offset);
     }
 
     private void WriteHeader(byte[] packet, byte packetType, bool last, int length, byte packetId)

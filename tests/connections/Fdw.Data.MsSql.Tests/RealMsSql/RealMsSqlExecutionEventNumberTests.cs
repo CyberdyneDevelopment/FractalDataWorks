@@ -64,8 +64,8 @@ public sealed class RealMsSqlExecutionEventNumberTests(PipelineRunDatabaseFixtur
         }
     }
 
-    private static async Task<IGenericResult> Record(PipelineRunHostRig host, Guid run, string type)
-        => await host.Tracker.RecordEvent(run, type, cancellationToken: TestContext.Current.CancellationToken);
+    private static async Task<Result> Record(PipelineRunHostRig host, Guid run, string type)
+        => (await host.Tracker.RecordEvent(run, type, cancellationToken: TestContext.Current.CancellationToken)).WithoutValue();
 
     private async Task<(PipelineRunHostRig First, PipelineRunHostRig Second, Guid Tenant)> TwoHosts()
     {
@@ -79,8 +79,7 @@ public sealed class RealMsSqlExecutionEventNumberTests(PipelineRunDatabaseFixtur
     private static async Task<Guid> Run(PipelineRunHostRig host, Guid tenant)
     {
         var accepted = await host.Accept(new PipelineFireKey(tenant, $"events:{Guid.NewGuid():N}", DateTimeOffset.UtcNow));
-        accepted.IsSuccess.ShouldBeTrue(accepted.CurrentMessage);
-        return accepted.Value.Run;
+        return accepted.ShouldHaveSucceeded().Run;
     }
 
     private async Task<List<(string Type, int Number)>> Events(Guid run)

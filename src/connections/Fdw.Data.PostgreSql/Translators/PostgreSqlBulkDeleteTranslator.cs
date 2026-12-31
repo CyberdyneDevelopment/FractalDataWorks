@@ -11,6 +11,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.PostgreSql.Logging;
 using Fdw.Data.PostgreSql.Results;
 using Fdw.Data.PostgreSql.Translators;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Sql;
@@ -40,7 +41,10 @@ public sealed class PostgreSqlBulkDeleteTranslator : PostgreSqlDataCommandTransl
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<NpgsqlCommand>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Task<Result<NpgsqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
@@ -48,43 +52,48 @@ public sealed class PostgreSqlBulkDeleteTranslator : PostgreSqlDataCommandTransl
     {
         try
         {
-            return Task.FromResult(TranslateCommand(command, container, logger));
+            return Task.FromResult(TranslateCommand(command, container, logger.ForOwner<PostgreSqlBulkDeleteTranslator>()));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<NpgsqlCommand>.Failure(
-                PostgreSqlDataResultCodes.ByName("DeleteTranslationFailed"), logger,
-                ResultDetails.Create("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<NpgsqlCommand>>(Failure.From(PostgreSqlDataResultCodes.ByName("DeleteTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
-    private static IGenericResult<NpgsqlCommand> TranslateCommand(IDataCommand command, IStorageContainer? container, ILogger logger)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<NpgsqlCommand> TranslateCommand(IDataCommand command, IStorageContainer? container, ILogger<PostgreSqlBulkDeleteTranslator> logger)
     {
         if (container is null)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger);
+            return Failure.From(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger);
         if (container.Path is not IDatabasePath path)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger);
+            return Failure.From(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger);
         if (command is not IBulkDeleteCommand bulk)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlTranslatorLog.InvalidCommandType(
+            return Failure.From(PostgreSqlTranslatorLog<PostgreSqlBulkDeleteTranslator>.InvalidCommandType(
                 logger, nameof(PostgreSqlBulkDeleteTranslator), nameof(IBulkDeleteCommand), command.GetType().Name));
 
         var data = GetCommandData(command);
         if (data is null)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", command.CommandType));
+            return Failure.From(PostgreSqlDataResultCodes.ByName("MissingInputData"), logger, ResultDetails.Create("CommandType", command.CommandType));
         if (data is not IEnumerable rows)
-            return GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidDataType"), logger, ResultDetails.Create("ActualType", data.GetType().Name));
+            return Failure.From(PostgreSqlDataResultCodes.ByName("InvalidDataType"), logger, ResultDetails.Create("ActualType", data.GetType().Name));
 
         var problem = SetBasedColumns.Problem(bulk.Options, container, logger);
         if (problem is not null)
-            return GenericResult<NpgsqlCommand>.Failure(problem);
+            return Failure.From(problem);
+
+        // Soft-delete options this target cannot take answer their own coded message, never an exception's text (FDW-6952).
+        if ((command as ISoftDeletableCommand)?.SoftDelete is { } soft && SoftDeleteProblem(soft, container, path.Dialect, logger) is { } softProblem)
+            return Failure.From(softProblem);
 
         var sample = SetBasedUnmatchedKeys.SampleOf(command, logger);
-        return sample.IsFailure
-            ? sample.ToNewResult<NpgsqlCommand>()
-            : GenericResult<NpgsqlCommand>.Success(Statement(bulk.Options, rows, container, path, (command as ISoftDeletableCommand)?.SoftDelete, sample.Value, logger));
+        return !sample.HasSucceeded(out var sampleValue)
+            ? sample.PassUp<NpgsqlCommand>()
+            : Result<NpgsqlCommand>.Succeeded(Statement(bulk.Options, rows, container, path, (command as ISoftDeletableCommand)?.SoftDelete, sampleValue, logger));
     }
 
-    private static NpgsqlCommand Statement(BulkDeleteOptions options, IEnumerable rows, IStorageContainer container, IDatabasePath path, SoftDeleteOptions? soft, int? sample, ILogger logger)
+    private static NpgsqlCommand Statement(BulkDeleteOptions options, IEnumerable rows, IStorageContainer container, IDatabasePath path, SoftDeleteOptions? soft, int? sample, ILogger<PostgreSqlBulkDeleteTranslator> logger)
     {
         var dialect = path.Dialect;
         var keys = SetBasedColumns.Declared(container, options.KeyColumns);

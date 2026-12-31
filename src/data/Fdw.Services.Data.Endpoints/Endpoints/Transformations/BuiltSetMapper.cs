@@ -14,13 +14,15 @@ namespace Fdw.Services.Data.Endpoints;
 /// </summary>
 internal static class BuiltSetMapper
 {
-    internal static IGenericResult<CalculationSetDefinition> ToDefinition(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result<CalculationSetDefinition> ToDefinition(
         string name,
         IList<TableInputPayload> tables,
         IList<DerivedValuePayload> derived,
         IList<TableOutputPayload> outputs,
         int maxDepth,
-        ILogger logger)
+        ILogger<TransformationKindContext> logger)
     {
         var tableDefinitions = tables
             .Select(table => new TableInputDefinition(table.Name, [.. table.Columns.Select(column => new TableColumnDefinition(column.Name, column.ValueType))]))
@@ -29,42 +31,45 @@ internal static class BuiltSetMapper
         foreach (var value in derived)
         {
             var mapped = Derived(value, logger);
-            if (mapped.IsFailure)
+            if (!mapped.HasSucceeded(out var mappedValue))
             {
-                return mapped.ToNewResult<CalculationSetDefinition>();
+                return mapped.PassUp<CalculationSetDefinition>();
             }
 
-            values.Add(mapped.Value!);
+            values.Add(mappedValue!);
         }
 
         var tableOutputs = new List<TableOutputDefinition>(outputs.Count);
         foreach (var output in outputs)
         {
             var mapped = Output(output, maxDepth, logger);
-            if (mapped.IsFailure)
+            if (!mapped.HasSucceeded(out var mappedValue))
             {
-                return mapped.ToNewResult<CalculationSetDefinition>();
+                return mapped.PassUp<CalculationSetDefinition>();
             }
 
-            tableOutputs.Add(mapped.Value!);
+            tableOutputs.Add(mappedValue!);
         }
 
-        return GenericResult<CalculationSetDefinition>.Success(new CalculationSetDefinition(name, tableDefinitions, values, tableOutputs));
+        return Result<CalculationSetDefinition>.Succeeded(new CalculationSetDefinition(name, tableDefinitions, values, tableOutputs));
     }
 
-    private static IGenericResult<DerivedValueDefinition> Derived(DerivedValuePayload value, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<DerivedValueDefinition> Derived(DerivedValuePayload value, ILogger<TransformationKindContext> logger)
     {
         var mapper = DerivedValueMappers.ByName(value.Kind);
         return ReferenceEquals(mapper, DerivedValueMappers.NotFound)
-            ? GenericResult<DerivedValueDefinition>.Failure(
-                BuiltTransformationEndpointLog.DerivedInvalid(logger, value.Name, $"'{value.Kind}' is not {KindNames.Of(DerivedValueMappers.All().Select(kind => kind.Name))}"))
+            ? Failure.From(BuiltTransformationEndpointLog<TransformationKindContext>.DerivedInvalid(logger, value.Name, $"'{value.Kind}' is not {KindNames.Of(DerivedValueMappers.All().Select(kind => kind.Name))}"))
             : mapper.Map(value, logger);
     }
 
-    private static IGenericResult<TableOutputDefinition> Output(TableOutputPayload output, int maxDepth, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<TableOutputDefinition> Output(TableOutputPayload output, int maxDepth, ILogger<TransformationKindContext> logger)
     {
-        IGenericResult<TableOutputDefinition> Refused(string reason) =>
-            GenericResult<TableOutputDefinition>.Failure(BuiltTransformationEndpointLog.OutputInvalid(logger, output.Name, reason));
+        Result<TableOutputDefinition> Refused(string reason) =>
+            Failure.From(BuiltTransformationEndpointLog<TransformationKindContext>.OutputInvalid(logger, output.Name, reason));
 
         if (output.Rows is null)
         {
@@ -72,27 +77,29 @@ internal static class BuiltSetMapper
         }
 
         var rows = Rows(output.Name, output.Rows, maxDepth, logger);
-        if (rows.IsFailure)
+        if (!rows.HasSucceeded(out var rowsValue))
         {
-            return rows.ToNewResult<TableOutputDefinition>();
+            return rows.PassUp<TableOutputDefinition>();
         }
 
         var columns = new List<OutputColumnDefinition>(output.Columns.Count);
         foreach (var column in output.Columns)
         {
             var mapped = Column(output.Name, column, maxDepth, logger);
-            if (mapped.IsFailure)
+            if (!mapped.HasSucceeded(out var mappedValue))
             {
-                return mapped.ToNewResult<TableOutputDefinition>();
+                return mapped.PassUp<TableOutputDefinition>();
             }
 
-            columns.Add(mapped.Value!);
+            columns.Add(mappedValue!);
         }
 
-        return GenericResult<TableOutputDefinition>.Success(new TableOutputDefinition(output.Name, rows.Value!, columns));
+        return Result<TableOutputDefinition>.Succeeded(new TableOutputDefinition(output.Name, rowsValue!, columns));
     }
 
-    private static IGenericResult<RowSourceDefinition> Rows(string output, RowSourcePayload rows, int maxDepth, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<RowSourceDefinition> Rows(string output, RowSourcePayload rows, int maxDepth, ILogger<TransformationKindContext> logger)
     {
         var mapper = RowSourceMappers.ByName(rows.Kind);
         return ReferenceEquals(mapper, RowSourceMappers.NotFound)
@@ -100,7 +107,9 @@ internal static class BuiltSetMapper
             : mapper.Map(output, rows, maxDepth, logger);
     }
 
-    private static IGenericResult<OutputColumnDefinition> Column(string output, OutputColumnPayload column, int maxDepth, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<OutputColumnDefinition> Column(string output, OutputColumnPayload column, int maxDepth, ILogger<TransformationKindContext> logger)
     {
         var mapper = OutputColumnMappers.ByName(column.Kind);
         return ReferenceEquals(mapper, OutputColumnMappers.NotFound)

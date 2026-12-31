@@ -26,7 +26,7 @@ public sealed class PipelineRunLimitRefresh : BackgroundService
     private readonly IServiceScopeFactory _scopes;
     private readonly TimeSpan _interval;
     private readonly TimeProvider _time;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineRunLimitRefresh> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunLimitRefresh"/> class.</summary>
     /// <param name="scheduler">The scheduler the limits are put in force in.</param>
@@ -62,9 +62,15 @@ public sealed class PipelineRunLimitRefresh : BackgroundService
             foreach (var tenant in tenants)
             {
                 var read = await PipelineRunLimits.Read(settings, tenant, _logger, cancellationToken).ConfigureAwait(false);
-                if (read.IsFailure || read.Value is not { } limits)
+                if (read.IsCancelled)
                 {
-                    PipelineRunSchedulerLog.LimitsUnread(_logger);
+                    return;
+                }
+
+                if (!read.HasSucceeded(out var limits) || limits is null)
+                {
+                    // A pass has no caller; the limits read before stay in force. The read has logged its reason.
+                    read.PassUp().LogAndEnd(_ => PipelineRunSchedulerLog<PipelineRunLimitRefresh>.LimitsUnread(_logger));
                     continue;
                 }
 

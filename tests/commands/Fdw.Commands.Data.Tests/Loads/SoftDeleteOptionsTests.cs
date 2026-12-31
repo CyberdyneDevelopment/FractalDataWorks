@@ -59,13 +59,13 @@ public sealed class SoftDeleteOptionsTests
 
     [Fact]
     public void AbsentFromStageNeedsItsStage() =>
-        new SoftDeleteOptions("IsDeleted", SoftDeleteModes.AbsentFromStage) { FlagValue = true }.FirstProblem()!.Message.ShouldContain("names its stage");
+        new SoftDeleteOptions("IsDeleted", SoftDeleteModes.AbsentFromStage) { FlagValue = true }.FirstProblem()!.Message.ShouldContain("gives no stage");
 
     [Theory]
     [InlineData(0L, "StageKey", "run/dst", "at least one")]
     [InlineData(-1L, "StageKey", "run/dst", "at least one")]
     [InlineData(3L, " ", "run/dst", "stage key column")]
-    [InlineData(3L, "StageKey", "", "states its stage key")]
+    [InlineData(3L, "StageKey", "", "states no stage key")]
     public void AbsentFromStageRefusesAStageItCannotTrust(long expected, string stageKeyColumn, string stageKey, string reason) =>
         new SoftDeleteOptions("IsDeleted", SoftDeleteModes.AbsentFromStage) { AbsentFromStage = Staged(expected, stageKeyColumn, stageKey), FlagValue = true }
             .FirstProblem()!.Message.ShouldContain(reason);

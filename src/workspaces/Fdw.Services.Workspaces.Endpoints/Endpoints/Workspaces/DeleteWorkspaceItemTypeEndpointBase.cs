@@ -44,7 +44,7 @@ public abstract class DeleteWorkspaceItemTypeEndpointBase : Endpoint<WorkspaceIt
     public override async Task HandleAsync(WorkspaceItemTypeRequest req, CancellationToken ct)
     {
         var removed = await _contents.RemoveItemType(req.Name, req.ItemType, ct).ConfigureAwait(false);
-        if (removed.IsFailure)
+        if (!removed.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(removed, HttpContext)).ConfigureAwait(false);
             return;

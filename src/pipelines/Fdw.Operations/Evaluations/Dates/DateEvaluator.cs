@@ -41,7 +41,7 @@ public sealed class DateEvaluator : EvaluatorBase<IEvaluationSubject, DateEvalua
     /// <param name="zone">The zone its factory found for it.</param>
     /// <param name="granularity">The granularity its factory found for it.</param>
     /// <param name="logger">The logger.</param>
-    public DateEvaluator(DateEvaluationConfiguration configuration, TimeZoneInfo zone, IDateGranularity granularity, ILogger logger)
+    public DateEvaluator(DateEvaluationConfiguration configuration, TimeZoneInfo zone, IDateGranularity granularity, ILogger<DateEvaluator> logger)
         : base(configuration, logger)
     {
         _zone = zone;
@@ -49,12 +49,13 @@ public sealed class DateEvaluator : EvaluatorBase<IEvaluationSubject, DateEvalua
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<Measurement>> Measure(IEvaluationSubject subject, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public override Task<Result<Measurement>> Measure(IEvaluationSubject subject, CancellationToken cancellationToken = default)
     {
         var comparison = _granularity.Compare(subject.At, Configuration.Moment, _zone);
         var relation = DateRelations.All().Single(option => option.Holds(comparison));
-        EvaluationLog.DateMeasured(Logger, Configuration.Name, subject.At, relation.Name, Configuration.Moment, _zone.Id, _granularity.Name);
-        return Task.FromResult<IGenericResult<Measurement>>(GenericResult<Measurement>.Success(Measurement.Of(new Dictionary<string, object?>(StringComparer.Ordinal)
+        EvaluationLog<EvaluatorBase<IEvaluationSubject, DateEvaluationConfiguration>>.DateMeasured(Logger, Configuration.Name, subject.At, relation.Name, Configuration.Moment, _zone.Id, _granularity.Name);
+        return Task.FromResult<Result<Measurement>>(Result<Measurement>.Succeeded(Measurement.Of(new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             [Relation] = relation.Name,
             [At] = subject.At,

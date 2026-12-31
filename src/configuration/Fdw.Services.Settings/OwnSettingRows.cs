@@ -18,7 +18,9 @@ public static class OwnSettingRows
     /// <param name="settingName">The setting.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The row, no value where there is none, or the failure of the read.</returns>
-    public static async Task<IGenericResult<ITenantSettingImplementationConfiguration?>> OwnRow(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<ITenantSettingImplementationConfiguration?>> OwnRow(
         this ITenantSettingConfigurationProvider provider, Guid tenantId, string settingName, CancellationToken cancellationToken = default)
     {
         var read = await SettingRecords.Holding(
@@ -28,9 +30,12 @@ public static class OwnSettingRows
                 SettingRecords.Equal(nameof(ITenantSettingImplementationConfiguration.SettingName), settingName),
             ],
             1, cancellationToken).ConfigureAwait(false);
-        return read.IsSuccess && read.Value is { } rows
-            ? GenericResult<ITenantSettingImplementationConfiguration?>.Success(rows.Count > 0 ? rows[0] : null)
-            : read.ToNewResult<ITenantSettingImplementationConfiguration?>();
+        if (!read.HasSucceeded(out var rows) || rows is null)
+        {
+            return read.PassUp<ITenantSettingImplementationConfiguration?>();
+        }
+
+        return rows.Count > 0 ? Result<ITenantSettingImplementationConfiguration?>.Succeeded(rows[0]) : Result<ITenantSettingImplementationConfiguration?>.NoValue();
     }
 
     /// <summary>Reads the role's own row of the setting in a tenant.</summary>
@@ -40,7 +45,9 @@ public static class OwnSettingRows
     /// <param name="settingName">The setting.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The row, no value where there is none, or the failure of the read.</returns>
-    public static async Task<IGenericResult<IRoleSettingImplementationConfiguration?>> OwnRow(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IRoleSettingImplementationConfiguration?>> OwnRow(
         this IRoleSettingConfigurationProvider provider, Guid tenantId, string roleName, string settingName, CancellationToken cancellationToken = default)
     {
         var read = await SettingRecords.Holding(
@@ -51,8 +58,11 @@ public static class OwnSettingRows
                 SettingRecords.Equal(nameof(IRoleSettingImplementationConfiguration.SettingName), settingName),
             ],
             1, cancellationToken).ConfigureAwait(false);
-        return read.IsSuccess && read.Value is { } rows
-            ? GenericResult<IRoleSettingImplementationConfiguration?>.Success(rows.Count > 0 ? rows[0] : null)
-            : read.ToNewResult<IRoleSettingImplementationConfiguration?>();
+        if (!read.HasSucceeded(out var rows) || rows is null)
+        {
+            return read.PassUp<IRoleSettingImplementationConfiguration?>();
+        }
+
+        return rows.Count > 0 ? Result<IRoleSettingImplementationConfiguration?>.Succeeded(rows[0]) : Result<IRoleSettingImplementationConfiguration?>.NoValue();
     }
 }

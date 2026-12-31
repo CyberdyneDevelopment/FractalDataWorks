@@ -19,7 +19,7 @@ namespace Fdw.Data.Transformations;
 [TypeOption(typeof(TransformationTypes), "ParseDateTimeOffset")]
 public sealed class ParseDateTimeOffsetFieldTransformer : FieldTransformationBase
 {
-    private static readonly ILogger Logger = NullLogger.Instance;
+    private static readonly ILogger<ParseDateTimeOffsetFieldTransformer> Logger = NullLogger<ParseDateTimeOffsetFieldTransformer>.Instance;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ParseDateTimeOffsetFieldTransformer"/> class.
@@ -44,14 +44,15 @@ public sealed class ParseDateTimeOffsetFieldTransformer : FieldTransformationBas
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes(21001)]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         if (input is not string s)
@@ -65,15 +66,15 @@ public sealed class ParseDateTimeOffsetFieldTransformer : FieldTransformationBas
         // RoundtripKind leaves a text without an offset Unspecified.
         if (!DateTime.TryParse(s, culture, DateTimeStyles.RoundtripKind, out var written))
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         var moment = written.Kind == DateTimeKind.Unspecified
             ? SourceTimeZone.Moment(written, SourceTimeZone.Of(context.Parameters))
             : DateTimeOffset.Parse(s, culture, DateTimeStyles.None);
-        return Task.FromResult<IGenericResult<object?>>(moment is { } read
-            ? GenericResult<object?>.Success(read)
-            : GenericResult<object?>.Failure(FieldTransformerLog.SourceTimeZoneRequired(Logger, Name)));
+        return Task.FromResult<Result<object?>>(moment is { } read
+            ? Result<object?>.Succeeded(read)
+            : Failure.From(FieldTransformerLog<ParseDateTimeOffsetFieldTransformer>.SourceTimeZoneRequired(Logger, Name)));
     }
 
 

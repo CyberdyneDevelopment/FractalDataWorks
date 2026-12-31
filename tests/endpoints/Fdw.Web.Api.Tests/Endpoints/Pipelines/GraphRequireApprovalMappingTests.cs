@@ -30,10 +30,10 @@ public sealed class GraphRequireApprovalMappingTests
     {
         var read = GraphPayloadReader.Read(Payload(requireApprovalToRun), System.Guid.NewGuid(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.RequireApprovalToRun.ShouldBe(requireApprovalToRun);
-        GraphPayloadWriter.Write(read.Value).RequireApprovalToRun.ShouldBe(requireApprovalToRun);
-        PipelineDetailMapper.Map(read.Value).RequireApprovalToRun.ShouldBe(requireApprovalToRun);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.RequireApprovalToRun.ShouldBe(requireApprovalToRun);
+        GraphPayloadWriter.Write(readValue).RequireApprovalToRun.ShouldBe(requireApprovalToRun);
+        PipelineDetailMapper.Map(readValue).RequireApprovalToRun.ShouldBe(requireApprovalToRun);
     }
 
     [Fact]
@@ -44,6 +44,6 @@ public sealed class GraphRequireApprovalMappingTests
         var payload = new GraphPayload { Implementation = "Graph", Name = "Nightly", IsEnabled = true, LinkCapacity = 4, MaxParallelRuns = 1, OverflowBehavior = "Queue" };
 
         payload.RequireApprovalToRun.ShouldBeFalse();
-        GraphPayloadReader.Read(payload, System.Guid.NewGuid(), NullLogger.Instance).Value!.RequireApprovalToRun.ShouldBeFalse();
+        GraphPayloadReader.Read(payload, System.Guid.NewGuid(), NullLogger.Instance).ShouldHaveSucceeded()!.RequireApprovalToRun.ShouldBeFalse();
     }
 }

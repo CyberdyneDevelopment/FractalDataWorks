@@ -27,12 +27,13 @@ public static class InMemoryQuery
     /// <param name="plan">The plan whose in-memory parts to apply.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The page: <see cref="QueryPlan.Skip"/> rows skipped and at most one past <see cref="QueryPlan.Take"/> kept, so a following page can be reported; or the refusal of a comparison of dates that mixes offset and none.</returns>
-    public static IGenericResult<List<Dictionary<string, object?>>> Apply(IEnumerable<Dictionary<string, object?>> rows, QueryPlan plan, ILogger logger)
+    [ReturnsResultCodes(21005, 91010)]
+    public static Result<List<Dictionary<string, object?>>> Apply(IEnumerable<Dictionary<string, object?>> rows, QueryPlan plan, ILogger logger)
     {
         var shaped = Shape(rows.Select(row => new Dictionary<string, object?>(row, StringComparer.OrdinalIgnoreCase)), plan.InMemoryFilter, plan.InMemoryOrdering, logger);
-        return shaped.IsFailure || shaped.Value is not { } ordered
+        return !shaped.HasSucceeded(out var ordered) || ordered is null
             ? shaped
-            : GenericResult<List<Dictionary<string, object?>>>.Success([.. ordered.Skip(plan.Skip).Take(plan.Take + 1)]);
+            : Result<List<Dictionary<string, object?>>>.Succeeded([.. ordered.Skip(plan.Skip).Take(plan.Take + 1)]);
     }
 
     /// <summary>Whether a row satisfies a filter tree.</summary>
@@ -43,16 +44,17 @@ public static class InMemoryQuery
     /// True when the row satisfies it; or the refusal of a filter that would compare a date that carries a time zone offset with one that carries none.
     /// Every condition is checked, so the refusal does not depend on the order in which an AND or an OR is judged.
     /// </returns>
-    public static IGenericResult<bool> Matches(IReadOnlyDictionary<string, object?> row, IFilterNode node, ILogger logger)
+    [ReturnsResultCodes(21005, 91010)]
+    public static Result<bool> Matches(IReadOnlyDictionary<string, object?> row, IFilterNode node, ILogger logger)
     {
         foreach (var condition in FilterNodeKinds.Conditions(node))
         {
             var comparable = FilterOffsets.Check(condition, row.TryGetValue(condition.PropertyName, out var actual) ? actual : null, logger);
-            if (comparable.IsFailure)
-                return comparable.ToNewResult<bool>();
+            if (!comparable.IsSuccess)
+                return comparable.PassUp<bool>();
         }
 
-        return GenericResult<bool>.Success(FilterNodeKinds.Matches(node, condition => Satisfies(row, condition)));
+        return Result<bool>.Succeeded(FilterNodeKinds.Matches(node, condition => Satisfies(row, condition)));
     }
 
     /// <summary>Keeps the rows that satisfy a filter tree.</summary>
@@ -62,23 +64,24 @@ public static class InMemoryQuery
     /// <param name="node">The filter node, or null to keep every row.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The rows kept, in order; or the first refusal, as <see cref="Matches"/> gives it.</returns>
-    public static IGenericResult<List<TRow>> Kept<TRow>(
+    [ReturnsResultCodes(21005, 91010)]
+    public static Result<List<TRow>> Kept<TRow>(
         IEnumerable<TRow> rows, Func<TRow, IReadOnlyDictionary<string, object?>> valuesOf, IFilterNode? node, ILogger logger)
     {
         if (node is null)
-            return GenericResult<List<TRow>>.Success([.. rows]);
+            return Result<List<TRow>>.Succeeded([.. rows]);
 
         var kept = new List<TRow>();
         foreach (var row in rows)
         {
             var matches = Matches(valuesOf(row), node, logger);
-            if (matches.IsFailure)
-                return matches.ToNewResult<List<TRow>>();
-            if (matches.Value)
+            if (!matches.HasSucceeded(out var isKept))
+                return matches.PassUp<List<TRow>>();
+            if (isKept)
                 kept.Add(row);
         }
 
-        return GenericResult<List<TRow>>.Success(kept);
+        return Result<List<TRow>>.Succeeded(kept);
     }
 
     /// <summary>Filters rows and then orders them.</summary>
@@ -87,11 +90,12 @@ public static class InMemoryQuery
     /// <param name="ordering">The ordering, or null to leave the rows in the order they came.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The rows; or the refusal of a comparison of dates that mixes offset and none.</returns>
-    internal static IGenericResult<List<Dictionary<string, object?>>> Shape(
+    [ReturnsResultCodes(21005, 91010)]
+    internal static Result<List<Dictionary<string, object?>>> Shape(
         IEnumerable<Dictionary<string, object?>> rows, IFilterNode? filter, IOrderingExpression? ordering, ILogger logger)
     {
         var kept = Kept(rows, row => row, filter, logger);
-        return kept.IsFailure || kept.Value is not { } matching || ordering is null ? kept : Sort(matching, ordering, logger);
+        return ordering is null || !kept.HasSucceeded(out var matching) || matching is null ? kept : Sort(matching, ordering, logger);
     }
 
     private static bool Satisfies(IReadOnlyDictionary<string, object?> row, IFilterCondition condition)
@@ -103,10 +107,11 @@ public static class InMemoryQuery
         return (actual is not null || !op.RequiresValue) && op.Matches(actual, condition.Value);
     }
 
-    private static IGenericResult<List<Dictionary<string, object?>>> Sort(List<Dictionary<string, object?>> rows, IOrderingExpression ordering, ILogger logger)
+    [ReturnsResultCodes(21005, 91010)]
+    private static Result<List<Dictionary<string, object?>>> Sort(List<Dictionary<string, object?>> rows, IOrderingExpression ordering, ILogger logger)
     {
         if (ordering.OrderedFields.Select(field => field.PropertyName).FirstOrDefault(name => MixesOffsets(rows, name)) is { } mixed)
-            return FilterOffsets.Refused(mixed, "sort", logger).ToNewResult<List<Dictionary<string, object?>>>();
+            return FilterOffsets.Refused(mixed, "sort", logger).PassUp<List<Dictionary<string, object?>>>();
 
         IOrderedEnumerable<Dictionary<string, object?>>? ordered = null;
         foreach (var field in ordering.OrderedFields)
@@ -120,7 +125,7 @@ public static class InMemoryQuery
                 : (descending ? ordered.ThenByDescending(Key, ValueOrder) : ordered.ThenBy(Key, ValueOrder));
         }
 
-        return GenericResult<List<Dictionary<string, object?>>>.Success(ordered is null ? rows : [.. ordered]);
+        return Result<List<Dictionary<string, object?>>>.Succeeded(ordered is null ? rows : [.. ordered]);
     }
 
     // Whether the date values of a field, texts left out, include one that carries an offset and one that carries none.

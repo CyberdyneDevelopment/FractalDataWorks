@@ -16,6 +16,8 @@ namespace Fdw.Services.Data.Transformations;
 /// Why it is not a member of <see cref="ITransformationConfigurationProvider"/>: that interface's package describes transformations and does not
 /// reference the configuration write path, whose unit this member takes.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ITransformationAttachmentProvider
 {
     /// <summary>
@@ -27,7 +29,7 @@ public interface ITransformationAttachmentProvider
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>
     /// Success; otherwise the failure that stops the write. A store whose schema does not declare the attachments is refused with a coded
-    /// message (SERVICES-31000, or SERVICES-31007 for the schema): that there is nothing to close is never assumed.
+    /// message (SERVICES-61096, or SERVICES-61100 for the schema): that there is nothing to close is never assumed.
     /// </returns>
-    Task<IGenericResult> Detach(IReadOnlyCollection<Guid> fieldMappingIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
+    Task<Result> Detach(IReadOnlyCollection<Guid> fieldMappingIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 }

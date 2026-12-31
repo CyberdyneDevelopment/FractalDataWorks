@@ -21,23 +21,25 @@ namespace Fdw.Services.Etl.Graphs;
 public static class GraphScriptReading
 {
     /// <summary>Reads the script of a SQL step on the data store it runs on.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="script">The SQL step.</param>
     /// <param name="store">The data store it runs on.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>What the script names; or why it cannot be read: no reader for the store's kind, or the script does not parse.</returns>
-    public static IGenericResult<ScriptReading> Read(GraphScript script, IDataStoreImplementationConfiguration store, ILogger logger)
+    [ReturnsResultCodes(21440, 21444)]
+    public static Result<ScriptReading> Read<TOwner>(GraphScript script, IDataStoreImplementationConfiguration store, ILogger<TOwner> logger)
     {
         var reader = ScriptReaders.ByName(store.Implementation);
         if (ReferenceEquals(reader, ScriptReaders.NotFound))
         {
-            return GenericResult<ScriptReading>.Failure(GraphScriptLog.ScriptLanguageNotRead(logger, script.Component, script.DataStore, store.Implementation));
+            return Failure.From(GraphScriptLog<TOwner>.ScriptLanguageNotRead(logger, script.Component, script.DataStore, store.Implementation));
         }
 
         var marked = ScriptTokens.Mark(script.Script);
         var reading = reader.Read(marked.Text, marked.Markers);
         return reading.Parsed
-            ? GenericResult<ScriptReading>.Success(reading)
-            : GenericResult<ScriptReading>.Failure(GraphScriptLog.ScriptNotParsed(
+            ? Result<ScriptReading>.Succeeded(reading)
+            : Failure.From(GraphScriptLog<TOwner>.ScriptNotParsed(
                 logger, script.Component, script.DataStore, string.Join("; ", reading.Errors.Select(error => string.Create(CultureInfo.InvariantCulture, $"line {error.Line}, column {error.Column}: {error.Text}")))));
     }
 }

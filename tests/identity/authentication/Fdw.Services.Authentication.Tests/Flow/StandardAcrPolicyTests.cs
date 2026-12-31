@@ -59,8 +59,8 @@ public sealed class StandardAcrPolicyTests
     {
         var meets = TestAssuranceLevels.Policy().Meets(TestAssuranceLevels.MultiFactor.AcrValue, TestAssuranceLevels.SingleFactor.AcrValue);
 
-        meets.IsSuccess.ShouldBeTrue();
-        meets.Value.ShouldBeTrue();
+        meets.HasSucceeded(out var meetsValue).ShouldBeTrue();
+        meetsValue.ShouldBeTrue();
     }
 
     [Fact]
@@ -70,8 +70,8 @@ public sealed class StandardAcrPolicyTests
     {
         var meets = TestAssuranceLevels.Policy().Meets(TestAssuranceLevels.SingleFactor.AcrValue, TestAssuranceLevels.MultiFactor.AcrValue);
 
-        meets.IsSuccess.ShouldBeTrue();
-        meets.Value.ShouldBeFalse();
+        meets.HasSucceeded(out var meetsValue).ShouldBeTrue();
+        meetsValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -81,8 +81,8 @@ public sealed class StandardAcrPolicyTests
     {
         var meets = TestAssuranceLevels.Policy().Meets(null, TestAssuranceLevels.SingleFactor.AcrValue);
 
-        meets.IsSuccess.ShouldBeTrue();
-        meets.Value.ShouldBeFalse();
+        meets.HasSucceeded(out var meetsValue).ShouldBeTrue();
+        meetsValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class StandardAcrPolicyTests
     {
         var meets = TestAssuranceLevels.Policy().Meets(null, null);
 
-        meets.IsSuccess.ShouldBeTrue();
-        meets.Value.ShouldBeTrue();
+        meets.HasSucceeded(out var meetsValue).ShouldBeTrue();
+        meetsValue.ShouldBeTrue();
     }
 }

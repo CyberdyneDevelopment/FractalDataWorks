@@ -39,8 +39,8 @@ public sealed class ConnectionDisabledStatesTests
 
         var result = await fixture.States.Read(ConnectionId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -52,10 +52,10 @@ public sealed class ConnectionDisabledStatesTests
 
         var result = await fixture.States.Read(ConnectionId, TestContext.Current.CancellationToken);
 
-        result.Value.ShouldNotBeNull();
-        result.Value.ConnectionId.ShouldBe(ConnectionId);
-        result.Value.Reason.ShouldBe("three failed runs in a row");
-        result.Value.DisabledBy.ShouldBe("threshold 'x' rule 1");
+        var state = result.ShouldHaveSucceeded().ShouldNotBeNull();
+        state.ConnectionId.ShouldBe(ConnectionId);
+        state.Reason.ShouldBe("three failed runs in a row");
+        state.DisabledBy.ShouldBe("threshold 'x' rule 1");
     }
 
     [Fact]
@@ -70,8 +70,8 @@ public sealed class ConnectionDisabledStatesTests
 
         var result = await fixture.States.Read(ConnectionId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -106,11 +106,11 @@ public sealed class ConnectionDisabledStatesTests
     [Trait("Category", "CoreFramework")]
     public async Task ARowThatCannotBeReadIsAFailureAndNotAnEnabledConnection()
     {
-        var fixture = new Fixture { ReadFailure = GenericResult<IEnumerable<ConnectionDisabledConfiguration>>.Failure(new Fdw.Messages.GenericMessage("store down")) };
+        var fixture = new Fixture { ReadFailure = Failure.From(new Fdw.Messages.GenericMessage("store down")) };
 
         var result = await fixture.States.Read(ConnectionId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class ConnectionDisabledStatesTests
 
         var result = await fixture.States.Disable(ConnectionId, TenantId, false, "three failed runs in a row", "threshold 'x' rule 1", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         var saved = fixture.Saves.ShouldHaveSingleItem();
         saved.Row.ConnectionId.ShouldBe(ConnectionId);
         saved.Row.TenantId.ShouldBe(TenantId);
@@ -143,7 +143,7 @@ public sealed class ConnectionDisabledStatesTests
 
         var result = await fixture.States.Disable(ConnectionId, owner, false, "three failed runs in a row", "threshold 'x' rule 1", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         var saved = fixture.Saves.ShouldHaveSingleItem().Row;
         saved.TenantId.ShouldBe(owner);
         saved.VisibilityGroupId.ShouldBe(group);
@@ -159,7 +159,7 @@ public sealed class ConnectionDisabledStatesTests
 
         var result = await fixture.States.Disable(ConnectionId, TenantId, false, "three failed runs in a row", "threshold 'x' rule 1", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         FailureCategory.IsForbidden(result).ShouldBeTrue();
         fixture.Saves.ShouldBeEmpty();
     }
@@ -174,7 +174,7 @@ public sealed class ConnectionDisabledStatesTests
 
         var result = await fixture.States.Disable(ConnectionId, TenantId, true, "three failed runs in a row", "threshold 'x' rule 1", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         fixture.Saves.ShouldHaveSingleItem().Row.TenantId.ShouldBe(owner);
     }
 
@@ -217,7 +217,7 @@ public sealed class ConnectionDisabledStatesTests
 
         var result = await fixture.States.Disable(ConnectionId, TenantId, false, "three failed runs in a row", "threshold 'x' rule 1", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         fixture.Saves.ShouldBeEmpty();
     }
 
@@ -226,11 +226,11 @@ public sealed class ConnectionDisabledStatesTests
     [Trait("Category", "CoreFramework")]
     public async Task AConnectionRowThatCannotBeReadIsNotDisabled()
     {
-        var fixture = new Fixture { ConnectionReadFailure = GenericResult<IEnumerable<ConnectionTenantConfiguration>>.Failure(new Fdw.Messages.GenericMessage("store down")) };
+        var fixture = new Fixture { ConnectionReadFailure = Failure.From(new Fdw.Messages.GenericMessage("store down")) };
 
         var result = await fixture.States.Disable(ConnectionId, TenantId, false, "three failed runs in a row", "threshold 'x' rule 1", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         fixture.Saves.ShouldBeEmpty();
     }
 
@@ -243,8 +243,8 @@ public sealed class ConnectionDisabledStatesTests
 
         var result = await fixture.States.Disable(ConnectionId, TenantId, false, "a second reason", "threshold 'y' rule 2", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Reason.ShouldBe("three failed runs in a row");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Reason.ShouldBe("three failed runs in a row");
         fixture.Saves.ShouldBeEmpty();
     }
 
@@ -260,7 +260,7 @@ public sealed class ConnectionDisabledStatesTests
 
         var result = await fixture.States.Disable(ConnectionId, TenantId, false, "failed again", "threshold 'x' rule 1", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         var saved = fixture.Saves.ShouldHaveSingleItem();
         saved.Row.Id.ShouldBe(enabled.Id);
         saved.Row.EnabledAt.ShouldBeNull();
@@ -273,16 +273,16 @@ public sealed class ConnectionDisabledStatesTests
     [Trait("Category", "CoreFramework")]
     public async Task AFailedSaveFailsTheDisable()
     {
-        var fixture = new Fixture { SaveFailure = GenericResult<ConfigurationWriteResult>.Failure(new Fdw.Messages.GenericMessage("write refused")) };
+        var fixture = new Fixture { SaveFailure = Failure.From(new Fdw.Messages.GenericMessage("write refused")) };
 
         var result = await fixture.States.Disable(ConnectionId, TenantId, false, "three failed runs in a row", "threshold 'x' rule 1", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     // A write the row-level security policy refuses (the MSSQL-100011 message of error 33504) stays a forbidden failure; another failed save does not (FDW-4193).
-    private static IGenericResult<ConfigurationWriteResult> RefusedByPolicy() =>
-        GenericResult<ConfigurationWriteResult>.Failure(new Fdw.Messages.GenericMessage(Fdw.Messages.MessageSeverity.Warning, "refused by the policy", "MSSQL-100011"));
+    private static Result<ConfigurationWriteResult> RefusedByPolicy() =>
+        Failure.From(new Fdw.Messages.GenericMessage(Fdw.Messages.MessageSeverity.Warning, "refused by the policy", "MSSQL-100011"));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -302,7 +302,7 @@ public sealed class ConnectionDisabledStatesTests
     public async Task AnEnableRefusedByTheSecurityPolicyStaysAForbiddenFailureAndAnotherFailedSaveDoesNot()
     {
         var refused = new Fixture(Row()) { SaveFailure = RefusedByPolicy() };
-        var broken = new Fixture(Row()) { SaveFailure = GenericResult<ConfigurationWriteResult>.Failure(new Fdw.Messages.GenericMessage("write failed")) };
+        var broken = new Fixture(Row()) { SaveFailure = Failure.From(new Fdw.Messages.GenericMessage("write failed")) };
 
         var forbidden = await refused.States.Enable(ConnectionId, "a person looked", TestContext.Current.CancellationToken);
         var fault = await broken.States.Enable(ConnectionId, "a person looked", TestContext.Current.CancellationToken);
@@ -318,7 +318,7 @@ public sealed class ConnectionDisabledStatesTests
     public async Task TheEnableRouteAnswers403ForARefusalAnd500ForAFaultWithOurSentenceAndNoDatabaseText()
     {
         var refused = new Fixture(Row()) { SaveFailure = RefusedByPolicy() };
-        var broken = new Fixture(Row()) { SaveFailure = GenericResult<ConfigurationWriteResult>.Failure(new Fdw.Messages.GenericMessage("target object 'devConfigurationDb.conn.ConnectionDisabled' failed")) };
+        var broken = new Fixture(Row()) { SaveFailure = Failure.From(new Fdw.Messages.GenericMessage("target object 'devConfigurationDb.conn.ConnectionDisabled' failed")) };
 
         var forbidden = await refused.States.Enable(ConnectionId, "a person looked", TestContext.Current.CancellationToken);
         var fault = await broken.States.Enable(ConnectionId, "a person looked", TestContext.Current.CancellationToken);
@@ -345,7 +345,7 @@ public sealed class ConnectionDisabledStatesTests
 
         var result = await fixture.States.Disable(ConnectionId, TenantId, false, reason, disabledBy, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         fixture.ReadsThroughTheCache.ShouldBeEmpty();
         fixture.Saves.ShouldBeEmpty();
     }
@@ -489,8 +489,8 @@ public sealed class ConnectionDisabledStatesTests
 
         var result = await fixture.States.ReadMany([ConnectionId, other, Guid.NewGuid()], TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var states = result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var states = resultValue.ShouldNotBeNull();
         states.Keys.ShouldBe([ConnectionId]);
         states[ConnectionId].Reason.ShouldBe("three failed runs in a row");
         fixture.ReadsThroughTheCache.ShouldBe([false]);
@@ -505,8 +505,8 @@ public sealed class ConnectionDisabledStatesTests
 
         var result = await fixture.States.ReadMany([], TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull().ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull().ShouldBeEmpty();
         fixture.ReadsThroughTheCache.ShouldBeEmpty();
     }
 
@@ -515,11 +515,78 @@ public sealed class ConnectionDisabledStatesTests
     [Trait("Category", "CoreFramework")]
     public async Task StatesThatCannotBeReadForManyConnectionsAreAFailureAndNotAnEmptyAnswer()
     {
-        var fixture = new Fixture { ReadFailure = GenericResult<IEnumerable<ConnectionDisabledConfiguration>>.Failure(new Fdw.Messages.GenericMessage("store down")) };
+        var fixture = new Fixture { ReadFailure = Failure.From(new Fdw.Messages.GenericMessage("store down")) };
 
         var result = await fixture.States.ReadMany([ConnectionId], TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
+    }
+
+    // FDW-7096: a cancel the store answers at any read or write of a connection's state comes back from each public method as that cancel,
+    // not as a failure of the state, not as "not disabled" and not as a forbidden write.
+    [Fact]
+    public async Task ACancelledReadOfTheStateIsPassedUp()
+    {
+        var fixture = new Fixture { ReadFailure = Cancels.Of<IEnumerable<ConnectionDisabledConfiguration>>() };
+
+        Cancels.ShouldBeTheCancel((await fixture.States.Read(ConnectionId, TestContext.Current.CancellationToken)).WithoutValue());
+    }
+
+    [Fact]
+    public async Task ACancelledReadOfManyStatesIsPassedUp()
+    {
+        var fixture = new Fixture { ReadFailure = Cancels.Of<IEnumerable<ConnectionDisabledConfiguration>>() };
+
+        Cancels.ShouldBeTheCancel((await fixture.States.ReadMany([ConnectionId], TestContext.Current.CancellationToken)).WithoutValue());
+    }
+
+    [Fact]
+    public async Task ADisableWhoseReadOfTheConnectionsTenantWasCancelledIsPassedUpAndSavesNothing()
+    {
+        var fixture = new Fixture { ConnectionReadFailure = Cancels.Of<IEnumerable<ConnectionTenantConfiguration>>() };
+
+        Cancels.ShouldBeTheCancel((await fixture.States.Disable(ConnectionId, TenantId, false, "three failed runs in a row", "threshold 'x' rule 1", TestContext.Current.CancellationToken)).WithoutValue());
+        fixture.Saves.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ADisableWhoseReadOfTheCurrentStateWasCancelledIsPassedUpAndSavesNothing()
+    {
+        var fixture = new Fixture { ReadFailure = Cancels.Of<IEnumerable<ConnectionDisabledConfiguration>>() };
+
+        Cancels.ShouldBeTheCancel((await fixture.States.Disable(ConnectionId, TenantId, false, "three failed runs in a row", "threshold 'x' rule 1", TestContext.Current.CancellationToken)).WithoutValue());
+        fixture.Saves.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ACancelledSaveOfADisableIsPassedUpNotForbidden()
+    {
+        var fixture = new Fixture { SaveFailure = Cancels.Of<ConfigurationWriteResult>() };
+
+        var result = await fixture.States.Disable(ConnectionId, TenantId, false, "three failed runs in a row", "threshold 'x' rule 1", TestContext.Current.CancellationToken);
+
+        Cancels.ShouldBeTheCancel(result.WithoutValue());
+        FailureCategory.IsForbidden(result).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AnEnableWhoseReadOfTheCurrentStateWasCancelledIsPassedUpNotAnsweredAsNotDisabled()
+    {
+        var fixture = new Fixture(Row()) { ReadFailure = Cancels.Of<IEnumerable<ConnectionDisabledConfiguration>>() };
+
+        Cancels.ShouldBeTheCancel(await fixture.States.Enable(ConnectionId, "the query was fixed", TestContext.Current.CancellationToken));
+        fixture.Saves.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ACancelledSaveOfAnEnableIsPassedUpNotRefusedBySecurityPolicy()
+    {
+        var fixture = new Fixture(Row()) { SaveFailure = Cancels.Of<ConfigurationWriteResult>() };
+
+        var result = await fixture.States.Enable(ConnectionId, "the query was fixed", TestContext.Current.CancellationToken);
+
+        Cancels.ShouldBeTheCancel(result);
+        FailureCategory.IsForbidden(result).ShouldBeFalse();
     }
 
     private static ConnectionDisabledConfiguration Row() => new()
@@ -553,15 +620,14 @@ public sealed class ConnectionDisabledStatesTests
                         KeptFor.Add(duration);
                     }
 
-                    return ReadFailure ?? GenericResult<IEnumerable<ConnectionDisabledConfiguration>>.Success(
+                    return ReadFailure ?? Result<IEnumerable<ConnectionDisabledConfiguration>>.Succeeded(
                         [.. _current]);
                 });
             gateway
                 .Setup(g => g.Execute<IEnumerable<ConnectionTenantConfiguration>>(
                     It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IDataCommand _, DataStoreTarget _, bool _, CancellationToken _) =>
-                    ConnectionReadFailure ?? GenericResult<IEnumerable<ConnectionTenantConfiguration>>.Success(
-                        ConnectionTenant is { } tenant ? [new ConnectionTenantConfiguration { Id = ConnectionId, TenantId = tenant, VisibilityGroupId = ConnectionGroup }] : []));
+                    ConnectionReadFailure ?? Result<IEnumerable<ConnectionTenantConfiguration>>.Succeeded(ConnectionTenant is { } tenant ? [new ConnectionTenantConfiguration { Id = ConnectionId, TenantId = tenant, VisibilityGroupId = ConnectionGroup }] : []));
             gateway
                 .Setup(g => g.Execute<ConfigurationWriteResult>(
                     It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
@@ -575,11 +641,11 @@ public sealed class ConnectionDisabledStatesTests
                     var save = (ConfigurationSaveCommand<ConnectionDisabledConfiguration>)command;
                     ContextsAtSave.Add(Accessor.Current);
                     Saves.Add((save.Data, save.ReplacesCurrent));
-                    return GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], new Dictionary<string, object?>()));
+                    return Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], new Dictionary<string, object?>()));
                 });
 
             var gateways = new Mock<IConfigurationGatewayProvider>();
-            gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+            gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
 
             States = new ConnectionDisabledStates(gateways.Object, "ConfigurationDb", Accessor, Policy, new FixedTime(Now), NullLogger<ConnectionDisabledStates>.Instance);
         }
@@ -602,16 +668,16 @@ public sealed class ConnectionDisabledStatesTests
 
         public List<(ConnectionDisabledConfiguration Row, bool ReplacesCurrent)> Saves { get; } = [];
 
-        public IGenericResult<IEnumerable<ConnectionDisabledConfiguration>>? ReadFailure { get; set; }
+        public Result<IEnumerable<ConnectionDisabledConfiguration>>? ReadFailure { get; set; }
 
         // The tenant of the connection's own row; none when the reader cannot see the row.
         public Guid? ConnectionTenant { get; set; } = TenantId;
 
         public Guid? ConnectionGroup { get; set; }
 
-        public IGenericResult<IEnumerable<ConnectionTenantConfiguration>>? ConnectionReadFailure { get; set; }
+        public Result<IEnumerable<ConnectionTenantConfiguration>>? ConnectionReadFailure { get; set; }
 
-        public IGenericResult<ConfigurationWriteResult>? SaveFailure { get; set; }
+        public Result<ConfigurationWriteResult>? SaveFailure { get; set; }
     }
 
     private sealed class TestAccessor : IAuthenticationContextAccessor
@@ -626,12 +692,12 @@ public sealed class ConnectionDisabledStatesTests
 
         public List<(string ChangeName, Guid OwnerTenantId, Guid? ActorTenantId)> Asked { get; } = [];
 
-        public Task<IGenericResult> Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId, CancellationToken cancellationToken = default)
+        public Task<Result> Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId, CancellationToken cancellationToken = default)
         {
             Asked.Add((changeName, ownerTenantId, actorTenantId));
             return Task.FromResult(Refuses
-                ? GenericResult.Failure(CrossTenantChangeLog.Refused(NullLogger.Instance, changeName, ownerTenantId, actorTenantId ?? Guid.Empty))
-                : GenericResult.Success());
+                ? Failure.From(CrossTenantChangeLog<PolicyDouble>.Refused(NullLogger<PolicyDouble>.Instance, changeName, ownerTenantId, actorTenantId ?? Guid.Empty))
+                : Result.Succeeded());
         }
     }
 

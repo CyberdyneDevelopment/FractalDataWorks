@@ -13,8 +13,8 @@ internal sealed class FederationOptionScenario
     public IDataSetImplementationConfiguration? DataSet { get; set; }
 
     /// <summary>Gets or sets what the last save answered; null until a save.</summary>
-    public IGenericResult? Saved { get; set; }
+    public Result? Saved { get; set; }
 
     /// <summary>Gets or sets what the last read answered; null until a read.</summary>
-    public IGenericResult<IDataSetImplementationConfiguration>? Read { get; set; }
+    public Result<IDataSetImplementationConfiguration>? Read { get; set; }
 }

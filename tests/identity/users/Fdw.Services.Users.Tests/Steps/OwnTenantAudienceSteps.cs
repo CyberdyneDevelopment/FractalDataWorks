@@ -16,7 +16,7 @@ namespace Fdw.Services.Users.Tests.Steps;
 internal sealed class OwnTenantAudienceSteps
 {
     private readonly UserAudienceScenario _scenario;
-    private IGenericResult? _registered;
+    private Result? _registered;
     private UserAudiencePolicy? _policy;
 
     public OwnTenantAudienceSteps(UserAudienceScenario scenario) => _scenario = scenario;
@@ -72,7 +72,7 @@ internal sealed class OwnTenantAudienceSteps
 
     private void ThenTheSettingIs(bool on)
     {
-        _registered.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_registered.CurrentMessage);
+        _registered.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_registered.ShouldNotBeNull().CurrentMessage);
         _policy.ShouldNotBeNull().TenantAdministratorsSetOwnAudience.ShouldBe(on);
     }
 
@@ -85,8 +85,8 @@ internal sealed class OwnTenantAudienceSteps
                 new Dictionary<string, string?> { ["Users:Default:TenantAdministratorsSetOwnAudience"] = value });
         }
 
-        _registered = new DefaultUserServiceType().Register(builder, null);
-        if (_registered.IsFailure)
+        _registered = new DefaultUserServiceType().Register(builder, null).WithoutValue();
+        if (_registered.ShouldNotBeNull().IsFailure)
             return;
 
         using var host = builder.Build();

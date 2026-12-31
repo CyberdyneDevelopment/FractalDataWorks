@@ -29,7 +29,7 @@ public sealed class ExecutionRunStateReadTests
     private static readonly Guid Run = Guid.Parse("33333333-0000-0000-0000-000000000003");
 
     private sealed class Probe(IExecutionTracker tracker, IExecutionRunControl runControl, IUserNames userNames)
-        : ExecutionRunStateEndpointBase(NullLogger.Instance, tracker, runControl, userNames)
+        : ExecutionRunStateEndpointBase(NullLogger<ExecutionRunStateEndpointBase>.Instance, tracker, runControl, userNames)
     {
         public bool SaidNotFound { get; private set; }
 
@@ -39,7 +39,7 @@ public sealed class ExecutionRunStateReadTests
 
         protected override string Verb => "cancel";
 
-        protected override IGenericResult Act(Guid executionId) => throw new InvalidOperationException("A run that was not read is not acted on.");
+        protected override Result Act(Guid executionId) => throw new InvalidOperationException("A run that was not read is not acted on.");
 
         protected override void OnRequested(Guid id) { }
 
@@ -55,7 +55,7 @@ public sealed class ExecutionRunStateReadTests
     private static async Task<(int Status, string Body, bool SaidNotFound)> Cancel(IGenericMessage failure)
     {
         var tracker = new Mock<IExecutionTracker>(MockBehavior.Strict);
-        tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Failure(failure));
+        tracker.Setup(t => t.GetItem(Run, It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(failure));
         var endpoint = Factory.Create<Probe>(tracker.Object, Mock.Of<IExecutionRunControl>(MockBehavior.Strict), Mock.Of<IUserNames>(MockBehavior.Strict));
         using var body = new MemoryStream();
         endpoint.HttpContext.Response.Body = body;
@@ -68,7 +68,7 @@ public sealed class ExecutionRunStateReadTests
     [Fact]
     public async Task ARunThatIsNotThereIsAnsweredAsNotFound()
     {
-        var (status, _, saidNotFound) = await Cancel(OperationsLog.ExecutionItemNotFound(NullLogger.Instance, Run));
+        var (status, _, saidNotFound) = await Cancel(OperationsLog<ExecutionRunStateReadTests>.ExecutionItemNotFound(NullLogger<ExecutionRunStateReadTests>.Instance, Run));
 
         status.ShouldBe(404);
         saidNotFound.ShouldBeTrue();
@@ -77,7 +77,7 @@ public sealed class ExecutionRunStateReadTests
     [Fact]
     public async Task ARunThatCannotBeReadAnswersTheReadsFailureAndNotThatItIsNotThere()
     {
-        var (status, body, saidNotFound) = await Cancel(RunStreamLog.NotRead(NullLogger.Instance, Run, "the database is away"));
+        var (status, body, saidNotFound) = await Cancel(RunStreamLog<ExecutionRunStateReadTests>.NotRead(NullLogger<ExecutionRunStateReadTests>.Instance, Run, "the database is away"));
 
         status.ShouldBe(502);
         body.ShouldContain("PIPERUNSTREAM-70854");

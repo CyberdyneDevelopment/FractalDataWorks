@@ -23,14 +23,14 @@ public sealed class UpdateDataSetKindGuardTests
     private sealed class Route(IDataSetConfigurationProvider dataSets)
         : UpdateDataSetEndpointBase(NullLogger<UpdateDataSetEndpointBase>.Instance, dataSets, new Mock<ICategoryConfigurationProvider>().Object, new Mock<IDataStoreConfigurationProvider>().Object)
     {
-        public Task<IGenericResult<DataSetDetailResponse>> Patch(UpdateDataSetRequest request) => SaveUpdatedDataSet(request, CancellationToken.None);
+        public Task<Result<DataSetDetailResponse>> Patch(UpdateDataSetRequest request) => SaveUpdatedDataSet(request, CancellationToken.None);
     }
 
-    private async Task<IGenericResult<DataSetDetailResponse>> Patch(IDataSetImplementationConfiguration stored, UpdateDataSetRequest request)
+    private async Task<Result<DataSetDetailResponse>> Patch(IDataSetImplementationConfiguration stored, UpdateDataSetRequest request)
     {
         _dataSets
             .Setup(p => p.Get(stored.Name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(stored));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(stored));
         return await new Route(_dataSets.Object).Patch(request);
     }
 

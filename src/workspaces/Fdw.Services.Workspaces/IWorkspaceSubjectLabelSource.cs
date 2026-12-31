@@ -15,6 +15,8 @@ namespace Fdw.Services.Workspaces;
 /// A kind has one source: <see cref="WorkspaceSubjectLabelSources.Check"/> refuses, at Initialize, a kind two sources state and a kind a note may not be about.
 /// A source reads all the subjects of a list in one call, so a list of fifty notes about fifty data sets is not fifty reads.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWorkspaceSubjectLabelSource
 {
     /// <summary>Gets the subject kind this source labels: a <c>WorkspaceItemTypes</c> name, or the workspace itself.</summary>
@@ -27,5 +29,5 @@ public interface IWorkspaceSubjectLabelSource
     /// Success with the label of each subject that is current, keyed by its id; a subject that is not there, or that was retired, is absent from the answer.
     /// A failure when the read failed.
     /// </returns>
-    Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default);
 }

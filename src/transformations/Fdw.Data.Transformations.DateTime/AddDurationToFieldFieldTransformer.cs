@@ -55,14 +55,15 @@ public sealed class AddDurationToFieldFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is not null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(input));
+            return Task.FromResult(Result<object?>.Succeeded(input));
         }
 
         if (!context.Parameters.TryGetValue("sourceField", out var sourceField) ||
@@ -73,16 +74,16 @@ public sealed class AddDurationToFieldFieldTransformer : FieldTransformationBase
 
         if (!context.CurrentRecord.TryGetValue(sourceField, out var sourceValue) || sourceValue is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         var duration = ResolveDuration(context.Parameters);
 
         var target = DurationTargetKinds.OfValue(sourceValue);
-        return Task.FromResult<IGenericResult<object?>>(ReferenceEquals(target, DurationTargetKinds.NotFound)
+        return Task.FromResult<Result<object?>>(ReferenceEquals(target, DurationTargetKinds.NotFound)
             ? throw new InvalidOperationException(
                 $"AddDurationToField source field '{sourceField}' has type '{sourceValue.GetType().Name}'. Expected DateTime or DateTimeOffset.")
-            : GenericResult<object?>.Success(target.Add(sourceValue, duration)));
+            : Result<object?>.Succeeded(target.Add(sourceValue, duration)));
     }
 
     private static TimeSpan ResolveDuration(IReadOnlyDictionary<string, string> parameters)

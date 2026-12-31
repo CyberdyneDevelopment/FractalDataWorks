@@ -87,7 +87,7 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Import(source!, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe("OpenApiSpecRequired");
         result.Code!.Code.ShouldBe("REST-21001");
@@ -108,7 +108,7 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Validate(source!, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe("OpenApiSpecRequired");
     }
@@ -126,8 +126,8 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Validate(path, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeTrue();
     }
 
     [Fact]
@@ -143,8 +143,8 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Validate(path, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Import(path, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe("OpenApiFileNotFound");
         result.Code!.Code.ShouldBe("REST-30000");
@@ -179,7 +179,7 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Import(path, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldBeNull();
         result.Messages.ShouldNotBeEmpty();
         result.Messages[0].Code.ShouldBe("RESTIMPORTER-91001");
@@ -201,8 +201,8 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Import(path, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var dataStore = result.Value!;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var dataStore = resultValue!;
         dataStore.Name.ShouldBe("Test Pet Store");
         dataStore.Paths.Count.ShouldBe(2);
         dataStore.Paths.Select(p => p.Name).ShouldBe(["listPets", "createPet"], ignoreOrder: true);
@@ -244,9 +244,9 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Import(path, options, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Paths.Count.ShouldBe(1);
-        result.Value!.Paths[0].Name.ShouldBe("createPet");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Paths.Count.ShouldBe(1);
+        resultValue!.Paths[0].Name.ShouldBe("createPet");
     }
 
     [Fact]
@@ -267,8 +267,8 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Import(path, options, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Paths.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Paths.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -284,8 +284,8 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Import(path, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Paths.Single().Containers[0].Fields.Single(f => f.Name == "Response.count").DataType.ShouldBe("Int64");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Paths.Single().Containers[0].Fields.Single(f => f.Name == "Response.count").DataType.ShouldBe("Int64");
     }
 
     [Fact]
@@ -301,7 +301,7 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Import(path, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe("OpenApiFieldTypeUnknown");
         result.Details.ShouldNotBeNull();
@@ -322,7 +322,7 @@ public sealed class RestOpenApiSchemaImporterTests : IDisposable
         var result = await importer.Import(path, NoFilters, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe("OpenApiFieldTypeUnknown");
         result.Details.ShouldNotBeNull();

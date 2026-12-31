@@ -63,8 +63,8 @@ public sealed class FlowRejectedRowsTests
         }
 
         var result = await _sut.Run(Graph(components, links, dropped), new FlowRunOptions { LinkCapacity = 2 }, TestContext.Current.CancellationToken);
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        return result.Value!;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        return resultValue!;
     }
 
     [Fact]

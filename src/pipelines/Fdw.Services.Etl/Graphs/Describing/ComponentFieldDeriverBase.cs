@@ -1,3 +1,4 @@
+using Fdw.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -20,7 +21,9 @@ public abstract class ComponentFieldDeriverBase : TypeOptionBase<ComponentFieldD
     }
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Derive(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Derive(
         PipelineComponentConfiguration component,
         IReadOnlyDictionary<string, IReadOnlyList<GraphField>?> inputs,
         DescribeContext context,
@@ -29,10 +32,12 @@ public abstract class ComponentFieldDeriverBase : TypeOptionBase<ComponentFieldD
     /// <summary>Makes the answer of a deriver whose outputs are all known now.</summary>
     /// <param name="outputs">The fields at each output node, by node name.</param>
     /// <returns>The successful answer.</returns>
-    protected static Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Answer(
+    [ReturnsResultCodes]
+    [RunsToCompletion("Answers a completed task; there is no work a cancel could stop")]
+    protected static Task<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Answer(
         IReadOnlyDictionary<string, IReadOnlyList<GraphField>?> outputs) =>
-        Task.FromResult<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>>(
-            GenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>.Success(outputs));
+        Task.FromResult<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>>(
+            Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>.Succeeded(outputs));
 
     /// <summary>Makes a table of node names to fields that ignores case.</summary>
     /// <returns>An empty table.</returns>

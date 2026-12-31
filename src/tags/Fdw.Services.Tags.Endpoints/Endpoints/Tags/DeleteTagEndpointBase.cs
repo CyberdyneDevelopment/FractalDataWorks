@@ -30,13 +30,17 @@ public abstract class DeleteTagEndpointBase : CrudDeleteEndpointBase<TagNameRequ
     protected override string GetResourceIdentifier(TagNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(TagNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(TagNameRequest request, CancellationToken ct)
     {
         var tag = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        return tag.IsFailure ? tag.ToNewResult<bool>() : GenericResult<bool>.Success(tag.Value is not null);
+        return !tag.HasSucceeded(out var tagValue) ? tag.PassUp<bool>() : Result<bool>.Succeeded(tagValue is not null);
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult> Delete(TagNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result> Delete(TagNameRequest request, CancellationToken ct)
         => _tags.Delete(request.Name, ct);
 }

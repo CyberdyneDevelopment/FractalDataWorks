@@ -47,42 +47,46 @@ public abstract class UpdatePolicyEndpointBase : CrudUpdateEndpointBase<PolicyPa
     protected override string GetResourceIdentifier(PolicyPayload request) => request.Id.ToString("D");
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<PolicyPayload?>> FindForUpdate(PolicyPayload request, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<PolicyPayload?>> FindForUpdate(PolicyPayload request, CancellationToken ct) =>
         PolicyReads.Find(_policies, request.Id, Logger, ct);
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<PolicyPayload>> Update(PolicyPayload request, PolicyPayload existing, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<PolicyPayload>> Update(PolicyPayload request, PolicyPayload existing, CancellationToken ct)
     {
         if (!string.Equals(request.Type, existing.Type, StringComparison.Ordinal))
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 OperationsResultCodes.ByName("ImplementationChangeRefused"),
                 Logger,
-                ResultDetails.Create().With("Name", existing.Name).With("Type", existing.Type).With("RequestedType", request.Type)).ToNewResult<PolicyPayload>();
+                ResultDetails.Create().With("Name", existing.Name).With("Type", existing.Type).With("RequestedType", request.Type));
         }
 
         var type = PolicyMapper.TypeOf(request, Logger);
-        if (type.IsFailure || type.Value is not { } policyType)
+        if (!type.HasSucceeded(out var typeValue) || typeValue is not { } policyType)
         {
-            return type.ToNewResult<PolicyPayload>();
+            return type.PassUp<PolicyPayload>();
         }
 
         var built = PolicyMapper.ToConfiguration(request, policyType, existing.Id, Logger);
-        if (built.IsFailure || built.Value is not { } configuration)
+        if (!built.HasSucceeded(out var builtValue) || builtValue is not { } configuration)
         {
-            return built.ToNewResult<PolicyPayload>();
+            return built.PassUp<PolicyPayload>();
         }
 
         var checkedByType = await policyType.Check(configuration, HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
-        if (checkedByType.IsFailure)
+        if (!checkedByType.IsSuccess)
         {
-            return checkedByType.ToNewResult<PolicyPayload>();
+            return checkedByType.PassUp<PolicyPayload>();
         }
 
-        PolicyEndpointLog.Replacing(Logger, existing.Id, request.Name);
+        PolicyEndpointLog<CrudUpdateEndpointBase<PolicyPayload, PolicyPayload>>.Replacing(Logger, existing.Id, request.Name);
         var saved = await _policies.Update(configuration, PolicyDomain.Name, policyType.Name, request.Name, ct).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<PolicyPayload>()
+        return !saved.IsSuccess
+            ? saved.PassUp<PolicyPayload>()
             : await PolicyReads.Read(_policies, request.Name, Logger, ct).ConfigureAwait(false);
     }
 }

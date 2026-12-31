@@ -66,7 +66,7 @@ public sealed class PlacementOptInTests
         var placed = await placement.Place(new PlacementRequest("DataSet", Guid.NewGuid(), "NflTeams"), null!, TestContext.Current.CancellationToken);
 
         placed.IsFailure.ShouldBeTrue();
-        placed.Messages.Select(message => message.Code).ShouldContain("SERVICES-21711");
+        placed.Messages.Select(message => message.Code).ShouldContain("SERVICES-61095");
     }
 
     [Fact]
@@ -80,6 +80,18 @@ public sealed class PlacementOptInTests
 
         // FDW-8470, DR-12806: a host that places nothing keeps no link, so its deletes go ahead as before.
         unplaced.IsSuccess.ShouldBeTrue(unplaced.CurrentMessage);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Workspaces")]
+    public async Task AHostWithNoPlacementHasNoOwnershipToEndAndLetsTheWriteGoAhead()
+    {
+        var placement = ConfigurationPlacementSource.From(new ServiceCollection().BuildServiceProvider());
+
+        var disowned = await placement.Disown(new PlacementRequest("DataSet", Guid.NewGuid(), "NflTeams"), Guid.NewGuid(), null!, TestContext.Current.CancellationToken);
+
+        disowned.IsSuccess.ShouldBeTrue(disowned.CurrentMessage);
     }
 
     [Fact]

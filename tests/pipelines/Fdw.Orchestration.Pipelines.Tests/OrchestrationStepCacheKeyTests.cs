@@ -37,8 +37,8 @@ public sealed class OrchestrationStepCacheKeyTests
         return context.Object;
     }
 
-    private static IGenericResult<string> Key(IOrchestrationContext context, IReadOnlyDictionary<string, object?> input, string stepId = "load-customers")
-        => OrchestrationStepCacheKey.Build(context, stepId, input, NullLogger.Instance);
+    private static Result<string> Key(IOrchestrationContext context, IReadOnlyDictionary<string, object?> input, string stepId = "load-customers")
+        => OrchestrationStepCacheKey.Build(context, stepId, input, NullLogger<OrchestrationStepCacheKeyTests>.Instance);
 
     private static Dictionary<string, object?> Input(params (string Name, object? Value)[] values)
         => values.ToDictionary(v => v.Name, v => v.Value);
@@ -55,8 +55,8 @@ public sealed class OrchestrationStepCacheKeyTests
 
         first.IsSuccess.ShouldBeTrue(first.CurrentMessage);
         second.IsSuccess.ShouldBeTrue(second.CurrentMessage);
-        var firstKey = first.Value.ShouldNotBeNull();
-        var secondKey = second.Value.ShouldNotBeNull();
+        var firstKey = first.ShouldHaveSucceeded().ShouldNotBeNull();
+        var secondKey = second.ShouldHaveSucceeded().ShouldNotBeNull();
         firstKey.ShouldNotBe(secondKey);
         firstKey.ShouldContain(TenantA.ToString("N"));
         secondKey.ShouldContain(TenantB.ToString("N"));
@@ -70,7 +70,7 @@ public sealed class OrchestrationStepCacheKeyTests
         // The old key hashed the dictionary object, so one shared instance gave every tenant the same key.
         var shared = Input(("region", "emea"));
 
-        Key(ContextOf(TenantA), shared).Value.ShouldNotBe(Key(ContextOf(TenantB), shared).Value);
+        Key(ContextOf(TenantA), shared).ShouldHaveSucceeded().ShouldNotBe(Key(ContextOf(TenantB), shared).ShouldHaveSucceeded());
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class OrchestrationStepCacheKeyTests
         var second = Key(ContextOf(TenantA), Input(("limit", 10), ("region", "emea")));
 
         first.IsSuccess.ShouldBeTrue(first.CurrentMessage);
-        first.Value.ShouldBe(second.Value);
+        first.ShouldHaveSucceeded().ShouldBe(second.ShouldHaveSucceeded());
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class OrchestrationStepCacheKeyTests
         var first = Key(ContextOf(TenantA), Input(("region", "emea")));
         var second = Key(ContextOf(TenantA), Input(("region", "apac")));
 
-        first.Value.ShouldNotBe(second.Value);
+        first.ShouldHaveSucceeded().ShouldNotBe(second.ShouldHaveSucceeded());
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class OrchestrationStepCacheKeyTests
     {
         var input = Input(("region", "emea"));
 
-        Key(ContextOf(TenantA, "nightly-load"), input).Value.ShouldNotBe(Key(ContextOf(TenantA, "weekly-load"), input).Value);
+        Key(ContextOf(TenantA, "nightly-load"), input).ShouldHaveSucceeded().ShouldNotBe(Key(ContextOf(TenantA, "weekly-load"), input).ShouldHaveSucceeded());
     }
 
     [Fact]
@@ -110,7 +110,7 @@ public sealed class OrchestrationStepCacheKeyTests
         var input = Input(("region", "emea"));
         var context = ContextOf(TenantA);
 
-        Key(context, input, "load-customers").Value.ShouldNotBe(Key(context, input, "load-orders").Value);
+        Key(context, input, "load-customers").ShouldHaveSucceeded().ShouldNotBe(Key(context, input, "load-orders").ShouldHaveSucceeded());
     }
 
     [Fact]

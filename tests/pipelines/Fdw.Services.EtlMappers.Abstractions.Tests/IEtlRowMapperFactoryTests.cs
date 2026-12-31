@@ -48,7 +48,7 @@ public class IEtlRowMapperFactoryTests
         // Assert
         method.ShouldNotBeNull();
         method.ReturnType.IsGenericType.ShouldBeTrue();
-        method.ReturnType.GetGenericTypeDefinition().ShouldBe(typeof(IGenericResult<>));
+        method.ReturnType.GetGenericTypeDefinition().ShouldBe(typeof(Result<>));
 
         var parameters = method.GetParameters();
         parameters.Length.ShouldBe(1);
@@ -79,7 +79,7 @@ public class IEtlRowMapperFactoryTests
 
         // Assert
         method.ShouldNotBeNull();
-        method.ReturnType.ShouldBe(typeof(IGenericResult<IEtlRowMapper>));
+        method.ReturnType.ShouldBe(typeof(Result<IEtlRowMapper>));
 
         var parameters = method.GetParameters();
         parameters.Length.ShouldBe(1);

@@ -30,27 +30,25 @@ public sealed class GetNamespaceTranslator : RoslynCommandTranslatorBase<GetName
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<NamespaceInfo>>> Translate(
+    [ReturnsResultCodes(31001, 31005, 91006, 91009)]
+    public override async Task<Result<QueryResult<NamespaceInfo>>> Translate(
         GetNamespaceCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        GetNamespaceTranslatorLog.Finding(Logger, command.FilePath, command.Line, command.Column);
+        GetNamespaceTranslatorLog<RoslynCommandTranslatorBase>.Finding(Logger, command.FilePath, command.Line, command.Column);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<QueryResult<NamespaceInfo>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<QueryResult<NamespaceInfo>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var syntaxRoot = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
@@ -58,8 +56,7 @@ public sealed class GetNamespaceTranslator : RoslynCommandTranslatorBase<GetName
 
         if (syntaxRoot is null)
         {
-            return GenericResult<QueryResult<NamespaceInfo>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSyntaxRoot"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetSyntaxRoot"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -112,16 +109,15 @@ public sealed class GetNamespaceTranslator : RoslynCommandTranslatorBase<GetName
 
         if (namespaceInfo is null)
         {
-            return GenericResult<QueryResult<NamespaceInfo>>.Failure(
-                RoslynResultCodes.ByName("NoNamespaceFoundAtPosition"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("NoNamespaceFoundAtPosition"), Logger);
         }
 
         var result = new QueryResult<NamespaceInfo>(
             $"Found namespace '{namespaceInfo.Name}'",
             namespaceInfo);
 
-        GetNamespaceTranslatorLog.Found(Logger, namespaceInfo.Name);
+        GetNamespaceTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, namespaceInfo.Name);
 
-        return GenericResult<QueryResult<NamespaceInfo>>.Success(result);
+        return Result<QueryResult<NamespaceInfo>>.Succeeded(result);
     }
 }

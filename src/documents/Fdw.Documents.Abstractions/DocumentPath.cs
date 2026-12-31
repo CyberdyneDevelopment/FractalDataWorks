@@ -44,7 +44,8 @@ public readonly struct DocumentPath : IEquatable<DocumentPath>
     /// <param name="text">The text; null or empty is the root.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The path, or the failure that names what is wrong with the text.</returns>
-    public static IGenericResult<DocumentPath> Parse(string? text, ILogger logger) => DocumentPathParser.Parse(text, logger);
+    [ReturnsResultCodes(20451)]
+    public static Result<DocumentPath> Parse(string? text, ILogger logger) => DocumentPathParser.Parse(text, logger);
 
     /// <summary>Joins another path below this one.</summary>
     /// <param name="below">The path to put below this one.</param>

@@ -16,7 +16,7 @@ public sealed class CitationCheckCancelledCode : ServicesResultCodeBase
     /// <summary>Initializes a new instance of the <see cref="CitationCheckCancelledCode"/> class.</summary>
     public CitationCheckCancelledCode()
         : base(10010, "CitationCheckCancelled",
-            ResultSeverities.ByName("Error"),
+            ResultSeverities.ByName("Warning"),
             "The check that a cited member exists in '{container}' was cancelled before it was answered",
             isRetryable: true)
     {

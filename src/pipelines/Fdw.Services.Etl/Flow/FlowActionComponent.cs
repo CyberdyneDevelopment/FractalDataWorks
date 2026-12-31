@@ -22,14 +22,14 @@ public sealed class FlowActionComponent : IFlowComponent, IFlowStepBound, IFlowS
 {
     private FlowStepContext? _context;
     private readonly IReadOnlyList<FlowSignal> _signals;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
     private FlowStageRecords? _records;
     private int _stage;
 
     /// <summary>Initializes a new instance of the <see cref="FlowActionComponent"/> class, fed by no decision.</summary>
     /// <param name="step">The step the component runs.</param>
     public FlowActionComponent(IFlowStep step)
-        : this(step, [], NullLogger.Instance)
+        : this(step, [], NullLogger<Graphs.Building.FlowBuildContext>.Instance)
     {
     }
 
@@ -37,7 +37,7 @@ public sealed class FlowActionComponent : IFlowComponent, IFlowStepBound, IFlowS
     /// <param name="step">The step the component runs.</param>
     /// <param name="signals">The outputs of decisions whose lines lead to the component (FDW-6134): with any, the step runs only when one of them fired.</param>
     /// <param name="logger">The logger a skip is written to.</param>
-    public FlowActionComponent(IFlowStep step, IReadOnlyList<FlowSignal> signals, ILogger logger)
+    public FlowActionComponent(IFlowStep step, IReadOnlyList<FlowSignal> signals, ILogger<Graphs.Building.FlowBuildContext> logger)
     {
         Step = step;
         _signals = signals;
@@ -68,7 +68,9 @@ public sealed class FlowActionComponent : IFlowComponent, IFlowStepBound, IFlowS
 
     /// <inheritdoc />
     /// <remarks>Recorded under the record of its stage when the level records its stages (FDW-2060), and under the level's own parent otherwise.</remarks>
-    public Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
     {
         var context = _context ?? throw new InvalidOperationException($"The action '{Name}' was run before the step it belongs to gave it a context.");
 
@@ -81,15 +83,18 @@ public sealed class FlowActionComponent : IFlowComponent, IFlowStepBound, IFlowS
         return FlowSequence.RunReported(Step, _records?.RecordOf(_stage) is { } record ? context.WithReportParent(record) : context, cancellationToken);
     }
 
-    private async Task<IGenericResult> SkippedAndSaid(FlowStepContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> SkippedAndSaid(FlowStepContext context, CancellationToken cancellationToken)
     {
         var skipped = Skipped(context);
         var said = await FlowSequence.Piece(context, RunStreamKinds.StepSkipped, Name, null, cancellationToken).ConfigureAwait(false);
-        return said.IsFailure ? said : skipped;
+        return !said.IsSuccess ? said : skipped;
     }
 
     // None of the lines that lead here fired: the step does not run, and what it would have fired is false, so a component that waits on it is skipped in its turn.
-    private IGenericResult Skipped(FlowStepContext context)
+    [ReturnsResultCodes]
+    private Result Skipped(FlowStepContext context)
     {
         if (Step is IFlowDecision decision)
         {
@@ -99,7 +104,7 @@ public sealed class FlowActionComponent : IFlowComponent, IFlowStepBound, IFlowS
             }
         }
 
-        _ = FlowLog.ComponentSkippedNoSignal(_logger, Name);
-        return GenericResult.Success();
+        _ = FlowLog<Graphs.Building.FlowBuildContext>.ComponentSkippedNoSignal(_logger, Name);
+        return Result.Succeeded();
     }
 }

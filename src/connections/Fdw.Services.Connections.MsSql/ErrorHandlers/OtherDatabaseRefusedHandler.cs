@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Messages;
+using Fdw.Results;
 using Fdw.Services.Connections.MsSql.Logging;
 using Microsoft.Extensions.Logging;
 
@@ -26,6 +28,7 @@ public sealed class OtherDatabaseRefusedHandler : SqlErrorHandlerBase
     public override bool IsRetryable => false;
 
     /// <inheritdoc />
+    [ReturnsResultCodes(100829)]
     public override IGenericMessage CreateFailureMessage(ILogger logger, Exception ex, string commandText)
-        => MsSqlConnectionLogger.OtherDatabaseRefused(logger, ex, commandText);
+        => MsSqlConnectionLogger<OtherDatabaseRefusedHandler>.OtherDatabaseRefused(logger.ForOwner<OtherDatabaseRefusedHandler>(), ex, commandText);
 }

@@ -7,6 +7,7 @@ using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.Messages;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Operations.Audit;
 using Fdw.Operations.Data;
@@ -48,18 +49,20 @@ public sealed class AdministrativeAuditServiceTests
         _gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((c, _, _) => _writes.Add(c))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         _gateway
             .Setup(g => g.Execute<IEnumerable<AdministrativeChange>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((c, _, _) => _queries.Add(c))
-            .ReturnsAsync(GenericResult<IEnumerable<AdministrativeChange>>.Success(rows));
+            .ReturnsAsync(Result<IEnumerable<AdministrativeChange>>.Succeeded(rows));
     }
+
+    private static readonly IGenericMessage StoreRefusal = OperationsLog<AdministrativeAuditServiceTests>.OperationalConnectionNotSet(NullLogger<AdministrativeAuditServiceTests>.Instance);
 
     private void StoreFails()
     {
         _gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Failure(OperationsLog.OperationalConnectionNotSet(NullLogger.Instance)));
+            .ReturnsAsync(Failure.From(StoreRefusal));
     }
 
     // The actor's name is read from the person's account, never from the context (FDW-2199): the account here answers accountName, or fails when it is null.
@@ -70,8 +73,8 @@ public sealed class AdministrativeAuditServiceTests
         var names = new Mock<IUserNames>();
         names.Setup(n => n.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(
             accountName is null
-                ? GenericResult<string>.Failure(new Fdw.Messages.GenericMessage("the signed-in person has no account"))
-                : GenericResult<string>.Success(accountName));
+                ? Failure.From(new Fdw.Messages.GenericMessage("the signed-in person has no account"))
+                : Result<string>.Succeeded(accountName));
         return new AdministrativeAuditService(new StubGatewayProvider(_gateway.Object), NullLoggerFactory.Instance, accessor.Object, new ExecutionReachStore().Scopes(accessor.Object), names.Object, store);
     }
 
@@ -262,6 +265,9 @@ public sealed class AdministrativeAuditServiceTests
         var result = await Audit(Signed(TenantA)).Record(Entry(), TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
+        result.Messages[0].Code.ShouldBe(StoreRefusal.Code);
+        result.CurrentMessage.ShouldNotBeNull();
+        result.CurrentMessage.ShouldContain(StoreRefusal.Message);
     }
 
     [Fact]
@@ -282,7 +288,7 @@ public sealed class AdministrativeAuditServiceTests
 
         var result = await Audit(Signed(TenantA)).Read(Everything(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         var tenant = QueryConditions().Single(c => c.PropertyName == "TenantId");
         tenant.Value.ShouldBe(TenantA);
     }
@@ -294,8 +300,8 @@ public sealed class AdministrativeAuditServiceTests
 
         var result = await Audit(Signed(TenantA)).Read(Everything(TenantB), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull().Items.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull().Items.ShouldBeEmpty();
         _queries.ShouldBeEmpty();
     }
 
@@ -325,7 +331,7 @@ public sealed class AdministrativeAuditServiceTests
 
         var result = await Audit(Signed(TenantA)).Read(Everything(), TestContext.Current.CancellationToken);
 
-        var record = result.Value.ShouldNotBeNull().Items.Single();
+        var record = result.ShouldHaveSucceeded().ShouldNotBeNull().Items.Single();
         record.ActorName.ShouldBe("Jo");
         record.TenantId.ShouldBe(TenantA);
         record.NewValue.ShouldBe("Admin");
@@ -338,7 +344,7 @@ public sealed class AdministrativeAuditServiceTests
 
         var result = await Audit(Signed(TenantA)).Read(new AdministrativeChangeFilter(0, 25, null, null, null, null, null), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         _queries.ShouldBeEmpty();
     }
 
@@ -374,11 +380,12 @@ public sealed class AdministrativeAuditServiceTests
         _gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((c, _, _) => _writes.Add(c))
-            .ReturnsAsync(GenericResult<int>.Failure(OperationsLog.OperationalConnectionNotSet(NullLogger.Instance)));
+            .ReturnsAsync(Failure.From(StoreRefusal));
 
         var result = await Audit(Signed(TenantA)).RecordAll([Entry(), Entry(changeKind: "PathChanged"), Entry(changeKind: "GroupChanged")], TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
+        result.Messages[0].Code.ShouldBe(StoreRefusal.Code);
         _writes.OfType<InsertCommand<AdministrativeChange>>().ShouldHaveSingleItem().Data.Count().ShouldBe(3);
     }
 
@@ -402,7 +409,7 @@ public sealed class AdministrativeAuditServiceTests
             new AdministrativeChangeFilter(1, 25, null, null, null, null, null) { ItemKind = "DataOptionRule", ItemId = "0193a4f1-7c2e-7b10-9a33-5f0e2b9c4d18" },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         var conditions = QueryConditions();
         conditions.Single(c => c.PropertyName == "ItemKind").Value.ShouldBe("DataOptionRule");
         conditions.Single(c => c.PropertyName == "ItemId").Value.ShouldBe("0193a4f1-7c2e-7b10-9a33-5f0e2b9c4d18");
@@ -414,7 +421,7 @@ public sealed class AdministrativeAuditServiceTests
         _gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((c, _, _) => _queries.Add(c))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows));
     }
 
     private static AdministrativeChangeFilter NewestOf(params string[] items)
@@ -430,7 +437,7 @@ public sealed class AdministrativeAuditServiceTests
             new AdministrativeChangeFilter(1, 25, null, null, null, null, null) { ItemKind = "DataConfigurationRule", ItemIds = ["a", "b"] },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         var inItems = QueryConditions().Single(c => c.PropertyName == "ItemId");
         inItems.Operator.Name.ShouldBe("In");
         ((IEnumerable<string>)inItems.Value!).ShouldBe(["a", "b"]);
@@ -450,8 +457,8 @@ public sealed class AdministrativeAuditServiceTests
 
         var result = await Audit(Signed(TenantA)).Read(NewestOf("a", "b"), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Items.Select(r => r.ItemId).ShouldBe(["a", "b"]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Items.Select(r => r.ItemId).ShouldBe(["a", "b"]);
         _queries.Count.ShouldBe(2);
         var grouped = _queries.OfType<QueryCommand<Dictionary<string, object?>>>().ShouldHaveSingleItem();
         var aggregation = grouped.Aggregation.ShouldBeOfType<AggregationExpression>();
@@ -471,7 +478,7 @@ public sealed class AdministrativeAuditServiceTests
             new AdministrativeChangeFilter(1, 25, null, null, null, null, null) { ItemIds = ["a"], NewestOfEachItem = true },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         _queries.ShouldBeEmpty();
     }
 
@@ -482,8 +489,8 @@ public sealed class AdministrativeAuditServiceTests
 
         var result = await Audit(Signed(TenantA)).Read(NewestOf(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Items.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Items.ShouldBeEmpty();
         _queries.ShouldBeEmpty();
     }
 
@@ -495,7 +502,7 @@ public sealed class AdministrativeAuditServiceTests
 
         var result = await Audit(Signed(TenantA)).Read(NewestOf("a"), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         _queries.OfType<QueryCommand<AdministrativeChange>>().ShouldBeEmpty();
     }
 
@@ -507,8 +514,8 @@ public sealed class AdministrativeAuditServiceTests
 
         var result = await Audit(Signed(TenantA, global: true)).Read(Everything(Guid.Parse("DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD")), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull().Items.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull().Items.ShouldBeEmpty();
         _queries.ShouldBeEmpty();
     }
 
@@ -520,8 +527,8 @@ public sealed class AdministrativeAuditServiceTests
 
         var result = await Audit(Signed(Guid.Parse("DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD"))).Read(Everything(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull().Items.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull().Items.ShouldBeEmpty();
         _queries.ShouldBeEmpty();
     }
 
@@ -536,7 +543,7 @@ public sealed class AdministrativeAuditServiceTests
 
         var read = await Audit(new TenantRunAuthenticationContext(Guid.NewGuid(), "Orders", global, ["etl-runner"], [])).Read(Everything(), TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue();
+        read.HasSucceeded(out _).ShouldBeTrue();
         QueryConditions().ShouldContain(c => c.PropertyName == "TenantId" && c.Operator.Name == "Equal" && Equals(c.Value, global));
     }
 }

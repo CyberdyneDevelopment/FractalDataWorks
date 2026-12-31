@@ -14,16 +14,16 @@ public class WebMcpArgumentValidatorTests
 {
     private static WebMcpToolPlan Plan(WebMcpToolDescriptor tool)
     {
-        var created = WebMcpToolPlan.Create(tool, WebMcpCompositeCatalog.MaxDepth, NullLogger.Instance);
-        created.IsSuccess.ShouldBeTrue(created.CurrentMessage);
-        return created.Value.ShouldNotBeNull();
+        var created = WebMcpToolPlan.Create(tool, WebMcpCompositeCatalog.MaxDepth, NullLogger<WebMcpArgumentValidatorTests>.Instance);
+        created.HasSucceeded(out var createdValue).ShouldBeTrue(created.CurrentMessage);
+        return createdValue.ShouldNotBeNull();
     }
 
-    private static Fdw.Results.IGenericResult Check(WebMcpToolDescriptor tool, string json)
+    private static Fdw.Results.Result Check(WebMcpToolDescriptor tool, string json)
         => WebMcpArgumentValidator.Validate(
             Plan(tool),
             JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json),
-            NullLogger.Instance);
+            NullLogger<WebMcpArgumentValidatorTests>.Instance);
 
     private static string Refusal(WebMcpToolDescriptor tool, string json)
     {
@@ -117,7 +117,7 @@ public class WebMcpArgumentValidatorTests
     [Trait("Category", "Api")]
     public void ACallWithNoArgumentsIsCheckedAsAnEmptySet()
     {
-        var result = WebMcpArgumentValidator.Validate(Plan(WebMcpCompositeCatalog.Meeting), arguments: null, NullLogger.Instance);
+        var result = WebMcpArgumentValidator.Validate(Plan(WebMcpCompositeCatalog.Meeting), arguments: null, NullLogger<WebMcpArgumentValidatorTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("Attendees");

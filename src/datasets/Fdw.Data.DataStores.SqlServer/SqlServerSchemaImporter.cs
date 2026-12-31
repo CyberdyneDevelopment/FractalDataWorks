@@ -34,7 +34,7 @@ namespace Fdw.Data.DataStores.SqlServer;
 /// </para>
 /// </remarks>
 [TypeOption(typeof(SchemaImporters.Abstractions.SchemaImporters), "SqlServer")]
-public sealed class SqlServerSchemaImporter : SchemaImporterBase<SqlServerConfiguration>, ISchemaImporter<SqlServerConfiguration>
+public sealed class SqlServerSchemaImporter : SchemaImporterBase<SqlServerConfiguration, DataStoreImplementationConfiguration>
 {
     private readonly ILogger<SqlServerSchemaImporter> _logger;
 
@@ -65,15 +65,17 @@ public sealed class SqlServerSchemaImporter : SchemaImporterBase<SqlServerConfig
     /// <param name="source">The name of a configured connection.</param>
     /// <param name="options">The import options; <see cref="SchemaImporterOptions.ConnectionProvider"/> resolves <paramref name="source"/>.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    public override async Task<IGenericResult<DataStoreImplementationConfiguration>> Import(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<DataStoreImplementationConfiguration>> Import(
         string source,
         SchemaImporterOptions options,
         CancellationToken cancellationToken = default)
     {
         var reader = await OpenReader(source, options, cancellationToken).ConfigureAwait(false);
-        if (!reader.IsSuccess || reader.Value is not { } opened)
+        if (!reader.HasSucceeded(out var readerValue) || readerValue is not { } opened)
         {
-            return reader.ToNewResult<DataStoreImplementationConfiguration>();
+            return reader.PassUp<DataStoreImplementationConfiguration>();
         }
 
         return await new SqlServerCatalogImporter(opened, null).Import(options, cancellationToken).ConfigureAwait(false);
@@ -86,7 +88,9 @@ public sealed class SqlServerSchemaImporter : SchemaImporterBase<SqlServerConfig
     /// <param name="source">The name of a configured connection.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The refusal.</returns>
-    public override Task<IGenericResult<bool>> Validate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<bool>> Validate(
         string source,
         CancellationToken cancellationToken = default)
         => Validate(source, null, cancellationToken);
@@ -98,18 +102,22 @@ public sealed class SqlServerSchemaImporter : SchemaImporterBase<SqlServerConfig
     /// <param name="options">The options that carry the connection provider.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>True, or the refusal or the failure of the read.</returns>
-    public Task<IGenericResult<bool>> Validate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<bool>> Validate(
         string source,
         SchemaImporterOptions? options,
         CancellationToken cancellationToken = default)
         => ValidateWith(source, options, cancellationToken);
 
-    private async Task<IGenericResult<bool>> ValidateWith(string source, SchemaImporterOptions? options, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<bool>> ValidateWith(string source, SchemaImporterOptions? options, CancellationToken cancellationToken)
     {
         var reader = await OpenReader(source, options, cancellationToken).ConfigureAwait(false);
-        if (!reader.IsSuccess || reader.Value is not { } opened)
+        if (!reader.HasSucceeded(out var readerValue) || readerValue is not { } opened)
         {
-            return reader.ToNewResult<bool>();
+            return reader.PassUp<bool>();
         }
 
         return await new SqlServerCatalogImporter(opened, null).Validate(cancellationToken).ConfigureAwait(false);
@@ -117,35 +125,37 @@ public sealed class SqlServerSchemaImporter : SchemaImporterBase<SqlServerConfig
 
     // The source as a connection: refused when empty, when it is a connection string (it would carry a password to a log) and when the options carry
     // no provider; the provider's own failure passes up; a provider that answers no connection is refused naming the connection.
-    private async Task<IGenericResult<SqlServerCatalogReader>> OpenReader(string source, SchemaImporterOptions? options, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<SqlServerCatalogReader>> OpenReader(string source, SchemaImporterOptions? options, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(source))
         {
-            return GenericResult<SqlServerCatalogReader>.Failure(SqlServerImporterSourceLog.SourceNamesNoConnection(_logger));
+            return Failure.From(SqlServerImporterSourceLog<SqlServerSchemaImporter>.SourceNamesNoConnection(_logger));
         }
 
         if (source.Contains('=', StringComparison.Ordinal) || source.Contains(';', StringComparison.Ordinal))
         {
-            return GenericResult<SqlServerCatalogReader>.Failure(SqlServerImporterSourceLog.SourceIsAConnectionString(_logger));
+            return Failure.From(SqlServerImporterSourceLog<SqlServerSchemaImporter>.SourceIsAConnectionString(_logger));
         }
 
         if (options?.ConnectionProvider is not { } provider)
         {
-            return GenericResult<SqlServerCatalogReader>.Failure(SqlServerImporterSourceLog.NoConnectionProvider(_logger, source));
+            return Failure.From(SqlServerImporterSourceLog<SqlServerSchemaImporter>.NoConnectionProvider(_logger, source));
         }
 
         var resolved = await provider.Get(source, cancellationToken).ConfigureAwait(false);
-        if (resolved.IsFailure)
+        if (!resolved.HasSucceeded(out var resolvedValue))
         {
-            return resolved.ToNewResult<SqlServerCatalogReader>();
+            return resolved.PassUp<SqlServerCatalogReader>();
         }
 
-        if (resolved.Value is not { } connection)
+        if (resolvedValue is not { } connection)
         {
-            return GenericResult<SqlServerCatalogReader>.Failure(SqlServerImporterSourceLog.ConnectionResolvesToNone(_logger, source));
+            return Failure.From(SqlServerImporterSourceLog<SqlServerSchemaImporter>.ConnectionResolvesToNone(_logger, source));
         }
 
-        SqlServerImporterSourceLog.ConnectionResolved(_logger, source);
-        return GenericResult<SqlServerCatalogReader>.Success(new SqlServerCatalogReader(connection, null));
+        SqlServerImporterSourceLog<SqlServerSchemaImporter>.ConnectionResolved(_logger, source);
+        return Result<SqlServerCatalogReader>.Succeeded(new SqlServerCatalogReader(connection, null));
     }
 }

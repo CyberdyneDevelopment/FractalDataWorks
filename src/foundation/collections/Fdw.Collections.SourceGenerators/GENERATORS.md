@@ -15,6 +15,10 @@ This project contains 6 source generators for TypeCollections that enable compil
 | `ServiceTypeInstanceCollectionGenerator` | `[ServiceTypeInstanceCollection]` | `Guid` (UUID v5) | Dictionary + Func | DI services with factory pattern |
 | `MutableServiceTypeCollectionGenerator` | `[MutableServiceTypeCollection]` | `Guid` (UUID v5) | ConcurrentDictionary | Runtime DI service registration |
 
+A seventh generator, `DeclaredTypeOptionIdsGenerator`, belongs to no collection kind (FDW-5893). It reads the `[TypeOption]` classes of the assembly it runs in, never a reference's, and writes `DeclaredTypeOptionIds.g.cs`: one `[assembly: DeclaredTypeOptionId(typeof(Collection), "Name", Id = "n")]` per option, sorted by collection, then name. Every option's name is published; the Id only where `DeclaredIdReader` could read it, so a reader that has only metadata can tell "the option exists, its number is not published" from "no such name". A collection with a generic type publishes nothing. TC014 (warning) is reported when options exist and `DeclaredTypeOptionIdAttribute` is not among the references, and nothing is written.
+
+Two rules follow from where the generator can see. It runs only in a project that references `Fdw.Collections.SourceGenerators`, so every project that declares a `[TypeOption]` references it (the whole-branch run of FDW-5893 found five that did not, and they now do). And it never sees another generator's output, so **a generator that emits a `[TypeOption]` class emits that option's `[assembly: DeclaredTypeOptionId(...)]` line itself**, as `PocoMapperGenerator` does beside each mapper. An Id the generator can read must be marked: a result-code base in another assembly puts `[TypeOptionId]` on its constructor's number parameter, or the options over it are published as a name with no Id.
+
 ## Architecture
 
 ### Shared Utilities (`Shared/` folder)
@@ -25,7 +29,7 @@ This project contains 6 source generators for TypeCollections that enable compil
 | `TypeOptionDiscovery.cs` | Cross-assembly TypeOption discovery via SymbolVisitor |
 | `ImplementationDiscovery.cs` | Cross-assembly Implementation discovery |
 | `CodeGeneration.cs` | Shared code generation helpers |
-| `Diagnostics.cs` | Diagnostic descriptors (TC001-TC007, ST001-ST004) |
+| `Diagnostics.cs` | Diagnostic descriptors (TC005-TC017, ST001-ST007) |
 
 ### Discovery Pattern
 
@@ -162,13 +166,12 @@ public static void Register(IServiceCollection services);
 
 | ID | Severity | Description |
 |----|----------|-------------|
-| TC001 | Error | ID hash collision between TypeOptions |
-| TC002 | Error | TypeOption doesn't implement interface |
-| TC003 | Warning | TypeCollection has no TypeOptions |
-| TC004 | Error | TypeOption references non-existent collection |
 | TC005 | Info | No [TypeLookup] properties on base class |
 | TC007 | Error | Duplicate TypeOption name |
+| TC017 | Error | ID hash collision between TypeOptions |
 | ST001 | Error | ServiceType ID collision |
 | ST002 | Error | ServiceType interface not implemented |
 | ST003 | Warning | ServiceTypeCollection has no options |
 | ST004 | Error | Duplicate ServiceType name |
+| TC013 | Info | The Id a TypeOption declares cannot be read at compile time |
+| TC015 | Warning | DeclaredTypeOptionIdAttribute is missing, so no type option is published as an assembly attribute |

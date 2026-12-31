@@ -1,4 +1,4 @@
-using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Logging;
@@ -31,21 +31,18 @@ public class SchemaDiscoveryHub : RealTimeHubBase<ISchemaDiscoveryHubClient>
 
     /// <inheritdoc/>
     /// <remarks>Joins the connection to its per-user group; skips (logged) when unauthenticated.</remarks>
-    protected override Task OnJoin() => JoinAuthenticatedUserScope();
-
-    /// <inheritdoc/>
-    /// <remarks>
-    /// A <c>discovery:{id}</c> group is refused for everyone: no owner of a discovery is stored, so there is nothing to compare the caller's tenant
-    /// to (FDW-2804). Nothing publishes into it on this hub today. When a discovery's owner can be read, the check is added here.
-    /// </remarks>
-    protected override bool CanJoin(string scopeKey)
-        => base.CanJoin(scopeKey) && !scopeKey.StartsWith("discovery:", StringComparison.Ordinal);
+    protected override Task OnJoin(CancellationToken cancellationToken = default) => JoinAuthenticatedUserScope(cancellationToken);
 
     /// <summary>
     /// Subscribes the connection to updates for a specific discovery operation.
     /// </summary>
     /// <param name="discoveryId">The discovery ID to subscribe to.</param>
     /// <returns>A task representing the subscription operation.</returns>
+    /// <remarks>
+    /// The <c>discovery:{id}</c> group is refused for everyone: no owner of a discovery is stored, so there is nothing to compare the caller's tenant
+    /// to (FDW-2804), and the hub names no scope of its own. Nothing publishes into it on this hub today. When a discovery's owner can be read, the hub
+    /// names the scope in <see cref="RealTimeHubBase{TClient}.CanJoin"/>.
+    /// </remarks>
     public Task SubscribeToDiscovery(string discoveryId) => Subscribe($"discovery:{discoveryId}");
 
     /// <summary>
@@ -60,5 +57,5 @@ public class SchemaDiscoveryHub : RealTimeHubBase<ISchemaDiscoveryHubClient>
     /// </summary>
     /// <returns>A task representing the subscription operation.</returns>
     [Authorize(Policy = "system:admin")]
-    public Task SubscribeToAllDiscoveries() => JoinScope("all-discoveries");
+    public Task SubscribeToAllDiscoveries() => JoinScope("all-discoveries", Context.ConnectionAborted);
 }

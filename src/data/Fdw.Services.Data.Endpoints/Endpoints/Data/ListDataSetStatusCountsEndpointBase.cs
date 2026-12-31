@@ -37,11 +37,13 @@ public abstract class ListDataSetStatusCountsEndpointBase : CrudListEndpointBase
     protected override string ReadPolicy => "datasets:read";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<List<DataSetStatusCountDto>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<DataSetStatusCountDto>>> LoadItems(CancellationToken ct)
     {
         var counts = await _statuses.Counts(ct).ConfigureAwait(false);
-        return counts.IsFailure || counts.Value is null
-            ? counts.ToNewResult<List<DataSetStatusCountDto>>()
-            : GenericResult<List<DataSetStatusCountDto>>.Success([.. counts.Value.Select(count => new DataSetStatusCountDto { Status = count.Status.Name, Count = count.Count })]);
+        return !counts.HasSucceeded(out var countsValue) || countsValue is null
+            ? counts.PassUp<List<DataSetStatusCountDto>>()
+            : Result<List<DataSetStatusCountDto>>.Succeeded([.. countsValue.Select(count => new DataSetStatusCountDto { Status = count.Status.Name, Count = count.Count })]);
     }
 }

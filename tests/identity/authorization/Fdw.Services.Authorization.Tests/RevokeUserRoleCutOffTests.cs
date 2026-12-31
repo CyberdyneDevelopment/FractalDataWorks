@@ -36,7 +36,7 @@ public sealed class RevokeUserRoleCutOffTests
         IUserRoleConfigurationProvider userRoles,
         IUserConfigurationProvider users,
         ITokenRevocationStore revocations)
-        : RevokeUserRoleEndpointBase(NullLogger.Instance, roles, userRoles, users, revocations)
+        : RevokeUserRoleEndpointBase(NullLogger<RevokeUserRoleEndpointBase>.Instance, roles, userRoles, users, revocations)
     {
         protected override void ConfigureEndpoint()
         {
@@ -52,13 +52,13 @@ public sealed class RevokeUserRoleCutOffTests
         role.SetupGet(r => r.Name).Returns("Analyst");
         var roles = new Mock<IRoleConfigurationProvider>();
         roles.Setup(r => r.Get("Analyst", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRoleImplementationConfiguration>.Success(role.Object));
+            .ReturnsAsync(Result<IRoleImplementationConfiguration>.Succeeded(role.Object));
 
         var user = new Mock<IUserImplementationConfiguration>();
         user.SetupGet(u => u.Id).Returns(UserId);
         var users = new Mock<IUserConfigurationProvider>();
         users.Setup(u => u.Get(UserId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Success(user.Object));
+            .ReturnsAsync(Result<IUserImplementationConfiguration>.Succeeded(user.Object));
 
         var assignment = new UserRoleImplementationConfiguration
         {
@@ -67,15 +67,15 @@ public sealed class RevokeUserRoleCutOffTests
         var userRoles = new Mock<IUserRoleConfigurationProvider>();
         userRoles
             .Setup(p => p.Find(It.IsAny<Func<UserRoleImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>.Success([assignment]));
-        userRoles.Setup(p => p.Delete(assignment.Id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result<IReadOnlyList<UserRoleImplementationConfiguration>>.Succeeded([assignment]));
+        userRoles.Setup(p => p.Delete(assignment.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         var cutOffs = new List<DateTimeOffset>();
         var revocations = new Mock<ITokenRevocationStore>();
         revocations
             .Setup(r => r.RevokeAll(UserId, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .Callback((Guid _, DateTimeOffset revokedAt, CancellationToken _) => cutOffs.Add(revokedAt))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var endpoint = Factory.Create<RevokeUserRole>(Caller(), roles.Object, userRoles.Object, users.Object, revocations.Object);
 
@@ -97,13 +97,13 @@ public sealed class RevokeUserRoleCutOffTests
             ], "test"));
             var grants = new Mock<IGrantRule>();
             grants.Setup(g => g.CanGive(It.IsAny<IReadOnlyList<string>>(), TenantId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
             var guard = new Mock<IPlatformAdministratorGuard>();
             guard.Setup(g => g.CanRemove(UserId, "Analyst", TenantId, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
             var audit = new Mock<IAdministrativeAudit>();
             audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
             ctx.AddTestServices(s =>
             {
                 s.AddSingleton(grants.Object);

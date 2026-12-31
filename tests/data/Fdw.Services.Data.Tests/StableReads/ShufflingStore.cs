@@ -40,7 +40,7 @@ internal sealed class ShufflingStore
     /// <param name="command">The query.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The rows the query asks for.</returns>
-    public Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>> Read(IDataCommand command, CancellationToken cancellationToken)
+    public Task<Result<IEnumerable<Dictionary<string, object?>>>> Read(IDataCommand command, CancellationToken cancellationToken)
     {
         var query = (IQueryCommand)command;
         Commands.Add(command);
@@ -59,8 +59,8 @@ internal sealed class ShufflingStore
         if (query.Paging is { } paging)
             rows = rows.Skip(paging.Skip).Take(paging.Take ?? int.MaxValue);
 
-        return Task.FromResult<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(
-            GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows.ToList()));
+        return Task.FromResult<Result<IEnumerable<Dictionary<string, object?>>>>(
+            Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows.ToList()));
     }
 
     private static IOrderedEnumerable<Dictionary<string, object?>> Order(IEnumerable<Dictionary<string, object?>> rows, IOrderingExpression ordering)

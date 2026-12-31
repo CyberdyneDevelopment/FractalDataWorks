@@ -25,21 +25,23 @@ public static class WorkspaceContentRules
     /// <param name="itemType">The item type's name.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The item type; or the refusal of a name this host has no item type of, or of a type that is part of another.</returns>
-    public static IGenericResult<IWorkspaceItemType> ItemType(string owner, string itemType, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<IWorkspaceItemType> ItemType(string owner, string itemType, ILogger logger)
     {
         var found = Known(itemType);
         if (found is null)
         {
-            return GenericResult<IWorkspaceItemType>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceItemTypeUnknown"), logger,
                 ResultDetails.Create("name", owner, "value", itemType, "kinds", Names()));
         }
 
         return found.Listing.PartOf is { } whole
-            ? GenericResult<IWorkspaceItemType>.Failure(
+            ? Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceItemTypeStatedWrongly"), logger,
                 ResultDetails.Create("name", owner, "itemType", itemType, "reason", $"it is part of {whole}, which is stated instead"))
-            : GenericResult<IWorkspaceItemType>.Success(found);
+            : Result<IWorkspaceItemType>.Succeeded(found);
     }
 
     /// <summary>Checks a role a workspace or a template is to state.</summary>
@@ -47,12 +49,14 @@ public static class WorkspaceContentRules
     /// <param name="role">The role.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success, or the refusal with its reason.</returns>
-    public static IGenericResult Role(string owner, StatedRole role, ILogger logger)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result Role(string owner, StatedRole role, ILogger logger)
     {
         var reason = Reason(role);
         return reason is null
-            ? GenericResult.Success()
-            : GenericResult.Failure(
+            ? Result.Succeeded()
+            : Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceRoleInvalid"), logger,
                 ResultDetails.Create("name", owner, "role", role.Name, "reason", reason));
     }
@@ -74,8 +78,13 @@ public static class WorkspaceContentRules
         return twice is null ? null : $"it states its rights on {twice.Key} more than once";
     }
 
+    /// <summary>Tells whether this host has an item type of the name that a workspace may hold.</summary>
+    /// <param name="itemType">The item type's name.</param>
+    /// <returns>True when it has one, and the type is not part of another.</returns>
+    public static bool MayHold(string itemType) => Known(itemType) is { Listing.PartOf: null };
+
     private static bool MayState(string itemType)
-        => string.Equals(itemType, WorkspaceRoleRights.AnyItemType, StringComparison.Ordinal) || Known(itemType) is { Listing.PartOf: null };
+        => string.Equals(itemType, WorkspaceRoleRights.AnyItemType, StringComparison.Ordinal) || MayHold(itemType);
 
     private static IWorkspaceItemType? Known(string itemType)
         => string.IsNullOrWhiteSpace(itemType) || WorkspaceItemTypes.ByName(itemType) is var found && ReferenceEquals(found, WorkspaceItemTypes.NotFound) ? null : found;

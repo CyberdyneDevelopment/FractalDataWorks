@@ -15,6 +15,8 @@ namespace Fdw.Services.Authorization.Abstractions;
 /// <see cref="GetInOrganization"/> counts only it. Assignments whose subject is not a person's Guid, such as a service identity's name, are not people and are
 /// left out.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IPermissionHolders
 {
     /// <summary>
@@ -24,7 +26,7 @@ public interface IPermissionHolders
     /// <param name="tenantId">The tenant whose assignments count.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The people, each once, or the failure naming what could not be read.</returns>
-    Task<IGenericResult<IReadOnlyList<Guid>>> Get(string permissionName, Guid tenantId, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<Guid>>> Get(string permissionName, Guid tenantId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Lists the people who hold a permission in the global tenant: the platform administrators and whoever else the platform gave it to.
@@ -32,7 +34,7 @@ public interface IPermissionHolders
     /// <param name="permissionName">The permission. It must exist.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The people, each once, or the failure naming what could not be read, including when exactly one tenant is not marked global.</returns>
-    Task<IGenericResult<IReadOnlyList<Guid>>> GetOnPlatform(string permissionName, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<Guid>>> GetOnPlatform(string permissionName, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Lists the people who hold a permission in one organization of a tenant through what the organization grants them: the role they were given there,
@@ -44,5 +46,5 @@ public interface IPermissionHolders
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The people, each once, or the failure naming what could not be read.</returns>
     /// <remarks>A person who holds the permission only through a role assigned in the tenant is not listed here; <see cref="Get"/> lists them.</remarks>
-    Task<IGenericResult<IReadOnlyList<Guid>>> GetInOrganization(string permissionName, Guid tenantId, Guid organizationId, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<Guid>>> GetInOrganization(string permissionName, Guid tenantId, Guid organizationId, CancellationToken cancellationToken = default);
 }

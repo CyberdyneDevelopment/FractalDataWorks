@@ -36,8 +36,8 @@ public sealed class FlowGatewaySourceFilesTests
             {
                 ((IQueryCommand)command).Paging.ShouldBeNull();
                 reads.Add($"open {name}");
-                return Task.FromResult<IGenericResult<IRecordSource<DataRecord>>>(
-                    GenericResult<IRecordSource<DataRecord>>.Success(new CountingRecordSource([.. files[name!]], reads)));
+                return Task.FromResult<Result<IRecordSource<DataRecord>>>(
+                    Result<IRecordSource<DataRecord>>.Succeeded(new CountingRecordSource([.. files[name!]], reads)));
             });
         return gateway.Object;
     }
@@ -52,12 +52,12 @@ public sealed class FlowGatewaySourceFilesTests
             new() { ["a.csv"] = [Row(1, "x"), Row(2, "y"), Row(3, "z")], ["b.csv"] = [Row(4, "p"), Row(5, "q")] }, reads);
         var (sink, rows) = Sink("dst");
         var graph = Graph(
-            [FlowGatewaySource.ForContainerFiles("src", gateway, "Landing", "inbound", "Orders", pageSize: 2, files: ["a.csv", "b.csv"]), sink],
+            [FlowGatewaySource.ForContainerFiles<FlowGatewaySourceFilesTests>("src", gateway, "Landing", "inbound", "Orders", pageSize: 2, files: ["a.csv", "b.csv"]), sink],
             [Link("src", "dst")]);
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         Ids(rows).ShouldBe([1, 2, 3, 4, 5]);
         reads.ShouldBe(["open a.csv", "closed after 3", "open b.csv", "closed after 2"]);
     }
@@ -72,12 +72,12 @@ public sealed class FlowGatewaySourceFilesTests
             new() { ["a.csv"] = [Row(1, "x"), Row(2, "y"), Row(3, "z")], ["b.csv"] = [Row(4, "p"), Row(5, "q"), Row(6, "r")], ["c.csv"] = [Row(7, "s")] }, reads);
         var (sink, rows) = Sink("dst");
         var graph = Graph(
-            [FlowGatewaySource.ForContainerFiles("src", gateway, "Landing", null, "Orders", pageSize: 10, files: ["a.csv", "b.csv", "c.csv"], rowCap: 4), sink],
+            [FlowGatewaySource.ForContainerFiles<FlowGatewaySourceFilesTests>("src", gateway, "Landing", null, "Orders", pageSize: 10, files: ["a.csv", "b.csv", "c.csv"], rowCap: 4), sink],
             [Link("src", "dst")]);
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         Ids(rows).ShouldBe([1, 2, 3, 4]);
         reads.ShouldBe(["open a.csv", "closed after 3", "open b.csv", "closed after 1"]);
     }
@@ -91,7 +91,7 @@ public sealed class FlowGatewaySourceFilesTests
         var gateway = Gateway(new() { ["a.csv"] = [Row(1, "x")], ["b.csv"] = [Other(2, "t")] }, reads);
         var (sink, _) = Sink("dst");
         var graph = Graph(
-            [FlowGatewaySource.ForContainerFiles("src", gateway, "Landing", null, "Orders", pageSize: 10, files: ["a.csv", "b.csv"]), sink],
+            [FlowGatewaySource.ForContainerFiles<FlowGatewaySourceFilesTests>("src", gateway, "Landing", null, "Orders", pageSize: 10, files: ["a.csv", "b.csv"]), sink],
             [Link("src", "dst")]);
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
@@ -112,7 +112,7 @@ public sealed class FlowGatewaySourceFilesTests
         var plain = new PagedSourceGateway([], []).Provider.ByName("Main")!;
         var etl = Gateway(new(), new());
 
-        Should.Throw<ArgumentException>(() => FlowGatewaySource.ForContainerFiles("src", plain, "Landing", null, "Orders", 10, ["a.csv"]));
-        Should.Throw<ArgumentOutOfRangeException>(() => FlowGatewaySource.ForContainerFiles("src", etl, "Landing", null, "Orders", 10, []));
+        Should.Throw<ArgumentException>(() => FlowGatewaySource.ForContainerFiles<FlowGatewaySourceFilesTests>("src", plain, "Landing", null, "Orders", 10, ["a.csv"]));
+        Should.Throw<ArgumentOutOfRangeException>(() => FlowGatewaySource.ForContainerFiles<FlowGatewaySourceFilesTests>("src", etl, "Landing", null, "Orders", 10, []));
     }
 }

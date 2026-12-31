@@ -58,7 +58,7 @@ public sealed class TagDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Tag", "Text", Urgent, "urgent", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Provider().Written(Tag(Urgent, "urgent", text), null!, TestContext.Current.CancellationToken);
 
@@ -88,7 +88,7 @@ public sealed class TagDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Tag", "Text", Urgent, "urgent", "Needs an answer today", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(Tag(Urgent, "urgent", "Needs an answer today"), null!, TestContext.Current.CancellationToken);
 
@@ -100,7 +100,7 @@ public sealed class TagDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingATagRemovesItsDescriptionsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("Tag", Urgent, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("Tag", Urgent, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         var removed = await Provider().RemoveReferences(Urgent, null!, TestContext.Current.CancellationToken);
 

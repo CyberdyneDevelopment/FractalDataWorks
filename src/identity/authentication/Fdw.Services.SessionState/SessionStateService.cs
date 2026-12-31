@@ -46,16 +46,18 @@ public sealed class SessionStateService : ISessionStateService
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> SaveState<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> SaveState<T>(
         string userId,
         string key,
         T value,
         CancellationToken cancellationToken = default)
     {
-        SessionStateLog.TraceSaveStateEntry(_logger);
+        SessionStateLog<SessionStateService>.TraceSaveStateEntry(_logger);
 
         if (!TryParseUserId(userId, out var userGuid))
-            return GenericResult<bool>.Failure(SessionStateLog.SaveStateFailed(_logger, userId, key, "Invalid userId — expected GUID"));
+            return Failure.From(SessionStateLog<SessionStateService>.SaveStateFailed(_logger, userId, key, "Invalid userId — expected GUID"));
 
         try
         {
@@ -64,16 +66,18 @@ public sealed class SessionStateService : ISessionStateService
 
             var existingResult = await _provider.GetRecord(userGuid, key, cancellationToken).ConfigureAwait(false);
 
-            if (!existingResult.IsSuccess)
+            // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+            if (existingResult.IsCancelled)
+                return existingResult.PassUp<bool>();
+
+            if (!existingResult.HasSucceeded(out var existing))
             {
-                return GenericResult.Caused(
-                    existingResult,
-                    SessionStateLog.SaveStateFailed(_logger, userId, key, existingResult.FailureReason().Message)).ToNewResult<bool>();
+                return existingResult.Caused(SessionStateLog<SessionStateService>.SaveStateFailed(_logger, userId, key, existingResult.FailureReason().Message)).PassUp<bool>();
             }
 
-            IGenericResult operationResult;
+            Result operationResult;
 
-            if (existingResult.Value is not null)
+            if (existing is not null)
             {
                 operationResult = await _provider.Update(userGuid, key,
                     new SessionStateUpdateRecord { StateValue = serializedValue, UpdatedAt = now },
@@ -94,167 +98,179 @@ public sealed class SessionStateService : ISessionStateService
                     cancellationToken).ConfigureAwait(false);
             }
 
-            if (!operationResult.IsSuccess)
+            // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+            if (operationResult.IsCancelled)
+                return operationResult.PassUp<bool>();
+
+            if (operationResult.IsFailure)
             {
-                return GenericResult.Caused(
-                    operationResult,
-                    SessionStateLog.SaveStateFailed(_logger, userId, key,
-                        operationResult.FailureReason().Message)).ToNewResult<bool>();
+                return operationResult.Caused(SessionStateLog<SessionStateService>.SaveStateFailed(_logger, userId, key,
+                        operationResult.FailureReason().Message)).PassUp<bool>();
             }
 
-            SessionStateLog.StateSaved(_logger, userId, key);
-            return GenericResult<bool>.Success(true);
+            SessionStateLog<SessionStateService>.StateSaved(_logger, userId, key);
+            return Result<bool>.Succeeded(true);
         }
         catch (Exception ex)
         {
-            return GenericResult<bool>.Failure(
-                SessionStateLog.SaveStateFailed(_logger, userId, key, ex.Message));
+            return Failure.From(SessionStateLog<SessionStateService>.SaveStateFailed(_logger, userId, key, ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<T?>> GetState<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<T?>> GetState<T>(
         string userId,
         string key,
         CancellationToken cancellationToken = default)
     {
-        SessionStateLog.TraceGetStateEntry(_logger);
+        SessionStateLog<SessionStateService>.TraceGetStateEntry(_logger);
 
         if (!TryParseUserId(userId, out var userGuid))
-            return GenericResult<T?>.Failure(SessionStateLog.GetStateFailed(_logger, userId, key, "Invalid userId — expected GUID"));
+            return Failure.From(SessionStateLog<SessionStateService>.GetStateFailed(_logger, userId, key, "Invalid userId — expected GUID"));
 
         try
         {
             var recordResult = await _provider.GetRecord(userGuid, key, cancellationToken).ConfigureAwait(false);
 
-            if (!recordResult.IsSuccess)
+            // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+            if (recordResult.IsCancelled)
+                return recordResult.PassUp<T?>();
+
+            if (!recordResult.HasSucceeded(out var recordResultValue))
             {
-                return GenericResult.Caused(
-                    recordResult,
-                    SessionStateLog.GetStateFailed(_logger, userId, key,
-                        recordResult.FailureReason().Message)).ToNewResult<T?>();
+                return recordResult.Caused(SessionStateLog<SessionStateService>.GetStateFailed(_logger, userId, key,
+                        recordResult.FailureReason().Message)).PassUp<T?>();
             }
 
-            if (recordResult.Value is null)
+            if (recordResultValue is null)
             {
-                SessionStateLog.StateNotFound(_logger, userId, key);
-                return GenericResult<T?>.Success(default);
+                SessionStateLog<SessionStateService>.StateNotFound(_logger, userId, key);
+                return Result<T?>.NoValue();
             }
 
             try
             {
-                var value = JsonSerializer.Deserialize<T>(recordResult.Value.StateValue, SerializerOptions);
-                SessionStateLog.StateRetrieved(_logger, userId, key);
-                return GenericResult<T?>.Success(value);
+                var value = JsonSerializer.Deserialize<T>(recordResultValue.StateValue, SerializerOptions);
+                SessionStateLog<SessionStateService>.StateRetrieved(_logger, userId, key);
+                return value is null ? Result<T?>.NoValue() : Result<T?>.Succeeded(value);
             }
             catch (JsonException ex)
             {
-                return GenericResult<T?>.Failure(
-                    SessionStateLog.DeserializationFailed(_logger, userId, key, ex.Message));
+                return Failure.From(SessionStateLog<SessionStateService>.DeserializationFailed(_logger, userId, key, ex.Message));
             }
         }
         catch (Exception ex)
         {
-            return GenericResult<T?>.Failure(
-                SessionStateLog.GetStateFailed(_logger, userId, key, ex.Message));
+            return Failure.From(SessionStateLog<SessionStateService>.GetStateFailed(_logger, userId, key, ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> DeleteState(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> DeleteState(
         string userId,
         string key,
         CancellationToken cancellationToken = default)
     {
-        SessionStateLog.TraceDeleteStateEntry(_logger);
+        SessionStateLog<SessionStateService>.TraceDeleteStateEntry(_logger);
 
         if (!TryParseUserId(userId, out var userGuid))
-            return GenericResult<bool>.Failure(SessionStateLog.DeleteStateFailed(_logger, userId, key, "Invalid userId — expected GUID"));
+            return Failure.From(SessionStateLog<SessionStateService>.DeleteStateFailed(_logger, userId, key, "Invalid userId — expected GUID"));
 
         try
         {
             var result = await _provider.Delete(userGuid, key, cancellationToken).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+            if (result.IsCancelled)
+                return result.PassUp<bool>();
+
+            if (result.IsFailure)
             {
-                return GenericResult.Caused(
-                    result,
-                    SessionStateLog.DeleteStateFailed(_logger, userId, key,
-                        result.FailureReason().Message)).ToNewResult<bool>();
+                return result.Caused(SessionStateLog<SessionStateService>.DeleteStateFailed(_logger, userId, key,
+                        result.FailureReason().Message)).PassUp<bool>();
             }
 
-            SessionStateLog.StateDeleted(_logger, userId, key);
-            return GenericResult<bool>.Success(true);
+            SessionStateLog<SessionStateService>.StateDeleted(_logger, userId, key);
+            return Result<bool>.Succeeded(true);
         }
         catch (Exception ex)
         {
-            return GenericResult<bool>.Failure(
-                SessionStateLog.DeleteStateFailed(_logger, userId, key, ex.Message));
+            return Failure.From(SessionStateLog<SessionStateService>.DeleteStateFailed(_logger, userId, key, ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<string>>> GetAllKeys(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<string>>> GetAllKeys(
         string userId,
         CancellationToken cancellationToken = default)
     {
-        SessionStateLog.TraceGetAllKeysEntry(_logger);
+        SessionStateLog<SessionStateService>.TraceGetAllKeysEntry(_logger);
 
         if (!TryParseUserId(userId, out var userGuid))
-            return GenericResult<IReadOnlyList<string>>.Failure(SessionStateLog.GetAllKeysFailed(_logger, userId, "Invalid userId — expected GUID"));
+            return Failure.From(SessionStateLog<SessionStateService>.GetAllKeysFailed(_logger, userId, "Invalid userId — expected GUID"));
 
         try
         {
             var result = await _provider.GetAllRecords(userGuid, cancellationToken).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+            if (result.IsCancelled)
+                return result.PassUp<IReadOnlyList<string>>();
+
+            if (!result.HasSucceeded(out var resultValue))
             {
-                return GenericResult.Caused(
-                    result,
-                    SessionStateLog.GetAllKeysFailed(_logger, userId,
-                        result.FailureReason().Message)).ToNewResult<IReadOnlyList<string>>();
+                return result.Caused(SessionStateLog<SessionStateService>.GetAllKeysFailed(_logger, userId,
+                        result.FailureReason().Message)).PassUp<IReadOnlyList<string>>();
             }
 
-            var keys = result.Value!.Select(r => r.StateKey).ToList();
-            SessionStateLog.AllKeysRetrieved(_logger, userId, keys.Count);
-            return GenericResult<IReadOnlyList<string>>.Success(keys);
+            var keys = resultValue!.Select(r => r.StateKey).ToList();
+            SessionStateLog<SessionStateService>.AllKeysRetrieved(_logger, userId, keys.Count);
+            return Result<IReadOnlyList<string>>.Succeeded(keys);
         }
         catch (Exception ex)
         {
-            return GenericResult<IReadOnlyList<string>>.Failure(
-                SessionStateLog.GetAllKeysFailed(_logger, userId, ex.Message));
+            return Failure.From(SessionStateLog<SessionStateService>.GetAllKeysFailed(_logger, userId, ex.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> ClearAll(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> ClearAll(
         string userId,
         CancellationToken cancellationToken = default)
     {
-        SessionStateLog.TraceClearAllEntry(_logger);
+        SessionStateLog<SessionStateService>.TraceClearAllEntry(_logger);
 
         if (!TryParseUserId(userId, out var userGuid))
-            return GenericResult<bool>.Failure(SessionStateLog.ClearAllFailed(_logger, userId, "Invalid userId — expected GUID"));
+            return Failure.From(SessionStateLog<SessionStateService>.ClearAllFailed(_logger, userId, "Invalid userId — expected GUID"));
 
         try
         {
             var result = await _provider.DeleteAll(userGuid, cancellationToken).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+            if (result.IsCancelled)
+                return result.PassUp<bool>();
+
+            if (result.IsFailure)
             {
-                return GenericResult.Caused(
-                    result,
-                    SessionStateLog.ClearAllFailed(_logger, userId,
-                        result.FailureReason().Message)).ToNewResult<bool>();
+                return result.Caused(SessionStateLog<SessionStateService>.ClearAllFailed(_logger, userId,
+                        result.FailureReason().Message)).PassUp<bool>();
             }
 
-            SessionStateLog.AllStateCleared(_logger, userId);
-            return GenericResult<bool>.Success(true);
+            SessionStateLog<SessionStateService>.AllStateCleared(_logger, userId);
+            return Result<bool>.Succeeded(true);
         }
         catch (Exception ex)
         {
-            return GenericResult<bool>.Failure(
-                SessionStateLog.ClearAllFailed(_logger, userId, ex.Message));
+            return Failure.From(SessionStateLog<SessionStateService>.ClearAllFailed(_logger, userId, ex.Message));
         }
     }
 

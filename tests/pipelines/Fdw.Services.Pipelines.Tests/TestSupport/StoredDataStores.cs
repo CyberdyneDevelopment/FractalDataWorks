@@ -36,16 +36,16 @@ internal static class StoredDataStores
     internal static DataStoreConfigurationProvider Over(TenantRows<DataStoreDomainConfiguration> rows)
     {
         var placement = new Mock<IConfigurationPlacement>();
-        placement.SetReturnsDefault(Task.FromResult(GenericResult.Success()));
+        placement.SetReturnsDefault(Task.FromResult(Result.Succeeded()));
         var writer = new Mock<IDescriptionWriter>();
-        writer.SetReturnsDefault(Task.FromResult(GenericResult.Success()));
+        writer.SetReturnsDefault(Task.FromResult(Result.Succeeded()));
         var reader = new Mock<IDescriptionReader>();
-        reader.SetReturnsDefault(Task.FromResult(GenericResult.Success()));
+        reader.SetReturnsDefault(Task.FromResult(Result.Succeeded()));
         var purposes = new Mock<IConnectionPurposeGate>();
-        purposes.SetReturnsDefault(Task.FromResult(GenericResult.Success()));
+        purposes.SetReturnsDefault(Task.FromResult(Result.Succeeded()));
         var cited = new Mock<ICitedConfigurations>();
         cited.Setup(c => c.StateOf(It.IsAny<Citation>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICitedState>.Success(CitedStates.Current));
+            .ReturnsAsync(Result<ICitedState>.Succeeded(CitedStates.Current));
         return new DataStoreConfigurationProvider(
             NullLogger<DataStoreConfigurationProvider>.Instance, rows.Gateways, TenantRows<DataStoreDomainConfiguration>.Store,
             TenantRows<DataStoreDomainConfiguration>.Schema, Domain, placement.Object, Mock.Of<IAuthenticationContextAccessor>(), Mock.Of<ICrossTenantChangePolicy>(),
@@ -60,7 +60,7 @@ internal static class StoredDataStores
         implementation.SetupGet(p => p.ConfigurationType).Returns(typeof(DataStoreImplementationConfiguration));
         implementation.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, int _, CancellationToken _) =>
-                GenericResult<IDataStoreImplementationConfiguration>.Success(new DataStoreImplementationConfiguration { Id = id }));
+                Result<IDataStoreImplementationConfiguration>.Succeeded(new DataStoreImplementationConfiguration { Id = id }));
 
         var provider = Over(rows);
         var registered = provider.Register(Kind, implementation.Object);

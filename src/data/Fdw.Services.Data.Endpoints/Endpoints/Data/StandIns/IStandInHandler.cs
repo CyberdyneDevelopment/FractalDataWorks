@@ -19,7 +19,9 @@ public interface IStandInHandler : ITypeOption<int, StandInHandlerBase>
     /// <param name="request">The request to check.</param>
     /// <param name="logger">The logger a failure is written to.</param>
     /// <returns>Success, or a failure naming the missing parameters.</returns>
-    IGenericResult Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger);
 
     /// <summary>Generates one example value.</summary>
     /// <param name="request">The strategy and its parameters.</param>
@@ -38,7 +40,9 @@ public interface IStandInHandler : ITypeOption<int, StandInHandlerBase>
     /// <param name="now">The write's time.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The parameters as stored, or the failed save.</returns>
-    Task<IGenericResult<Dictionary<string, object?>>> Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<Dictionary<string, object?>>> Write(
         IDataGateway gateway, string dataStoreName, string pathName,
         DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, CancellationToken cancellationToken);
 }

@@ -15,7 +15,7 @@ namespace Fdw.Services.Connections.Tests;
 internal sealed class DisabledStatesDouble : IConnectionDisabledStates
 {
     private readonly Dictionary<Guid, ConnectionDisabledRecord> _disabled = [];
-    private IGenericResult? _readFailure;
+    private Result? _readFailure;
 
     public List<Guid> Reads { get; } = [];
 
@@ -25,33 +25,32 @@ internal sealed class DisabledStatesDouble : IConnectionDisabledStates
         return this;
     }
 
-    public DisabledStatesDouble ReadFails(IGenericResult failure)
+    public DisabledStatesDouble ReadFails(Result failure)
     {
         _readFailure = failure;
         return this;
     }
 
-    public Task<IGenericResult<ConnectionDisabledRecord?>> Read(Guid connectionId, CancellationToken cancellationToken = default)
+    public Task<Result<ConnectionDisabledRecord?>> Read(Guid connectionId, CancellationToken cancellationToken = default)
     {
         Reads.Add(connectionId);
         return Task.FromResult(_readFailure is { } failure
-            ? failure.ToNewResult<ConnectionDisabledRecord?>()
-            : GenericResult<ConnectionDisabledRecord?>.Success(_disabled.TryGetValue(connectionId, out var record) ? record : null));
+            ? failure.PassUp<ConnectionDisabledRecord?>()
+            : _disabled.TryGetValue(connectionId, out var record) ? Result<ConnectionDisabledRecord?>.Succeeded(record) : Result<ConnectionDisabledRecord?>.NoValue());
     }
 
-    public Task<IGenericResult<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>> ReadMany(IReadOnlyCollection<Guid> connectionIds, CancellationToken cancellationToken = default)
+    public Task<Result<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>> ReadMany(IReadOnlyCollection<Guid> connectionIds, CancellationToken cancellationToken = default)
     {
         Reads.AddRange(connectionIds);
         return Task.FromResult(_readFailure is { } failure
-            ? failure.ToNewResult<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>()
-            : GenericResult<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>.Success(
-                connectionIds.Where(_disabled.ContainsKey).ToDictionary(id => id, id => _disabled[id])));
+            ? failure.PassUp<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>()
+            : Result<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>.Succeeded(connectionIds.Where(_disabled.ContainsKey).ToDictionary(id => id, id => _disabled[id])));
     }
 
-    public Task<IGenericResult<ConnectionDisabledRecord>> Disable(
+    public Task<Result<ConnectionDisabledRecord>> Disable(
         Guid connectionId, Guid requestingTenantId, bool requesterMayDisableOtherTenants, string reason, string disabledBy, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("The provider tests only read the state.");
 
-    public Task<IGenericResult> Enable(Guid connectionId, string reason, CancellationToken cancellationToken = default)
+    public Task<Result> Enable(Guid connectionId, string reason, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("The provider tests only read the state.");
 }

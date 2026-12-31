@@ -18,7 +18,11 @@ public sealed class ServicesTypeCollectionFixture
     }
 }
 
-[CollectionDefinition(nameof(ServicesTestCollection))]
+/// <summary>
+/// The collection the test classes that read or override the workspace and place declared defaults share. It runs alone, after the parallel
+/// collections (FDW-7930): ServiceTypeDefaults.Override is process-wide, so no class outside it may read a default while one inside overrides it.
+/// </summary>
+[CollectionDefinition(nameof(ServicesTestCollection), DisableParallelization = true)]
 public sealed class ServicesTestCollection : ICollectionFixture<ServicesTypeCollectionFixture>
 {
 }

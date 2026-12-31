@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Spectre.Console;
 using Fdw.UI.Abstractions;
@@ -25,8 +26,9 @@ public abstract class TUIComponent<TSelf, TModel> : ComponentBase<TSelf, TModel>
     /// Prompts the user to enter/edit the model value interactively.
     /// </summary>
     /// <param name="console">The console to prompt on</param>
+    /// <param name="cancellationToken">Cancels the prompt.</param>
     /// <returns>The entered/edited model value</returns>
-    public abstract Task<TModel?> Prompt(IAnsiConsole console);
+    public abstract Task<TModel?> Prompt(IAnsiConsole console, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Renders the current model value to the console (read-only display).

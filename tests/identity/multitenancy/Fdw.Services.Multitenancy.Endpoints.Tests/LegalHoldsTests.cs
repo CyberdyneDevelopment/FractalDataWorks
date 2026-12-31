@@ -36,11 +36,11 @@ public sealed class LegalHoldsTests
     {
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<LegalHoldRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<LegalHoldRow>>.Success(existing));
+            .ReturnsAsync(Result<IEnumerable<LegalHoldRow>>.Succeeded(existing));
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return (new LegalHolds(gateways.Object, Tables, RetentionTestScope.Scope(true).Object, NullLogger<LegalHolds>.Instance), gateway);
     }
 
@@ -55,9 +55,9 @@ public sealed class LegalHoldsTests
 
         var placed = await service.Place(Finance, "contracts/acme.pdf", "Litigation", "user-1", TestContext.Current.CancellationToken);
 
-        placed.IsSuccess.ShouldBeTrue();
-        placed.Value!.IsHeld.ShouldBeTrue();
-        placed.Value.DocumentId.ShouldBe("contracts/acme.pdf");
+        placed.HasSucceeded(out var placedValue).ShouldBeTrue();
+        placedValue!.IsHeld.ShouldBeTrue();
+        placedValue.DocumentId.ShouldBe("contracts/acme.pdf");
         Writes(gateway, Times.Once());
     }
 
@@ -67,13 +67,26 @@ public sealed class LegalHoldsTests
     {
         var (service, gateway) = Create();
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Failure(new GenericMessage(MessageSeverity.Error, "the store is down", "TEST-81010", "Test")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the store is down", "TEST-81010", "Test")));
 
         var placed = await service.Place(Finance, "contracts/acme.pdf", "Litigation", "user-1", TestContext.Current.CancellationToken);
 
         placed.IsFailure.ShouldBeTrue();
         placed.Messages[0].Code.ShouldBe("TEST-81010");
         placed.CurrentMessage.ShouldNotBeNull().ShouldContain("could not be written");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task AHoldThatCannotBeWrittenFailsWithTheStoresOwnCode()
+    {
+        var (service, gateway) = Create();
+        gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the store did not answer", "TEST-81010", "Test", 81010)));
+
+        var placed = await service.Place(Finance, "contracts/acme.pdf", "Litigation", "user-1", TestContext.Current.CancellationToken);
+
+        placed.ResultCode().ShouldBe(81010);
     }
 
     [Fact]
@@ -96,7 +109,7 @@ public sealed class LegalHoldsTests
 
         var placed = await service.Place(Finance, "contracts/acme.pdf", "New claim", "user-1", TestContext.Current.CancellationToken);
 
-        placed.IsSuccess.ShouldBeTrue();
+        placed.HasSucceeded(out _).ShouldBeTrue();
         Writes(gateway, Times.Once());
     }
 
@@ -123,9 +136,9 @@ public sealed class LegalHoldsTests
 
         var lifted = await service.Lift(Finance, "contracts/acme.pdf", "user-2", TestContext.Current.CancellationToken);
 
-        lifted.IsSuccess.ShouldBeTrue();
-        lifted.Value!.IsHeld.ShouldBeFalse();
-        lifted.Value.LiftedBy.ShouldBe("user-2");
+        lifted.HasSucceeded(out var liftedValue).ShouldBeTrue();
+        liftedValue!.IsHeld.ShouldBeFalse();
+        liftedValue.LiftedBy.ShouldBe("user-2");
         Writes(gateway, Times.Once());
     }
 
@@ -149,7 +162,7 @@ public sealed class LegalHoldsTests
 
         var held = await service.HeldDocuments(Finance, TestContext.Current.CancellationToken);
 
-        held.Value!.ShouldBe(["a.pdf"], ignoreOrder: true);
+        held.ShouldHaveSucceeded()!.ShouldBe(["a.pdf"], ignoreOrder: true);
     }
 
     [Fact]
@@ -161,7 +174,7 @@ public sealed class LegalHoldsTests
         var heldOnly = await service.List(Finance, true, TestContext.Current.CancellationToken);
         var all = await service.List(Finance, false, TestContext.Current.CancellationToken);
 
-        heldOnly.Value!.Select(hold => hold.DocumentId).ShouldBe(["a.pdf"]);
-        all.Value!.Count.ShouldBe(2);
+        heldOnly.ShouldHaveSucceeded()!.Select(hold => hold.DocumentId).ShouldBe(["a.pdf"]);
+        all.ShouldHaveSucceeded()!.Count.ShouldBe(2);
     }
 }

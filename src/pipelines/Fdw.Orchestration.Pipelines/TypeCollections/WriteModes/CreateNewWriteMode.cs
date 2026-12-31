@@ -35,11 +35,12 @@ public sealed class CreateNewWriteMode : WriteModeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult> Validate(
+    [ReturnsResultCodes]
+    public override Task<Result> Validate(
         IGenericConfiguration stageConfiguration,
         CancellationToken cancellationToken = default)
     {
         // CreateNew requires key field configuration to check existence
-        return Task.FromResult<IGenericResult>(GenericResult.Success());
+        return Task.FromResult<Result>(Result.Succeeded());
     }
 }

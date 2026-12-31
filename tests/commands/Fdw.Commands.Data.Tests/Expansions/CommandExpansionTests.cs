@@ -27,8 +27,8 @@ public sealed class CommandExpansionTests
 
         var expansion = command.Expand(Container);
 
-        expansion.IsSuccess.ShouldBeTrue();
-        var upserts = expansion.Value!.Select(step => step.Command.ShouldBeOfType<UpsertCommand<Dictionary<string, object?>>>()).ToList();
+        expansion.HasSucceeded(out var expansionValue).ShouldBeTrue();
+        var upserts = expansionValue!.Select(step => step.Command.ShouldBeOfType<UpsertCommand<Dictionary<string, object?>>>()).ToList();
         upserts.Count.ShouldBe(3);
         upserts.ShouldAllBe(upsert => ReferenceEquals(upsert.Options, options));
         upserts.Select(upsert => upsert.Data.Single()["Name"]).ShouldBe(["a", "b", "c"]);
@@ -39,7 +39,7 @@ public sealed class CommandExpansionTests
     {
         var command = new BulkUpsertCommand<Dictionary<string, object?>>([], new UpsertOptions(["Id"], [], ["Id"]));
 
-        command.Expand(Container).Value!.ShouldBeEmpty();
+        command.Expand(Container).ShouldHaveSucceeded()!.ShouldBeEmpty();
     }
 
     [Fact]
@@ -51,8 +51,8 @@ public sealed class CommandExpansionTests
 
         var expansion = command.Expand(Container);
 
-        expansion.IsSuccess.ShouldBeTrue();
-        var updates = expansion.Value!.Select(step => step.Command.ShouldBeOfType<UpdateCommand<Dictionary<string, object?>>>()).ToList();
+        expansion.HasSucceeded(out var steps).ShouldBeTrue();
+        var updates = steps.ShouldNotBeNull().Select(step => step.Command.ShouldBeOfType<UpdateCommand<Dictionary<string, object?>>>()).ToList();
         updates.Count.ShouldBe(2);
         updates.ShouldAllBe(update => ReferenceEquals(update.Selection, selection) && update.Sets == null);
     }
@@ -64,8 +64,8 @@ public sealed class CommandExpansionTests
 
         var expansion = command.Expand(Container);
 
-        expansion.IsSuccess.ShouldBeTrue();
-        var updates = expansion.Value!.Select(step => step.Command.ShouldBeOfType<UpdateCommand<Dictionary<string, object?>>>()).ToList();
+        expansion.HasSucceeded(out var expansionValue).ShouldBeTrue();
+        var updates = expansionValue!.Select(step => step.Command.ShouldBeOfType<UpdateCommand<Dictionary<string, object?>>>()).ToList();
         updates.Count.ShouldBe(2);
         var condition = updates[1].Filter!.Root.ShouldBeOfType<FilterCondition>();
         condition.PropertyName.ShouldBe("Id");
@@ -78,7 +78,7 @@ public sealed class CommandExpansionTests
     {
         var command = new BulkUpdateCommand<Dictionary<string, object?>>([Row(1, "a")], new BulkUpdateOptions(["Id", "Name"], ["Extra"]));
 
-        var group = command.Expand(Container).Value!.Single().Command.ShouldBeOfType<UpdateCommand<Dictionary<string, object?>>>()
+        var group = command.Expand(Container).ShouldHaveSucceeded()!.Single().Command.ShouldBeOfType<UpdateCommand<Dictionary<string, object?>>>()
             .Filter!.Root.ShouldBeOfType<FilterGroup>();
 
         group.Operator.ShouldBe(LogicalOperator.And);
@@ -101,7 +101,7 @@ public sealed class CommandExpansionTests
     {
         var command = new BulkUpdateCommand<Entity>([new Entity { Id = 7 }], new BulkUpdateOptions(["Id"], ["Name"]));
 
-        command.Expand(Container).Value!.Single().Command.ShouldBeOfType<UpdateCommand<Entity>>()
+        command.Expand(Container).ShouldHaveSucceeded()!.Single().Command.ShouldBeOfType<UpdateCommand<Entity>>()
             .Filter!.Root.ShouldBeOfType<FilterCondition>().Value.ShouldBe(7);
     }
 
@@ -112,8 +112,8 @@ public sealed class CommandExpansionTests
 
         var expansion = command.Expand(Container);
 
-        expansion.IsSuccess.ShouldBeTrue();
-        var steps = expansion.Value!;
+        expansion.HasSucceeded(out var expansionValue).ShouldBeTrue();
+        var steps = expansionValue!;
         steps.Count.ShouldBe(4);
         steps[0].Command.ShouldBeOfType<DeleteCommand>().Filter!.Root.ShouldBeOfType<FilterCondition>().Value.ShouldBe(1);
         steps[1].Command.ShouldBeOfType<InsertCommand<Dictionary<string, object?>>>().Data.Single()["Name"].ShouldBe("a");
@@ -236,7 +236,7 @@ public sealed class CommandExpansionTests
         };
         var command = new BulkUpdateCommand<Dictionary<string, object?>>([Row(1, "a"), Row(2, "b")], new BulkUpdateOptions(["Id"], ["Name"])) { SoftDelete = soft };
 
-        command.Expand(Container).Value!
+        command.Expand(Container).ShouldHaveSucceeded()!
             .Select(step => step.Command.ShouldBeOfType<UpdateCommand<Dictionary<string, object?>>>())
             .ShouldAllBe(update => ReferenceEquals(update.SoftDelete, soft));
     }
@@ -253,7 +253,7 @@ public sealed class CommandExpansionTests
         };
         var command = new BulkDeleteCommand<Dictionary<string, object?>>([Row(1, "a"), Row(2, "b")], new BulkDeleteOptions(["Id"])) { SoftDelete = soft };
 
-        var deletes = command.Expand(Container).Value!.Select(step => step.Command.ShouldBeOfType<DeleteCommand>()).ToList();
+        var deletes = command.Expand(Container).ShouldHaveSucceeded()!.Select(step => step.Command.ShouldBeOfType<DeleteCommand>()).ToList();
 
         deletes.Count.ShouldBe(2);
         deletes[1].Filter!.Root.ShouldBeOfType<FilterCondition>().Value.ShouldBe(2);

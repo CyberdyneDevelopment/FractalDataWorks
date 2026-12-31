@@ -60,14 +60,13 @@ internal sealed class FakeGraphDataSetSources : IGraphDataSetSources
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>> DataSets(
+    public Task<Result<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>> DataSets(
         IReadOnlyCollection<string> names, CancellationToken cancellationToken = default)
     {
         if (Fails)
         {
-            return Task.FromResult<IGenericResult<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>>(
-                GenericResult<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>.Failure(
-                    DataServiceResultCodes.ByName("GraphDataSetNotReadable"), NullLogger.Instance, ResultDetails.Create("dataSet", "any")));
+            return Task.FromResult<Result<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>>(
+                Failure.From(DataServiceResultCodes.ByName("GraphDataSetNotReadable"), NullLogger.Instance, ResultDetails.Create("dataSet", "any")));
         }
 
         DataSetsAsked.AddRange(names);
@@ -77,8 +76,8 @@ internal sealed class FakeGraphDataSetSources : IGraphDataSetSources
             answer[name] = DataSetFacts.TryGetValue(name, out var facts) ? facts : new GraphDataSetSourceFacts(false, false, []);
         }
 
-        return Task.FromResult<IGenericResult<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>>(
-            GenericResult<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>.Success(answer));
+        return Task.FromResult<Result<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>>(
+            Result<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>.Succeeded(answer));
     }
 
     /// <summary>Adds a container a data store holds, in a path.</summary>
@@ -117,50 +116,46 @@ internal sealed class FakeGraphDataSetSources : IGraphDataSetSources
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>> Fields(
+    public Task<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>> Fields(
         IReadOnlyCollection<string> names, CancellationToken cancellationToken = default)
     {
         if (Fails)
         {
-            return Task.FromResult<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>>(
-                GenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>.Failure(
-                    DataServiceResultCodes.ByName("GraphDataSetNotReadable"), NullLogger.Instance, ResultDetails.Create("dataSet", "any")));
+            return Task.FromResult<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>>(
+                Failure.From(DataServiceResultCodes.ByName("GraphDataSetNotReadable"), NullLogger.Instance, ResultDetails.Create("dataSet", "any")));
         }
 
-        return Task.FromResult<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>>(
-            GenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>.Success(
-                names.Where(StoredFields.ContainsKey).ToDictionary(name => name, name => StoredFields[name], StringComparer.OrdinalIgnoreCase)));
+        return Task.FromResult<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>>(
+            Result<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>.Succeeded(names.Where(StoredFields.ContainsKey).ToDictionary(name => name, name => StoredFields[name], StringComparer.OrdinalIgnoreCase)));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>> Containers(
+    public Task<Result<IReadOnlyDictionary<string, IReadOnlyList<string>>>> Containers(
         string dataStore, IReadOnlyCollection<string> names, CancellationToken cancellationToken = default)
     {
         if (Fails || ContainersFail)
         {
-            return Task.FromResult<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>>(
-                GenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>.Failure(
-                    DataServiceResultCodes.ByName("GraphDataSetNotReadable"), NullLogger.Instance, ResultDetails.Create("dataSet", "any")));
+            return Task.FromResult<Result<IReadOnlyDictionary<string, IReadOnlyList<string>>>>(
+                Failure.From(DataServiceResultCodes.ByName("GraphDataSetNotReadable"), NullLogger.Instance, ResultDetails.Create("dataSet", "any")));
         }
 
         ContainersAsked.Add((dataStore, [.. names]));
         var held = StoreContainers.TryGetValue(dataStore, out var stored) ? stored : new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         IReadOnlyDictionary<string, IReadOnlyList<string>> answer = names.Where(held.ContainsKey)
             .ToDictionary(name => name, name => (IReadOnlyList<string>)held[name], StringComparer.OrdinalIgnoreCase);
-        return Task.FromResult<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>>(GenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>.Success(answer));
+        return Task.FromResult<Result<IReadOnlyDictionary<string, IReadOnlyList<string>>>>(Result<IReadOnlyDictionary<string, IReadOnlyList<string>>>.Succeeded(answer));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<GraphDataSetFieldFact>>> ContainerFields(
+    public Task<Result<IReadOnlyList<GraphDataSetFieldFact>>> ContainerFields(
         string component, string dataStore, string? path, string container, ILogger logger, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IGenericResult<IReadOnlyList<GraphDataSetFieldFact>>>(
+        Task.FromResult<Result<IReadOnlyList<GraphDataSetFieldFact>>>(
             StoredContainerFields.FirstOrDefault(stored => string.Equals(stored.Key.DataStore, dataStore, StringComparison.OrdinalIgnoreCase) && string.Equals(stored.Key.Container, container, StringComparison.OrdinalIgnoreCase)) is { Value: { } fields }
-                ? GenericResult<IReadOnlyList<GraphDataSetFieldFact>>.Success(fields)
-                : GenericResult<IReadOnlyList<GraphDataSetFieldFact>>.Failure(
-                DataServiceResultCodes.ByName("ContainerFieldsNotFound"), logger, ResultDetails.Create("component", component, "dataStore", dataStore, "container", container)));
+                ? Result<IReadOnlyList<GraphDataSetFieldFact>>.Succeeded(fields)
+                : Failure.From(DataServiceResultCodes.ByName("ContainerFieldsNotFound"), logger, ResultDetails.Create("component", component, "dataStore", dataStore, "container", container)));
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlySet<string>>> DataStores(IReadOnlyCollection<string> names, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IGenericResult<IReadOnlySet<string>>>(
-            GenericResult<IReadOnlySet<string>>.Success(new HashSet<string>(names.Where(Stores.Contains), StringComparer.OrdinalIgnoreCase)));
+    public Task<Result<IReadOnlySet<string>>> DataStores(IReadOnlyCollection<string> names, CancellationToken cancellationToken = default) =>
+        Task.FromResult<Result<IReadOnlySet<string>>>(
+            Result<IReadOnlySet<string>>.Succeeded(new HashSet<string>(names.Where(Stores.Contains), StringComparer.OrdinalIgnoreCase)));
 }

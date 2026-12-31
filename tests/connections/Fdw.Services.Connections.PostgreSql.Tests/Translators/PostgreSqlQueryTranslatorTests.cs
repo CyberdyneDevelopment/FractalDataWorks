@@ -30,7 +30,7 @@ public sealed class PostgreSqlQueryTranslatorTests
         var dbPath = new PostgreSqlDatabasePath(database, schema, name);
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields ?? new[] { CreateField("id").Object });
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? new[] { CreateField("id").Object });
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields ?? new[] { CreateField("id").Object });
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);
@@ -39,7 +39,7 @@ public sealed class PostgreSqlQueryTranslatorTests
 
         container.Setup(c => c.Schema).Returns(containerSchema.Object);
         container.Setup(c => c.ReferencingKeys)
-            .Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success([]));
+            .Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded([]));
         container.Setup(c => c.Keys).Returns(declaredKey is null ? new List<IContainerKey>() : TestPrimaryKeys.On(declaredKey));
 
         return container;
@@ -84,10 +84,10 @@ public sealed class PostgreSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldBe("SELECT \"id\", \"name\", \"email\" FROM \"public\".\"customers\"");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldBe("SELECT \"id\", \"name\", \"email\" FROM \"public\".\"customers\"");
     }
 
     [Fact]
@@ -103,10 +103,10 @@ public sealed class PostgreSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("FROM \"sales\".\"orders\"");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("FROM \"sales\".\"orders\"");
     }
 
     [Fact]
@@ -131,11 +131,11 @@ public sealed class PostgreSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE \"name\" = @p0");
-        result.Value.Parameters.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE \"name\" = @p0");
+        resultValue.Parameters.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -152,12 +152,12 @@ public sealed class PostgreSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns(paging);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("LIMIT 10 OFFSET 20");
-        result.Value.CommandText.ShouldNotContain("FETCH NEXT");
-        result.Value.CommandText.ShouldNotContain("ROWS ONLY");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("LIMIT 10 OFFSET 20");
+        resultValue.CommandText.ShouldNotContain("FETCH NEXT");
+        resultValue.CommandText.ShouldNotContain("ROWS ONLY");
     }
 
     [Fact]
@@ -175,11 +175,11 @@ public sealed class PostgreSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns(paging);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("ORDER BY \"email\"");
-        result.Value.CommandText.ShouldNotContain("ORDER BY \"name\"");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("ORDER BY \"email\"");
+        resultValue.CommandText.ShouldNotContain("ORDER BY \"name\"");
     }
 
     [Fact]
@@ -198,7 +198,7 @@ public sealed class PostgreSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns(paging);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages[^1].Code.ShouldEndWith("-21020");
@@ -227,10 +227,10 @@ public sealed class PostgreSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns(ordering);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("ORDER BY \"created_at\" ASC");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("ORDER BY \"created_at\" ASC");
     }
 
     [Fact]
@@ -255,10 +255,10 @@ public sealed class PostgreSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns(ordering);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("ORDER BY \"created_at\" DESC");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("ORDER BY \"created_at\" DESC");
     }
 
     [Fact]
@@ -286,11 +286,11 @@ public sealed class PostgreSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE (\"name\" = @p0 AND \"status\" = @p1)");
-        result.Value.Parameters.Count.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE (\"name\" = @p0 AND \"status\" = @p1)");
+        resultValue.Parameters.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -318,10 +318,10 @@ public sealed class PostgreSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE (\"status\" = @p0 OR \"status\" = @p1)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE (\"status\" = @p0 OR \"status\" = @p1)");
     }
 
     [Fact]
@@ -346,11 +346,11 @@ public sealed class PostgreSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("WHERE \"deleted_at\" IS NULL");
-        result.Value.Parameters.Count.ShouldBe(0);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("WHERE \"deleted_at\" IS NULL");
+        resultValue.Parameters.Count.ShouldBe(0);
     }
 
     [Fact]
@@ -377,10 +377,10 @@ public sealed class PostgreSqlQueryTranslatorTests
 
         var result = await _sut.Translate(queryCommand.Object, container.Object, new TranslationSettings(50), NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
         // PG always-false predicate is FALSE, not "1 = 0"
-        result.Value!.CommandText.ShouldContain("WHERE FALSE");
-        result.Value.CommandText.ShouldNotContain("1 = 0");
+        resultValue!.CommandText.ShouldContain("WHERE FALSE");
+        resultValue.CommandText.ShouldNotContain("1 = 0");
     }
 
     [Fact]
@@ -405,7 +405,7 @@ public sealed class PostgreSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         // A connection never translates this way (it binds its setting to its translators); a direct call stops at the scope, and the translator reports a failed translation.
         result.IsFailure.ShouldBeTrue();
@@ -436,9 +436,9 @@ public sealed class PostgreSqlQueryTranslatorTests
         // The connection translates a key list with its setting (FDW-4267); this list is within it.
         var result = await _sut.Translate(queryCommand.Object, container.Object, new TranslationSettings(50), NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("\"id\" IN (@p0_0, @p0_1, @p0_2)");
-        result.Value.Parameters.Count.ShouldBe(3);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("\"id\" IN (@p0_0, @p0_1, @p0_2)");
+        resultValue.Parameters.Count.ShouldBe(3);
     }
 
     [Fact]
@@ -447,9 +447,9 @@ public sealed class PostgreSqlQueryTranslatorTests
     public async Task TranslateReturnsFailureForNullContainer()
     {
         var queryCommand = new Mock<IQueryCommand>();
-        var result = await _sut.Translate(queryCommand.Object, null!, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, null!, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -460,16 +460,16 @@ public sealed class PostgreSqlQueryTranslatorTests
         var mockPath = new Mock<IPath>();
         var mockSchema = new Mock<IContainerSchema>();
         mockSchema.Setup(s => s.Fields).Returns([]);
-        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
+        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns([]);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Path).Returns(mockPath.Object);
         container.Setup(c => c.Schema).Returns(mockSchema.Object);
 
         var queryCommand = new Mock<IQueryCommand>();
-        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -482,7 +482,7 @@ public sealed class PostgreSqlQueryTranslatorTests
 
         var result = await _sut.Translate(genericCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -497,9 +497,9 @@ public sealed class PostgreSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -516,10 +516,10 @@ public sealed class PostgreSqlQueryTranslatorTests
         queryCommand.Setup(q => q.Ordering).Returns((IOrderingExpression?)null);
         queryCommand.Setup(q => q.Paging).Returns((IPagingExpression?)null);
 
-        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(queryCommand.Object, container.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldNotContain("SELECT *");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldNotContain("SELECT *");
     }
 
     // A joined read (FDW-4991): ordered by qualified columns and paged, or refused when it pages with no order.
@@ -545,10 +545,10 @@ public sealed class PostgreSqlQueryTranslatorTests
         };
 
         var result = await _sut.Translate(
-            JoinedRead(ordering, new PagingExpression { Skip = 4, Take = 2 }), CreateContainer("orders").Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+            JoinedRead(ordering, new PagingExpression { Skip = 4, Take = 2 }), CreateContainer("orders").Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldEndWith("ORDER BY \"customers\".\"name\" DESC, \"orders\".\"id\" ASC LIMIT 2 OFFSET 4");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldEndWith("ORDER BY \"customers\".\"name\" DESC, \"orders\".\"id\" ASC LIMIT 2 OFFSET 4");
     }
 
     // A store that holds the queried container and no other, so no path of it holds the container a join names (FDW-8945).
@@ -566,10 +566,10 @@ public sealed class PostgreSqlQueryTranslatorTests
         path.Setup(p => p.Store).Returns(store.Object);
         orders.Setup(c => c.Parent).Returns(path.Object);
 
-        var result = await _sut.Translate(JoinedRead(null, null), orders.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(JoinedRead(null, null), orders.Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull("the translation states no command").CommandText.ShouldContain("JOIN \"public\".\"customers\" ON", Case.Sensitive);
+        result.HasSucceeded(out var translated).ShouldBeTrue(result.CurrentMessage);
+        translated.ShouldNotBeNull("the translation states no command").CommandText.ShouldContain("JOIN \"public\".\"customers\" ON", Case.Sensitive);
     }
 
     // A store whose paths "sales" (schema sales) and "tmp" (schema tmp) each hold a container named customers, with orders in "sales": a name alone does not say which (FDW-8945).
@@ -607,10 +607,10 @@ public sealed class PostgreSqlQueryTranslatorTests
     [InlineData("tmp", "\"tmp\".\"customers\"")]
     public async Task AJoinThatStatesThePathOfItsTargetReadsTheContainerOfThatPath(string pathName, string table)
     {
-        var result = await _sut.Translate(JoinedTo("customers", pathName), TwoPathsHoldCustomers().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(JoinedTo("customers", pathName), TwoPathsHoldCustomers().Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull("the translation states no command").CommandText.ShouldContain($"INNER JOIN {table} ON", Case.Sensitive);
+        result.HasSucceeded(out var translated).ShouldBeTrue(result.CurrentMessage);
+        translated.ShouldNotBeNull("the translation states no command").CommandText.ShouldContain($"INNER JOIN {table} ON", Case.Sensitive);
     }
 
     [Fact]
@@ -618,7 +618,7 @@ public sealed class PostgreSqlQueryTranslatorTests
     [Trait("Category", "DataSets.FDW8945")]
     public async Task AJoinThatStatesAPathThatHoldsNoSuchContainerIsRefusedWithThePathsThatDo()
     {
-        var result = await _sut.Translate(JoinedTo("customers", "nowhere"), TwoPathsHoldCustomers().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(JoinedTo("customers", "nowhere"), TwoPathsHoldCustomers().Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages.ShouldContain(message => string.Equals(message.Code, "CMDDATA-22042", StringComparison.Ordinal));
@@ -632,7 +632,7 @@ public sealed class PostgreSqlQueryTranslatorTests
     [Trait("Category", "DataSets.FDW8945")]
     public async Task AJoinWhoseTargetHasTheNameOfTheQueriedContainerIsRefusedByName()
     {
-        var result = await _sut.Translate(JoinedTo("orders", "sales"), TwoPathsHoldCustomers().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(JoinedTo("orders", "sales"), TwoPathsHoldCustomers().Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages.ShouldContain(message => string.Equals(message.Code, "CMDDATA-22040", StringComparison.Ordinal));
@@ -652,10 +652,10 @@ public sealed class PostgreSqlQueryTranslatorTests
             Joins = [new JoinExpression { TargetContainerName = "customers", JoinType = "Inner", JoinConditions = [.. ThreePairs.Take(pairs)] }],
         };
 
-        var result = await _sut.Translate(query, CreateContainer("orders").Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(query, CreateContainer("orders").Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         sql.ShouldContain(clause, Case.Sensitive);
         sql.Split("JOIN").Length.ShouldBe(2, "one join, however many pairs");
     }
@@ -674,10 +674,10 @@ public sealed class PostgreSqlQueryTranslatorTests
             ],
         };
 
-        var result = await _sut.Translate(query, CreateContainer("orders").Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(query, CreateContainer("orders").Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldContain(
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldContain(
             "LEFT JOIN \"public\".\"regions\" ON \"customers\".\"region_code\" = \"regions\".\"code\" AND \"customers\".\"country\" = \"regions\".\"country_code\"", Case.Sensitive);
     }
 
@@ -693,7 +693,7 @@ public sealed class PostgreSqlQueryTranslatorTests
             Joins = [new JoinExpression { TargetContainerName = "customers", JoinType = joinType, JoinConditions = [.. ThreePairs.Take(pairs)] }],
         };
 
-        var result = await _sut.Translate(query, CreateContainer("orders").Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(query, CreateContainer("orders").Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages.ShouldContain(message => string.Equals(message.Code, "CMDDATA-22032", StringComparison.Ordinal));
@@ -705,7 +705,7 @@ public sealed class PostgreSqlQueryTranslatorTests
     public async Task APagedJoinThatStatesNoOrderIsRefused()
     {
         var result = await _sut.Translate(
-            JoinedRead(null, new PagingExpression { Skip = 0, Take = 2 }), CreateContainer("orders").Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+            JoinedRead(null, new PagingExpression { Skip = 0, Take = 2 }), CreateContainer("orders").Object, NullLogger<PostgreSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
     }

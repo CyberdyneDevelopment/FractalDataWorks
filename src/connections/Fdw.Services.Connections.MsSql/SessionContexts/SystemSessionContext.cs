@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.MsSql.Logging;
 using Microsoft.Data.SqlClient;
@@ -83,11 +84,11 @@ public sealed class SystemSessionContext() : MsSqlSessionContextBase("SystemCont
     {
         if (plan.TenantId.HasValue)
         {
-            MsSqlConnectionLogger.TraceSystemContextSetForTenant(logger, plan.TenantId.Value.ToString());
+            MsSqlConnectionLogger<SystemSessionContext>.TraceSystemContextSetForTenant(logger.ForOwner<SystemSessionContext>(), plan.TenantId.Value.ToString());
         }
         else
         {
-            MsSqlConnectionLogger.TraceSystemContextSet(logger);
+            MsSqlConnectionLogger<SystemSessionContext>.TraceSystemContextSet(logger.ForOwner<SystemSessionContext>());
         }
     }
 }

@@ -19,11 +19,11 @@ public class WriteModeBaseTests
         {
         }
 
-        public override Task<IGenericResult> Validate(
+        public override Task<Result> Validate(
             IGenericConfiguration stageConfiguration,
             CancellationToken cancellationToken = default)
         {
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
     }
 

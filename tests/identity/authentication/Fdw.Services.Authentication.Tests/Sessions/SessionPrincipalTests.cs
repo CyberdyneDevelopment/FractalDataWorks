@@ -37,10 +37,10 @@ public sealed class SessionPrincipalTests
     [Fact]
     public void The_assertion_read_back_is_the_assertion_baked_at_sign_in()
     {
-        var assertion = SessionPrincipal.Assertion(Identity(Session()), SessionEnds.AddHours(1), NullLogger.Instance);
+        var assertion = SessionPrincipal.Assertion(Identity(Session()), SessionEnds.AddHours(1), NullLogger<SessionPrincipalTests>.Instance);
 
-        assertion.IsSuccess.ShouldBeTrue();
-        var request = assertion.Value!;
+        assertion.HasSucceeded(out var assertionValue).ShouldBeTrue();
+        var request = assertionValue!;
         request.PrincipalId.ShouldBe(UserId);
         request.TenantId.ShouldBe(TenantId);
         request.Audience.ShouldBe("reference-api");
@@ -65,7 +65,7 @@ public sealed class SessionPrincipalTests
         carried.Value.ShouldBe(LarosaiDetail);
         carried.ValueType.ShouldBe("JSON");
 
-        var request = SessionPrincipal.Assertion(identity, SessionEnds.AddHours(1), NullLogger.Instance).Value!;
+        var request = SessionPrincipal.Assertion(identity, SessionEnds.AddHours(1), NullLogger<SessionPrincipalTests>.Instance).ShouldHaveSucceeded();
         request.AuthorizationDetails.ShouldBe([LarosaiDetail]);
         request.Claims.Keys.ShouldNotContain(ClaimDefinitions.authorization_details.Name);
     }
@@ -77,13 +77,13 @@ public sealed class SessionPrincipalTests
         var identity = Identity(session with { Assertion = session.Assertion with { AuthorizationDetails = [] } });
 
         identity.FindAll(ClaimDefinitions.authorization_details.Name).ShouldBeEmpty();
-        SessionPrincipal.Assertion(identity, SessionEnds, NullLogger.Instance).Value!.AuthorizationDetails.ShouldBeEmpty();
+        SessionPrincipal.Assertion(identity, SessionEnds, NullLogger<SessionPrincipalTests>.Instance).ShouldHaveSucceeded().AuthorizationDetails.ShouldBeEmpty();
     }
 
     [Fact]
     public void The_principal_s_own_bookkeeping_is_not_asserted_as_a_claim()
     {
-        var request = SessionPrincipal.Assertion(Identity(Session()), SessionEnds.AddHours(1), NullLogger.Instance).Value!;
+        var request = SessionPrincipal.Assertion(Identity(Session()), SessionEnds.AddHours(1), NullLogger<SessionPrincipalTests>.Instance).ShouldHaveSucceeded()!;
 
         request.Claims.Keys.ShouldNotContain(ClaimDefinitions.sid.Name);
         request.Claims.Keys.ShouldNotContain(ClaimDefinitions.sessionStarted.Name);
@@ -99,7 +99,7 @@ public sealed class SessionPrincipalTests
     {
         var session = Session() with { CreatedAt = new DateTimeOffset(2026, 12, 1, 7, 8, 9, 123, TimeSpan.Zero).AddTicks(4567) };
 
-        SessionPrincipal.Started(Identity(session), NullLogger.Instance).Value.ShouldBe(session.CreatedAt);
+        SessionPrincipal.Started(Identity(session), NullLogger<SessionPrincipalTests>.Instance).ShouldHaveSucceeded().ShouldBe(session.CreatedAt);
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class SessionPrincipalTests
         var identity = Identity(Session());
         identity.RemoveClaim(identity.FindFirst(ClaimDefinitions.sessionStarted.Name)!);
 
-        SessionPrincipal.Started(identity, NullLogger.Instance).IsFailure.ShouldBeTrue();
+        SessionPrincipal.Started(identity, NullLogger<SessionPrincipalTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -116,13 +116,13 @@ public sealed class SessionPrincipalTests
     {
         var notAfter = DateTimeOffset.UtcNow.AddMinutes(5);
 
-        SessionPrincipal.Assertion(Identity(Session()), notAfter, NullLogger.Instance).Value!.ValidUntil.ShouldBe(notAfter);
+        SessionPrincipal.Assertion(Identity(Session()), notAfter, NullLogger<SessionPrincipalTests>.Instance).ShouldHaveSucceeded()!.ValidUntil.ShouldBe(notAfter);
     }
 
     [Fact]
     public void A_token_minted_for_a_session_never_outlives_the_session()
     {
-        SessionPrincipal.Assertion(Identity(Session()), SessionEnds.AddHours(1), NullLogger.Instance).Value!.ValidUntil.ShouldBe(SessionEnds);
+        SessionPrincipal.Assertion(Identity(Session()), SessionEnds.AddHours(1), NullLogger<SessionPrincipalTests>.Instance).ShouldHaveSucceeded()!.ValidUntil.ShouldBe(SessionEnds);
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public sealed class SessionPrincipalTests
         var identity = Identity(Session());
         identity.RemoveClaim(identity.FindFirst("exp")!);
 
-        SessionPrincipal.Assertion(identity, SessionEnds, NullLogger.Instance).IsFailure.ShouldBeTrue();
+        SessionPrincipal.Assertion(identity, SessionEnds, NullLogger<SessionPrincipalTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public sealed class SessionPrincipalTests
         var identity = Identity(Session());
         identity.RemoveClaim(identity.FindFirst("aud")!);
 
-        SessionPrincipal.Assertion(identity, SessionEnds, NullLogger.Instance).IsFailure.ShouldBeTrue();
+        SessionPrincipal.Assertion(identity, SessionEnds, NullLogger<SessionPrincipalTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]

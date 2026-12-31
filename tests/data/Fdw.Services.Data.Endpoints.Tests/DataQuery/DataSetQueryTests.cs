@@ -28,13 +28,13 @@ public sealed class DataSetQueryTests
     {
         var gateway = Gateway([Row(("Name", "Ada"), ("Salary", 100m), ("SSN", "123-45-6789"))]);
 
-        var page = await new DataSetQuery(Provider(gateway), NullLogger.Instance)
+        var page = await new DataSetQuery(Provider(gateway), NullLogger<DataSetQuery>.Instance)
             .Run(People(), new DataQueryRequest { DataSetName = "People", Take = 10 }, 10, 100, DataSetQuery.Unscoped, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue();
-        var row = page.Value.ShouldNotBeNull().Rows.ShouldHaveSingleItem();
+        page.HasSucceeded(out var pageValue).ShouldBeTrue();
+        var row = pageValue.ShouldNotBeNull().Rows.ShouldHaveSingleItem();
         row.Keys.ShouldBe(new[] { "Name", "Salary" }, ignoreOrder: true);
-        page.Value.Columns.Select(c => c.Name).ShouldNotContain("SSN");
+        pageValue.Columns.Select(c => c.Name).ShouldNotContain("SSN");
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class DataSetQueryTests
     {
         var gateway = Gateway([Row(("Name", "Ada"))]);
 
-        await new DataSetQuery(Provider(gateway), NullLogger.Instance)
+        await new DataSetQuery(Provider(gateway), NullLogger<DataSetQuery>.Instance)
             .Run(People(), new DataQueryRequest { DataSetName = "People", Take = 10 }, 10, 100, DataSetQuery.Unscoped, TestContext.Current.CancellationToken);
 
         gateway.Verify(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
@@ -66,7 +66,7 @@ public sealed class DataSetQueryTests
             Filter = new QueryFilterNode { Field = "Salary", Operator = "GreaterThan", Value = Json("100000") },
         };
 
-        var page = await new DataSetQuery(Provider(gateway), NullLogger.Instance)
+        var page = await new DataSetQuery(Provider(gateway), NullLogger<DataSetQuery>.Instance)
             .Run(People(), request, 10, 100, DataSetQuery.Unscoped, TestContext.Current.CancellationToken);
 
         page.IsFailure.ShouldBeTrue();
@@ -82,7 +82,7 @@ public sealed class DataSetQueryTests
         var gateway = Gateway([]);
         var federated = new FederatedDataSetConfiguration { Name = "BreweriesInNflCities", Implementation = "Federated" };
 
-        var page = await new DataSetQuery(Provider(gateway), NullLogger.Instance)
+        var page = await new DataSetQuery(Provider(gateway), NullLogger<DataSetQuery>.Instance)
             .Run(federated, new DataQueryRequest { DataSetName = federated.Name, Take = 10 }, 10, 100, DataSetQuery.Unscoped, TestContext.Current.CancellationToken);
 
         page.IsFailure.ShouldBeTrue();
@@ -95,11 +95,11 @@ public sealed class DataSetQueryTests
     {
         var gateway = Gateway([Row(("Name", "Ada")), Row(("Name", "Grace")), Row(("Name", "Edsger"))]);
 
-        var page = await new DataSetQuery(Provider(gateway), NullLogger.Instance)
+        var page = await new DataSetQuery(Provider(gateway), NullLogger<DataSetQuery>.Instance)
             .Run(People(), new DataQueryRequest { DataSetName = "People", Take = 2 }, 2, 100, DataSetQuery.Unscoped, TestContext.Current.CancellationToken);
 
-        page.Value.ShouldNotBeNull().Rows.Count.ShouldBe(2);
-        page.Value.HasMoreRows.ShouldBeTrue();
+        page.ShouldHaveSucceeded().ShouldNotBeNull().Rows.Count.ShouldBe(2);
+        page.ShouldHaveSucceeded().HasMoreRows.ShouldBeTrue();
     }
 
     internal static SimpleDataSetConfiguration People() => new()
@@ -121,7 +121,7 @@ public sealed class DataSetQueryTests
         var gateway = new Mock<IDataGateway>();
         gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows));
         return gateway;
     }
 

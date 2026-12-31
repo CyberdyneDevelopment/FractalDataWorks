@@ -47,22 +47,22 @@ public sealed class MaintenanceRunnerTests
         return translator.Object;
     }
 
-    private Task<IGenericResult<MaintenanceOutcome>> Run(
+    private Task<Result<MaintenanceOutcome>> Run(
         IMaintenanceCommand command,
         IReadOnlyList<IDictionary<string, object?>> plan,
-        Func<string, IGenericResult<int>>? answer = null,
+        Func<string, Result<int>>? answer = null,
         CancellationToken? cancellationToken = null) =>
         MaintenanceRunner.Run(
             command,
             [Translator()],
             "Warehouse",
-            (_, _) => Task.FromResult(GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Success(plan)),
+            (_, _) => Task.FromResult(Result<IReadOnlyList<IDictionary<string, object?>>>.Succeeded(plan)),
             (statement, _) =>
             {
                 _ran.Add(statement);
-                return Task.FromResult(answer is null ? GenericResult<int>.Success(-1) : answer(statement.Text));
+                return Task.FromResult(answer is null ? Result<int>.Succeeded(-1) : answer(statement.Text));
             },
-            NullLogger.Instance,
+            NullLogger<MaintenanceRunnerTests>.Instance,
             cancellationToken is { } token ? token : TestContext.Current.CancellationToken);
 
     [Fact]
@@ -73,12 +73,11 @@ public sealed class MaintenanceRunnerTests
         var result = await Run(
             Command(),
             [Row("a", "Delete", "one"), Row("b", "LeaveAsIs", null), Row("c", "Analyze", "two")],
-            text => GenericResult<int>.Success(string.Equals(text, "one", StringComparison.Ordinal) ? 4 : -1));
+            text => Result<int>.Succeeded(string.Equals(text, "one", StringComparison.Ordinal) ? 4 : -1));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        var outcome = result.ShouldHaveSucceeded().ShouldNotBeNull();
         _ran.Select(statement => statement.Text).ShouldBe(["one", "two"]);
         _ran.ShouldAllBe(statement => ReferenceEquals(statement.Parameters, Values));
-        var outcome = result.Value.ShouldNotBeNull();
         outcome.Rows.ShouldBe(4);
         outcome.Actions.ShouldBe([new MaintenanceAction("a", "Delete"), new MaintenanceAction("b", "LeaveAsIs"), new MaintenanceAction("c", "Analyze")]);
     }
@@ -105,8 +104,8 @@ public sealed class MaintenanceRunnerTests
             Command(),
             [Row("a", "Rebuild", "one"), Row("b", "Rebuild", "two"), Row("c", "Rebuild", "three")],
             text => string.Equals(text, "two", StringComparison.Ordinal)
-                ? GenericResult<int>.Failure(new GenericMessage("the lock was not granted"))
-                : GenericResult<int>.Success(-1));
+                ? Failure.From(new GenericMessage("the lock was not granted"))
+                : Result<int>.Succeeded(-1));
 
         result.IsFailure.ShouldBeTrue();
         _ran.Count.ShouldBe(3);
@@ -127,11 +126,11 @@ public sealed class MaintenanceRunnerTests
             _ =>
             {
                 stop.Cancel();
-                return GenericResult<int>.Success(-1);
+                return Result<int>.Succeeded(-1);
             },
             stop.Token);
 
-        result.IsFailure.ShouldBeTrue();
+        result.IsCancelled.ShouldBeTrue();
         _ran.ShouldHaveSingleItem();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("cancelled after 1 of 2");
     }
@@ -168,7 +167,6 @@ public sealed class MaintenanceRunnerTests
     {
         var result = await Run(Command(), []);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().Actions.ShouldBeEmpty();
+        result.ShouldHaveSucceeded().ShouldNotBeNull().Actions.ShouldBeEmpty();
     }
 }

@@ -44,20 +44,19 @@ public abstract class ListLatestRemindersEndpointBase : Endpoint<ListLatestRemin
     public override async Task HandleAsync(ListLatestRemindersRequest req, CancellationToken ct)
     {
         var found = await _stores.For(req.OrganizationId, ct).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is null)
+        if (!found.HasSucceeded(out var store) || store is null)
         {
             await Send.ResultAsync(DocumentRecordsProblem.Of(found, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var store = found.Value;
         var listed = await store.Reminders.ListLatest(req.OrganizationId, req.Take, ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is null)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is null)
         {
             await Send.ResultAsync(DocumentRecordsProblem.Of(listed, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(listed.Value.Select(ReminderResponse.From).ToList(), ct).ConfigureAwait(false);
+        await Send.OkAsync(listedValue.Select(ReminderResponse.From).ToList(), ct).ConfigureAwait(false);
     }
 }

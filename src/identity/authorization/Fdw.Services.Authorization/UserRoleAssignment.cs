@@ -41,43 +41,53 @@ public sealed class UserRoleAssignment : IUserRoleAssignment
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Assign(Guid userId, string roleName, Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Assign(Guid userId, string roleName, Guid tenantId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(roleName))
-            return GenericResult.Failure(UserRoleAssignmentLog.AssignedRoleNameRequired(_logger, userId));
+            return Failure.From(UserRoleAssignmentLog<UserRoleAssignment>.AssignedRoleNameRequired(_logger, userId));
 
         var found = await _roles.Get(roleName, cancellationToken).ConfigureAwait(false);
-        if (!found.IsSuccess)
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (found.IsCancelled)
+            return found.WithoutValue();
+
+        if (!found.HasSucceeded(out var foundValue))
         {
-            return GenericResult.Caused(found, UserRoleAssignmentLog.RoleNotRead(_logger, roleName, found.CurrentMessage));
+            return found.Caused(UserRoleAssignmentLog<UserRoleAssignment>.RoleNotRead(_logger, roleName, found.CurrentMessage)).WithoutValue();
         }
 
-        if (found.Value is null)
+        if (foundValue is null)
         {
-            return GenericResult.Failure(UserRoleAssignmentLog.RoleNotFound(_logger, roleName));
+            return Failure.From(UserRoleAssignmentLog<UserRoleAssignment>.RoleNotFound(_logger, roleName));
         }
 
-        var roleId = found.Value.Id;
+        var roleId = foundValue.Id;
 
         var held = await _userRoles
             .Find<UserRoleImplementationConfiguration>(
                 grant => Guid.TryParse(grant.UserId, out var assigned) && assigned == userId
                     && grant.RoleId == roleId && grant.TenantId == tenantId, cancellationToken)
             .ConfigureAwait(false);
-        if (!held.IsSuccess || held.Value is null)
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (held.IsCancelled)
+            return held.WithoutValue();
+
+        if (!held.HasSucceeded(out var heldValue) || heldValue is null)
         {
-            return UpstreamFailure.Of(held, UserRoleAssignmentLog.HeldRolesNotRead(_logger, userId, tenantId, held.CurrentMessage));
+            return UpstreamFailure.Of(held.WithoutValue(), UserRoleAssignmentLog<UserRoleAssignment>.HeldRolesNotRead(_logger, userId, tenantId, held.CurrentMessage));
         }
 
         // Why nothing is written: saving again would write a second domain row before the unique (UserId, RoleId, TenantId) index refused
         // the implementation row, leaving half an assignment behind.
-        if (held.Value.Count > 0)
+        if (heldValue.Count > 0)
         {
-            UserRoleAssignmentLog.AlreadyHeld(_logger, found.Value.Name, userId, tenantId);
-            return GenericResult.Success();
+            UserRoleAssignmentLog<UserRoleAssignment>.AlreadyHeld(_logger, foundValue.Name, userId, tenantId);
+            return Result.Succeeded();
         }
 
-        var name = $"{userId}:{found.Value.Name}:{tenantId}";
+        var name = $"{userId}:{foundValue.Name}:{tenantId}";
         var saved = await _userRoles
             .Save(
                 new UserRoleImplementationConfiguration
@@ -91,12 +101,16 @@ public sealed class UserRoleAssignment : IUserRoleAssignment
                 },
                 UserRoleDomain, UserRoleImplementation, name, cancellationToken)
             .ConfigureAwait(false);
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (saved.IsCancelled)
+            return saved;
+
         if (!saved.IsSuccess)
         {
-            return GenericResult.Caused(saved, UserRoleAssignmentLog.NotSaved(_logger, found.Value.Name, userId, tenantId, saved.CurrentMessage));
+            return saved.Caused(UserRoleAssignmentLog<UserRoleAssignment>.NotSaved(_logger, foundValue.Name, userId, tenantId, saved.CurrentMessage));
         }
 
-        UserRoleAssignmentLog.Assigned(_logger, found.Value.Name, userId, tenantId);
-        return GenericResult.Success();
+        UserRoleAssignmentLog<UserRoleAssignment>.Assigned(_logger, foundValue.Name, userId, tenantId);
+        return Result.Succeeded();
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using Fdw.ServiceTypes;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Messaging.Tests;
 
@@ -15,9 +16,9 @@ internal static class MessagingDefaults
     /// <exception cref="InvalidOperationException">The default did not resolve; the message gives the field and the refusal (FDW-9522).</exception>
     public static int Of(string field)
     {
-        var declared = DeclaredSetting.Count(new DefaultMessagingServiceType(), field, null);
+        var declared = DeclaredSetting.Count(new DefaultMessagingServiceType(), field, NullLogger<DefaultMessagingServiceType>.Instance);
         return declared.IsSuccess
-            ? declared.Value
+            ? declared.ShouldHaveSucceeded()
             : throw new InvalidOperationException(string.Concat("The messaging default ", field, " did not resolve: ", declared.CurrentMessage));
     }
 }

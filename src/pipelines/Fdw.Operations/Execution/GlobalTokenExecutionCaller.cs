@@ -25,25 +25,28 @@ public sealed class GlobalTokenExecutionCaller : ExecutionCallerKindBase
         => caller is { IsSystemContext: false, ActiveTenantId: { } tenant } && tenant == AuthConstants.GlobalTenantId;
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<ExecutionTenantScope>> ItemsToChange(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<ExecutionTenantScope>> ItemsToChange(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
     {
         var on = await facts.IsOn(ExecutionReachSettings.GlobalWorkloadReachesEveryTenant, cancellationToken).ConfigureAwait(false);
-        if (on.IsFailure)
-            return on.ToNewResult<ExecutionTenantScope>();
+        if (!on.HasSucceeded(out var onValue))
+            return on.PassUp<ExecutionTenantScope>();
 
-        if (!on.Value || caller is null)
+        if (!onValue || caller is null)
             return await Rows(caller, facts, cancellationToken).ConfigureAwait(false);
 
         var member = await facts.HoldsGlobalMembership(caller, cancellationToken).ConfigureAwait(false);
-        if (member.IsFailure)
-            return member.ToNewResult<ExecutionTenantScope>();
+        if (!member.HasSucceeded(out var memberValue))
+            return member.PassUp<ExecutionTenantScope>();
 
-        return member.Value
+        return memberValue
             ? await EveryTenant(facts, cancellationToken).ConfigureAwait(false)
             : await Rows(caller, facts, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
-        => Reach(ExecutionTenantScope.Only(AuthConstants.GlobalTenantId));
+    [ReturnsResultCodes]
+    public override Task<Result<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
+        => Reach(ExecutionTenantScope.Only(AuthConstants.GlobalTenantId), cancellationToken);
 }

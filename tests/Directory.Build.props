@@ -1,9 +1,11 @@
 <Project>
   <!-- FDW-7107: the configuration generator's column sizes. This file, not public/Directory.Build.props, is the nearest props of every test project, so it imports them too -->
   <Import Project="$(MSBuildThisFileDirectory)../src/configuration/Fdw.Configuration.SourceGenerators/build/Fdw.Configuration.SourceGenerators.props" />
+  <!-- FDW-5472: the test projects run on every framework the 2.0 line builds for, from the one list. -->
+  <Import Project="$(MSBuildThisFileDirectory)../Fdw.TargetFrameworks.props" />
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <!-- Suppress the verbose pruning output -->
@@ -39,6 +41,16 @@
     <PackageReference Include="JunitXml.TestLogger" />
   </ItemGroup>
 
+  <!--
+    FDW-9841: the test projects run Fdw.Analyzers for FDW082 and FDW090; public/tests/.editorconfig turns its other rules off. Fdw.Analyzers.Tests
+    references the analyzers as ordinary code, so it does not run them on itself.
+  -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' != 'Fdw.Analyzers.Tests'">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\src\foundation\analyzers\Fdw.Analyzers\Fdw.Analyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
     <Using Include="Shouldly" />
@@ -62,6 +74,22 @@
     <ItemGroup Condition="'@(_SettingsReference)' != ''">
       <Compile Include="$(MSBuildThisFileDirectory)Shared/UnstatedSettingsProvider.cs" Link="UnstatedSettingsProvider.cs" />
       <Compile Include="$(MSBuildThisFileDirectory)Shared/SettingRowsMock.cs" Link="SettingRowsMock.cs" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    A test reaches a result union's value through ShouldHaveSucceeded(), which asserts the success (FDW-8772): on a union, Value is the case held,
+    not the payload. Compiled in only where the project can see the unions, which Fdw.Abstractions declares, and references Shouldly, which the
+    helper asserts with: a project under tests/ that is not a test project (Fdw.Results.UnionOnNetStandard removes Shouldly) gets neither the
+    helper nor the fix's rewrite to it, which needs the helper's type.
+  -->
+  <Target Name="IncludeResultShouldExtensions" BeforeTargets="CoreCompile" DependsOnTargets="FindReferenceAssembliesForReferences">
+    <ItemGroup>
+      <_ResultUnionsReference Include="@(ReferencePathWithRefAssemblies)" Condition="'%(Filename)' == 'Fdw.Abstractions'" />
+      <_ResultShouldlyReference Include="@(ReferencePathWithRefAssemblies)" Condition="'%(Filename)' == 'Shouldly'" />
+    </ItemGroup>
+    <ItemGroup Condition="'@(_ResultUnionsReference)' != '' And '@(_ResultShouldlyReference)' != ''">
+      <Compile Include="$(MSBuildThisFileDirectory)Shared/ResultShouldExtensions.cs" Link="ResultShouldExtensions.cs" />
     </ItemGroup>
   </Target>
 

@@ -25,6 +25,7 @@ public sealed class ExcludeOption : SelectListOptionBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<DataOptionOutcome> Apply(DataOptionContext context) =>
+    [ReturnsResultCodes(20000)]
+    public override Result<DataOptionOutcome> Apply(DataOptionContext context) =>
         Change(context, (values, value) => [.. values.Where(held => !string.Equals(held, value, StringComparison.Ordinal))]);
 }

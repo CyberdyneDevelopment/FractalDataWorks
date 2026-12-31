@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Operations.Abstractions.Policies;
 using Fdw.Results;
 using Fdw.Web.RestEndpoints.ErrorMapping;
@@ -45,18 +46,18 @@ public abstract class ReleasePolicyEndpointBase : Endpoint<PolicyIdRequest, Poli
     {
         if (User.Identity is not { IsAuthenticated: true, Name: { Length: > 0 } actor })
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PolicyEndpointLog.ReleaseNotSignedIn(Logger, req.Id)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(PolicyEndpointLog<ReleasePolicyEndpointBase>.ReleaseNotSignedIn(Logger.ForOwner<ReleasePolicyEndpointBase>(), req.Id)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var released = await _holds.Release(req.Id, actor, _time.GetUtcNow(), ct).ConfigureAwait(false);
-        if (released.IsFailure)
+        if (!released.HasSucceeded(out var releasedValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(released, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        PolicyEndpointLog.Released(Logger, req.Id, actor, released.Value);
-        await Send.OkAsync(new PolicyReleaseResponse { Released = released.Value }, ct).ConfigureAwait(false);
+        PolicyEndpointLog<ReleasePolicyEndpointBase>.Released(Logger.ForOwner<ReleasePolicyEndpointBase>(), req.Id, actor, releasedValue);
+        await Send.OkAsync(new PolicyReleaseResponse { Released = releasedValue }, ct).ConfigureAwait(false);
     }
 }

@@ -20,10 +20,16 @@ public abstract class SessionCsrfProtectionBase : TypeOptionBase<SessionCsrfProt
     }
 
     /// <inheritdoc />
-    public abstract IGenericResult ValidateConfiguration(ISessionAuthenticationConfiguration configuration, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result ValidateConfiguration(ISessionAuthenticationConfiguration configuration, ILogger logger);
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult> Verify(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(50000, 79999)]
+    [ReturnsResultCodeRange(90000, 109999)]
+    public abstract Task<Result> Verify(
         HttpRequest request, SessionRecord session, ISessionAuthenticationConfiguration configuration, ILogger logger,
         CancellationToken cancellationToken = default);
 }

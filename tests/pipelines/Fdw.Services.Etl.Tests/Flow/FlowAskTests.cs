@@ -27,7 +27,7 @@ public sealed class FlowAskTests
     private static readonly Guid Root = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
     private static readonly Guid Reply = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000001");
     private static readonly Guid RequestId = Guid.Parse("dddddddd-0000-0000-0000-000000000001");
-    private static readonly FlowNotifyRun NotifyRun = new(Guid.NewGuid(), "Chat", Run, DateTimeOffset.UtcNow);
+    private static readonly FlowNotifyRun NotifyRun = new(Guid.NewGuid(), "Chat", Run, DateTimeOffset.UtcNow) { TenantId = Guid.NewGuid() };
 
     private readonly Mock<IAnswerRequests> _requests = new();
     private readonly Mock<IAnswerPolicies> _policies = new();
@@ -38,13 +38,13 @@ public sealed class FlowAskTests
 
     public FlowAskTests()
     {
-        _pipelines.Setup(p => p.Get("Reply",ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(Pipeline("Reply", Reply, "order", "reply")));
+        _pipelines.Setup(p => p.Get("Reply",ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(Pipeline("Reply", Reply, "order", "reply")));
         _policies.Setup(p => p.Judge("tools", It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string policy, string call, Guid? _, CancellationToken __) => GenericResult<AnswerPolicyJudgment>.Success(new AnswerPolicyJudgment(policy, call, AnswerPolicyOutcomes.ByName("NeedsPerson"), 900)));
+            .ReturnsAsync((string policy, string call, Guid? _, CancellationToken __) => Result<AnswerPolicyJudgment>.Succeeded(new AnswerPolicyJudgment(policy, call, AnswerPolicyOutcomes.ByName("NeedsPerson"), 900)));
         _requests.Setup(r => r.Ask(It.IsAny<AnswerRequestAsk>(), It.IsAny<CancellationToken>()))
             .Callback((AnswerRequestAsk ask, CancellationToken _) => _asks.Add(ask))
-            .ReturnsAsync((AnswerRequestAsk ask, CancellationToken _) => GenericResult<AnswerRequestKept>.Success(new AnswerRequestKept(Request(ask), true)));
-        _requests.Setup(r => r.Announced(Tenant, RequestId, It.IsAny<CancellationToken>())).Callback(() => _announced = DateTimeOffset.UtcNow).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync((AnswerRequestAsk ask, CancellationToken _) => Result<AnswerRequestKept>.Succeeded(new AnswerRequestKept(Request(ask), true)));
+        _requests.Setup(r => r.Announced(Tenant, RequestId, It.IsAny<CancellationToken>())).Callback(() => _announced = DateTimeOffset.UtcNow).ReturnsAsync(Result.Succeeded());
     }
 
     private static IPipelineImplementationConfiguration Pipeline(string name, Guid id, params string[] parameters)
@@ -82,7 +82,7 @@ public sealed class FlowAskTests
             new FlowAskServices(() => _requests.Object, () => _policies.Object, () => _pipelines.Object),
             _notifier,
             NotifyRun with { PipelineName = pipeline },
-            NullLogger.Instance);
+            NullLogger<FlowBuildContext>.Instance);
 
     private static FlowStepContext Context(bool withPerson = true, string? grant = null)
     {
@@ -102,7 +102,7 @@ public sealed class FlowAskTests
 
     private void Judges(string outcome) =>
         _policies.Setup(p => p.Judge("tools", It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string policy, string call, Guid? _, CancellationToken __) => GenericResult<AnswerPolicyJudgment>.Success(new AnswerPolicyJudgment(policy, call, AnswerPolicyOutcomes.ByName(outcome), 900)));
+            .ReturnsAsync((string policy, string call, Guid? _, CancellationToken __) => Result<AnswerPolicyJudgment>.Succeeded(new AnswerPolicyJudgment(policy, call, AnswerPolicyOutcomes.ByName(outcome), 900)));
 
     [Theory]
     [InlineData("Automatic")]
@@ -166,6 +166,7 @@ public sealed class FlowAskTests
         ask.Arguments.Select(pair => (pair.Key, pair.Value)).ShouldBe([("order", "42")]);
         var sent = _notifier.Sent.ShouldHaveSingleItem();
         sent.RuleName.ShouldBe("chat-replies");
+        sent.TenantId.ShouldBe(NotifyRun.TenantId);
         sent.Payload.ShouldNotBeNull().TypeName.ShouldBe("Card");
         sent.Payload.Fields["title"].ShouldBe("Run send_email?");
         sent.Metadata["AnswerRequestId"].ShouldBe(RequestId);
@@ -189,7 +190,7 @@ public sealed class FlowAskTests
     public async Task ARequestThePersonWasToldAboutIsNotAnnouncedAgainWhenTheStepReachesItAgain()
     {
         _requests.Setup(r => r.Ask(It.IsAny<AnswerRequestAsk>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((AnswerRequestAsk ask, CancellationToken _) => GenericResult<AnswerRequestKept>.Success(new AnswerRequestKept(Request(ask, DateTimeOffset.UtcNow), false)));
+            .ReturnsAsync((AnswerRequestAsk ask, CancellationToken _) => Result<AnswerRequestKept>.Succeeded(new AnswerRequestKept(Request(ask, DateTimeOffset.UtcNow), false)));
         var context = Context();
 
         var ran = await Step().Run(context, TestContext.Current.CancellationToken);
@@ -232,8 +233,8 @@ public sealed class FlowAskTests
     [Trait("Priority", "P0")]
     public async Task AContinuationThatIsNoPipelineIsThePipelineAskingOrDoesNotDeclareAParameterIsRefusedAndNothingIsKept()
     {
-        _pipelines.Setup(p => p.Get("Missing",ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(null!));
-        _pipelines.Setup(p => p.Get("Chat",ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(Pipeline("Chat", Guid.NewGuid(), "order", "reply")));
+        _pipelines.Setup(p => p.Get("Missing",ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(Result<IPipelineImplementationConfiguration>.NoValue());
+        _pipelines.Setup(p => p.Get("Chat",ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(Pipeline("Chat", Guid.NewGuid(), "order", "reply")));
 
         (await Step(continuation: "Missing").Run(Context(), TestContext.Current.CancellationToken)).CurrentMessage.ShouldNotBeNull().ShouldContain("could not be found");
         (await Step(continuation: "Chat").Run(Context(), TestContext.Current.CancellationToken)).CurrentMessage.ShouldNotBeNull().ShouldContain("its own continuation");
@@ -308,7 +309,7 @@ public sealed class FlowAskTests
     {
         var graph = new GraphPipelineConfiguration { Name = "Sample" };
         graph.Components.Add(component);
-        return [.. GraphComponentValidator.Problems(graph, [], NullLogger.Instance).Select(problem => problem.Reason)];
+        return [.. GraphComponentValidator.Problems(graph, [], NullLogger<FlowAskTests>.Instance).Select(problem => problem.Reason)];
     }
 
     [Fact]
@@ -362,7 +363,7 @@ public sealed class FlowAskTests
     {
         var context = Context();
 
-        var ran = await new FlowAskTestStep("ask", NullLogger.Instance).Run(context, TestContext.Current.CancellationToken);
+        var ran = await new FlowAskTestStep("ask", NullLogger<FlowBuildContext>.Instance).Run(context, TestContext.Current.CancellationToken);
 
         ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
         Fired(context, "go").ShouldBeFalse();

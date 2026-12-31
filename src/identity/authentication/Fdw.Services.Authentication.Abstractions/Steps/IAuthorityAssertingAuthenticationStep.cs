@@ -18,10 +18,12 @@ namespace Fdw.Services.Authentication.Abstractions.Steps;
 /// this step to assert nothing.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAuthorityAssertingAuthenticationStep : IAuthenticationStep
 {
     /// <summary>Reads the authority and returns the methods it permits this step to assert.</summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The methods the authority permits, empty when it permits none, or a failure with its own coded message when the authority cannot be read.</returns>
-    Task<IGenericResult<IReadOnlyList<string>>> ProvableMethods(CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<string>>> ProvableMethods(CancellationToken cancellationToken = default);
 }

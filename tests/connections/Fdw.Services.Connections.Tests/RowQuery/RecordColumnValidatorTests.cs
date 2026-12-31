@@ -20,7 +20,7 @@ public sealed class RecordColumnValidatorTests
         var primary = ContainerStub.Build("EnvironmentVariableSecretManager", ("SecretManagerId", false));
         var condition = new FilterCondition { PropertyName = "Typo", Operator = new EqualOperator(), Value = true };
 
-        var result = RecordColumnValidator.ValidateFilterColumns(condition, primary, null, null, NullLogger.Instance);
+        var result = RecordColumnValidator.ValidateFilterColumns(condition, primary, null, null, NullLogger<RecordColumnValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -32,7 +32,7 @@ public sealed class RecordColumnValidatorTests
         var primary = ContainerStub.Build("EnvironmentVariableSecretManager", ("SecretManagerId", false));
         var condition = new FilterCondition { PropertyName = "SecretManagerId", Operator = new EqualOperator(), Value = true };
 
-        var result = RecordColumnValidator.ValidateFilterColumns(condition, primary, null, null, NullLogger.Instance);
+        var result = RecordColumnValidator.ValidateFilterColumns(condition, primary, null, null, NullLogger<RecordColumnValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -46,7 +46,7 @@ public sealed class RecordColumnValidatorTests
         var joined = ContainerStub.Build("SecretManager", ("RowId", false));
         var condition = new FilterCondition { PropertyName = "SecretManager.IsCurrent", Operator = new EqualOperator(), Value = true };
 
-        var result = RecordColumnValidator.ValidateFilterColumns(condition, primary, joined, "SecretManager", NullLogger.Instance);
+        var result = RecordColumnValidator.ValidateFilterColumns(condition, primary, joined, "SecretManager", NullLogger<RecordColumnValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -59,7 +59,7 @@ public sealed class RecordColumnValidatorTests
         var joined = ContainerStub.Build("SecretManager", ("RowId", false), ("IsCurrent", false));
         var condition = new FilterCondition { PropertyName = "SecretManager.IsCurrent", Operator = new EqualOperator(), Value = true };
 
-        var result = RecordColumnValidator.ValidateFilterColumns(condition, primary, joined, "SecretManager", NullLogger.Instance);
+        var result = RecordColumnValidator.ValidateFilterColumns(condition, primary, joined, "SecretManager", NullLogger<RecordColumnValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -73,7 +73,7 @@ public sealed class RecordColumnValidatorTests
         var joined = ContainerStub.Build("SecretManager", ("RowId", false));
         var condition = new FilterCondition { PropertyName = "UnknownContainer.IsCurrent", Operator = new EqualOperator(), Value = true };
 
-        var result = RecordColumnValidator.ValidateFilterColumns(condition, primary, joined, "SecretManager", NullLogger.Instance);
+        var result = RecordColumnValidator.ValidateFilterColumns(condition, primary, joined, "SecretManager", NullLogger<RecordColumnValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -93,7 +93,7 @@ public sealed class RecordColumnValidatorTests
             ]
         };
 
-        var result = RecordColumnValidator.ValidateFilterColumns(group, primary, null, null, NullLogger.Instance);
+        var result = RecordColumnValidator.ValidateFilterColumns(group, primary, null, null, NullLogger<RecordColumnValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -106,7 +106,7 @@ public sealed class RecordColumnValidatorTests
         var primary = ContainerStub.Build("EnvironmentVariableSecretManager", ("Id", false));
         var joined = ContainerStub.Build("SecretManager", ("RowId", false));
 
-        var result = RecordColumnValidator.ValidateJoinColumns("SecretManagerRowId", "RowId", primary, joined, NullLogger.Instance);
+        var result = RecordColumnValidator.ValidateJoinColumns("SecretManagerRowId", "RowId", primary, joined, NullLogger<RecordColumnValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -119,7 +119,7 @@ public sealed class RecordColumnValidatorTests
         var primary = ContainerStub.Build("EnvironmentVariableSecretManager", ("SecretManagerRowId", false));
         var joined = ContainerStub.Build("SecretManager", ("Id", false));
 
-        var result = RecordColumnValidator.ValidateJoinColumns("SecretManagerRowId", "RowId", primary, joined, NullLogger.Instance);
+        var result = RecordColumnValidator.ValidateJoinColumns("SecretManagerRowId", "RowId", primary, joined, NullLogger<RecordColumnValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeFalse();
     }
@@ -131,7 +131,7 @@ public sealed class RecordColumnValidatorTests
         var primary = ContainerStub.Build("EnvironmentVariableSecretManager", ("SecretManagerRowId", false));
         var joined = ContainerStub.Build("SecretManager", ("RowId", false));
 
-        var result = RecordColumnValidator.ValidateJoinColumns("SecretManagerRowId", "RowId", primary, joined, NullLogger.Instance);
+        var result = RecordColumnValidator.ValidateJoinColumns("SecretManagerRowId", "RowId", primary, joined, NullLogger<RecordColumnValidatorTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
     }

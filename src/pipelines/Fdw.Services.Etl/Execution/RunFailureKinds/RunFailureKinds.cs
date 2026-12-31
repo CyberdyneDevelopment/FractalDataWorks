@@ -16,8 +16,9 @@ public abstract partial class RunFailureKinds : TypeCollectionBase<RunFailureKin
 {
     /// <summary>Finds the kind of a failure.</summary>
     /// <param name="classified">Whether the failure carries a coded failure message in a known category.</param>
-    /// <param name="refused">Whether the failure does not count toward a failure threshold.</param>
+    /// <param name="refused">Whether the failure is a refusal by the state of something the run uses.</param>
+    /// <param name="counted">Whether a failure threshold counts it.</param>
     /// <returns>The kind that holds the pair.</returns>
-    public static IRunFailureKind Of(bool classified, bool refused)
-        => All().First(kind => kind.Classified == classified && kind.Refused == refused);
+    public static IRunFailureKind Of(bool classified, bool refused, bool counted)
+        => All().First(kind => kind.Classified == classified && kind.Refused == refused && kind.Counted == counted);
 }

@@ -18,8 +18,9 @@ public sealed class PurgeRowsFlowStepBuilder : MaintenanceFlowStepBuilderBase
     }
 
     /// <inheritdoc />
-    protected override IGenericResult<IMaintenanceCommand> Make(
-        PipelineComponentConfiguration component, string? destination, MaintenanceTimeout timeout, ILogger logger)
+    [ReturnsResultCodes(20954, 61100, 91010)]
+    protected override Result<IMaintenanceCommand> Make(
+        PipelineComponentConfiguration component, string? destination, MaintenanceTimeout timeout, ILogger<FlowBuildContext> logger)
     {
         if (component is not { PathName: { } path, ContainerName: { } table, DateColumn: { } column, AgeDays: { } days })
         {
@@ -33,9 +34,9 @@ public sealed class PurgeRowsFlowStepBuilder : MaintenanceFlowStepBuilderBase
         }
 
         var batch = Tuning(component, component.BatchSize, PurgeRowsComponentType.BatchSizeDefault, logger);
-        return batch.IsFailure
-            ? batch.ToNewResult<IMaintenanceCommand>()
-            : GenericResult<IMaintenanceCommand>.Success(
-                new PurgeRowsCommand(new MaintainedObject(path, table), column, now.AddDays(-days), component.DateTimeZone, batch.Value, timeout));
+        return !batch.HasSucceeded(out var size)
+            ? batch.PassUp<IMaintenanceCommand>()
+            : Result<IMaintenanceCommand>.Succeeded(
+                new PurgeRowsCommand(new MaintainedObject(path, table), column, now.AddDays(-days), component.DateTimeZone, size, timeout));
     }
 }

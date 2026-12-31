@@ -30,17 +30,17 @@ public sealed class ApiClientAllowedAddressTests
 
     private sealed class Token : IAccessTokenProvider
     {
-        public Task<string?> GetAccessToken(CancellationToken cancellationToken = default) => Task.FromResult<string?>("host-token");
+        public Task<Result<string>> GetAccessToken(CancellationToken cancellationToken = default) => Task.FromResult(Result<string>.Succeeded("host-token"));
     }
 
     private sealed class Listing(Func<Uri, bool> allowed) : IOutboundAddressPolicy
     {
-        public Task<IGenericResult> Check(Uri address, CancellationToken cancellationToken = default)
+        public Task<Result> Check(Uri address, CancellationToken cancellationToken = default)
             => Task.FromResult(allowed(address)
-                ? GenericResult.Success()
-                : GenericResult.Failure(new GenericMessage("the address is not on the platform administrator's list")));
+                ? Result.Succeeded()
+                : Failure.From(new GenericMessage("the address is not on the platform administrator's list")));
 
-        public IGenericResult CheckBound(Uri connectionAddress, Uri requested) => GenericResult.Success();
+        public Result CheckBound(Uri connectionAddress, Uri requested) => Result.Succeeded();
     }
 
     /// <summary>A server on loopback that counts the connections it accepts and keeps the request it read.</summary>
@@ -166,11 +166,11 @@ public sealed class ApiClientAllowedAddressTests
         var reader = connections.As<IPlatformOwnedReader<IConnectionImplementationConfiguration>>();
         reader
             .Setup(c => c.GetPlatformOwned(ClientName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(
                 new HttpConnectionConfiguration { Name = ClientName, Domain = "Connection", Implementation = "Http", BaseUrl = $"http://127.0.0.1:{server.Port}/" }));
         connections
             .Setup(c => c.Get(ClientName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Failure(new GenericMessage("the name is carried by more than one row")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the name is carried by more than one row")));
         using var provider = HostOver(connections.Object, _ => true);
         using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName);
 
@@ -194,10 +194,10 @@ public sealed class ApiClientAllowedAddressTests
         var reader = connections.As<IPlatformOwnedReader<IConnectionImplementationConfiguration>>();
         reader
             .Setup(c => c.GetPlatformOwned(ClientName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.NoValue());
         connections
             .Setup(c => c.Get(ClientName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(
                 new HttpConnectionConfiguration { Name = ClientName, Domain = "Connection", Implementation = "Http", BaseUrl = $"http://127.0.0.1:{server.Port}/" }));
         using var provider = HostOver(connections.Object, _ => true);
         using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName);
@@ -219,7 +219,7 @@ public sealed class ApiClientAllowedAddressTests
         var reader = connections.As<IPlatformOwnedReader<IConnectionImplementationConfiguration>>();
         reader
             .Setup(c => c.GetPlatformOwned(ClientName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Failure(new GenericMessage("the platform states the name twice")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the platform states the name twice")));
         using var provider = HostOver(connections.Object, _ => true);
         using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName);
 

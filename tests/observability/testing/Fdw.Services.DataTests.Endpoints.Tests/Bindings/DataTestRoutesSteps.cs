@@ -40,7 +40,7 @@ internal sealed class DataTestRoutesSteps
     [Given("saving a suite finds one step no keyword reads")]
     public void SavingFindsAStep()
         => _suites.Setup(s => s.SaveSuite(It.IsAny<IDataTestSuiteImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DataTestUndefinedStep>>.Success(
+            .ReturnsAsync(Result<IReadOnlyList<DataTestUndefinedStep>>.Succeeded(
                 [new DataTestUndefinedStep("A step nobody reads", 3, "the orders are fine", "No keyword reads it")]));
 
     [Given("the host already runs as many data test runs as it allows")]
@@ -48,18 +48,18 @@ internal sealed class DataTestRoutesSteps
     {
         _full = true;
         _runs.Setup(r => r.Submit("orders", "Api", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Guid>.Failure(DataTestRunsLog.RunsFull(NullLogger.Instance, "orders", 1)));
+            .ReturnsAsync(Failure.From(DataTestRunsLog<DataTestRoutesSteps>.RunsFull(NullLogger<DataTestRoutesSteps>.Instance, "orders", 1)));
     }
 
     [Given("no run of that id is recorded")]
     public void NoRunIsRecorded()
         => _runs.Setup(r => r.Read(_runId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataTestRunReport>.Failure(DataTestRunsLog.RunNotFound(NullLogger.Instance, _runId)));
+            .ReturnsAsync(Failure.From(DataTestRunsLog<DataTestRoutesSteps>.RunNotFound(NullLogger<DataTestRoutesSteps>.Instance, _runId)));
 
     [Given("a recorded run whose second step failed")]
     public void ARunWithAFailedStep()
         => _runs.Setup(r => r.Read(_runId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataTestRunReport>.Success(new DataTestRunReport(
+            .ReturnsAsync(Result<DataTestRunReport>.Succeeded(new DataTestRunReport(
                 _runId, "orders", ExecutionStateTypes.Failed, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null,
                 [
                     new DataTestScenarioReport(0, "One is missing", ExecutionStateTypes.Failed, "Failed", "Quotes is not there",
@@ -84,7 +84,7 @@ internal sealed class DataTestRoutesSteps
     public async Task ARunIsSubmitted()
     {
         if (!_full)
-            _runs.Setup(r => r.Submit("orders", "Api", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(_runId));
+            _runs.Setup(r => r.Submit("orders", "Api", It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(_runId));
 
         var endpoint = Factory.Create<Submitted>(Services, _runs.Object);
         await endpoint.HandleAsync(new SubmitDataTestRunRequest { Name = "orders" }, Ct);
@@ -156,5 +156,5 @@ internal sealed class DataTestRoutesSteps
     private sealed class Read(IDataTestRuns runs) : GetDataTestRunEndpointBase(runs);
 
     private sealed class Cancelled(IExecutionTracker tracker, IExecutionRunControl control, IUserNames users)
-        : CancelDataTestRunEndpointBase(NullLogger.Instance, tracker, control, users);
+        : CancelDataTestRunEndpointBase(NullLogger<CancelDataTestRunEndpointBase>.Instance, tracker, control, users);
 }

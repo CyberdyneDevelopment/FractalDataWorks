@@ -25,7 +25,7 @@ public abstract class VectorizedDataCommandTranslatorBase<TCommand> : IVectorize
         Id = OptionId.DeriveInt(GetType().FullName!);
         Name = name;
 
-        VectorizedDataCommandTranslatorBaseLog.TranslatorInitializing(
+        VectorizedDataCommandTranslatorBaseLog<VectorizedDataCommandTranslatorBase<TCommand>>.TranslatorInitializing(
             NullLogger<VectorizedDataCommandTranslatorBase<TCommand>>.Instance, name);
     }
 
@@ -39,7 +39,10 @@ public abstract class VectorizedDataCommandTranslatorBase<TCommand> : IVectorize
     public string Category => "Vectorized";
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult<TCommand>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Task<Result<TCommand>> Translate(
         IVectorizedDataCommand command,
         IStorageContainer container,
         ILogger logger,

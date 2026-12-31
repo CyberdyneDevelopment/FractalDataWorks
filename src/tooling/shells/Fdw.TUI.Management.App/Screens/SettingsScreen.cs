@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
 using System.Threading.Tasks;
 using Fdw.TUI.Management.Navigation;
 using Fdw.TUI.Management.Services;
@@ -33,7 +34,7 @@ public sealed class SettingsScreen : ScreenBase
     }
 
     /// <inheritdoc />
-    public override Task<NavigationResult> Show()
+    public override Task<NavigationResult> Show(CancellationToken cancellationToken = default)
     {
         RenderHeader();
 

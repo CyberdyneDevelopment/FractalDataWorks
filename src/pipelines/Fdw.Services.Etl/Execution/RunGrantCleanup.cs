@@ -44,7 +44,7 @@ public sealed class RunGrantCleanup
     private readonly IHostPipelineRuns _pipelineRuns;
     private readonly IAuthenticationContextAccessor _authentication;
     private readonly TimeProvider _time;
-    private readonly ILogger _logger;
+    private readonly ILogger<RunGrantCleanup> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="RunGrantCleanup"/> class.</summary>
     /// <param name="configuration">Gives the platform's configuration gateway, which holds the grants and the schedules.</param>
@@ -70,27 +70,29 @@ public sealed class RunGrantCleanup
     /// <summary>Removes the grants that are past their time and that nothing names any more.</summary>
     /// <param name="cancellationToken">Ends the pass.</param>
     /// <returns>How many grants were removed; or the failure that stopped the pass. What was removed before it stays removed.</returns>
-    public async Task<IGenericResult<int>> Remove(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<int>> Remove(CancellationToken cancellationToken = default)
     {
         IReadOnlyList<EndedRunGrantRecord> ended;
         using (new SystemAuthenticationContextScope(_authentication))
         {
             var kept = await _settings.Read<int>(SettingDefinitions.RunGrantRetentionSeconds, null, null, cancellationToken).ConfigureAwait(false);
-            if (kept.IsFailure || kept.Value is not { } stated)
+            if (!kept.HasSucceeded(out var keptValue) || keptValue is not { } stated)
             {
-                return kept.ToNewResult<int>();
+                return kept.PassUp<int>();
             }
 
             if (!stated.TryGetValue(out var retention) || retention <= 0)
             {
-                RunGrantLog.RetentionNotSet(_logger, SettingDefinitions.RunGrantRetentionSeconds);
-                return GenericResult<int>.Success(0);
+                RunGrantLog<RunGrantCleanup>.RetentionNotSet(_logger, SettingDefinitions.RunGrantRetentionSeconds);
+                return Result<int>.Succeeded(0);
             }
 
             var read = await Ended(_time.GetUtcNow().AddSeconds(-retention), cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is not { } found)
+            if (!read.HasSucceeded(out var found) || found is null)
             {
-                return read.ToNewResult<int>();
+                return read.PassUp<int>();
             }
 
             ended = found;
@@ -103,26 +105,28 @@ public sealed class RunGrantCleanup
             foreach (var grants in tenant.Select(grant => grant.Id).Distinct().Chunk(AtOnce))
             {
                 var done = await RemoveUnnamed(grants, cancellationToken).ConfigureAwait(false);
-                if (done.IsFailure)
+                if (!done.HasSucceeded(out var count))
                 {
                     return done;
                 }
 
-                removed += done.Value;
+                removed += count;
             }
         }
 
-        RunGrantLog.EndedRemoved(_logger, removed, ended.Count);
-        return GenericResult<int>.Success(removed);
+        RunGrantLog<RunGrantCleanup>.EndedRemoved(_logger, removed, ended.Count);
+        return Result<int>.Succeeded(removed);
     }
 
     // The grants whose time ran out before the oldest one kept, and those revoked before it.
-    private async Task<IGenericResult<IReadOnlyList<EndedRunGrantRecord>>> Ended(DateTimeOffset oldest, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<EndedRunGrantRecord>>> Ended(DateTimeOffset oldest, CancellationToken cancellationToken)
     {
         var gateway = _configuration.Get(PlatformConnection.Name);
-        if (gateway.IsFailure || gateway.Value is not { } platform)
+        if (!gateway.HasSucceeded(out var platform) || platform is null)
         {
-            return gateway.ToNewResult<IReadOnlyList<EndedRunGrantRecord>>();
+            return gateway.PassUp<IReadOnlyList<EndedRunGrantRecord>>();
         }
 
         var before = FilterOperators.ByName("LessThan");
@@ -134,42 +138,49 @@ public sealed class RunGrantCleanup
         })
         {
             var rows = await platform.Execute<IEnumerable<EndedRunGrantRecord>>(query, cancellationToken).ConfigureAwait(false);
-            if (rows.IsFailure || rows.Value is null)
+            if (rows.IsCancelled)
             {
-                return GenericResult<IReadOnlyList<EndedRunGrantRecord>>.Failure(RunGrantLog.CleanupFailed(_logger, "the ended grants could not be read", rows.CurrentMessage));
+                return rows.PassUp<IReadOnlyList<EndedRunGrantRecord>>();
             }
 
-            found.AddRange(rows.Value);
+            if (!rows.HasSucceeded(out var page) || page is null)
+            {
+                return rows.Caused(RunGrantLog<RunGrantCleanup>.CleanupFailed(_logger, "the ended grants could not be read", rows.CurrentMessage)).PassUp<IReadOnlyList<EndedRunGrantRecord>>();
+            }
+
+            found.AddRange(page);
         }
 
-        return GenericResult<IReadOnlyList<EndedRunGrantRecord>>.Success([.. found.DistinctBy(grant => grant.Id)]);
+        return Result<IReadOnlyList<EndedRunGrantRecord>>.Succeeded([.. found.DistinctBy(grant => grant.Id)]);
     }
 
     // Removes those of the grants that nothing names, each with every version of it and all its permissions, in one transaction.
-    private async Task<IGenericResult<int>> RemoveUnnamed(IReadOnlyList<Guid> grants, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<int>> RemoveUnnamed(IReadOnlyList<Guid> grants, CancellationToken cancellationToken)
     {
         var named = await Named(grants, cancellationToken).ConfigureAwait(false);
-        if (named.IsFailure || named.Value is not { } users)
+        if (!named.HasSucceeded(out var users) || users is null)
         {
-            return named.ToNewResult<int>();
+            return named.PassUp<int>();
         }
 
         var unnamed = grants.Where(grant => !users.Contains(grant)).Cast<object?>().ToList();
         if (unnamed.Count == 0)
         {
-            return GenericResult<int>.Success(0);
+            return Result<int>.Succeeded(0);
         }
 
         var gateway = _configuration.Get(PlatformConnection.Name);
-        if (gateway.IsFailure || gateway.Value is not { } platform)
+        if (!gateway.HasSucceeded(out var platform) || platform is null)
         {
-            return gateway.ToNewResult<int>();
+            return gateway.PassUp<int>();
         }
 
         var begun = await platform.BeginTransaction(PlatformConnection.Name, cancellationToken).ConfigureAwait(false);
-        if (begun.IsFailure || begun.Value is not { } transaction)
+        if (!begun.HasSucceeded(out var transaction) || transaction is null)
         {
-            return begun.ToNewResult<int>();
+            return begun.PassUp<int>();
         }
 
         await using (transaction.ConfigureAwait(false))
@@ -178,31 +189,43 @@ public sealed class RunGrantCleanup
             {
                 var delete = Delete.From(container).DataStore(PlatformConnection.Name).Path(PathName).Where(field, FilterOperators.ByName("In"), unnamed).Build();
                 var deleted = await transaction.Execute<int>(delete.Command, delete.Target, cancellationToken).ConfigureAwait(false);
-                if (deleted.IsFailure)
+                if (deleted.IsCancelled)
                 {
-                    return GenericResult<int>.Failure(RunGrantLog.CleanupFailed(_logger, "the ended grants could not be removed", deleted.CurrentMessage));
+                    return deleted;
+                }
+
+                if (!deleted.IsSuccess)
+                {
+                    return deleted.Caused(RunGrantLog<RunGrantCleanup>.CleanupFailed(_logger, "the ended grants could not be removed", deleted.CurrentMessage)).PassUp<int>();
                 }
             }
 
             var committed = await transaction.Commit(cancellationToken).ConfigureAwait(false);
+            if (committed.IsCancelled)
+            {
+                return committed.PassUp<int>();
+            }
+
             return committed.IsFailure
-                ? GenericResult<int>.Failure(RunGrantLog.CleanupFailed(_logger, "the removal of the ended grants could not be committed", committed.CurrentMessage))
-                : GenericResult<int>.Success(unnamed.Count);
+                ? committed.Caused(RunGrantLog<RunGrantCleanup>.CleanupFailed(_logger, "the removal of the ended grants could not be committed", committed.CurrentMessage)).PassUp<int>()
+                : Result<int>.Succeeded(unnamed.Count);
         }
     }
 
     // Which of the grants a current schedule names, or an answer request that somebody may still answer or whose start is owed.
-    private async Task<IGenericResult<IReadOnlySet<Guid>>> Named(IReadOnlyList<Guid> grants, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlySet<Guid>>> Named(IReadOnlyList<Guid> grants, CancellationToken cancellationToken)
     {
         if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
         {
-            return GenericResult<IReadOnlySet<Guid>>.Failure(RunGrantLog.CleanupFailed(_logger, "the host names no operational store, so the answer requests cannot be read", null));
+            return Failure.From(RunGrantLog<RunGrantCleanup>.CleanupFailed(_logger, "the host names no operational store, so the answer requests cannot be read", null));
         }
 
         var gateway = _configuration.Get(PlatformConnection.Name);
-        if (gateway.IsFailure || gateway.Value is not { } platform)
+        if (!gateway.HasSucceeded(out var platform) || platform is null)
         {
-            return gateway.ToNewResult<IReadOnlySet<Guid>>();
+            return gateway.PassUp<IReadOnlySet<Guid>>();
         }
 
         var among = FilterOperators.ByName("In");
@@ -210,20 +233,30 @@ public sealed class RunGrantCleanup
         var schedules = await platform.Execute<IEnumerable<ScheduleGrantLinkRecord>>(
             Query.From<ScheduleGrantLinkRecord>(PlatformConnection.Name, SchedulePathName, ScheduleContainerName)
                 .Where("RunGrantId", among, ids).Where("IsCurrent", true).Where("IsDeleted", false).Build(), cancellationToken).ConfigureAwait(false);
-        if (schedules.IsFailure || schedules.Value is null)
+        if (schedules.IsCancelled)
         {
-            return GenericResult<IReadOnlySet<Guid>>.Failure(RunGrantLog.CleanupFailed(_logger, "the schedules that name a grant could not be read", schedules.CurrentMessage));
+            return schedules.PassUp<IReadOnlySet<Guid>>();
+        }
+
+        if (!schedules.HasSucceeded(out var scheduled) || scheduled is null)
+        {
+            return schedules.Caused(RunGrantLog<RunGrantCleanup>.CleanupFailed(_logger, "the schedules that name a grant could not be read", schedules.CurrentMessage)).PassUp<IReadOnlySet<Guid>>();
         }
 
         var requests = await _gateways.ByName(DataGatewayNames.HostServices).Execute<IEnumerable<EtlPipelineAnswerRequestRecord>>(
             Query.From<EtlPipelineAnswerRequestRecord>(store, RequestPathName, RequestContainerName).Where("GrantId", among, ids).Build(), cancellationToken).ConfigureAwait(false);
-        if (requests.IsFailure || requests.Value is null)
+        if (requests.IsCancelled)
         {
-            return GenericResult<IReadOnlySet<Guid>>.Failure(RunGrantLog.CleanupFailed(_logger, "the answer requests that name a grant could not be read", requests.CurrentMessage));
+            return requests.PassUp<IReadOnlySet<Guid>>();
         }
 
-        return GenericResult<IReadOnlySet<Guid>>.Success(schedules.Value.Select(schedule => schedule.RunGrantId)
-            .Concat(requests.Value.Where(MayStillUseIt).Select(request => request.GrantId)).OfType<Guid>().ToHashSet());
+        if (!requests.HasSucceeded(out var requested) || requested is null)
+        {
+            return requests.Caused(RunGrantLog<RunGrantCleanup>.CleanupFailed(_logger, "the answer requests that name a grant could not be read", requests.CurrentMessage)).PassUp<IReadOnlySet<Guid>>();
+        }
+
+        return Result<IReadOnlySet<Guid>>.Succeeded(scheduled.Select(schedule => schedule.RunGrantId)
+            .Concat(requested.Where(MayStillUseIt).Select(request => request.GrantId)).OfType<Guid>().ToHashSet());
     }
 
     // A request that is being kept, may still be answered or is owed its start. A state this host does not know counts as one of these, so its grant stays. A request nobody answered in time is over,

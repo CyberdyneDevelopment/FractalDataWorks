@@ -58,14 +58,14 @@ public sealed class ScriptToDatabaseStreamingTests
                     foreach (var row in rowsInserted)
                         Interlocked.Increment(ref _timesInserted[(int)row["Id"]!]);
                     Interlocked.Add(ref _inserted, rowsInserted.Count);
-                    return GenericResult<int>.Success(rowsInserted.Count);
+                    return Result<int>.Succeeded(rowsInserted.Count);
                 });
-            transaction.Setup(t => t.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-            transaction.Setup(t => t.Rollback(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            transaction.Setup(t => t.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+            transaction.Setup(t => t.Rollback(It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
             var connection = new Mock<ITransactionalDataConnection>();
             connection
                 .Setup(c => c.BeginTransaction(It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IDataConnectionTransaction>.Success(transaction.Object));
+                .ReturnsAsync(() => Result<IDataConnectionTransaction>.Succeeded(transaction.Object));
             Connection = connection.Object;
         }
 
@@ -91,13 +91,13 @@ public sealed class ScriptToDatabaseStreamingTests
             new LoadTargetResolver(null, DataStoreProviderOf(("Exports", "exports", "Players", Container("Players", connectionId))).Object),
             ConnectionProviderOf((connectionId, database.Connection)).Object,
             new TypeResolver(new Dictionary<Guid, IConnectionType> { [connectionId] = ConnectionType(AllCapabilities) }),
-            NullLogger.Instance);
+            NullLogger<PipelineLoadExecutor>.Instance);
         var source = new FlowScriptSource("src", new ScriptingGateway([], stream: script).Gateway, "Warehouse", "SELECT Id FROM dbo.Big", [], rows, batchSize);
-        var destination = new FlowLoadDestination("dst", executor, "export", InsertIds(), null, new Dictionary<string, object?>(), Now, TimeSpan.Zero);
+        var destination = new FlowLoadDestination("dst", executor, "export", InsertIds(), null, Now, TimeSpan.Zero);
 
         var result = await new FlowExecutor().Run(Graph([source, destination], [Link("src", "dst")]), Options(linkCapacity), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         database.Inserted.ShouldBe(rows);
         database.TimesInserted.ShouldAllBe(times => times == 1);
 

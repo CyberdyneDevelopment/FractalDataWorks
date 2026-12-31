@@ -41,15 +41,15 @@ public sealed class DocumentRecordStoresTests
         {
             Assignments.Setup(a => a.Find(It.IsAny<Func<ConnectionAssignmentImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
                 .Returns((Func<ConnectionAssignmentImplementationConfiguration, bool> predicate, CancellationToken _) =>
-                    Task.FromResult(GenericResult<IReadOnlyList<ConnectionAssignmentImplementationConfiguration>>.Success([.. Assigned.Where(predicate)])));
+                    Task.FromResult(Result<IReadOnlyList<ConnectionAssignmentImplementationConfiguration>>.Succeeded([.. Assigned.Where(predicate)])));
             Grants.Setup(g => g.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
                 .Returns((Guid id, CancellationToken _) =>
                     Task.FromResult(Granted.FirstOrDefault(grant => grant.Id == id) is { } found
-                        ? GenericResult<IConnectionGrantImplementationConfiguration>.Success(found)
-                        : GenericResult<IConnectionGrantImplementationConfiguration>.Success(null!)));
+                        ? Result<IConnectionGrantImplementationConfiguration>.Succeeded(found)
+                        : Result<IConnectionGrantImplementationConfiguration>.NoValue()));
             Connection.Setup(c => c.RecordCapabilities).Returns(atomic ? [DocumentRecordCapabilities.ByName("AtomicRevisionWrites")] : []);
             Connections.Setup(c => c.Get("rayburn-records", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IDocumentRecordConnection>.Success(Connection.Object));
+                .ReturnsAsync(Result<IDocumentRecordConnection>.Succeeded(Connection.Object));
         }
 
         public Rig Assign(Guid organization, string purpose = "DocumentRecords")
@@ -74,7 +74,7 @@ public sealed class DocumentRecordStoresTests
             new(Assignments.Object, Grants.Object, Connections.Object, Declared.Object, [], NullLoggerFactory.Instance, NullLogger<DocumentRecordStores>.Instance);
 
         // The host declares the granted connection, and this is what opening it for document records answers.
-        public Rig Declare(IGenericResult<IDocumentRecordConnection> answer)
+        public Rig Declare(Result<IDocumentRecordConnection> answer)
         {
             Declared.Setup(d => d.Declares("rayburn-records")).Returns(true);
             Declared.Setup(d => d.Get("rayburn-records", It.IsAny<CancellationToken>())).ReturnsAsync(answer);
@@ -91,10 +91,10 @@ public sealed class DocumentRecordStoresTests
         GetOrganizationRevisionCommand? sent = null;
         rig.Connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IOrganizationRevision>>(), It.IsAny<CancellationToken>()))
             .Callback((IDocumentRecordCommand<IOrganizationRevision> command, CancellationToken _) => sent = command as GetOrganizationRevisionCommand)
-            .ReturnsAsync(GenericResult<IOrganizationRevision>.Success(Mock.Of<IOrganizationRevision>()));
+            .ReturnsAsync(Result<IOrganizationRevision>.Succeeded(Mock.Of<IOrganizationRevision>()));
 
         var store = await rig.Stores().For(Finance, TestContext.Current.CancellationToken);
-        var revision = await store.Value.ShouldNotBeNull().Revisions.Current(Finance, TestContext.Current.CancellationToken);
+        var revision = await store.ShouldHaveSucceeded().ShouldNotBeNull().Revisions.Current(Finance, TestContext.Current.CancellationToken);
 
         store.IsSuccess.ShouldBeTrue(store.CurrentMessage);
         revision.IsSuccess.ShouldBeTrue(revision.CurrentMessage);
@@ -113,7 +113,7 @@ public sealed class DocumentRecordStoresTests
         var store = await stores.For(Finance, TestContext.Current.CancellationToken);
 
         store.IsSuccess.ShouldBeTrue(store.CurrentMessage);
-        store.Value.ShouldNotBeNull("the store was not found");
+        store.ShouldHaveSucceeded().ShouldNotBeNull("the store was not found");
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public sealed class DocumentRecordStoresTests
         var rig = new Rig().Grant().Assign(Finance);
 
         var store = await rig.Stores().For(Finance, TestContext.Current.CancellationToken);
-        var otherOrganization = await store.Value.ShouldNotBeNull().Revisions.Current(Legal, TestContext.Current.CancellationToken);
+        var otherOrganization = await store.ShouldHaveSucceeded().ShouldNotBeNull().Revisions.Current(Legal, TestContext.Current.CancellationToken);
 
         otherOrganization.IsSuccess.ShouldBeFalse();
         rig.Connection.Verify(c => c.Execute(It.IsAny<IDocumentRecordCommand<IOrganizationRevision>>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -171,7 +171,7 @@ public sealed class DocumentRecordStoresTests
         var connection = new Mock<IDocumentRecordConnection>();
         connection.Setup(c => c.RecordCapabilities).Returns(atomic ? [DocumentRecordCapabilities.ByName("AtomicRevisionWrites")] : []);
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IOrganizationRevision>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationRevision>.Success(Mock.Of<IOrganizationRevision>()));
+            .ReturnsAsync(Result<IOrganizationRevision>.Succeeded(Mock.Of<IOrganizationRevision>()));
         return connection;
     }
 
@@ -182,10 +182,10 @@ public sealed class DocumentRecordStoresTests
     public async Task ADeclaredConnectionGoesBeforeAStoredOneOfTheSameName()
     {
         var declared = Records();
-        var rig = new Rig().Grant().Assign(Finance).Declare(GenericResult<IDocumentRecordConnection>.Success(declared.Object));
+        var rig = new Rig().Grant().Assign(Finance).Declare(Result<IDocumentRecordConnection>.Succeeded(declared.Object));
 
         var store = await rig.StoresWithDeclared().For(Finance, TestContext.Current.CancellationToken);
-        var revision = await store.Value.ShouldNotBeNull().Revisions.Current(Finance, TestContext.Current.CancellationToken);
+        var revision = await store.ShouldHaveSucceeded().Revisions.Current(Finance, TestContext.Current.CancellationToken);
 
         revision.IsSuccess.ShouldBeTrue(revision.CurrentMessage);
         declared.Verify(c => c.Execute(It.IsAny<IDocumentRecordCommand<IOrganizationRevision>>(), It.IsAny<CancellationToken>()), Times.Once);
@@ -198,7 +198,7 @@ public sealed class DocumentRecordStoresTests
     public async Task ARefusedDeclaredConnectionIsNotReplacedByTheStoredOneOfTheSameName()
     {
         var refusal = new GenericMessage("the host does not list it for document records");
-        var rig = new Rig().Grant().Assign(Finance).Declare(GenericResult<IDocumentRecordConnection>.Failure(refusal));
+        var rig = new Rig().Grant().Assign(Finance).Declare(Failure.From(refusal));
 
         var result = await rig.StoresWithDeclared().For(Finance, TestContext.Current.CancellationToken);
 
@@ -212,7 +212,7 @@ public sealed class DocumentRecordStoresTests
     [Trait("Category", "Security")]
     public async Task ADeclaredConnectionThatDoesNotWriteRevisionsAtomicallyIsRefused()
     {
-        var rig = new Rig().Grant().Assign(Finance).Declare(GenericResult<IDocumentRecordConnection>.Success(Records(atomic: false).Object));
+        var rig = new Rig().Grant().Assign(Finance).Declare(Result<IDocumentRecordConnection>.Succeeded(Records(atomic: false).Object));
 
         var result = await rig.StoresWithDeclared().For(Finance, TestContext.Current.CancellationToken);
 
@@ -239,7 +239,7 @@ public sealed class DocumentRecordStoresTests
     [Trait("Category", "Security")]
     public async Task WithoutAnAssignmentOrItsGrantNoDeclaredConnectionIsOpened()
     {
-        var declared = GenericResult<IDocumentRecordConnection>.Success(Records().Object);
+        var declared = Result<IDocumentRecordConnection>.Succeeded(Records().Object);
         var unassigned = new Rig().Grant().Declare(declared);
         var ungranted = new Rig().Assign(Finance).Declare(declared);
 

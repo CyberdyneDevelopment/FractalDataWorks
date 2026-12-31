@@ -10,6 +10,6 @@ internal sealed class FakeLinkTargetSource(params string[] kinds) : ILinkTargetS
     public IReadOnlyList<string> Kinds { get; } = kinds;
 
     /// <inheritdoc />
-    public Task<IGenericResult<bool>> Exists(Guid tenantId, Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(GenericResult<bool>.Success(true));
+    public Task<Result<bool>> Exists(Guid tenantId, Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<bool>.Succeeded(true));
 }

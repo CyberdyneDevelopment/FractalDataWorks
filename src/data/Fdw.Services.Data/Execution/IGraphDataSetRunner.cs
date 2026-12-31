@@ -16,6 +16,8 @@ namespace Fdw.Services.Data.Execution;
 /// gateway it is handed, so every source, a nested data set included, is read for the caller whose read this is, with that caller's row rules.
 /// A run that cannot finish answers a named failure and never the rows read so far.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IGraphDataSetRunner
 {
     /// <summary>Runs the graph of a data set and collects the rows of its fields out.</summary>
@@ -23,6 +25,6 @@ public interface IGraphDataSetRunner
     /// <param name="dataSet">The Graph data set whose graph is run.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The rows, or the named failure that says why the read cannot be answered.</returns>
-    Task<IGenericResult<IReadOnlyList<IDictionary<string, object?>>>> Read(
+    Task<Result<IReadOnlyList<IDictionary<string, object?>>>> Read(
         IDataGateway gateway, IGraphDataSetConfiguration dataSet, CancellationToken cancellationToken = default);
 }

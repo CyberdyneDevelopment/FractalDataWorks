@@ -172,7 +172,7 @@ public sealed class ConnectionPurposeGateTests
         var admitted = await fixture.Gate.AdmitOwnData(ConnectionId, null, token);
 
         answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        answer.Value.ShouldBe(holds);
+        answer.ShouldHaveSucceeded().ShouldBe(holds);
         admitted.IsSuccess.ShouldBe(!holds, admitted.CurrentMessage);
         fixture.ReadAs.ShouldAllBe(reader => reader != null && reader.IsSystemContext);
         if (holds)
@@ -220,12 +220,11 @@ public sealed class ConnectionPurposeGateTests
         fixture.Host.SetupGet(h => h.Declared).Returns([host]);
         fixture.Stored.Setup(s => s.Get(ConnectionId, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
             .Callback(() => fixture.ReadAs.Add(fixture.Accessor.Current))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(stored));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(stored));
 
         var read = await fixture.Gate.PlatformConnections(TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBe([host, stored]);
+        read.ShouldHaveSucceeded().ShouldBe([host, stored]);
         fixture.ReadAs.ShouldAllBe(reader => reader != null && reader.IsSystemContext);
     }
 
@@ -237,7 +236,7 @@ public sealed class ConnectionPurposeGateTests
         var fixture = new Fixture { Operational = ["OpsDb"], Declares = ["data.DataStore"], Stores = [Store(PlatformTenants.DefaultTenant, ConnectionId)] };
         fixture.Host.SetupGet(h => h.Declared).Returns([]);
         fixture.Stored.Setup(s => s.Get(ConnectionId, It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Failure(new GenericMessage("store down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("store down")));
 
         (await fixture.Gate.PlatformConnections(TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
     }
@@ -260,11 +259,11 @@ public sealed class ConnectionPurposeGateTests
             {
                 ReadAs.Add(Accessor.Current);
                 return Operational is { } names
-                    ? GenericResult<IReadOnlyList<string>>.Success(names)
-                    : GenericResult<IReadOnlyList<string>>.Failure(new GenericMessage("the names are not read"));
+                    ? Result<IReadOnlyList<string>>.Succeeded(names)
+                    : Failure.From(new GenericMessage("the names are not read"));
             });
             var gateways = new Mock<IConfigurationGatewayProvider>();
-            gateways.Setup(provider => provider.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+            gateways.Setup(provider => provider.Get("PlatformConfiguration")).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
             Gate = new ConnectionPurposeGate(gateways.Object, "PlatformConfiguration", Declared.Object, Host.Object, new Lazy<IConnectionConfigurationProvider>(() => Stored.Object), [part.Object], Accessor, NullLogger<ConnectionPurposeGate>.Instance);
         }
 
@@ -319,8 +318,8 @@ public sealed class ConnectionPurposeGateTests
                     ReadAs.Add(Accessor.Current);
                     FromCache.Add(useCache);
                     return Fails
-                        ? GenericResult<IEnumerable<TRow>>.Failure(new GenericMessage("store down"))
-                        : GenericResult<IEnumerable<TRow>>.Success(rows());
+                        ? Failure.From(new GenericMessage("store down"))
+                        : Result<IEnumerable<TRow>>.Succeeded(rows());
                 });
     }
 

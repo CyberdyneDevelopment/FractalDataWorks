@@ -24,6 +24,7 @@ namespace Fdw.Web.RestEndpoints.Security;
 public static class PlatformAdministratorScope
 {
     /// <summary>Enters the platform's scope when the caller is a platform administrator.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="route">The route that asks, for the log.</param>
     /// <param name="user">The caller.</param>
     /// <param name="roles">The platform's definition of a platform administrator.</param>
@@ -33,24 +34,25 @@ public static class PlatformAdministratorScope
     /// The entered scope, which the route disposes when its work on the platform's rows ends; or <see langword="null"/> when the caller is not a platform
     /// administrator and the route works in the caller's own session.
     /// </returns>
-    public static SystemAuthenticationContextScope? Enter(
+    public static SystemAuthenticationContextScope? Enter<TOwner>(
         string route,
         ClaimsPrincipal user,
         ISystemRoleConfiguration roles,
         IAuthenticationContextAccessor accessor,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         if (!SecretReferenceRoute.IsPlatformAdministrator(user, roles))
         {
-            SecurityEndpointLog.CallerScopeKept(logger, route);
+            SecurityEndpointLog<TOwner>.CallerScopeKept(logger, route);
             return null;
         }
 
-        SecurityEndpointLog.PlatformScopeEntered(logger, route);
+        SecurityEndpointLog<TOwner>.PlatformScopeEntered(logger, route);
         return new SystemAuthenticationContextScope(accessor);
     }
 
     /// <summary>Enters the platform's scope working for the tenant that owns the rows a write changes, so the rows it writes stay that tenant's.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="route">The route that writes, for the log.</param>
     /// <param name="accessor">The ambient accessor the scope is set on and restored after.</param>
     /// <param name="owner">The tenant the changed row belongs to, read from the row itself.</param>
@@ -60,9 +62,9 @@ public static class PlatformAdministratorScope
     /// Only for a route that <see cref="Enter"/> put in the platform's scope: a write in a scope that states no tenant stamps its new rows with the default
     /// tenant, whose rows every tenant reads, so a platform administrator's change of a system-tenant row is written for the system tenant.
     /// </remarks>
-    public static SystemAuthenticationContextScope EnterOwnedBy(string route, IAuthenticationContextAccessor accessor, Guid owner, ILogger logger)
+    public static SystemAuthenticationContextScope EnterOwnedBy<TOwner>(string route, IAuthenticationContextAccessor accessor, Guid owner, ILogger<TOwner> logger)
     {
-        SecurityEndpointLog.PlatformScopeOwnedBy(logger, route, owner);
+        SecurityEndpointLog<TOwner>.PlatformScopeOwnedBy(logger, route, owner);
         return new SystemAuthenticationContextScope(accessor, owner);
     }
 }

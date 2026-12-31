@@ -56,9 +56,9 @@ public sealed class MsSqlStagedWriteTests
         var staged = new MsSqlBulkUpdateTranslator().Stage(
             new BulkUpdateCommand<Dictionary<string, object?>>(Rows(5000), new BulkUpdateOptions(["Code"], ["Name"])), Customers().Object, NullLogger.Instance);
 
-        staged.IsSuccess.ShouldBeTrue(staged.CurrentMessage);
-        ShouldBeStaged(staged.Value!, 5000, "Code", "Name");
-        staged.Value!.Statement.CommandText.ShouldContain($"UPDATE t SET t.[Name] = s.[Name] FROM [dbo].[Customers] AS t INNER JOIN {staged.Value.Copy.Destination} AS s ON t.[Code] = s.[Code]");
+        staged.HasSucceeded(out var stagedValue).ShouldBeTrue(staged.CurrentMessage);
+        ShouldBeStaged(stagedValue!, 5000, "Code", "Name");
+        stagedValue!.Statement.CommandText.ShouldContain($"UPDATE t SET t.[Name] = s.[Name] FROM [dbo].[Customers] AS t INNER JOIN {stagedValue.Copy.Destination} AS s ON t.[Code] = s.[Code]");
     }
 
     [Fact]
@@ -70,9 +70,9 @@ public sealed class MsSqlStagedWriteTests
 
         var staged = new MsSqlBulkDeleteTranslator().Stage(new BulkDeleteCommand<Dictionary<string, object?>>(keys, new BulkDeleteOptions(["Code"])), Customers().Object, NullLogger.Instance);
 
-        staged.IsSuccess.ShouldBeTrue(staged.CurrentMessage);
-        ShouldBeStaged(staged.Value!, 5000, "Code");
-        staged.Value!.Statement.CommandText.ShouldContain($"DELETE t FROM [dbo].[Customers] AS t INNER JOIN {staged.Value.Copy.Destination} AS s ON t.[Code] = s.[Code]");
+        staged.HasSucceeded(out var stagedValue).ShouldBeTrue(staged.CurrentMessage);
+        ShouldBeStaged(stagedValue!, 5000, "Code");
+        stagedValue!.Statement.CommandText.ShouldContain($"DELETE t FROM [dbo].[Customers] AS t INNER JOIN {stagedValue.Copy.Destination} AS s ON t.[Code] = s.[Code]");
     }
 
     [Fact]
@@ -83,10 +83,10 @@ public sealed class MsSqlStagedWriteTests
         var staged = new MsSqlBulkUpsertTranslator().Stage(
             new BulkUpsertCommand<Dictionary<string, object?>>(Rows(5000), new UpsertOptions(["Code"], ["Name"], ["Code", "Name"])), Customers().Object, NullLogger.Instance);
 
-        staged.IsSuccess.ShouldBeTrue(staged.CurrentMessage);
-        ShouldBeStaged(staged.Value!, 5000, "Code", "Name");
-        staged.Value!.Statement.CommandText.ShouldContain("UPDATE t SET t.[Name] = s.[Name] FROM [dbo].[Customers] AS t WITH (UPDLOCK, HOLDLOCK) INNER JOIN");
-        staged.Value.Statement.CommandText.ShouldContain("INSERT INTO [dbo].[Customers] ([Code], [Name]) SELECT s.[Code], s.[Name]");
+        staged.HasSucceeded(out var stagedValue).ShouldBeTrue(staged.CurrentMessage);
+        ShouldBeStaged(stagedValue!, 5000, "Code", "Name");
+        stagedValue!.Statement.CommandText.ShouldContain("UPDATE t SET t.[Name] = s.[Name] FROM [dbo].[Customers] AS t WITH (UPDLOCK, HOLDLOCK) INNER JOIN");
+        stagedValue.Statement.CommandText.ShouldContain("INSERT INTO [dbo].[Customers] ([Code], [Name]) SELECT s.[Code], s.[Name]");
     }
 
     [Fact]
@@ -109,8 +109,8 @@ public sealed class MsSqlStagedWriteTests
         var translated = await new MsSqlBulkUpdateTranslator().Translate(
             new BulkUpdateCommand<Dictionary<string, object?>>(Rows(3), new BulkUpdateOptions(["Code"], ["Name"])), Customers().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        translated.Value!.CommandText.ShouldContain("OPENJSON(@fdw_rows)");
-        translated.Value.CommandText.ShouldNotContain("CREATE CLUSTERED INDEX");
+        translated.HasSucceeded(out var translatedValue).ShouldBeTrue(translated.CurrentMessage);
+        translatedValue!.CommandText.ShouldContain("OPENJSON(@fdw_rows)");
+        translatedValue.CommandText.ShouldNotContain("CREATE CLUSTERED INDEX");
     }
 }

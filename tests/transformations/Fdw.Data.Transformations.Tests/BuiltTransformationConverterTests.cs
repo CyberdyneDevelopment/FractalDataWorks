@@ -32,11 +32,11 @@ public sealed class BuiltTransformationConverterTests
             .Result("amount", When(NotEqual(Field("share"), 0), Multiply(Ref("energy"), Field("price"), Field("share")), 0))
             .Result("total", Add(Ref("amount"), Field("fee")))
             .Build(Limits, NullLogger.Instance)
-            .Value!;
+            .ShouldHaveSucceeded()!;
 
     private static BuiltTransformationConfiguration Stored() => BuiltTransformationConverter.ToConfiguration("Settlement", Settlement(), Inputs);
 
-    private static string RefusalCode(IGenericResult<CalculationArrayDefinition> result) =>
+    private static string RefusalCode(Result<CalculationArrayDefinition> result) =>
         result.IsFailure ? result.Code?.Name ?? string.Empty : "Success";
 
     [Fact]
@@ -47,14 +47,14 @@ public sealed class BuiltTransformationConverterTests
 
         var read = BuiltTransformationConverter.ToArray(Stored(), Limits, NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value!.Name.ShouldBe("Settlement");
-        read.Value.Results.Count.ShouldBe(original.Results.Count);
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue!.Name.ShouldBe("Settlement");
+        readValue.Results.Count.ShouldBe(original.Results.Count);
         for (var index = 0; index < original.Results.Count; index++)
         {
-            read.Value.Results[index].Name.ShouldBe(original.Results[index].Name);
-            read.Value.Results[index].Emit.ShouldBe(original.Results[index].Emit);
-            CalculationTreeJson.Write(read.Value.Results[index].Expression).ShouldBe(CalculationTreeJson.Write(original.Results[index].Expression));
+            readValue.Results[index].Name.ShouldBe(original.Results[index].Name);
+            readValue.Results[index].Emit.ShouldBe(original.Results[index].Emit);
+            CalculationTreeJson.Write(readValue.Results[index].Expression).ShouldBe(CalculationTreeJson.Write(original.Results[index].Expression));
         }
     }
 

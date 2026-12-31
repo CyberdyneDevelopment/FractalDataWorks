@@ -70,3 +70,17 @@ Feature: A DisableConnection policy disables the connection a rule fired on
     And the rule's tenant cannot be read
     When the rule "SalesDbFailures" 2 fires on a "Connection" because "3 failures in 10 minutes"
     Then the policy fails, and nothing is disabled
+
+  @P0 @FDW-7025
+  Scenario: A cancelled write of the state cancels the policy, and is not a failure
+    Given the platform's default connection disabling
+    And the write of the connection state is cancelled
+    When the rule "SalesDbFailures" 2 fires on a "Connection" because "3 failures in 10 minutes"
+    Then the policy is cancelled
+
+  @P0 @FDW-7025
+  Scenario: A cancelled read of the rule's tenant cancels the policy, and nothing is disabled
+    Given a platform that lets a global tenant's rule disable other tenants' connections
+    And the read of the rule's tenant is cancelled
+    When the rule "SalesDbFailures" 2 fires on a "Connection" because "3 failures in 10 minutes"
+    Then the policy is cancelled, and nothing is disabled

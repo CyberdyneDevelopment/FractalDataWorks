@@ -27,18 +27,18 @@ public sealed class StandardOrganizationType : OrganizationType
             builder.Services.TryAddSingleton<IOrganizationImplementationConfigurationProvider>(sp => new OrganizationImplementationConfigurationProvider(
                 sp.GetRequiredService<ILogger<OrganizationImplementationConfigurationProvider>>(),
                 sp.GetRequiredService<IConfigurationGatewayProvider>(), sp.GetRequiredService<OrganizationStore>().Place, Container));
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         Initialization((host, loggerFactory) =>
         {
             var attached = host.Services.GetRequiredService<OrganizationConfigurationProvider>()
                 .Register(Name, host.Services.GetRequiredService<IOrganizationImplementationConfigurationProvider>());
-            if (attached.IsFailure)
-                return attached.ToNewResult<IHost>();
+            if (!attached.IsSuccess)
+                return attached.PassUp<IHost>();
 
-            OrganizationRegistrationLog.TypeAttached(loggerFactory?.CreateLogger<OrganizationTypes>() ?? NullLogger<OrganizationTypes>.Instance, Name, Container);
-            return GenericResult<IHost>.Success(host);
+            OrganizationRegistrationLog<OrganizationTypes>.TypeAttached(loggerFactory?.CreateLogger<OrganizationTypes>() ?? NullLogger<OrganizationTypes>.Instance, Name, Container);
+            return Result<IHost>.Succeeded(host);
         });
     }
 

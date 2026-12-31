@@ -1,5 +1,5 @@
 using System;
-using System.Globalization;
+using Fdw.Abstractions;
 using Fdw.Collections;
 
 namespace Fdw.Protocols.Tds.Types;
@@ -100,7 +100,7 @@ public abstract class SqlDataTypeBase : TypeOptionBase<SqlDataTypeBase>, ISqlDat
 
         try
         {
-            converted = (T)Convert.ChangeType(value, typeof(T), CultureInfo.InvariantCulture);
+            converted = (T)DecimalValues.ChangeType(value, typeof(T))!;
             return true;
         }
         catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException)

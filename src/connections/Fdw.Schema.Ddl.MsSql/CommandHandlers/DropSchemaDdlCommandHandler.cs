@@ -19,8 +19,9 @@ public sealed class DropSchemaDdlCommandHandler : MsSqlDdlCommandHandlerBase<Dro
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<string> Write(DropSchemaCommand command, ILogger logger) =>
-        GenericResult<string>.Success(MsSqlDdlGenerator.GenerateDropSchema(command));
+    [ReturnsResultCodes]
+    protected override Result<string> Write(DropSchemaCommand command, ILogger logger) =>
+        Result<string>.Succeeded(MsSqlDdlGenerator.GenerateDropSchema(command));
 
     /// <inheritdoc/>
     protected override IEnumerable<string?> NamesOf(DropSchemaCommand command) =>

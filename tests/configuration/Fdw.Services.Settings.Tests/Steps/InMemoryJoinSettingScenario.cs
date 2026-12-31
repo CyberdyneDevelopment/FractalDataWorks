@@ -10,7 +10,7 @@ internal sealed class InMemoryJoinSettingScenario
     public Mock<IServerSettingConfigurationProvider>? Settings { get; set; }
 
     /// <summary>Gets or sets what the policy answered.</summary>
-    public IGenericResult<bool>? Answer { get; set; }
+    public Result<bool>? Answer { get; set; }
 
     /// <summary>Gets or sets a value indicating whether the scenario changed the declared value, which is put back after it.</summary>
     public bool HostDeclared { get; set; }

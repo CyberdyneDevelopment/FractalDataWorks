@@ -37,42 +37,46 @@ public sealed class EachRowSource : RowSourceDefinition
     public override string? TableName => _table;
 
     /// <inheritdoc />
-    public override IGenericResult<IReadOnlyList<DriverRow>> Drivers(string output, SetRunScope scope, IReadOnlyList<ICompiledCalculation> compiled)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<IReadOnlyList<DriverRow>> Drivers(string output, SetRunScope scope, IReadOnlyList<ICompiledCalculation> compiled)
     {
         var rows = scope.Table(output, _table);
-        if (rows.IsFailure)
+        if (!rows.HasSucceeded(out var rowsValue))
         {
-            return rows.ToNewResult<IReadOnlyList<DriverRow>>();
+            return rows.PassUp<IReadOnlyList<DriverRow>>();
         }
 
-        var drivers = new List<DriverRow>(rows.Value!.Count);
-        foreach (var row in rows.Value)
+        var drivers = new List<DriverRow>(rowsValue!.Count);
+        foreach (var row in rowsValue)
         {
             var record = SetRecord.Merge(scope.Scalars, row);
             var kept = Keeps(compiled, record);
-            if (kept.IsFailure)
+            if (!kept.HasSucceeded(out var keptValue))
             {
-                return kept.ToNewResult<IReadOnlyList<DriverRow>>();
+                return kept.PassUp<IReadOnlyList<DriverRow>>();
             }
 
-            if (kept.Value is true)
+            if (keptValue is true)
             {
                 drivers.Add(new DriverRow(record));
             }
         }
 
         var limit = WithinLimit(output, drivers.Count, scope);
-        return limit.IsFailure ? limit.ToNewResult<IReadOnlyList<DriverRow>>() : GenericResult<IReadOnlyList<DriverRow>>.Success(drivers);
+        return !limit.IsSuccess ? limit.PassUp<IReadOnlyList<DriverRow>>() : Result<IReadOnlyList<DriverRow>>.Succeeded(drivers);
     }
 
-    private static IGenericResult<bool> Keeps(IReadOnlyList<ICompiledCalculation> compiled, IReadOnlyDictionary<string, object?> record)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<bool> Keeps(IReadOnlyList<ICompiledCalculation> compiled, IReadOnlyDictionary<string, object?> record)
     {
         if (compiled.Count == 0)
         {
-            return GenericResult<bool>.Success(true);
+            return Result<bool>.Succeeded(true);
         }
 
         var value = SetValue.Of(compiled[0], record);
-        return value.IsFailure ? value.ToNewResult<bool>() : GenericResult<bool>.Success(value.Value == 1m);
+        return !value.HasSucceeded(out var valueValue) ? value.PassUp<bool>() : Result<bool>.Succeeded(valueValue == 1m);
     }
 }

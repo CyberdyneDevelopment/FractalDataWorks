@@ -23,7 +23,7 @@ namespace Fdw.Services.Etl.Graphs;
 [ExcludeFromCodeCoverage]
 [GenerateMapper]
 [ManagedConfiguration(ServiceCategory = "Pipeline", ServiceType = "Graph")]
-public sealed partial class GraphPipelineConfiguration : IEtlPipelineImplementationConfiguration, IGraphPipelineConfiguration, IApprovalGatedPipelineConfiguration, IParallelRunPipelineConfiguration, IClaimKeyPipelineConfiguration, IHalfDoneRulePipelineConfiguration, IRunTimeLimitPipelineConfiguration, ITemplatePipelineConfiguration, IDeclaresRunParameters
+public sealed partial class GraphPipelineConfiguration : IEtlPipelineImplementationConfiguration, IGraphPipelineConfiguration, IApprovalGatedPipelineConfiguration, IParallelRunPipelineConfiguration, IClaimKeyPipelineConfiguration, IHalfDoneRulePipelineConfiguration, IRunTimeLimitPipelineConfiguration, ITemplatePipelineConfiguration, IDeclaresRunParameters, IFailureRuleDisabledPipeline
 {
     /// <summary>Gets or sets the durable identity of the pipeline, the domain row's.</summary>
     public Guid Id { get; set; }

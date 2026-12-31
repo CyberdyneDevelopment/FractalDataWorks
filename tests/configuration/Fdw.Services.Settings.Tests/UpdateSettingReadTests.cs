@@ -27,9 +27,9 @@ public sealed class UpdateSettingReadTests
     {
         private static readonly UpdateRoleSettingRequest Request = new() { TenantId = Tenant, RoleName = "Admin", SettingName = "Theme", SettingValue = "dark" };
 
-        public Task<IGenericResult<RoleSettingSummaryDto?>> Find(CancellationToken ct) => FindForUpdate(Request, ct);
+        public Task<Result<RoleSettingSummaryDto?>> Find(CancellationToken ct) => FindForUpdate(Request, ct);
 
-        public Task<IGenericResult<RoleSettingSummaryDto>> Change(CancellationToken ct) => Update(Request, new RoleSettingSummaryDto { RoleName = "Admin", SettingName = "Theme", SettingValue = "light" }, ct);
+        public Task<Result<RoleSettingSummaryDto>> Change(CancellationToken ct) => Update(Request, new RoleSettingSummaryDto { RoleName = "Admin", SettingName = "Theme", SettingValue = "light" }, ct);
     }
 
     private sealed class TenantProbe(ITenantSettingConfigurationProvider provider)
@@ -37,19 +37,19 @@ public sealed class UpdateSettingReadTests
     {
         private static readonly UpdateTenantSettingRequest Request = new() { TenantId = Tenant, SettingName = "Theme", SettingValue = "dark" };
 
-        public Task<IGenericResult<TenantSettingSummaryDto?>> Find(CancellationToken ct) => FindForUpdate(Request, ct);
+        public Task<Result<TenantSettingSummaryDto?>> Find(CancellationToken ct) => FindForUpdate(Request, ct);
 
-        public Task<IGenericResult<TenantSettingSummaryDto>> Change(CancellationToken ct) => Update(Request, new TenantSettingSummaryDto { SettingName = "Theme", SettingValue = "light" }, ct);
+        public Task<Result<TenantSettingSummaryDto>> Change(CancellationToken ct) => Update(Request, new TenantSettingSummaryDto { SettingName = "Theme", SettingValue = "light" }, ct);
     }
 
-    private static RoleProbe Roles(IGenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>> read)
+    private static RoleProbe Roles(Result<IReadOnlyList<IRoleSettingImplementationConfiguration>> read)
     {
         var provider = new Mock<IRoleSettingConfigurationProvider>(MockBehavior.Strict);
         provider.HoldsRows(() => read);
         return new RoleProbe(provider.Object);
     }
 
-    private static TenantProbe Tenants(IGenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>> read)
+    private static TenantProbe Tenants(Result<IReadOnlyList<ITenantSettingImplementationConfiguration>> read)
     {
         var provider = new Mock<ITenantSettingConfigurationProvider>(MockBehavior.Strict);
         provider.HoldsRows(() => read);
@@ -59,7 +59,7 @@ public sealed class UpdateSettingReadTests
     [Fact]
     public async Task ATenantSettingThatCannotBeReadFailsTheUpdateWithTheReadsFailure()
     {
-        var probe = Tenants(GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Failure(new GenericMessage("the store is down")));
+        var probe = Tenants(Failure.From(new GenericMessage("the store is down")));
 
         var found = await probe.Find(TestContext.Current.CancellationToken);
         var changed = await probe.Change(TestContext.Current.CancellationToken);
@@ -73,7 +73,7 @@ public sealed class UpdateSettingReadTests
     [Fact]
     public async Task ARoleSettingThatCannotBeReadFailsTheUpdateWithTheReadsFailure()
     {
-        var probe = Roles(GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Failure(new GenericMessage("the store is down")));
+        var probe = Roles(Failure.From(new GenericMessage("the store is down")));
 
         var found = await probe.Find(TestContext.Current.CancellationToken);
         var changed = await probe.Change(TestContext.Current.CancellationToken);
@@ -87,19 +87,19 @@ public sealed class UpdateSettingReadTests
     [Fact]
     public async Task ATenantSettingWithNoRowIsNotFound()
     {
-        var found = await Tenants(GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([])).Find(TestContext.Current.CancellationToken);
+        var found = await Tenants(Result<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Succeeded([])).Find(TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value.ShouldBeNull();
+        found.HasSucceeded(out var row).ShouldBeTrue();
+        row.ShouldBeNull();
     }
 
     [Fact]
     public async Task ARoleSettingWithNoRowIsNotFound()
     {
-        var found = await Roles(GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Success([])).Find(TestContext.Current.CancellationToken);
+        var found = await Roles(Result<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Succeeded([])).Find(TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value.ShouldBeNull();
+        found.HasSucceeded(out var row).ShouldBeTrue();
+        row.ShouldBeNull();
     }
 
     [Fact]
@@ -107,9 +107,9 @@ public sealed class UpdateSettingReadTests
     {
         var row = new TenantSettingImplementationConfiguration { TenantId = Tenant, SettingName = "theme", SettingValue = "light" };
 
-        var found = await Tenants(GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([row])).Find(TestContext.Current.CancellationToken);
+        var found = await Tenants(Result<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Succeeded([row])).Find(TestContext.Current.CancellationToken);
 
-        found.Value!.SettingValue.ShouldBe("light");
+        found.ShouldHaveSucceeded().ShouldNotBeNull().SettingValue.ShouldBe("light");
     }
 
     [Fact]
@@ -117,8 +117,8 @@ public sealed class UpdateSettingReadTests
     {
         var row = new RoleSettingImplementationConfiguration { TenantId = Tenant, RoleName = "admin", SettingName = "theme", SettingValue = "light" };
 
-        var found = await Roles(GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Success([row])).Find(TestContext.Current.CancellationToken);
+        var found = await Roles(Result<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Succeeded([row])).Find(TestContext.Current.CancellationToken);
 
-        found.Value!.SettingValue.ShouldBe("light");
+        found.ShouldHaveSucceeded().ShouldNotBeNull().SettingValue.ShouldBe("light");
     }
 }

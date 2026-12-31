@@ -13,11 +13,13 @@ namespace Fdw.Services.Pipelines.Abstractions.Runs;
 /// roles carry, and the person may still act in the run's tenant (the judgment every run that acts as a person gets). Each refusal is a coded message of its own. The host that
 /// runs pipelines registers it; <see cref="IPipelineRuns.Start"/> refuses a start that names a grant in a host that has none.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IGrantedRunPerson
 {
     /// <summary>Judges the grant a start names and the person it names.</summary>
     /// <param name="start">The grant and the run it is for.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The person the run acts as; or the refusal naming why the grant or the person does not allow the run.</returns>
-    Task<IGenericResult<Guid>> Judge(GrantedRunStart start, CancellationToken cancellationToken = default);
+    Task<Result<Guid>> Judge(GrantedRunStart start, CancellationToken cancellationToken = default);
 }

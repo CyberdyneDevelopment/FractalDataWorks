@@ -21,5 +21,6 @@ public sealed class SaveTransactionHandler : SqlStatementHandlerBase<SaveTransac
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<SqlStatementOutcome>> Run(SaveTransactionStatement statement, SqlExecutionContext context, CancellationToken cancellationToken) => Ran();
+    [ReturnsResultCodes]
+    protected override Task<Result<SqlStatementOutcome>> Run(SaveTransactionStatement statement, SqlExecutionContext context, CancellationToken cancellationToken) => Ran();
 }

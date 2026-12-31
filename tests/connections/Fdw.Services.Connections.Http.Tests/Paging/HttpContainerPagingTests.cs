@@ -37,14 +37,14 @@ public sealed class HttpContainerPagingTests
     {
         var resolved = HttpPagingSettings.For(
             "remote", "OffsetLimit", Values((HttpPagingProperties.OffsetParameter, "skip"), (HttpPagingProperties.LimitParameter, "top"), (HttpPagingProperties.PageSize, "50")),
-            "orders", null, Values(), NullLogger.Instance);
+            "orders", null, Values(), NullLogger<HttpContainerPagingTests>.Instance);
 
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value!.Style.Name.ShouldBe("OffsetLimit");
-        resolved.Value.StyleSource.ShouldBe(HttpPagingSources.Connection);
-        resolved.Value.Settings.Values[HttpPagingProperties.PageSize].ShouldBe("50");
-        resolved.Value.Sources[HttpPagingProperties.PageSize].ShouldBe(HttpPagingSources.Connection);
-        resolved.Value.Settings.ConnectionName.ShouldBe("remote/orders");
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        resolvedValue!.Style.Name.ShouldBe("OffsetLimit");
+        resolvedValue.StyleSource.ShouldBe(HttpPagingSources.Connection);
+        resolvedValue.Settings.Values[HttpPagingProperties.PageSize].ShouldBe("50");
+        resolvedValue.Sources[HttpPagingProperties.PageSize].ShouldBe(HttpPagingSources.Connection);
+        resolvedValue.Settings.ConnectionName.ShouldBe("remote/orders");
     }
 
     [Fact]
@@ -52,14 +52,14 @@ public sealed class HttpContainerPagingTests
     {
         var resolved = HttpPagingSettings.For(
             "remote", "OffsetLimit", Values((HttpPagingProperties.OffsetParameter, "skip"), (HttpPagingProperties.LimitParameter, "top"), (HttpPagingProperties.PageSize, "50")),
-            "orders", "OffsetLimit", Values((HttpPagingProperties.PageSize, "10")), NullLogger.Instance);
+            "orders", "OffsetLimit", Values((HttpPagingProperties.PageSize, "10")), NullLogger<HttpContainerPagingTests>.Instance);
 
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value!.StyleSource.ShouldBe(HttpPagingSources.Container);
-        resolved.Value.Settings.Values[HttpPagingProperties.PageSize].ShouldBe("10");
-        resolved.Value.Sources[HttpPagingProperties.PageSize].ShouldBe(HttpPagingSources.Container);
-        resolved.Value.Settings.Values[HttpPagingProperties.OffsetParameter].ShouldBe("skip");
-        resolved.Value.Sources[HttpPagingProperties.OffsetParameter].ShouldBe(HttpPagingSources.Connection);
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        resolvedValue!.StyleSource.ShouldBe(HttpPagingSources.Container);
+        resolvedValue.Settings.Values[HttpPagingProperties.PageSize].ShouldBe("10");
+        resolvedValue.Sources[HttpPagingProperties.PageSize].ShouldBe(HttpPagingSources.Container);
+        resolvedValue.Settings.Values[HttpPagingProperties.OffsetParameter].ShouldBe("skip");
+        resolvedValue.Sources[HttpPagingProperties.OffsetParameter].ShouldBe(HttpPagingSources.Connection);
     }
 
     [Fact]
@@ -67,15 +67,15 @@ public sealed class HttpContainerPagingTests
     {
         var resolved = HttpPagingSettings.For(
             "remote", "LinkHeader", Values((HttpPagingProperties.PageSizeParameter, "per_page"), (HttpPagingProperties.PageSize, "50"), (HttpPagingProperties.MaxPages, "7")),
-            "orders", "PageNumber", Values((HttpPagingProperties.PageNumberParameter, "page"), (HttpPagingProperties.FirstPageNumber, "1")), NullLogger.Instance);
+            "orders", "PageNumber", Values((HttpPagingProperties.PageNumberParameter, "page"), (HttpPagingProperties.FirstPageNumber, "1")), NullLogger<HttpContainerPagingTests>.Instance);
 
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value!.Settings.Values[HttpPagingProperties.PageSize].ShouldBe("50");
-        resolved.Value.Settings.Values[HttpPagingProperties.MaxPages].ShouldBe("7");
-        resolved.Value.Settings.Values.ContainsKey(HttpPagingProperties.PageSizeParameter).ShouldBeFalse();
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        resolvedValue!.Settings.Values[HttpPagingProperties.PageSize].ShouldBe("50");
+        resolvedValue.Settings.Values[HttpPagingProperties.MaxPages].ShouldBe("7");
+        resolvedValue.Settings.Values.ContainsKey(HttpPagingProperties.PageSizeParameter).ShouldBeFalse();
 
         // PageNumber needs the parameter that carries the page size and the container did not state it: the connection's belongs to its own style.
-        var checkedSettings = resolved.Value.Style.Check(resolved.Value.Settings);
+        var checkedSettings = resolvedValue.Style.Check(resolvedValue.Settings);
         checkedSettings.IsFailure.ShouldBeTrue();
         checkedSettings.CurrentMessage!.ShouldContain(HttpPagingProperties.PageSizeParameter);
     }
@@ -84,7 +84,7 @@ public sealed class HttpContainerPagingTests
     public void ASettingItsStyleDoesNotReadIsRefusedNamingIt()
     {
         var resolved = HttpPagingSettings.For(
-            "remote", "OffsetLimit", Values(), "orders", "SingleResponse", Values((HttpPagingProperties.PageSize, "5")), NullLogger.Instance);
+            "remote", "OffsetLimit", Values(), "orders", "SingleResponse", Values((HttpPagingProperties.PageSize, "5")), NullLogger<HttpContainerPagingTests>.Instance);
 
         resolved.IsFailure.ShouldBeTrue();
         var message = resolved.CurrentMessage.ShouldNotBeNull();
@@ -95,7 +95,7 @@ public sealed class HttpContainerPagingTests
     [Fact]
     public void NoStyleAtEitherLevelIsRefused()
     {
-        var resolved = HttpPagingSettings.For("remote", null, Values(), "orders", null, Values(), NullLogger.Instance);
+        var resolved = HttpPagingSettings.For("remote", null, Values(), "orders", null, Values(), NullLogger<HttpContainerPagingTests>.Instance);
 
         resolved.IsFailure.ShouldBeTrue();
         resolved.CurrentMessage!.ShouldContain("states no PagingStyle");
@@ -104,7 +104,7 @@ public sealed class HttpContainerPagingTests
     [Fact]
     public void AContainerStyleNoOptionAnswersToIsRefused()
     {
-        var resolved = HttpPagingSettings.For("remote", "OffsetLimit", Values(), "orders", "Cursorish", Values(), NullLogger.Instance);
+        var resolved = HttpPagingSettings.For("remote", "OffsetLimit", Values(), "orders", "Cursorish", Values(), NullLogger<HttpContainerPagingTests>.Instance);
 
         resolved.IsFailure.ShouldBeTrue();
         resolved.CurrentMessage!.ShouldContain("'Cursorish', which is not an HTTP paging style");
@@ -117,10 +117,10 @@ public sealed class HttpContainerPagingTests
     {
         var resolved = HttpPagingSettings.For(
             "remote", "OffsetLimit", Values((HttpPagingProperties.OffsetParameter, "skip"), (HttpPagingProperties.LimitParameter, "top")),
-            "orders", "OffsetLimit", Values((HttpPagingProperties.PageSize, size)), NullLogger.Instance);
+            "orders", "OffsetLimit", Values((HttpPagingProperties.PageSize, size)), NullLogger<HttpContainerPagingTests>.Instance);
 
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        var checkedSettings = resolved.Value!.Style.Check(resolved.Value.Settings);
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        var checkedSettings = resolvedValue!.Style.Check(resolvedValue.Settings);
 
         checkedSettings.IsFailure.ShouldBeTrue();
         checkedSettings.CurrentMessage!.ShouldContain("whole number");
@@ -150,15 +150,15 @@ public sealed class HttpContainerPagingTests
         var view = HttpContainerPagingRules.Instance.Resolve(
             connection, "orders", "OffsetLimit", Values((HttpPagingProperties.LimitParameter, "count")), NullLogger.Instance);
 
-        view.IsSuccess.ShouldBeTrue(view.CurrentMessage);
-        view.Value!.Style.ShouldBe("OffsetLimit");
-        view.Value.StyleSource.ShouldBe(HttpPagingSources.Container);
-        view.Value.Settings.Single(value => value.Name == HttpPagingProperties.LimitParameter).Source.ShouldBe(HttpPagingSources.Container);
-        view.Value.Settings.Single(value => value.Name == HttpPagingProperties.OffsetParameter).Source.ShouldBe(HttpPagingSources.Connection);
-        view.Value.Settings.Single(value => value.Name == HttpPagingProperties.PageSize).Value.ShouldBe("50");
+        view.HasSucceeded(out var viewValue).ShouldBeTrue(view.CurrentMessage);
+        viewValue!.Style.ShouldBe("OffsetLimit");
+        viewValue.StyleSource.ShouldBe(HttpPagingSources.Container);
+        viewValue.Settings.Single(value => value.Name == HttpPagingProperties.LimitParameter).Source.ShouldBe(HttpPagingSources.Container);
+        viewValue.Settings.Single(value => value.Name == HttpPagingProperties.OffsetParameter).Source.ShouldBe(HttpPagingSources.Connection);
+        viewValue.Settings.Single(value => value.Name == HttpPagingProperties.PageSize).Value.ShouldBe("50");
 
         // The page count is stated by neither, so it is the style's declared default.
-        view.Value.Settings.Single(value => value.Name == HttpPagingProperties.MaxPages).Source.ShouldBe(HttpPagingSources.Style);
+        viewValue.Settings.Single(value => value.Name == HttpPagingProperties.MaxPages).Source.ShouldBe(HttpPagingSources.Style);
     }
 
     [Fact]
@@ -166,8 +166,8 @@ public sealed class HttpContainerPagingTests
     {
         var view = HttpContainerPagingRules.Instance.Resolve(Connection(null), "orders", null, Values(), NullLogger.Instance);
 
-        view.IsSuccess.ShouldBeTrue(view.CurrentMessage);
-        view.Value.ShouldBeNull();
+        view.HasSucceeded(out var viewValue).ShouldBeTrue(view.CurrentMessage);
+        viewValue.ShouldBeNull();
     }
 
     [Fact]

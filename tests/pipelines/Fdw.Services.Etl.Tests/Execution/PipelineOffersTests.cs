@@ -32,20 +32,26 @@ public sealed class PipelineOffersTests
     private readonly List<IDataCommand> _writes = [];
     private readonly Mock<IPipelineConfigurationProvider> _pipelines = new();
     private bool _readFails;
+    private bool _writeFails;
 
-    private PipelineOffers Sut(bool pipelineExists = true)
+    private PipelineOffers Sut(bool pipelineExists = true, bool mayChange = true)
     {
         var gateway = new Mock<IConfigurationGateway>();
         gateway
             .Setup(g => g.Execute<IEnumerable<PipelineOfferRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => _readFails
-                ? GenericResult<IEnumerable<PipelineOfferRecord>>.Failure(Mock.Of<IGenericMessage>(m => m.Message == "the store is down"))
-                : GenericResult<IEnumerable<PipelineOfferRecord>>.Success(_rows.Where(row => row.IsCurrent && !row.IsDeleted).ToList()));
+                ? Failure.From(new GenericMessage(MessageSeverity.Error, "the store is down", "STORE-71000"))
+                : Result<IEnumerable<PipelineOfferRecord>>.Succeeded(_rows.Where(row => row.IsCurrent && !row.IsDeleted).ToList()));
         gateway
             .Setup(g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) =>
             {
                 _writes.Add(command);
+                if (_writeFails)
+                {
+                    return (Result<ConfigurationWriteResult>)Failure.From(new GenericMessage(MessageSeverity.Error, "the write was refused", "STORE-71001"));
+                }
+
                 if (command is ConfigurationSaveCommand<PipelineOfferRecord> save && save.Data is { } row)
                 {
                     _rows.Add(row);
@@ -58,15 +64,35 @@ public sealed class PipelineOffersTests
                     }
                 }
 
-                return GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], new Dictionary<string, object?>()));
+                return Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], new Dictionary<string, object?>()));
             });
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         _pipelines.Setup(p => p.Get(It.IsAny<Guid>(),ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(
             pipelineExists
-                ? GenericResult<IPipelineImplementationConfiguration>.Success(new GraphPipelineConfiguration { Id = Pipeline, Name = "Consolidate" })
-                : GenericResult<IPipelineImplementationConfiguration>.Failure(Mock.Of<IGenericMessage>(m => m.Message == "no such pipeline")));
-        return new PipelineOffers(gateways.Object, _pipelines.Object, NullLogger<PipelineOffers>.Instance);
+                ? Result<IPipelineImplementationConfiguration>.Succeeded(new GraphPipelineConfiguration { Id = Pipeline, Name = "Consolidate" })
+                : Failure.From(Mock.Of<IGenericMessage>(m => m.Message == "no such pipeline")));
+        return new PipelineOffers(gateways.Object, _pipelines.Object, Mock.Of<Fdw.Services.Pipelines.IPipelineChangeRight>(right =>
+            right.MayChange(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string?>>(), It.IsAny<CancellationToken>())
+                == Task.FromResult(mayChange ? Result.Succeeded() : NotAManager())), NullLogger<PipelineOffers>.Instance);
+    }
+
+    private static Result NotAManager() => Failure.From(new GenericMessage("not a manager of an owning workspace"));
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task WithoutTheRightToChangeThePipelineNoOfferIsAddedOrRemoved()
+    {
+        _rows.Add(Offer());
+        var sut = Sut(mayChange: false);
+
+        var added = await sut.Add(Pipeline, Person, null, TestContext.Current.CancellationToken);
+        var removed = await sut.Remove(Pipeline, _rows[0].Id, TestContext.Current.CancellationToken);
+
+        added.CurrentMessage.ShouldNotBeNull().ShouldContain("not a manager");
+        removed.CurrentMessage.ShouldNotBeNull().ShouldContain("not a manager");
+        _writes.ShouldBeEmpty();
     }
 
     private static PipelineOfferRecord Offer(Guid? person = null, string? role = null) => new() { PipelineId = Pipeline, PersonId = person, RoleName = role };
@@ -78,8 +104,8 @@ public sealed class PipelineOffersTests
     {
         var offered = await Sut().IsOffered(Pipeline, Person, ["etl-runner"], TestContext.Current.CancellationToken);
 
-        offered.IsSuccess.ShouldBeTrue(offered.CurrentMessage);
-        offered.Value.ShouldBeFalse();
+        offered.HasSucceeded(out var offeredValue).ShouldBeTrue(offered.CurrentMessage);
+        offeredValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -91,7 +117,7 @@ public sealed class PipelineOffersTests
 
         var offered = await Sut().IsOffered(Pipeline, Someone, [], TestContext.Current.CancellationToken);
 
-        offered.Value.ShouldBeTrue();
+        offered.ShouldHaveSucceeded().ShouldBeTrue();
     }
 
     [Fact]
@@ -102,9 +128,9 @@ public sealed class PipelineOffersTests
         _rows.Add(Offer(person: Person));
         var sut = Sut();
 
-        (await sut.IsOffered(Pipeline, Person, [], TestContext.Current.CancellationToken)).Value.ShouldBeTrue();
-        (await sut.IsOffered(Pipeline, Someone, [], TestContext.Current.CancellationToken)).Value.ShouldBeFalse();
-        (await sut.IsOffered(Pipeline, null, [], TestContext.Current.CancellationToken)).Value.ShouldBeFalse();
+        (await sut.IsOffered(Pipeline, Person, [], TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeTrue();
+        (await sut.IsOffered(Pipeline, Someone, [], TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeFalse();
+        (await sut.IsOffered(Pipeline, null, [], TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeFalse();
     }
 
     [Fact]
@@ -115,8 +141,8 @@ public sealed class PipelineOffersTests
         _rows.Add(Offer(role: "Etl-Runner"));
         var sut = Sut();
 
-        (await sut.IsOffered(Pipeline, Person, ["etl-runner"], TestContext.Current.CancellationToken)).Value.ShouldBeTrue();
-        (await sut.IsOffered(Pipeline, Person, ["viewer"], TestContext.Current.CancellationToken)).Value.ShouldBeFalse();
+        (await sut.IsOffered(Pipeline, Person, ["etl-runner"], TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeTrue();
+        (await sut.IsOffered(Pipeline, Person, ["viewer"], TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeFalse();
     }
 
     [Fact]
@@ -129,6 +155,34 @@ public sealed class PipelineOffersTests
         var offered = await Sut().IsOffered(Pipeline, Person, [], TestContext.Current.CancellationToken);
 
         offered.IsFailure.ShouldBeTrue();
+        offered.Messages.Select(message => message.Code).ShouldBe(["PIPELINEOFFER-70894", "STORE-71000"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Behavior")]
+    public async Task AnOfferThatCannotBeWrittenKeepsItsOwnCodeBeforeTheStores()
+    {
+        _writeFails = true;
+
+        var added = await Sut().Add(Pipeline, Person, null, TestContext.Current.CancellationToken);
+
+        added.IsFailure.ShouldBeTrue();
+        added.Messages.Select(message => message.Code).ShouldBe(["PIPELINEOFFER-70895", "STORE-71001"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Behavior")]
+    public async Task AnOfferThatCannotBeRemovedKeepsItsOwnCodeBeforeTheStores()
+    {
+        _rows.Add(Offer(person: Person));
+        _writeFails = true;
+
+        var removed = await Sut().RemoveAll(Pipeline, TestContext.Current.CancellationToken);
+
+        removed.IsFailure.ShouldBeTrue();
+        removed.Messages.Select(message => message.Code).ShouldBe(["PIPELINEOFFER-70895", "STORE-71001"]);
     }
 
     [Fact]
@@ -140,10 +194,10 @@ public sealed class PipelineOffersTests
 
         var added = await sut.Add(Pipeline, Person, null, TestContext.Current.CancellationToken);
 
-        added.IsSuccess.ShouldBeTrue(added.CurrentMessage);
-        added.Value.ShouldNotBeNull().PersonId.ShouldBe(Person);
+        added.HasSucceeded(out var addedValue).ShouldBeTrue(added.CurrentMessage);
+        addedValue.ShouldNotBeNull().PersonId.ShouldBe(Person);
         _writes.ShouldHaveSingleItem().ShouldBeOfType<ConfigurationSaveCommand<PipelineOfferRecord>>();
-        (await sut.List(Pipeline, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull().ShouldHaveSingleItem().Id.ShouldBe(added.Value.Id);
+        (await sut.List(Pipeline, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull().ShouldHaveSingleItem().Id.ShouldBe(addedValue.Id);
     }
 
     [Fact]
@@ -195,7 +249,7 @@ public sealed class PipelineOffersTests
 
         (await sut.Remove(Pipeline, offer.Id, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         _writes.ShouldHaveSingleItem().ShouldBeOfType<ConfigurationRetireCommand>();
-        (await sut.IsOffered(Pipeline, Person, [], TestContext.Current.CancellationToken)).Value.ShouldBeFalse();
+        (await sut.IsOffered(Pipeline, Person, [], TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeFalse();
     }
 
     [Fact]
@@ -211,6 +265,6 @@ public sealed class PipelineOffersTests
         (await sut.RemoveAll(Pipeline, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 
         _writes.Count.ShouldBe(3);
-        (await sut.List(Pipeline, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull().ShouldBeEmpty();
+        (await sut.List(Pipeline, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull().ShouldBeEmpty();
     }
 }

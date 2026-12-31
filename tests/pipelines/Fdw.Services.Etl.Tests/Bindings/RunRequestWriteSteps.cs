@@ -40,8 +40,8 @@ internal sealed class RunRequestWriteSteps(RunRequestStoreScenario scenario)
     [Given("the run request store's writes answer in turn")]
     public void TheWritesAnswerInTurn(DataTable answers)
         => scenario.WritesReturn([.. answers.Rows.Select(row => string.IsNullOrEmpty(row["failure"])
-            ? GenericResult<int>.Success(int.Parse(row["rows"], CultureInfo.InvariantCulture))
-            : GenericResult<int>.Failure(new GenericMessage(row["failure"])))]);
+            ? Result<int>.Succeeded(int.Parse(row["rows"], CultureInfo.InvariantCulture))
+            : Failure.From(new GenericMessage(row["failure"])))]);
 
     [Given("every write of the run request store succeeds")]
     public void EveryWriteSucceeds() => scenario.WritesReturn();
@@ -49,7 +49,7 @@ internal sealed class RunRequestWriteSteps(RunRequestStoreScenario scenario)
     [Given("the Host row of this host cannot be read: {string}")]
     public void TheHostRowCannotBeRead(string reason)
         => scenario.Hosts.Setup(h => h.Get(scenario.HostName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IHostImplementationConfiguration>.Failure(new GenericMessage(reason)));
+            .ReturnsAsync(Failure.From(new GenericMessage(reason)));
 
     [Given("the Host row of this host has the id {string}")]
     public void TheHostRowHasTheId(string id) => scenario.HostRowIs(Guid.Parse(id));
@@ -97,6 +97,9 @@ internal sealed class RunRequestWriteSteps(RunRequestStoreScenario scenario)
     [Then("the run request store's answer for {string} is a failure")]
     public void TheAnswerIsAFailure(string run) => Assert.True(scenario.Answers[run].IsFailure);
 
+    [Then("the run request store's answer for {string} is a cancel")]
+    public void TheAnswerIsACancel(string run) => Assert.True(scenario.Answers[run].IsCancelled, scenario.Answers[run].CurrentMessage);
+
     [Then("the run request store's answer for {string} is a failure stating {string}")]
     public void TheAnswerIsAFailureStating(string run, string text)
     {
@@ -130,7 +133,7 @@ internal sealed class RunRequestWriteSteps(RunRequestStoreScenario scenario)
         Assert.Equal(id, row.ExecutionId);
         Assert.Equal(RunRequestStoreScenario.Tenant, row.TenantId);
         Assert.Null(row.HeldUntil);
-        var back = PipelineRunRequestJson.Read(id, row.Request, null, NullLogger.Instance).Value!;
+        var back = PipelineRunRequestJson.Read(id, row.Request, null, NullLogger<PipelineRunRequestStore>.Instance).ShouldHaveSucceeded();
         Assert.Equal(pipeline, back.PipelineName);
         Assert.Equal<object?>(value, Assert.IsAssignableFrom<IReadOnlyDictionary<string, object?>>(back.Parameters)[parameter]);
     }

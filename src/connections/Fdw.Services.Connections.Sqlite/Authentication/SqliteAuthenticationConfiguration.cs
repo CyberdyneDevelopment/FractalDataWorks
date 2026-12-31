@@ -53,7 +53,10 @@ public abstract class SqliteAuthenticationConfiguration
     public bool IsEmpty => string.IsNullOrEmpty(Name);
 
     /// <summary>Validates the auth KVP for this method.</summary>
-    public abstract IGenericResult Validate(IReadOnlyDictionary<string, string?> values, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result Validate(IReadOnlyDictionary<string, string?> values, ILogger logger);
 
     /// <summary>
     /// Reports the secret this authentication method needs fetched before a connection can be built.
@@ -70,7 +73,10 @@ public abstract class SqliteAuthenticationConfiguration
     /// back. The auth method never resolves a manager or reads a store itself, which is what lets
     /// the factory below it stay synchronous.
     /// </remarks>
-    public abstract IGenericResult<SecretRequirement> RequiredSecret(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(50000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<SecretRequirement> RequiredSecret(
         IReadOnlyDictionary<string, string?> values,
         ILogger logger);
 }

@@ -34,8 +34,8 @@ public class WebMcpSelfAddressSourcesTests
     {
         var result = Listening(Server("http://127.0.0.1:5511"));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBe(new Uri("http://127.0.0.1:5511"));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldBe(new Uri("http://127.0.0.1:5511"));
     }
 
     [Fact]
@@ -45,8 +45,8 @@ public class WebMcpSelfAddressSourcesTests
     {
         var result = Listening(Server("http://0.0.0.0:8080", "http://127.0.0.1:5511"));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBe(new Uri("http://127.0.0.1:5511"));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldBe(new Uri("http://127.0.0.1:5511"));
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public class WebMcpSelfAddressSourcesTests
     {
         var result = Listening(new FakeServer(new FeatureCollection()));
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("exposes no address list");
     }
 
@@ -68,7 +68,7 @@ public class WebMcpSelfAddressSourcesTests
         // The list is empty before Kestrel starts; this is why the address is never read at Initialize.
         var result = Listening(Server());
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("found no address this host can call itself on");
     }
 
@@ -83,7 +83,7 @@ public class WebMcpSelfAddressSourcesTests
     {
         var result = Listening(Server(address));
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("found no address this host can call itself on");
     }
 
@@ -94,7 +94,7 @@ public class WebMcpSelfAddressSourcesTests
     {
         var result = Listening(Server("http://127.0.0.1:5511", "https://127.0.0.1:5512"));
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("found more than one address");
     }
 
@@ -108,11 +108,11 @@ public class WebMcpSelfAddressSourcesTests
 
         var result = source.Resolve(settings, Server("http://127.0.0.1:5511"), NullLogger.Instance);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBe(new Uri("http://10.0.0.5:8080"));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldBe(new Uri("http://10.0.0.5:8080"));
     }
 
-    private static IGenericResult<Uri> Listening(IServer server)
+    private static Result<Uri> Listening(IServer server)
     {
         var source = WebMcpSelfAddressSources.ByName("ListeningAddress");
         return source.Resolve(new WebMcpHostSettings("X-Webmcp-Key", ClientApiKey: null, source, SelfBaseAddress: null, SchemaMaxDepth: WebMcpCompositeCatalog.MaxDepth), server, NullLogger.Instance);

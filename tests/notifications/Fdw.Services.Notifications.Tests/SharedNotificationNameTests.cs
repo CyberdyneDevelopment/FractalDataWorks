@@ -56,11 +56,11 @@ public sealed class SharedNotificationNameTests
         var transaction = new Mock<IDataGatewayTransaction>();
         transaction
             .Setup(t => t.Execute<IEnumerable<NotificationDomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<NotificationDomainConfiguration>>.Success(
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Result<IEnumerable<NotificationDomainConfiguration>>.Succeeded(
                 command is IQueryCommand { Filter.Root: { } root } && Meets(root, name, tenant)
                     ? new List<NotificationDomainConfiguration> { new() { Id = Guid.NewGuid(), Name = name, Domain = "Notification", Implementation = Held } }
                     : new List<NotificationDomainConfiguration>()));
-        transaction.Setup(t => t.Rollback(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        transaction.Setup(t => t.Rollback(It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         return transaction;
     }
 
@@ -85,17 +85,17 @@ public sealed class SharedNotificationNameTests
     private static NotificationConfigurationProvider Provider(Mock<IDataGatewayTransaction> transaction, Guid systemTenant)
     {
         var path = new Mock<IDataNodePath>();
-        path.Setup(p => p.Container("Notification")).Returns(GenericResult<IDataContainer>.Success(Mock.Of<IDataContainer>()));
+        path.Setup(p => p.Container("Notification")).Returns(Result<IDataContainer>.Succeeded(Mock.Of<IDataContainer>()));
         var store = new Mock<IDataStore>();
         store.SetupGet(s => s.Name).Returns(Store);
-        store.Setup(s => s.Path("notify")).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        store.Setup(s => s.Path("notify")).Returns(Result<IDataNodePath>.Succeeded(path.Object));
         var gateway = new Mock<IConfigurationGateway>();
         gateway.SetupGet(g => g.DataStores).Returns([store.Object]);
         gateway.SetupGet(g => g.SystemContextTenant).Returns(systemTenant);
         gateway.Setup(g => g.BeginTransaction(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataGatewayTransaction>.Success(transaction.Object));
+            .ReturnsAsync(Result<IDataGatewayTransaction>.Succeeded(transaction.Object));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var implementation = new Mock<IConfigurationWriteParticipant<INotificationImplementationConfiguration>>();
         implementation.SetupGet(p => p.ConfigurationType).Returns(typeof(SystemNotificationConfiguration));
 

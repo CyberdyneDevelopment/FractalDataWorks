@@ -17,7 +17,7 @@ internal sealed class PreparedDataSetMove : IPreparedMove
     private readonly DataSetConfigurationProvider _dataSets;
     private readonly IDataSetImplementationConfiguration _dataSet;
     private readonly PromotionMoveRequest _request;
-    private readonly ILogger _logger;
+    private readonly ILogger<DataSetPromotionMover> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PreparedDataSetMove"/> class.</summary>
     /// <param name="dataSets">Writes the data set.</param>
@@ -28,7 +28,7 @@ internal sealed class PreparedDataSetMove : IPreparedMove
     /// <param name="logger">The logger.</param>
     internal PreparedDataSetMove(
         DataSetConfigurationProvider dataSets, IDataSetImplementationConfiguration dataSet, PromotionMoveRequest request,
-        IReadOnlyList<PromotionDependency> reaches, IReadOnlyList<IGenericResult> refusals, ILogger logger)
+        IReadOnlyList<PromotionDependency> reaches, IReadOnlyList<Result> refusals, ILogger<DataSetPromotionMover> logger)
     {
         _dataSets = dataSets;
         _dataSet = dataSet;
@@ -45,12 +45,14 @@ internal sealed class PreparedDataSetMove : IPreparedMove
     public IReadOnlyList<PromotionDependency> Reaches { get; }
 
     /// <inheritdoc />
-    public IReadOnlyList<IGenericResult> Refusals { get; }
+    public IReadOnlyList<Result> Refusals { get; }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Move(ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Move(ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
-        WorkspacePromotionMoverLog.MovingDataSet(_logger, _dataSet.Name, _request.Target.Name);
+        WorkspacePromotionMoverLog<DataSetPromotionMover>.MovingDataSet(_logger, _dataSet.Name, _request.Target.Name);
         DataSetOwners.Set((IOwnedDataSetConfiguration)_dataSet, new DataSetOwner(DataOptionOwnerKinds.Workspace.Name, _request.Target.Id));
         return _dataSets.Update(_dataSet, _dataSet.Domain, _dataSet.Implementation, _dataSet.Name, unit, cancellationToken);
     }

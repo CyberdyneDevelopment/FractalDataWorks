@@ -69,7 +69,7 @@ public class ClientCredentialsSecretReferenceTests
         var handler = new CountingHandler();
         var secretManagers = new Mock<ISecretManagerProvider>();
         secretManagers.Setup(p => p.Get("Main", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ISecretManager>.Failure(Mock.Of<Fdw.Messages.IGenericMessage>()));
+            .ReturnsAsync(Failure.From(Mock.Of<Fdw.Messages.IGenericMessage>()));
         var service = new ClientCredentialsIdentityService(
             NullLogger<ClientCredentialsIdentityService>.Instance,
             Identity(Guid.Parse("aaaaaaaa-1111-4222-8333-444444444444")),
@@ -96,11 +96,11 @@ public class ClientCredentialsSecretReferenceTests
         var manager = new Mock<ISecretManager>();
         manager.Setup(m => m.Execute(It.IsAny<ISecretManagerCommand<SecretValue>>(), It.IsAny<CancellationToken>()))
             .Callback(() => sawSystemOnRead = accessor.Current?.IsSystemContext ?? false)
-            .ReturnsAsync(GenericResult<SecretValue>.Success(new SecretValue("client-secret", "the-secret")));
+            .ReturnsAsync(Result<SecretValue>.Succeeded(new SecretValue("client-secret", "the-secret")));
         var secretManagers = new Mock<ISecretManagerProvider>();
         secretManagers.Setup(p => p.Get("Main", It.IsAny<CancellationToken>()))
             .Callback(() => sawSystem = accessor.Current?.IsSystemContext ?? false)
-            .ReturnsAsync(GenericResult<ISecretManager>.Success(manager.Object));
+            .ReturnsAsync(Result<ISecretManager>.Succeeded(manager.Object));
         var service = new ClientCredentialsIdentityService(
             NullLogger<ClientCredentialsIdentityService>.Instance,
             Identity(Guid.Parse("aaaaaaaa-1111-4222-8333-444444444444")),

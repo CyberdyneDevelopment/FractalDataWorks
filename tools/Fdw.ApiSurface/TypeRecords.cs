@@ -12,7 +12,7 @@ internal static class TypeRecords
     {
         MetadataReader reader = context.Reader;
         TypeDefinition definition = reader.GetTypeDefinition(handle);
-        if (!Access.IsVisible(reader, definition) || reader.GetString(definition.Name).StartsWith('<'))
+        if (!Access.IsVisible(reader, definition) || reader.GetString(definition.Name) is ['<', ..])
         {
             return;
         }

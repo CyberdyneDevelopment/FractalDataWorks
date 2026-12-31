@@ -39,20 +39,22 @@ public sealed class DataStoreSubjectLabelSource : IWorkspaceSubjectLabelSource
 
     /// <inheritdoc />
     /// <remarks>One read for all the data stores of a list. A data store that was retired has no domain row, so it is absent from the answer, as a retired data set is.</remarks>
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
     {
         var read = await _stores().Get(subjectIds, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read.ToNewResult<IReadOnlyDictionary<Guid, string>>();
+        if (read.IsFailure || read.IsCancelled)
+            return read.PassUp<IReadOnlyDictionary<Guid, string>>();
 
         // A read that succeeds with no list is a fault of the provider, never answered as "no data store has a label".
-        if (read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            return GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), _logger, ResultDetails.Create("name", Kind));
         }
 
-        return GenericResult<IReadOnlyDictionary<Guid, string>>.Success(
-            read.Value.Where(store => store.Name.Length > 0).ToDictionary(store => store.Id, store => store.Name));
+        return Result<IReadOnlyDictionary<Guid, string>>.Succeeded(
+            readValue.Where(store => store.Name.Length > 0).ToDictionary(store => store.Id, store => store.Name));
     }
 }

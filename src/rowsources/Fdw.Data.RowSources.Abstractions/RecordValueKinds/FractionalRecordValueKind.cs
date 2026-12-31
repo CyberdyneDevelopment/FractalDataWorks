@@ -1,7 +1,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Text.Json;
+using Fdw.Abstractions;
 using Fdw.Collections.Attributes;
 
 namespace Fdw.Data.RowSources.Abstractions;
@@ -24,5 +24,5 @@ public sealed class FractionalRecordValueKind : RecordValueKindBase
     public override string Text(object value) => Invariant(value);
 
     /// <inheritdoc />
-    public override void WriteJson(Utf8JsonWriter writer, object value) => writer.WriteNumberValue(Convert.ToDecimal(value, CultureInfo.InvariantCulture));
+    public override void WriteJson(Utf8JsonWriter writer, object value) => writer.WriteNumberValue(DecimalValues.From(value));
 }

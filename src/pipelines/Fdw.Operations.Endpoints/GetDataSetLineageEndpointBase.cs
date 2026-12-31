@@ -68,12 +68,18 @@ public abstract class GetDataSetLineageEndpointBase : Endpoint<DataSetLineageReq
     /// <summary>Handles the lineage request by building upstream sources, downstream consumers, and field-level lineage.</summary>
     public override async Task HandleAsync(DataSetLineageRequest req, CancellationToken ct)
     {
-        EndpointLog.GettingResource(_logger, "DataSet lineage", req.Name);
+        EndpointLog<GetDataSetLineageEndpointBase>.GettingResource(_logger, "DataSet lineage", req.Name);
 
-        var dataSet = await FindDataSet(req.Name, ct).ConfigureAwait(false);
-        if (dataSet == null)
+        var found = await FindDataSet(req.Name, ct).ConfigureAwait(false);
+        if (!found.HasSucceeded(out var dataSet))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.DataSetLineageDataSetNotFound(_logger, req.Name)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(found, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (dataSet is null)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<GetDataSetLineageEndpointBase>.DataSetLineageDataSetNotFound(_logger, req.Name)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -86,17 +92,22 @@ public abstract class GetDataSetLineageEndpointBase : Endpoint<DataSetLineageReq
         var consumers = await FieldConsumerScanner.Scan(
             req.Name, [.. fieldLineage.Select(f => f.LogicalField)],
             _dataSetProvider, _calculations, _pipelineProvider, _logger, ct).ConfigureAwait(false);
-        if (consumers.IsFailure)
+        if (!consumers.HasSucceeded(out var consumersValue))
         {
-            FieldConsumerScanLog.ScanFailed(_logger, req.Name);
+            FieldConsumerScanLog<GetDataSetLineageEndpointBase>.ScanFailed(_logger, req.Name);
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(consumers, HttpContext);
             await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
             return;
         }
 
         foreach (var field in fieldLineage)
-            field.Consumers = consumers.Value!.Consumers[field.LogicalField];
-        var downstreamConsumers = await BuildDownstreamConsumers(req.Name, ct).ConfigureAwait(false);
+            field.Consumers = consumersValue!.Consumers[field.LogicalField];
+        var downstream = await BuildDownstreamConsumers(req.Name, ct).ConfigureAwait(false);
+        if (!downstream.HasSucceeded(out var downstreamConsumers) || downstreamConsumers is null)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(downstream, HttpContext)).ConfigureAwait(false);
+            return;
+        }
 
         await Send.OkAsync(new DataSetLineageResponse
         {
@@ -104,7 +115,7 @@ public abstract class GetDataSetLineageEndpointBase : Endpoint<DataSetLineageReq
             UpstreamSources = upstreamSources.ToList(),
             DownstreamConsumers = downstreamConsumers.ToList(),
             FieldLineage = fieldLineage.ToList(),
-            PipelinesNotFollowed = [.. consumers.Value!.PipelinesNotFollowed]
+            PipelinesNotFollowed = [.. consumersValue!.PipelinesNotFollowed]
         }, ct).ConfigureAwait(false);
     }
 
@@ -114,11 +125,13 @@ public abstract class GetDataSetLineageEndpointBase : Endpoint<DataSetLineageReq
     /// named here. It also composes the aggregate — sources, and each source's field mappings —
     /// which is why the three separate reads this endpoint used to issue are one call.
     /// </remarks>
-    protected virtual async Task<IDataSetImplementationConfiguration?> FindDataSet(string name, CancellationToken ct)
-    {
-        var result = await _dataSetProvider.Get(name, ct).ConfigureAwait(false);
-        return result.IsSuccess ? result.Value : null;
-    }
+    /// <param name="name">The DataSet's name.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The DataSet, no value when none has the name, or the read's failure.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result<IDataSetImplementationConfiguration>> FindDataSet(string name, CancellationToken ct) =>
+        _dataSetProvider.Get(name, ct);
 
     /// <summary>The DataSet's sources, in priority order.</summary>
     /// <remarks>Ordered here rather than in a query: they arrive on the aggregate already.</remarks>
@@ -230,11 +243,25 @@ public abstract class GetDataSetLineageEndpointBase : Endpoint<DataSetLineageReq
     }
 
     /// <summary>Identifies downstream consumers by finding pipelines that reference this DataSet.</summary>
-    protected virtual async Task<IReadOnlyList<LineageConsumerResponse>> BuildDownstreamConsumers(string dataSetName, CancellationToken ct)
+    /// <param name="dataSetName">The DataSet's name.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The consumers, or the failure of the pipelines' read.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual async Task<Result<IReadOnlyList<LineageConsumerResponse>>> BuildDownstreamConsumers(string dataSetName, CancellationToken ct)
     {
         var downstreamConsumers = new List<LineageConsumerResponse>();
 
-        var pipelines = await PipelineLineageLoader.Load(_pipelineProvider, _logger, ct).ConfigureAwait(false);
+        var read = await PipelineLineageLoader.Read(_pipelineProvider, _logger, ct).ConfigureAwait(false);
+        if (read.IsFailure)
+        {
+            return read.Caused(ApiEndpointLog<GetDataSetLineageEndpointBase>.PipelineAggregateComposeFailed(_logger, "(all)", read.CurrentMessage!)).PassUp<IReadOnlyList<LineageConsumerResponse>>();
+        }
+
+        if (!read.HasSucceeded(out var pipelines) || pipelines is null)
+        {
+            return read.PassUp<IReadOnlyList<LineageConsumerResponse>>();
+        }
 
         var pipelinesAsSource = pipelines
             .Where(p => p.DataSetsRead.Contains(dataSetName, StringComparer.OrdinalIgnoreCase))
@@ -262,6 +289,6 @@ public abstract class GetDataSetLineageEndpointBase : Endpoint<DataSetLineageReq
             });
         }
 
-        return downstreamConsumers;
+        return Result<IReadOnlyList<LineageConsumerResponse>>.Succeeded(downstreamConsumers);
     }
 }

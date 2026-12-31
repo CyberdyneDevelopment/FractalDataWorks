@@ -34,7 +34,7 @@ public sealed class ExecutionMonitorFireSweep : SchedulerBackgroundServiceBase
     private readonly ExecutionMonitorSettings _settings;
     private readonly IServiceScopeFactory _scopes;
     private readonly TimeProvider _time;
-    private readonly ILogger _logger;
+    private readonly ILogger<ExecutionMonitorFireSweep> _logger;
     private int _judged;
 
     /// <summary>Initializes a new instance of the <see cref="ExecutionMonitorFireSweep"/> class.</summary>
@@ -62,17 +62,19 @@ public sealed class ExecutionMonitorFireSweep : SchedulerBackgroundServiceBase
     protected override int LastEvaluatedCount => _judged;
 
     /// <inheritdoc/>
-    protected override async Task<IGenericResult> Evaluate(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Evaluate(CancellationToken cancellationToken)
     {
         await using var scope = _scopes.CreateAsyncScope();
         var read = await scope.ServiceProvider.GetRequiredService<IExecutionMonitorSubjects>().Of(EvaluationSubjectKinds.ByName("Schedule"), cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            ExecutionMonitorFireSweepLog.WatchedNotRead(_logger, read.CurrentMessage);
-            return read;
+            ExecutionMonitorFireSweepLog<ExecutionMonitorFireSweep>.WatchedNotRead(_logger, read.CurrentMessage);
+            return read.PassUp();
         }
 
-        var watched = read.Value ?? [];
+        var watched = readValue;
         var accessor = scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>();
         var judged = 0;
         foreach (var subject in watched)
@@ -81,8 +83,8 @@ public sealed class ExecutionMonitorFireSweep : SchedulerBackgroundServiceBase
         }
 
         _judged = judged;
-        ExecutionMonitorFireSweepLog.PassJudged(_logger, judged, watched.Count);
-        return GenericResult.Success();
+        ExecutionMonitorFireSweepLog<ExecutionMonitorFireSweep>.PassJudged(_logger, judged, watched.Count);
+        return Result.Succeeded();
     }
 
     // Reads one schedule and its fires under the tenant of its link, then judges it; true when it was judged. A failure is logged and the sweep goes on.
@@ -95,29 +97,32 @@ public sealed class ExecutionMonitorFireSweep : SchedulerBackgroundServiceBase
             // DescriptionLanguage. The level and the tenant it reads under are unchanged.
             var schedule = await services.GetRequiredService<IScheduleConfigurationProvider>()
                 .Get(subject.SubjectId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-            if (schedule.IsFailure)
+            if (!schedule.HasSucceeded(out var scheduleValue))
             {
-                ExecutionMonitorFireSweepLog.ScheduleNotRead(_logger, subject.SubjectId, schedule.CurrentMessage);
+                // A sweep has no caller, and one schedule that fails must not stop the others.
+                schedule.LogAndEnd(reason => ExecutionMonitorFireSweepLog<ExecutionMonitorFireSweep>.ScheduleNotRead(_logger, subject.SubjectId, reason.Message));
                 return false;
             }
 
-            if (schedule.Value is not { } found)
+            if (scheduleValue is not { } found)
             {
-                ExecutionMonitorFireSweepLog.ScheduleGone(_logger, subject.SubjectId);
+                ExecutionMonitorFireSweepLog<ExecutionMonitorFireSweep>.ScheduleGone(_logger, subject.SubjectId);
                 return false;
             }
 
             var watch = await Watch(services.GetRequiredService<IExecutionTracker>(), subject, found, cancellationToken).ConfigureAwait(false);
-            if (watch.IsFailure || watch.Value is not { } measured)
+            if (!watch.HasSucceeded(out var watchValue) || watchValue is not { } measured)
             {
-                ExecutionMonitorFireSweepLog.ScheduleNotRead(_logger, subject.SubjectId, watch.CurrentMessage);
+                // A sweep has no caller, and one schedule that fails must not stop the others.
+                watch.LogAndEnd(reason => ExecutionMonitorFireSweepLog<ExecutionMonitorFireSweep>.ScheduleNotRead(_logger, subject.SubjectId, reason.Message));
                 return false;
             }
 
             var report = await services.GetRequiredService<IEvaluations<ScheduleWatch>>().Judge(measured, cancellationToken).ConfigureAwait(false);
-            if (report.IsFailure)
+            if (!report.IsSuccess)
             {
-                ExecutionMonitorFireSweepLog.ScheduleNotJudged(_logger, found.Name, report.CurrentMessage);
+                // A sweep has no caller, and one schedule that fails must not stop the others.
+                report.LogAndEnd(reason => ExecutionMonitorFireSweepLog<ExecutionMonitorFireSweep>.ScheduleNotJudged(_logger, found.Name, reason.Message));
                 return false;
             }
 
@@ -125,38 +130,40 @@ public sealed class ExecutionMonitorFireSweep : SchedulerBackgroundServiceBase
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            ExecutionMonitorFireSweepLog.ScheduleJudgmentFailed(_logger, ex, subject.SubjectId);
+            ExecutionMonitorFireSweepLog<ExecutionMonitorFireSweep>.ScheduleJudgmentFailed(_logger, ex, subject.SubjectId);
             return false;
         }
     }
 
     // The schedule as the sweep sees it now: its next due time, its newest fire, and whether the due time has passed with no fire seen for it.
-    private async Task<IGenericResult<ScheduleWatch>> Watch(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ScheduleWatch>> Watch(
         IExecutionTracker executions, WatchedSubject subject, IScheduleImplementationConfiguration schedule, CancellationToken cancellationToken)
     {
         var fire = ExecutionItemTypes.ByName("ScheduleFire");
         var running = await executions.Running(fire, subject.SubjectId, cancellationToken).ConfigureAwait(false);
-        if (running.IsFailure)
+        if (!running.HasSucceeded(out var runningValue) || runningValue is null)
         {
-            return running.ToNewResult<ScheduleWatch>();
+            return running.PassUp<ScheduleWatch>();
         }
 
         var last = await executions.Last(fire, subject.SubjectId, cancellationToken).ConfigureAwait(false);
-        if (last.IsFailure)
+        if (!last.HasSucceeded(out var lastValue))
         {
-            return last.ToNewResult<ScheduleWatch>();
+            return last.PassUp<ScheduleWatch>();
         }
 
         var at = _time.GetUtcNow();
-        IReadOnlyList<IExecutionItem> seen = [.. (running.Value ?? []).Concat(last.Value?.Found ?? [])];
+        IReadOnlyList<IExecutionItem> seen = [.. runningValue.Concat(lastValue?.Found ?? [])];
         var missed = schedule.NextRunTime is { } due && due < at && !seen.Any(item => item.DueAt is { } dueAt && dueAt >= due);
-        return GenericResult<ScheduleWatch>.Success(new ScheduleWatch(
+        return Result<ScheduleWatch>.Succeeded(new ScheduleWatch(
             subject.SubjectId,
             schedule.Name,
             subject.TenantId,
             at,
             schedule.NextRunTime,
-            (last.Value?.Found ?? []).Select(item => (DateTimeOffset?)item.CreatedAt).FirstOrDefault(),
+            (lastValue?.Found ?? []).Select(item => (DateTimeOffset?)item.CreatedAt).FirstOrDefault(),
             missed ? 1 : 0));
     }
 }

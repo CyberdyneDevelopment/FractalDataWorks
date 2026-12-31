@@ -54,8 +54,8 @@ public sealed class ValidateTransformTypeTests
         var result = await _sut.TransformBatch(inputs, Stage("Reject", ("Positive", "Points > 0")), context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        Labels(result.Value!).ShouldBe(new[] { "a" });
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        Labels(resultValue!).ShouldBe(new[] { "a" });
         context.Errors.Count.ShouldBe(2);
         context.Errors[0].Message.ShouldContain("Positive");
         context.Errors[0].Message.ShouldContain("Clean");
@@ -109,7 +109,7 @@ public sealed class ValidateTransformTypeTests
         var result = await _sut.TransformBatch(inputs, Stage("Reject", ("Positive", "Points > 0"), ("InEurope", "Region == EU")), Context(), TestContext.Current.CancellationToken);
 
         // Assert
-        Labels(result.Value!).ShouldBe(new[] { "a", "c" });
+        Labels(result.ShouldHaveSucceeded()!).ShouldBe(new[] { "a", "c" });
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class ValidateTransformTypeTests
         var result = await _sut.TransformBatch(inputs, Stage("Reject", ("AtLeast", "Points >= {{MinPoints}}")), Context(("MinPoints", 5L)), TestContext.Current.CancellationToken);
 
         // Assert
-        Labels(result.Value!).ShouldBe(new[] { "high" });
+        Labels(result.ShouldHaveSucceeded()!).ShouldBe(new[] { "high" });
     }
 
     [Fact]
@@ -190,9 +190,9 @@ public sealed class ValidateTransformTypeTests
         var dropped = await _sut.Transform(drop, stage, Context(), TestContext.Current.CancellationToken);
 
         // Assert
-        kept.Value.ShouldBeSameAs(keep);
-        dropped.IsSuccess.ShouldBeTrue();
-        dropped.Value.ShouldBeNull();
+        kept.ShouldHaveSucceeded().ShouldBeSameAs(keep);
+        dropped.HasSucceeded(out var droppedValue).ShouldBeTrue();
+        droppedValue.ShouldBeNull();
     }
 
     [Fact]

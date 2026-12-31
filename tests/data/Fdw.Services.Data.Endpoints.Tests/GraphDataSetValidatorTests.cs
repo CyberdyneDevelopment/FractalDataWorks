@@ -20,7 +20,7 @@ public sealed class GraphDataSetValidatorTests
     private static string CodeOf(string name) => DataServiceResultCodes.ByName(name).Code;
 
     private static async Task<GraphDataSetValidationPayload> Validate(CreateGraphDataSetRequest request, StubGraphDataSetSources sources) =>
-        (await GraphDataSetValidator.Validate(request, sources, NullLogger.Instance, TestContext.Current.CancellationToken)).Value!;
+        (await GraphDataSetValidator.Validate(request, sources, NullLogger<ValidateGraphDataSetEndpointBase>.Instance, TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
     [Fact]
     public async Task AnAbstractDraftWithIntendedSourcesIsValidAndReportsThemNotBound()
@@ -175,7 +175,7 @@ public sealed class GraphDataSetValidatorTests
     {
         var request = OneSource("src", "output", Source("src"));
 
-        var answer = (await GraphDataSetValidator.Draft(request, new StubGraphDataSetSources().WithDataSet("NflTeams"), NullLogger.Instance, TestContext.Current.CancellationToken)).Value!;
+        var answer = (await GraphDataSetValidator.Draft(request, new StubGraphDataSetSources().WithDataSet("NflTeams"), NullLogger<GraphDataSetValidatorTests>.Instance, TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
         answer.Payload.IsValid.ShouldBeTrue();
         answer.Draft.Components.Select(component => component.Name).ShouldBe(["src"]);

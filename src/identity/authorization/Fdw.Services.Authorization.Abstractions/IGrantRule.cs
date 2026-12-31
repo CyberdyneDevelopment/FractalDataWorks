@@ -25,7 +25,9 @@ public interface IGrantRule
     /// <param name="tenantId">The tenant they are given in.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success when the caller may; otherwise the reason, as a result that names what the caller lacks.</returns>
-    Task<IGenericResult> CanGive(IReadOnlyList<string> roleNames, Guid tenantId, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> CanGive(IReadOnlyList<string> roleNames, Guid tenantId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Says whether the caller may give these roles to the first administrator of a tenant that did not exist until now (FDW-1578).
@@ -38,7 +40,9 @@ public interface IGrantRule
     /// Only what the caller holds is compared. The caller of this method decides who may make a tenant at all, by the policy on the
     /// endpoint that makes one; nothing else should call it.
     /// </remarks>
-    Task<IGenericResult> CanGiveInNewTenant(IReadOnlyList<string> roleNames, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> CanGiveInNewTenant(IReadOnlyList<string> roleNames, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Says whether the caller may put these permissions into a role of a tenant.
@@ -46,5 +50,8 @@ public interface IGrantRule
     /// <param name="permissionNames">The permissions the role is to carry.</param>
     /// <param name="tenantId">The tenant the role belongs to.</param>
     /// <returns>Success when the caller may; otherwise the reason, as a result that names what the caller lacks.</returns>
-    IGenericResult CanDefine(IReadOnlyList<string> permissionNames, Guid tenantId);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(50000, 59999)]
+    [ReturnsResultCodeRange(90000, 109999)]
+    Result CanDefine(IReadOnlyList<string> permissionNames, Guid tenantId);
 }

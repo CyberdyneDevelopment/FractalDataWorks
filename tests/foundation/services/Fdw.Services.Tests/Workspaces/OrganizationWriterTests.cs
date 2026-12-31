@@ -45,31 +45,31 @@ public sealed class OrganizationWriterTests
     {
         OrganizationImplementationConfiguration[] stored = [_main, _sales];
         _workspaces.SetupGet(w => w.Part).Returns(OrganizationParts.DefaultWorkspace);
-        _workspaces.Setup(w => w.Check(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        _workspaces.Setup(w => w.Make(It.IsAny<NewOrganization>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _workspaces.Setup(w => w.Check(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        _workspaces.Setup(w => w.Make(It.IsAny<NewOrganization>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         _tenants.Setup(t => t.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
-            GenericResult<ITenantImplementationConfiguration>.Success(id == Tenant ? new NormalTenantConfiguration { Id = Tenant, Name = "Acme", Slug = "acme" } : null!));
+            (id == Tenant ? Result<ITenantImplementationConfiguration>.Succeeded(new NormalTenantConfiguration { Id = Tenant, Name = "Acme", Slug = "acme" }) : Result<ITenantImplementationConfiguration>.NoValue()));
         _organizations.Setup(o => o.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
-            GenericResult<IOrganizationImplementationConfiguration>.Success(stored.SingleOrDefault(o => o.Id == id)!));
+            (stored.SingleOrDefault(o => o.Id == id) is { } found ? Result<IOrganizationImplementationConfiguration>.Succeeded(found) : Result<IOrganizationImplementationConfiguration>.NoValue()));
         _records.Setup(o => o.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync((DomainQuery query, CancellationToken _) =>
-            GenericResult<ConfigurationPage<OrganizationDomainConfiguration>>.Success(new ConfigurationPage<OrganizationDomainConfiguration>(
+            Result<ConfigurationPage<OrganizationDomainConfiguration>>.Succeeded(new ConfigurationPage<OrganizationDomainConfiguration>(
                 query.Skip, query.Take, false,
                 _ => stored.Select(o => new OrganizationDomainConfiguration { Id = o.Id, Name = o.Name, Slug = o.Slug, TenantId = o.TenantId, IsDefault = o.IsDefault }).ToAsyncEnumerable())));
         _organizations.Setup(o => o.Create(It.IsAny<IOrganizationImplementationConfiguration>(), "Organization", "Organization", It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success())
+            .ReturnsAsync(Result.Succeeded())
             .Callback((IOrganizationImplementationConfiguration organization, string _, string _, string name, CancellationToken _) =>
             {
                 organization.Name = name;
                 _made.Add(organization);
             });
-        _organizations.Setup(o => o.Change(It.IsAny<Guid>(), It.IsAny<Func<IOrganizationImplementationConfiguration, IGenericResult>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, Func<IOrganizationImplementationConfiguration, IGenericResult> change, CancellationToken _) =>
+        _organizations.Setup(o => o.Change(It.IsAny<Guid>(), It.IsAny<Func<IOrganizationImplementationConfiguration, Result>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, Func<IOrganizationImplementationConfiguration, Result> change, CancellationToken _) =>
             {
                 var record = stored.Single(o => o.Id == id);
                 var changed = change(record);
-                return changed.IsFailure ? changed.ToNewResult<IOrganizationImplementationConfiguration>() : GenericResult<IOrganizationImplementationConfiguration>.Success(record);
+                return !changed.IsSuccess ? changed.PassUp<IOrganizationImplementationConfiguration>() : Result<IOrganizationImplementationConfiguration>.Succeeded(record);
             });
-        _organizations.Setup(o => o.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _organizations.Setup(o => o.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
     }
 
     private static readonly NewOrganizationWorkspace Default = new(Guid.NewGuid());
@@ -112,7 +112,7 @@ public sealed class OrganizationWriterTests
 
         made.IsSuccess.ShouldBeTrue(made.CurrentMessage);
         var written = _made.ShouldHaveSingleItem();
-        written.Id.ShouldBe(made.Value);
+        written.Id.ShouldBe(made.ShouldHaveSucceeded());
         written.Name.ShouldBe("Beta");
         written.Slug.ShouldBe("beta");
         written.TenantId.ShouldBe(Tenant);
@@ -219,7 +219,7 @@ public sealed class OrganizationWriterTests
     [Trait("Category", "DataIntegrity")]
     public async Task RemovingAllOrganizationsStopsAtTheFirstThatIsNotRemoved()
     {
-        _organizations.Setup(o => o.Delete(Main, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Failure(new GenericMessage("the store is down")));
+        _organizations.Setup(o => o.Delete(Main, It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
 
         (await Writer().DeleteAll(Tenant, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
 

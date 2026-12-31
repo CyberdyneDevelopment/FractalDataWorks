@@ -53,29 +53,31 @@ public abstract class WorkspaceReferenceDocumentEndpointBase : WorkspaceDocument
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult> Filter(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Filter(
         ApiReferenceDocument document,
         ApiReferenceCaller caller,
         WorkspaceReferenceRequest request,
         CancellationToken cancellationToken)
     {
         var workspace = await Workspaces.Get(request.WorkspaceName, cancellationToken).ConfigureAwait(false);
-        if (workspace.IsFailure)
-            return workspace;
-        if (workspace.Value is not { } found)
+        if (!workspace.HasSucceeded(out var workspaceValue))
+            return workspace.PassUp();
+        if (workspaceValue is not { } found)
             return NotReadable(request.WorkspaceName);
 
         var permitted = await Access.MayReadItems(found, "DataSet", cancellationToken).ConfigureAwait(false);
-        if (WorkspaceAccessRefusals.IsUndetermined(permitted))
-            return permitted;
-        if (permitted.IsFailure)
+        if (WorkspaceAccessRefusals.IsRefusal(permitted))
             return NotReadable(request.WorkspaceName);
+        if (!permitted.IsSuccess)
+            return permitted;
 
         return await Describe(document, [found], found.Name, cancellationToken).ConfigureAwait(false);
     }
 
     // The policy has already logged why; the caller is told only what an absent workspace would tell them.
-    private IGenericResult NotReadable(string workspaceName)
-        => GenericResult.Failure(
-            WorkspacesResultCodes.ByName("WorkspaceNotReadable"), Logger, ResultDetails.Create("name", workspaceName));
+    [ReturnsResultCodes(30002)]
+    private Result NotReadable(string workspaceName)
+        => Failure.From(WorkspacesResultCodes.ByName("WorkspaceNotReadable"), Logger, ResultDetails.Create("name", workspaceName));
 }

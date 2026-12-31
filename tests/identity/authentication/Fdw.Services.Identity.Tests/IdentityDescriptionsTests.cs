@@ -49,7 +49,7 @@ public sealed class IdentityDescriptionsTests
     private void ExpectDescribe(string text)
         => _writer
             .Setup(w => w.Describe("Identity", "Text", IdentityId, "scheduler", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
     public static TheoryData<IIdentityServiceImplementationConfiguration> Bodies()
         => new()
@@ -152,7 +152,7 @@ public sealed class IdentityDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Identity", "Text", IdentityId, "scheduler", "a text", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(new ClientCredentialsConfiguration { Id = IdentityId, Name = "scheduler", Description = "a text" }, null!, TestContext.Current.CancellationToken);
 
@@ -164,7 +164,7 @@ public sealed class IdentityDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingAnIdentityRemovesItsDescriptionInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("Identity", IdentityId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("Identity", IdentityId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         var removed = await Provider().RemoveReferences(IdentityId, null!, TestContext.Current.CancellationToken);
 

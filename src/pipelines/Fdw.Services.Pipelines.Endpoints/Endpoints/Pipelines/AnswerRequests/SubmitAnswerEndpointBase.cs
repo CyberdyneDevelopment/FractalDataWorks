@@ -53,7 +53,7 @@ public abstract class SubmitAnswerEndpointBase : Endpoint<SubmitAnswerRequest, A
     public override async Task HandleAsync(SubmitAnswerRequest req, CancellationToken ct)
     {
         var answered = await _requests.Answer(req.Id, req.Answer, ct).ConfigureAwait(false);
-        if (answered.IsFailure || answered.Value is not { } value)
+        if (!answered.HasSucceeded(out var answeredValue) || answeredValue is not { } value)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(answered, HttpContext)).ConfigureAwait(false);
             return;

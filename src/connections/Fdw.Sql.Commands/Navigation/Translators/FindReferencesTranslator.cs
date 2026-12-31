@@ -16,11 +16,12 @@ public sealed class FindReferencesTranslator : SqlCommandTranslatorBase<FindRefe
 {
     public FindReferencesTranslator() : base("FindReferences", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(FindReferencesCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(FindReferencesCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<FindReferencesTranslator>.Instance;
-        FindReferencesTranslatorLog.Translating(logger, nameof(FindReferencesCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(FindReferencesTranslatorLog.NotYetImplemented(logger, nameof(FindReferencesCommand))));
+        FindReferencesTranslatorLog<FindReferencesTranslator>.Translating(logger, nameof(FindReferencesCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(FindReferencesTranslatorLog<FindReferencesTranslator>.NotYetImplemented(logger, nameof(FindReferencesCommand))));
     }
 }

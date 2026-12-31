@@ -7,5 +7,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\foundation\collections\Fdw.Collections\Fdw.Collections.csproj" />
+    <ProjectReference Include="..\..\..\..\src\foundation\collections\Fdw.StateCollections\Fdw.StateCollections.csproj" />
   </ItemGroup>
 </Project>

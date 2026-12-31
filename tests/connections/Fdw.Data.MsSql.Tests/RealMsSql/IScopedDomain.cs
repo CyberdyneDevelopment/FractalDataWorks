@@ -13,7 +13,7 @@ internal interface IScopedDomain
     Task<(Guid Id, string Name)> Make(Guid? organization);
 
     /// <summary>Limits the domain's provider.</summary>
-    Task<IGenericResult> Limit(ConfigurationScopeBase scope);
+    Task<Result> Limit(ConfigurationScopeBase scope);
 
     /// <summary>The id of the member the limited provider finds by name; null when it finds none.</summary>
     Task<Guid?> Find(string name);
@@ -25,17 +25,17 @@ internal interface IScopedDomain
     Task<(IReadOnlyList<Guid> Ids, long Total)> List();
 
     /// <summary>Makes a member through the limited provider.</summary>
-    Task<IGenericResult> Create(string name, Guid? organization);
+    Task<Result> Create(string name, Guid? organization);
 
     /// <summary>Saves a record under a name through the limited provider.</summary>
-    Task<IGenericResult> Save(string name, Guid? organization);
+    Task<Result> Save(string name, Guid? organization);
 
     /// <summary>Updates a member through the limited provider.</summary>
-    Task<IGenericResult> Update(Guid id, string name, Guid? organization);
+    Task<Result> Update(Guid id, string name, Guid? organization);
 
     /// <summary>Deletes a member through the limited provider.</summary>
-    Task<IGenericResult> Delete(Guid id);
+    Task<Result> Delete(Guid id);
 
     /// <summary>Deletes a member through the limited provider.</summary>
-    Task<IGenericResult> Delete(string name);
+    Task<Result> Delete(string name);
 }

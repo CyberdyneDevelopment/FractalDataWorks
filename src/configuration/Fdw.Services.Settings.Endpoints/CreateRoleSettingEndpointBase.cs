@@ -33,18 +33,22 @@ public abstract class CreateRoleSettingEndpointBase : CrudCreateEndpointBase<Cre
     protected override string GetResourceName(CreateRoleSettingRequest request) => request.SettingName;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExists(CreateRoleSettingRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(CreateRoleSettingRequest request, CancellationToken ct)
     {
         var found = await _provider.OwnRow(request.TenantId, request.RoleName, request.SettingName, ct).ConfigureAwait(false);
 
         // A read that failed is passed up with its own failure, never read as "no such setting", so a create does not go ahead on a row that could not be read (FDW-7144).
-        return found.IsSuccess
-            ? GenericResult<bool>.Success(found.Value is not null)
-            : found.ToNewResult<bool>();
+        return found.HasSucceeded(out var existing)
+            ? Result<bool>.Succeeded(existing is not null)
+            : found.PassUp<bool>();
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<RoleSettingSummaryDto>> Create(CreateRoleSettingRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<RoleSettingSummaryDto>> Create(CreateRoleSettingRequest request, CancellationToken ct)
     {
         var config = new RoleSettingImplementationConfiguration
         {
@@ -63,12 +67,12 @@ public abstract class CreateRoleSettingEndpointBase : CrudCreateEndpointBase<Cre
         };
 
         var saveResult = await _provider.Create(config, "RoleSetting", "RoleSetting", config.Name, ct).ConfigureAwait(false);
-        if (saveResult.IsFailure)
+        if (!saveResult.IsSuccess)
         {
-            return saveResult.ToNewResult<RoleSettingSummaryDto>();
+            return saveResult.PassUp<RoleSettingSummaryDto>();
         }
 
-        SettingsEndpointLog.CreatedRoleSetting(Logger, request.SettingName, request.RoleName, request.TenantId.ToString());
+        SettingsEndpointLog<CrudCreateEndpointBase<CreateRoleSettingRequest, RoleSettingSummaryDto>>.CreatedRoleSetting(Logger, request.SettingName, request.RoleName, request.TenantId.ToString());
 
         var dto = new RoleSettingSummaryDto
         {
@@ -80,7 +84,7 @@ public abstract class CreateRoleSettingEndpointBase : CrudCreateEndpointBase<Cre
             IsActive = config.IsActive
         };
 
-        return GenericResult<RoleSettingSummaryDto>.Success(dto);
+        return Result<RoleSettingSummaryDto>.Succeeded(dto);
     }
 
     /// <inheritdoc />

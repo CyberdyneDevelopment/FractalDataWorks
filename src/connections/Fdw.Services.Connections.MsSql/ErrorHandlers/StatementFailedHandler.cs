@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Services.Connections.MsSql.Logging;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Connections.MsSql.ErrorHandlers;
 
@@ -36,8 +38,9 @@ public sealed class StatementFailedHandler : SqlErrorHandlerBase
     public override bool IsRetryable => false;
 
     /// <inheritdoc />
+    [ReturnsResultCodes(22007)]
     public override IGenericMessage CreateFailureMessage(ILogger logger, Exception ex, string commandText)
-        => MsSqlConnectionLogger.SqlStatementFailed(logger, ex, commandText,
+        => MsSqlConnectionLogger<StatementFailedHandler>.SqlStatementFailed(logger.ForOwner<StatementFailedHandler>(), ex, commandText,
             ex is Microsoft.Data.SqlClient.SqlException sqlEx ? sqlEx.Number : 0,
             ex.Message);
 }

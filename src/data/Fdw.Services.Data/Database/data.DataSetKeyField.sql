@@ -5,10 +5,6 @@ CREATE TABLE data.DataSetKeyField
         ,SimpleDataSetConfigurationRowId  INT  NULL
         ,CompoundDataSetConfigurationRowId  INT  NULL
         ,FederatedDataSetConfigurationRowId  INT  NULL
-        -- Why nullable: a key can name a field the dataset has not declared yet. Null says what is true:
-        -- no field yet. Fields are cited by Id: a field row is re-inserted with the data set's every
-        -- save, so its RowId changes and its Id does not.
-        ,DataSetFieldId       UNIQUEIDENTIFIER   NULL
         ,KeyName                 VARCHAR(256)      NOT NULL
         ,KeyType                 VARCHAR(50)       NOT NULL
         ,Ordinal                 INT                NOT NULL
@@ -54,16 +50,6 @@ GO
 -- scans the table (scripts/read-key-index-check.py).
 CREATE INDEX IX_DataSetKeyField_FederatedDataSetConfigurationRowId
     ON data.DataSetKeyField(FederatedDataSetConfigurationRowId);
-GO
-
-CREATE UNIQUE INDEX UX_DataSetKeyField_Field_KeyName_KeyType_Current
-    ON data.DataSetKeyField(DataSetFieldId, KeyName, KeyType)
-    -- Why the NOT NULL clause: SQL Server treats NULLs as EQUAL in a unique index, so once
-    -- DataSetFieldId became nullable two key fields that both name an undeclared field and
-    -- share a name and type collided here — error 2601 on (<NULL>, Id, Surrogate). The index
-    -- exists to stop one field carrying the same key twice; it has nothing to say about rows
-    -- that name no field at all.
-    WHERE DataSetFieldId IS NOT NULL AND IsCurrent = 1 AND IsDeleted = 0;
 GO
 
 CREATE INDEX IX_DataSetKeyField_IsCurrent

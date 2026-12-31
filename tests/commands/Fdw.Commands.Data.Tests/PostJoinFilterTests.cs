@@ -78,13 +78,13 @@ public sealed class PostJoinFilterTests
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Customers"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(customerData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(customerData));
 
         _mockDataGateway
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Orders"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(orderData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(orderData));
 
         // Create filter: WHERE Status = 'Active'
         var filter = new FilterExpression
@@ -124,7 +124,7 @@ public sealed class PostJoinFilterTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        var records = result.Value!.ToList();
+        var records = result.ShouldHaveSucceeded()!.ToList();
         records.Count.ShouldBe(2); // Only Active customers (Alice and Charlie)
 
         var record1 = records[0] as IDictionary<string, object?>;
@@ -155,13 +155,13 @@ public sealed class PostJoinFilterTests
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Customers"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(customerData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(customerData));
 
         _mockDataGateway
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Orders"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(orderData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(orderData));
 
         // Create filter: WHERE Total > 100
         var filter = new FilterExpression
@@ -201,7 +201,7 @@ public sealed class PostJoinFilterTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        var records = result.Value!.ToList();
+        var records = result.ShouldHaveSucceeded()!.ToList();
         records.Count.ShouldBe(1); // Only order with Total > 100 (OrderId 101)
 
         var record1 = records[0] as IDictionary<string, object?>;
@@ -233,13 +233,13 @@ public sealed class PostJoinFilterTests
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Customers"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(customerData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(customerData));
 
         _mockDataGateway
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Orders"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(orderData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(orderData));
 
         // Create filter: WHERE Name CONTAINS 'Corporation'
         var filter = new FilterExpression
@@ -279,7 +279,7 @@ public sealed class PostJoinFilterTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        var records = result.Value!.ToList();
+        var records = result.ShouldHaveSucceeded()!.ToList();
         records.Count.ShouldBe(2); // Acme Corporation and Corporation Inc
     }
 
@@ -307,13 +307,13 @@ public sealed class PostJoinFilterTests
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Customers"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(customerData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(customerData));
 
         _mockDataGateway
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Orders"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(orderData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(orderData));
 
         // Create filter: WHERE Status = 'Active' AND CreditLimit > 2000
         var filter = new FilterExpression
@@ -366,7 +366,7 @@ public sealed class PostJoinFilterTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        var records = result.Value!.ToList();
+        var records = result.ShouldHaveSucceeded()!.ToList();
         records.Count.ShouldBe(1); // Only Alice (Active AND CreditLimit > 2000)
 
         var record1 = records[0] as IDictionary<string, object?>;

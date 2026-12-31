@@ -1,104 +1,69 @@
 using System.Threading.Tasks;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Testing;
-using Microsoft.CodeAnalysis.Testing;
 using Xunit;
 
 namespace Fdw.Analyzers.Tests;
 
 /// <summary>
-/// FDW057 (FDW-3580): <c>result.FailureReason()</c> is read only where the result is known to have failed, the mirror
-/// of FDW016's guard for Value.
+/// FDW057 (FDW-3580): <c>result.FailureReason()</c> is read only where the result is known not to have succeeded.
 /// </summary>
-public class UncheckedFailureReasonAnalyzerTests
+public class UncheckedFailureReasonAnalyzerTests : ResultCodeAnalyzerTestBase<UncheckedFailureReasonAnalyzer>
 {
-    private const string Stubs = @"
-using System;
-using Fdw.Results;
-
-namespace Fdw.Messages
-{
-    public interface IGenericMessage { string Message { get; } }
-}
-
-namespace Fdw.Results
-{
-    public interface IGenericResult
-    {
-        bool IsSuccess { get; }
-        bool IsFailure { get; }
-    }
-
-    public interface IGenericResult<T> : IGenericResult
-    {
-        T Value { get; }
-    }
-
-    public static class FailureMessageExtensions
-    {
-        public static Fdw.Messages.IGenericMessage FailureReason(this IGenericResult result) => throw new InvalidOperationException();
-    }
-}
-";
+    private const string Rule = UncheckedFailureReasonAnalyzer.DiagnosticId;
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Analyzer")]
     public async Task AReadInsideAFailureCheckIsSilent()
     {
-        var source = Stubs + @"
-class Test
-{
-    string InNegatedSuccess(IGenericResult r)
-    {
-        if (!r.IsSuccess)
-            return r.FailureReason().Message;
-        return ""ok"";
-    }
+        await Verify("""
+            using Fdw.Results;
 
-    string InFailure(IGenericResult r)
-    {
-        if (r.IsFailure)
-        {
-            return r.FailureReason().Message;
-        }
+            public class Test
+            {
+                public string InNegatedSuccess(Result r)
+                {
+                    if (!r.IsSuccess)
+                        return r.FailureReason().Message;
+                    return "ok";
+                }
 
-        return ""ok"";
-    }
+                public string InFailure(Result r)
+                {
+                    if (r.IsFailure)
+                    {
+                        return r.FailureReason().Message;
+                    }
 
-    string InElseOfSuccess(IGenericResult r)
-    {
-        if (r.IsSuccess)
-            return ""ok"";
-        else
-            return r.FailureReason().Message;
-    }
+                    return "ok";
+                }
 
-    string AfterSuccessExit(IGenericResult r)
-    {
-        if (r.IsSuccess)
-            return ""ok"";
+                public string InElseOfSuccess(Result r)
+                {
+                    if (r.IsSuccess)
+                        return "ok";
+                    else
+                        return r.FailureReason().Message;
+                }
 
-        return r.FailureReason().Message;
-    }
+                public string AfterSuccessExit(Result r)
+                {
+                    if (r.IsSuccess)
+                        return "ok";
 
-    string InPattern(IGenericResult r) => r is { IsSuccess: false } ? r.FailureReason().Message : ""ok"";
+                    return r.FailureReason().Message;
+                }
 
-    string InTernaryElse(IGenericResult r) => r.IsSuccess ? ""ok"" : r.FailureReason().Message;
+                public string InPattern(Result r) => r is { IsSuccess: false } ? r.FailureReason().Message : "ok";
 
-    bool InShortCircuitAnd(IGenericResult r) => r.IsFailure && r.FailureReason().Message.Length > 0;
+                public string InTernaryElse(Result r) => r.IsSuccess ? "ok" : r.FailureReason().Message;
 
-    bool InShortCircuitOr(IGenericResult r) => r.IsSuccess || r.FailureReason().Message.Length > 0;
+                public bool InShortCircuitAnd(Result r) => r.IsFailure && r.FailureReason().Message.Length > 0;
 
-    string StaticForm(IGenericResult r) => r.IsFailure ? FailureMessageExtensions.FailureReason(r).Message : ""ok"";
-}";
+                public bool InShortCircuitOr(Result r) => r.IsSuccess || r.FailureReason().Message.Length > 0;
 
-        var test = new CSharpAnalyzerTest<UncheckedFailureReasonAnalyzer, DefaultVerifier>
-        {
-            TestCode = source,
-            ReferenceAssemblies = ReferenceAssemblies.Net.Net90,
-        };
-        await test.RunAsync(TestContext.Current.CancellationToken);
+                public string StaticForm(Result r) => r.IsFailure ? ResultReasons.FailureReason(r).Message : "ok";
+            }
+            """, Rule);
     }
 
     [Fact]
@@ -106,47 +71,35 @@ class Test
     [Trait("Category", "Analyzer")]
     public async Task AReadThatMayBeOnASuccessReports()
     {
-        var source = Stubs + @"
-class Test
-{
-    string Unchecked(IGenericResult r) => {|#0:r.FailureReason()|}.Message;
+        await Verify("""
+            using Fdw.Results;
 
-    string NullValueBranch(IGenericResult<string> r)
-    {
-        if (!r.IsSuccess || r.Value is null)
-            return {|#1:r.FailureReason()|}.Message;
-        return r.Value;
-    }
+            public class Test
+            {
+                public string Unchecked(Result r) => {|FDW057:r.FailureReason()|}.Message;
 
-    string InSuccess(IGenericResult r)
-    {
-        if (r.IsSuccess)
-            return {|#2:r.FailureReason()|}.Message;
-        return ""failed"";
-    }
+                public string BesideAnotherTest(Result<string> r, string text)
+                {
+                    if (!r.IsSuccess || text is null)
+                        return {|FDW057:r.FailureReason()|}.Message;
+                    return text;
+                }
 
-    string AfterFailureExit(IGenericResult r)
-    {
-        if (!r.IsSuccess)
-            return ""failed"";
+                public string InSuccess(Result r)
+                {
+                    if (r.IsSuccess)
+                        return {|FDW057:r.FailureReason()|}.Message;
+                    return "failed";
+                }
 
-        return {|#3:r.FailureReason()|}.Message;
-    }
-}";
+                public string AfterFailureExit(Result r)
+                {
+                    if (!r.IsSuccess)
+                        return "failed";
 
-        var test = new CSharpAnalyzerTest<UncheckedFailureReasonAnalyzer, DefaultVerifier>
-        {
-            TestCode = source,
-            ReferenceAssemblies = ReferenceAssemblies.Net.Net90,
-        };
-        for (var location = 0; location < 4; location++)
-        {
-            test.ExpectedDiagnostics.Add(
-                new DiagnosticResult(UncheckedFailureReasonAnalyzer.DiagnosticId, DiagnosticSeverity.Error)
-                    .WithLocation(location)
-                    .WithArguments("r"));
-        }
-
-        await test.RunAsync(TestContext.Current.CancellationToken);
+                    return {|FDW057:r.FailureReason()|}.Message;
+                }
+            }
+            """, Rule);
     }
 }

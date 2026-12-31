@@ -8,6 +8,8 @@ namespace Fdw.Etl.Abstractions.Monitoring;
 /// <summary>
 /// Service for performing health checks.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IHealthCheckService
 {
     /// <summary>
@@ -15,7 +17,7 @@ public interface IHealthCheckService
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result containing health status.</returns>
-    Task<IGenericResult<IHealthStatus>> CheckHealth(CancellationToken cancellationToken = default);
+    Task<Result<IHealthStatus>> CheckHealth(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Registers a health check.

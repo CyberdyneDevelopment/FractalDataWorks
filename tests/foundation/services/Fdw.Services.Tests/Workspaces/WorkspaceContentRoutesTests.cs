@@ -39,8 +39,8 @@ public sealed class WorkspaceContentRoutesTests
         return accessor.Object;
     }
 
-    private static IGenericResult<IWorkspaceImplementationConfiguration> Refused(string code)
-        => GenericResult<IWorkspaceImplementationConfiguration>.Failure(
+    private static Result<IWorkspaceImplementationConfiguration> Refused(string code)
+        => Failure.From(
             WorkspacesResultCodes.ByName(code), NullLogger.Instance, ResultDetails.Create("name", "Quakes", "role", "Writer", "reason", "a member holds it"));
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class WorkspaceContentRoutesTests
         var workspace = CallerInWorkspace.Workspace("Steward");
         var contents = new Mock<IWorkspaceContents>(MockBehavior.Strict);
         contents.Setup(c => c.SaveRole("Quakes", It.Is<StatedRole>(r => r.Name == "Observer" && r.Rank == 10 && r.Rights.Count == 1 && r.Rights[0].Rights.MayView), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(workspace));
+            .ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.Succeeded(workspace));
         var endpoint = Factory.Create<SaveRole>(contents.Object);
 
         await endpoint.HandleAsync(
@@ -78,7 +78,7 @@ public sealed class WorkspaceContentRoutesTests
     public async Task AnItemTypeInUseIsAnsweredAsAConflict()
     {
         var contents = new Mock<IWorkspaceContents>();
-        contents.Setup(c => c.RemoveItemType("Quakes", "DataSet", It.IsAny<CancellationToken>())).ReturnsAsync(Refused("WorkspaceItemTypeInUse"));
+        contents.Setup(c => c.RemoveItemType("Quakes", "DataSet", It.IsAny<CancellationToken>())).ReturnsAsync(Refused("WorkspaceItemTypeInUse").PassUp());
         var endpoint = Factory.Create<RemoveItemType>(contents.Object);
 
         await endpoint.HandleAsync(new WorkspaceItemTypeRequest { Name = "Quakes", ItemType = "DataSet" }, CancellationToken.None);

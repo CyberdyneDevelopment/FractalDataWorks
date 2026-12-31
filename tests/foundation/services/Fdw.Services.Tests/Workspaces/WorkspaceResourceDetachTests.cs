@@ -59,7 +59,7 @@ public sealed class WorkspaceResourceDetachTests
     private static WorkspaceChildRetirement Retirement(RecordingGateway gateway)
     {
         var gateways = new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict);
-        gateways.Setup(p => p.Get("ConfigurationDb")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Gateway));
+        gateways.Setup(p => p.Get("ConfigurationDb")).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Gateway));
         return new WorkspaceChildRetirement(gateways.Object, "ConfigurationDb", "workspace", NullLogger<WorkspaceChildRetirement>.Instance);
     }
 
@@ -85,8 +85,8 @@ public sealed class WorkspaceResourceDetachTests
                 {
                     Writes.Add((command, target));
                     return succeeds
-                        ? GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null))
-                        : GenericResult<ConfigurationWriteResult>.Failure(WorkspaceChildRetirementLog.PathNotDeclared(NullLogger.Instance, target.DataStore, target.Container));
+                        ? Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null))
+                        : Failure.From(WorkspaceChildRetirementLog<RecordingGateway>.PathNotDeclared(NullLogger<RecordingGateway>.Instance, target.DataStore, target.Container));
                 });
             Gateway = gateway.Object;
         }

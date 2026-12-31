@@ -42,7 +42,7 @@ internal static class BridgeCatalog
         public IReadOnlyList<WebMcpToolDescriptor> Tools { get; } = tools;
 
         public IReadOnlyList<WebMcpToolPlan> Plans { get; } =
-            [.. tools.Select(tool => WebMcpToolPlan.Create(tool, MaxDepth, NullLogger.Instance).Value.ShouldNotBeNull())];
+            [.. tools.Select(tool => WebMcpToolPlan.Create(tool, MaxDepth, NullLogger<Registry>.Instance).ShouldHaveSucceeded().ShouldNotBeNull())];
     }
 
     internal sealed class Attendee

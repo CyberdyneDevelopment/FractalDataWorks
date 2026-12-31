@@ -58,20 +58,20 @@ public sealed class NotificationRuleDeliveryRecipientsTests
     };
 
     public NotificationRuleDeliveryRecipientsTests()
-        => _rules.Setup(r => r.TenantOf(RuleId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Tenant));
+        => _rules.Setup(r => r.TenantOf(RuleId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Tenant));
 
     private void ServiceOn(string channel)
     {
         _service.Setup(s => s.Channel).Returns(NotificationChannels.ByName(channel));
         _service.Setup(s => s.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()))
             .Callback<INotificationRequest, CancellationToken>((request, _) => _sent.Add(request))
-            .ReturnsAsync(GenericResult<INotificationResult>.Success(new Mock<INotificationResult>().Object));
+            .ReturnsAsync(Result<INotificationResult>.Succeeded(new Mock<INotificationResult>().Object));
         _services.Setup(s => s.GetInTenant("mailbox", Tenant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPlatformNotification>.Success(_service.Object));
+            .ReturnsAsync(Result<IPlatformNotification>.Succeeded(_service.Object));
     }
 
-    private Task<IGenericResult> Deliver(NotificationRuleImplementationConfiguration rule, RuleNotification notification)
-        => NotificationRuleDelivery.Deliver(_services.Object, _rules.Object, rule, notification, NullLogger.Instance, TestContext.Current.CancellationToken);
+    private Task<Result> Deliver(NotificationRuleImplementationConfiguration rule, RuleNotification notification)
+        => NotificationRuleDelivery.Deliver(_services.Object, _rules.Object, rule, notification, NullLogger<NotificationRuleDeliveryRecipientsTests>.Instance, TestContext.Current.CancellationToken);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -169,8 +169,8 @@ public sealed class NotificationRuleDeliveryRecipientsTests
         service.Setup(s => s.Handles("Reply")).Returns(true);
         service.Setup(s => s.SendPayload(It.IsAny<IPayloadNotificationRequest>(), It.IsAny<CancellationToken>()))
             .Callback<IPayloadNotificationRequest, CancellationToken>((request, _) => payloads.Add(request))
-            .ReturnsAsync(GenericResult<INotificationResult>.Success(new Mock<INotificationResult>().Object));
-        _services.Setup(s => s.GetInTenant("mailbox", Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPlatformNotification>.Success(service.Object));
+            .ReturnsAsync(Result<INotificationResult>.Succeeded(new Mock<INotificationResult>().Object));
+        _services.Setup(s => s.GetInTenant("mailbox", Tenant, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IPlatformNotification>.Succeeded(service.Object));
         var notification = new RuleNotification
         {
             RuleName = "run-mail",
@@ -212,5 +212,38 @@ public sealed class NotificationRuleDeliveryRecipientsTests
     {
         NotificationChannels.ByName("Email").RequiresRecipients.ShouldBeTrue();
         NotificationChannels.All().Where(channel => channel.RequiresRecipients).Select(channel => channel.Name).ShouldBe(["Email"]);
+    }
+
+    private Task<Result<bool>> DeliverIfAddressed(NotificationRuleImplementationConfiguration rule, RuleNotification notification)
+        => NotificationRuleDelivery.DeliverIfAddressed(_services.Object, _rules.Object, rule, notification, NullLogger<NotificationRuleDeliveryRecipientsTests>.Instance, TestContext.Current.CancellationToken);
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Notifications")]
+    public async Task ARuleWithNobodyToTellIsPassedOverAndOneWithARecipientIsSent()
+    {
+        ServiceOn("Email");
+
+        var nobody = await DeliverIfAddressed(Rule(), Notification());
+        nobody.ShouldHaveSucceeded().ShouldBeFalse();
+        _sent.ShouldBeEmpty();
+
+        var somebody = await DeliverIfAddressed(Rule(Recipient("first@acme.com", 0)), Notification());
+        somebody.ShouldHaveSucceeded().ShouldBeTrue();
+        _sent.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Notifications")]
+    public async Task ARuleWhoseServiceIsNotFoundFailsWithTheSameCodeAsADelivery()
+    {
+        _services.Setup(s => s.GetInTenant("mailbox", Tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(NotificationResultCodes.ByName("ChannelNotFound"), NullLogger<NotificationRuleDeliveryRecipientsTests>.Instance));
+
+        var result = await DeliverIfAddressed(Rule(), Notification());
+
+        result.IsFailure.ShouldBeTrue();
+        result.Code.ShouldBe(NotificationResultCodes.ByName("ChannelNotFound"));
     }
 }

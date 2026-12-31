@@ -31,12 +31,14 @@ public sealed class PolicyImplementationServiceProvider<TPolicy, TFactory, TConf
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<IPolicy<IEvaluationSubject>>> Create(IPolicyImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<IPolicy<IEvaluationSubject>>> Create(IPolicyImplementationConfiguration configuration, CancellationToken cancellationToken = default)
     {
         // Through the erased overload: the type's own Create takes its configuration class, and the domain hands the contract; a configuration of another type is refused there.
         var created = ((IServiceFactory<TPolicy>)_factory).Create((IGenericConfiguration)configuration);
-        return Task.FromResult(created.IsSuccess && created.Value is not null
-            ? GenericResult<IPolicy<IEvaluationSubject>>.Success(created.Value)
-            : created.ToNewResult<IPolicy<IEvaluationSubject>>());
+        return Task.FromResult(created.HasSucceeded(out var createdValue) && createdValue is not null
+            ? Result<IPolicy<IEvaluationSubject>>.Succeeded(createdValue)
+            : created.PassUp<IPolicy<IEvaluationSubject>>());
     }
 }

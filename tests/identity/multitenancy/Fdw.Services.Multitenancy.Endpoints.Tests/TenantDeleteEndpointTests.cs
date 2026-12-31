@@ -29,13 +29,13 @@ public sealed class TenantDeleteEndpointTests
     private static readonly Guid TenantId = new("11111111-0000-0000-0000-000000000009");
 
     private sealed class Delete(ITenantWriter writer, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
-        : DeleteTenantEndpointBase(NullLogger.Instance, writer, audit, roles)
+        : DeleteTenantEndpointBase(NullLogger<DeleteTenantEndpointBase>.Instance, writer, audit, roles)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class Restore(ITenantWriter writer, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
-        : RestoreTenantEndpointBase(NullLogger.Instance, writer, audit, roles)
+        : RestoreTenantEndpointBase(NullLogger<RestoreTenantEndpointBase>.Instance, writer, audit, roles)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
@@ -46,12 +46,12 @@ public sealed class TenantDeleteEndpointTests
             ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Guid.NewGuid().ToString())], "test"));
             var revocations = new Mock<ITokenRevocationStore>();
             revocations.Setup(r => r.RevokeAll(It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
             var members = new Mock<ITenantMembers>();
             members.Setup(p => p.OfTenant(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<Guid>>.Success([]));
+                .ReturnsAsync(Result<IReadOnlyList<Guid>>.Succeeded([]));
             members.Setup(p => p.OfOrganization(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<Guid>>.Success([]));
+                .ReturnsAsync(Result<IReadOnlyList<Guid>>.Succeeded([]));
             ctx.AddTestServices(services =>
             {
                 services.AddSingleton(revocations.Object);
@@ -71,7 +71,7 @@ public sealed class TenantDeleteEndpointTests
         var audit = new Mock<IAdministrativeAudit>();
         audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>()))
             .Callback((AdministrativeChangeEntry entry, CancellationToken _) => recorded?.Add(entry))
-            .ReturnsAsync(succeeds ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the audit store is down")));
+            .ReturnsAsync(succeeds ? Result.Succeeded() : Failure.From(new GenericMessage("the audit store is down")));
         return audit;
     }
 
@@ -79,7 +79,7 @@ public sealed class TenantDeleteEndpointTests
     {
         var writer = new Mock<ITenantWriter>();
         writer.Setup(w => w.SetDeleted(TenantId, It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(succeeds ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the company is still active")));
+            .ReturnsAsync(succeeds ? Result.Succeeded() : Failure.From(new GenericMessage("the company is still active")));
         return writer;
     }
 

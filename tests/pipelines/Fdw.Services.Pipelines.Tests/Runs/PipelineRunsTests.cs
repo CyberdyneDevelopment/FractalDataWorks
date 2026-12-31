@@ -9,6 +9,7 @@ using Fdw.Operations.Logging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Pipelines.Abstractions;
+using Fdw.Services.Pipelines.Abstractions.Content;
 using Fdw.Services.Pipelines.Abstractions.Runs;
 using Fdw.Services.Pipelines.Runs;
 using Fdw.Services.Pipelines.TestDouble;
@@ -37,7 +38,7 @@ public sealed class PipelineRunsTests
         _queued.SetupGet(r => r.RunMode).Returns(PipelineRunModes.ByName("Queued"));
         _queued
             .Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<IPipelineImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Guid>.Success(Execution));
+            .ReturnsAsync(Result<Guid>.Succeeded(Execution));
     }
 
     private PipelineRuns Sut(params IPipelineRunner[] runners) =>
@@ -50,9 +51,9 @@ public sealed class PipelineRunsTests
         pipeline.SetupGet(p => p.Name).Returns("Consolidate");
         pipeline.SetupGet(p => p.Implementation).Returns(implementation);
         _pipelines.Setup(p => p.Get(It.IsAny<string>(),ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(pipeline.Object));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(pipeline.Object));
         _pipelines.Setup(p => p.Get(It.IsAny<Guid>(),ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(pipeline.Object));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(pipeline.Object));
         return pipeline.Object;
     }
 
@@ -67,6 +68,32 @@ public sealed class PipelineRunsTests
         AwaitCompletion = awaitCompletion
     };
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AStartWithRolesCarriesTheContentAsItReadsItAndKeepsAListItAlreadyHas(bool carriesOne)
+    {
+        var pipeline = Pipeline(EchoPipelineType.OptionName);
+        var read = new RunContentEntry(RunContentKinds.Pipeline, PipelineIdentity, "Consolidate", new string('a', 64));
+        var carried = read with { Fingerprint = new string('b', 64) };
+        var closures = new Mock<IPipelineClosures>();
+        closures.Setup(c => c.Of(pipeline, It.IsAny<CancellationToken>())).ReturnsAsync(Result<PipelineClosure>.Succeeded(new PipelineClosure([read], [])));
+        PipelineStart? handed = null;
+        _queued
+            .Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<IPipelineImplementationConfiguration>(), It.IsAny<CancellationToken>()))
+            .Callback((PipelineStart start, IPipelineImplementationConfiguration _, CancellationToken _) => handed = start)
+            .ReturnsAsync(Result<Guid>.Succeeded(Execution));
+        var runs = new PipelineRuns(
+            _pipelines.Object, [_queued.Object], _runControl.Object, _tracker.Object, Mock.Of<IAuthenticationContextAccessor>(), NullLogger<PipelineRuns>.Instance, closures: closures.Object);
+
+        var result = await runs.Start(Start() with { Content = carriesOne ? [carried] : null }, TestContext.Current.CancellationToken);
+
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        handed.ShouldNotBeNull().Content.ShouldNotBeNull().ShouldHaveSingleItem().ShouldBe(carriesOne ? carried : read);
+    }
+
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
@@ -77,8 +104,8 @@ public sealed class PipelineRunsTests
 
         var result = await Sut(_queued.Object).Start(start, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBe(Execution);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldBe(Execution);
         _queued.Verify(r => r.Start(start, pipeline, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -148,7 +175,7 @@ public sealed class PipelineRunsTests
     public async Task APipelineThatIsNotThereIsRefusedNamingIt()
     {
         _pipelines.Setup(p => p.Get(It.IsAny<string>(),ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.NoValue());
 
         var result = await Sut(_queued.Object).Start(Start(name: "Gone"), TestContext.Current.CancellationToken);
 
@@ -162,7 +189,7 @@ public sealed class PipelineRunsTests
     public async Task APipelineWhoseReadFailsIsRefusedWithTheReadsOwnCodeAndNotAsNotFound()
     {
         _pipelines.Setup(p => p.Get(It.IsAny<string>(),ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
 
         var result = await Sut(_queued.Object).Start(Start(name: "Gone"), TestContext.Current.CancellationToken);
 
@@ -177,14 +204,13 @@ public sealed class PipelineRunsTests
     public async Task ARunStartedWithItsCompletionKeptIsAwaitedThroughTheRunnerThatStartedIt()
     {
         Pipeline(EchoPipelineType.OptionName);
-        _queued.Setup(r => r.Await(Execution, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(true));
+        _queued.Setup(r => r.Await(Execution, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var runs = Sut(_queued.Object);
 
         await runs.Start(Start(awaitCompletion: true), TestContext.Current.CancellationToken);
         var awaited = await runs.Await(Execution, TestContext.Current.CancellationToken);
 
         awaited.IsSuccess.ShouldBeTrue(awaited.CurrentMessage);
-        awaited.Value.ShouldBeTrue();
     }
 
     [Fact]
@@ -204,7 +230,7 @@ public sealed class PipelineRunsTests
     [Trait("Category", "Etl")]
     public void StopReachesTheRunThroughTheRunControl()
     {
-        _runControl.Setup(c => c.Cancel(Execution)).Returns(GenericResult.Success());
+        _runControl.Setup(c => c.Cancel(Execution)).Returns(Result.Succeeded());
 
         var stopped = Sut(_queued.Object).Stop(Execution, "a person cancelled it");
 
@@ -220,13 +246,13 @@ public sealed class PipelineRunsTests
         var item = new Mock<IExecutionItem>();
         item.SetupGet(i => i.Id).Returns(Execution);
         item.SetupGet(i => i.State).Returns(ExecutionStateTypes.Running);
-        _tracker.Setup(t => t.GetItem(Execution, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
+        _tracker.Setup(t => t.GetItem(Execution, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IExecutionItem>.Succeeded(item.Object));
 
         var followed = await Sut(_queued.Object).Follow(Execution, TestContext.Current.CancellationToken);
 
-        followed.IsSuccess.ShouldBeTrue(followed.CurrentMessage);
-        followed.Value.ShouldNotBeNull().LiveGroup.ShouldBe("execution:33333333-0000-0000-0000-000000000003");
-        followed.Value.State.ShouldBe(ExecutionStateTypes.Running.Name);
+        followed.HasSucceeded(out var followedValue).ShouldBeTrue(followed.CurrentMessage);
+        followedValue.ShouldNotBeNull().LiveGroup.ShouldBe("execution:33333333-0000-0000-0000-000000000003");
+        followedValue.State.ShouldBe(ExecutionStateTypes.Running.Name);
     }
 
     [Fact]
@@ -235,7 +261,7 @@ public sealed class PipelineRunsTests
     public async Task FollowingARunThatIsNotThereSaysItIsNotReadable()
     {
         _tracker.Setup(t => t.GetItem(Execution, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IExecutionItem>.Failure(OperationsLog.ExecutionItemNotFound(NullLogger.Instance, Execution)));
+            .ReturnsAsync(Failure.From(OperationsLog<PipelineRunsTests>.ExecutionItemNotFound(NullLogger<PipelineRunsTests>.Instance, Execution)));
 
         var followed = await Sut(_queued.Object).Follow(Execution, TestContext.Current.CancellationToken);
 
@@ -249,7 +275,7 @@ public sealed class PipelineRunsTests
     public async Task FollowingARunThatCannotBeReadAnswersTheReadsFailure()
     {
         _tracker.Setup(t => t.GetItem(Execution, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IExecutionItem>.Failure(new GenericMessage("the database is away")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the database is away")));
 
         var followed = await Sut(_queued.Object).Follow(Execution, TestContext.Current.CancellationToken);
 

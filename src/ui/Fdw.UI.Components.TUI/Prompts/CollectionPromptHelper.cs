@@ -1,3 +1,4 @@
+using System.Threading;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -24,13 +25,15 @@ public static class CollectionPromptHelper
     /// <param name="createComponent">Function to create a component for an item</param>
     /// <param name="createNewItem">Function to create a new item</param>
     /// <param name="theme">Theme configuration</param>
+    /// <param name="cancellationToken">A token that cancels the work.</param>
     /// <returns>The updated collection</returns>
     public static async Task<List<T>> PromptCollection<T, TComponent>(
         IAnsiConsole console,
         List<T> items,
         Func<T, int, TComponent> createComponent,
         Func<T> createNewItem,
-        TUIThemeConfiguration theme)
+        TUIThemeConfiguration theme,
+        CancellationToken cancellationToken = default)
         where TComponent : TUIComponent<TComponent, T>
     {
         while (true)
@@ -56,16 +59,16 @@ public static class CollectionPromptHelper
             switch (action)
             {
                 case "View Item":
-                    await ViewItem(console, items, createComponent).ConfigureAwait(false);
+                    await ViewItem(console, items, createComponent, cancellationToken).ConfigureAwait(false);
                     break;
                 case "Edit Item":
-                    await EditItem(console, items, createComponent).ConfigureAwait(false);
+                    await EditItem(console, items, createComponent, cancellationToken).ConfigureAwait(false);
                     break;
                 case "Remove Item":
                     RemoveItem(console, items);
                     break;
                 case "Add Item":
-                    await AddItem(console, items, createNewItem, createComponent).ConfigureAwait(false);
+                    await AddItem(console, items, createNewItem, createComponent, cancellationToken).ConfigureAwait(false);
                     break;
                 case "Done":
                     return items;
@@ -112,7 +115,8 @@ public static class CollectionPromptHelper
     private static async Task ViewItem<T, TComponent>(
         IAnsiConsole console,
         List<T> items,
-        Func<T, int, TComponent> createComponent)
+        Func<T, int, TComponent> createComponent,
+        CancellationToken cancellationToken)
         where TComponent : TUIComponent<TComponent, T>
     {
         if (items.Count == 0) return;
@@ -128,7 +132,8 @@ public static class CollectionPromptHelper
     private static async Task EditItem<T, TComponent>(
         IAnsiConsole console,
         List<T> items,
-        Func<T, int, TComponent> createComponent)
+        Func<T, int, TComponent> createComponent,
+        CancellationToken cancellationToken)
         where TComponent : TUIComponent<TComponent, T>
     {
         if (items.Count == 0) return;
@@ -138,7 +143,7 @@ public static class CollectionPromptHelper
 
         console.Clear();
         var component = createComponent(items[index], index);
-        var updated = await component.Prompt(console).ConfigureAwait(false);
+        var updated = await component.Prompt(console, cancellationToken).ConfigureAwait(false);
 
         if (updated != null)
         {
@@ -165,13 +170,14 @@ public static class CollectionPromptHelper
         IAnsiConsole console,
         List<T> items,
         Func<T> createNewItem,
-        Func<T, int, TComponent> createComponent)
+        Func<T, int, TComponent> createComponent,
+        CancellationToken cancellationToken)
         where TComponent : TUIComponent<TComponent, T>
     {
         console.Clear();
         var newItem = createNewItem();
         var component = createComponent(newItem, items.Count);
-        var result = await component.Prompt(console).ConfigureAwait(false);
+        var result = await component.Prompt(console, cancellationToken).ConfigureAwait(false);
 
         if (result != null)
         {

@@ -22,11 +22,11 @@ public abstract class PlaceLegalHoldEndpointBase : Endpoint<PlaceLegalHoldReques
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<PlaceLegalHoldEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="PlaceLegalHoldEndpointBase"/> class.</summary>
     protected PlaceLegalHoldEndpointBase(
-        ILogger logger, ILegalHolds holds, IAdministrativeAudit audit)
+        ILogger<PlaceLegalHoldEndpointBase> logger, ILegalHolds holds, IAdministrativeAudit audit)
     {
         EndpointLogger = logger;
         _holds = holds;
@@ -48,28 +48,28 @@ public abstract class PlaceLegalHoldEndpointBase : Endpoint<PlaceLegalHoldReques
     {
         if (User.FindFirst(ClaimDefinitions.sub.Name)?.Value is not { } caller)
         {
-            RetentionEndpointLog.CallerNotIdentified(EndpointLogger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(RetentionEndpointLog.PlaceLegalHoldForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            RetentionEndpointLog<PlaceLegalHoldEndpointBase>.CallerNotIdentified(EndpointLogger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(RetentionEndpointLog<PlaceLegalHoldEndpointBase>.PlaceLegalHoldForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var placed = await _holds.Place(req.OrganizationId, req.DocumentId, req.Reason, caller, ct).ConfigureAwait(false);
-        if (placed.IsFailure || placed.Value is null)
+        if (!placed.HasSucceeded(out var placedValue) || placedValue is null)
         {
-            await Send.ResultAsync(TenantProblem.Of(placed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(TenantProblem.Of(placed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var itemId = $"{req.OrganizationId}:{req.DocumentId}";
-        var audited = await RetentionAudit.Record(_audit, "LegalHoldPlaced", "LegalHold", itemId, req.OrganizationId, null, req.DocumentId, req.Reason, ct)
+        var audited = await RetentionAudit.Record(_audit, "LegalHoldPlaced", "LegalHold", itemId, req.OrganizationId, null, req.DocumentId, req.Reason)
             .ConfigureAwait(false);
-        if (audited.IsFailure)
+        if (!audited.IsSuccess)
         {
-            RetentionEndpointLog.ChangeNotAudited(EndpointLogger, "LegalHoldPlaced", itemId, audited.CurrentMessage);
+            RetentionEndpointLog<PlaceLegalHoldEndpointBase>.ChangeNotAudited(EndpointLogger, "LegalHoldPlaced", itemId, audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(RetentionMap.Of(placed.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(RetentionMap.Of(placedValue), ct).ConfigureAwait(false);
     }
 }

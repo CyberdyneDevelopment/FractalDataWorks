@@ -33,42 +33,46 @@ public sealed class AgentKeyApiKeyKind : ApiKeyKindBase
     public override string Credential => "agent key";
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<bool>> Recognises(IServiceProvider services, string rawKey, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<bool>> Recognises(IServiceProvider services, string rawKey, CancellationToken cancellationToken = default)
     {
         var keys = ApiKeyKindServices.Of<IAgentKeyService>(services, Name);
-        return keys.IsFailure
-            ? keys.ToNewResult<bool>()
-            : await keys.Value!.IsAgentKey(rawKey, cancellationToken).ConfigureAwait(false);
+        return !keys.HasSucceeded(out var keysValue)
+            ? keys.PassUp<bool>()
+            : await keysValue!.IsAgentKey(rawKey, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<ApiKeyValidation>> Validate(IServiceProvider services, string rawKey, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<ApiKeyValidation>> Validate(IServiceProvider services, string rawKey, CancellationToken cancellationToken = default)
     {
         var keys = ApiKeyKindServices.Of<IAgentKeyService>(services, Name);
-        if (keys.IsFailure)
+        if (!keys.HasSucceeded(out var keysValue))
         {
-            return keys.ToNewResult<ApiKeyValidation>();
+            return keys.PassUp<ApiKeyValidation>();
         }
 
-        var validated = await keys.Value!.ValidateKey(rawKey, cancellationToken).ConfigureAwait(false);
-        if (validated.IsFailure || validated.Value is null)
+        var validated = await keysValue!.ValidateKey(rawKey, cancellationToken).ConfigureAwait(false);
+        if (!validated.HasSucceeded(out var validatedValue) || validatedValue is null)
         {
-            return validated.ToNewResult<ApiKeyValidation>();
+            return validated.PassUp<ApiKeyValidation>();
         }
 
-        var key = validated.Value;
+        var key = validatedValue;
         var details = await ApiKeyKindServices.Details(services, Name, key.IsValid, key.StatesAuthorizationDetails, key.KeyId, cancellationToken).ConfigureAwait(false);
-        if (details.IsFailure)
+        if (!details.HasSucceeded(out var detailValues))
         {
-            return details.ToNewResult<ApiKeyValidation>();
+            return details.PassUp<ApiKeyValidation>();
         }
 
-        return GenericResult<ApiKeyValidation>.Success(new ApiKeyValidation
+        return Result<ApiKeyValidation>.Succeeded(new ApiKeyValidation
         {
             IsValid = key.IsValid,
             UserId = key.UserId,
             Description = key.Label,
-            AuthorizationDetails = details.Value!,
+            AuthorizationDetails = detailValues!,
             Claims =
             [
                 new Claim(ClaimDefinitions.agent.Name, "true"),
@@ -82,47 +86,53 @@ public sealed class AgentKeyApiKeyKind : ApiKeyKindBase
     public override string? RequiredPermission(IApiKeyAuthenticationConfiguration configuration) => configuration.RequiredAgentKeyPermission;
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<ApiKeyMinted>> Mint(IServiceProvider services, ApiKeyMint mint, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<ApiKeyMinted>> Mint(IServiceProvider services, ApiKeyMint mint, CancellationToken cancellationToken = default)
     {
         var keys = ApiKeyKindServices.Of<IAgentKeyService>(services, Name);
-        if (keys.IsFailure)
+        if (!keys.HasSucceeded(out var keysValue))
         {
-            return keys.ToNewResult<ApiKeyMinted>();
+            return keys.PassUp<ApiKeyMinted>();
         }
 
-        var created = await keys.Value!.CreateKey(mint.UserId, mint.UserName, mint.Label, mint.ExpiresAt, mint.StatesAuthorizationDetails, cancellationToken).ConfigureAwait(false);
-        return created.IsFailure || created.Value is null
-            ? created.ToNewResult<ApiKeyMinted>()
-            : GenericResult<ApiKeyMinted>.Success(new ApiKeyMinted
+        var created = await keysValue!.CreateKey(mint.UserId, mint.UserName, mint.Label, mint.ExpiresAt, mint.StatesAuthorizationDetails, cancellationToken).ConfigureAwait(false);
+        return !created.HasSucceeded(out var createdValue) || createdValue is null
+            ? created.PassUp<ApiKeyMinted>()
+            : Result<ApiKeyMinted>.Succeeded(new ApiKeyMinted
             {
-                KeyId = created.Value.KeyId, RawKey = created.Value.RawKey, Prefix = created.Value.Prefix, Label = created.Value.Label,
+                KeyId = createdValue.KeyId, RawKey = createdValue.RawKey, Prefix = createdValue.Prefix, Label = createdValue.Label,
             });
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IReadOnlyList<ApiKeyHeld>>> List(IServiceProvider services, Guid userId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyList<ApiKeyHeld>>> List(IServiceProvider services, Guid userId, CancellationToken cancellationToken = default)
     {
         var keys = ApiKeyKindServices.Of<IAgentKeyService>(services, Name);
-        if (keys.IsFailure)
+        if (!keys.HasSucceeded(out var keysValue))
         {
-            return keys.ToNewResult<IReadOnlyList<ApiKeyHeld>>();
+            return keys.PassUp<IReadOnlyList<ApiKeyHeld>>();
         }
 
-        var listed = await keys.Value!.ListKeys(userId, cancellationToken).ConfigureAwait(false);
-        return listed.IsFailure || listed.Value is null
-            ? listed.ToNewResult<IReadOnlyList<ApiKeyHeld>>()
-            : GenericResult<IReadOnlyList<ApiKeyHeld>>.Success([.. listed.Value.Select(key => new ApiKeyHeld
+        var listed = await keysValue!.ListKeys(userId, cancellationToken).ConfigureAwait(false);
+        return !listed.HasSucceeded(out var listedValue) || listedValue is null
+            ? listed.PassUp<IReadOnlyList<ApiKeyHeld>>()
+            : Result<IReadOnlyList<ApiKeyHeld>>.Succeeded([.. listedValue.Select(key => new ApiKeyHeld
             {
                 KeyId = key.KeyId, Label = key.Label, Prefix = key.Prefix, CreatedAt = key.CreatedAt, ExpiresAt = key.ExpiresAt, LastUsedAt = key.LastUsedAt,
             })]);
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult> Revoke(IServiceProvider services, Guid userId, Guid keyId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Revoke(IServiceProvider services, Guid userId, Guid keyId, CancellationToken cancellationToken = default)
     {
         var keys = ApiKeyKindServices.Of<IAgentKeyService>(services, Name);
-        return keys.IsFailure
-            ? keys
-            : await keys.Value!.DeleteKey(userId, keyId, cancellationToken).ConfigureAwait(false);
+        return !keys.HasSucceeded(out var keysValue)
+            ? keys.PassUp()
+            : await keysValue!.DeleteKey(userId, keyId, cancellationToken).ConfigureAwait(false);
     }
 }

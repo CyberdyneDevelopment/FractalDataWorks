@@ -13,8 +13,9 @@ internal sealed class ComparisonRecordPredicate(string fieldName, string compara
         string.Equals(comparator, RecordPredicateKeywords.Equal, System.StringComparison.Ordinal)
         || string.Equals(comparator, RecordPredicateKeywords.NotEqual, System.StringComparison.Ordinal);
 
-    public IGenericResult? Refusal(IDictionary<string, object?> record, ILogger logger) =>
-        !ComparesText && RecordValues.MixesOffsets(record, fieldName, text) ? FilterOffsets.Refused(fieldName, comparator, logger) : null;
+    [ReturnsResultCodes(21005)]
+    public Result Refusal(IDictionary<string, object?> record, ILogger logger) =>
+        !ComparesText && RecordValues.MixesOffsets(record, fieldName, text) ? FilterOffsets.Refused(fieldName, comparator, logger) : Result.Succeeded();
 
     public bool Evaluate(IDictionary<string, object?> record)
     {

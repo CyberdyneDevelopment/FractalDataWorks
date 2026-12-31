@@ -2,6 +2,7 @@ using System;
 using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Messages;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data;
 
@@ -61,6 +62,9 @@ public sealed class PurgeRowsCommand : MaintenanceCommandBase
     }
 
     /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
     public override IGenericMessage? FirstProblem()
     {
         if (string.IsNullOrWhiteSpace(DateColumn))

@@ -29,38 +29,37 @@ public sealed class SyntheticSecretManagerFactory : ISyntheticSecretManagerFacto
         => _loggerFactory = loggerFactory ?? throw new System.ArgumentNullException(nameof(loggerFactory));
 
     /// <inheritdoc />
-    public IGenericResult<ISecretManager> Create(SyntheticSecretManagerConfiguration configuration)
+    public Result<ISecretManager> Create(SyntheticSecretManagerConfiguration configuration)
         => configuration is null
-            ? GenericResult<ISecretManager>.Failure(SecretManagerResultCodes.ByName("InvalidCommandType"))
-            : GenericResult<ISecretManager>.Success(
-                new SyntheticSecretManager(_loggerFactory.CreateLogger<SyntheticSecretManager>(), configuration));
+            ? Failure.From(SecretManagerResultCodes.ByName("InvalidCommandType"))
+            : Result<ISecretManager>.Succeeded(new SyntheticSecretManager(_loggerFactory.CreateLogger<SyntheticSecretManager>(), configuration));
 
     /// <inheritdoc />
-    public IGenericResult<ISecretManager> Create(IGenericConfiguration configuration)
+    public Result<ISecretManager> Create(IGenericConfiguration configuration)
     {
 
         if (configuration is SyntheticSecretManagerConfiguration direct)
             return Create(direct);
 
-        return GenericResult<ISecretManager>.Failure(SecretManagerResultCodes.ByName("InvalidCommandType"));
+        return Failure.From(SecretManagerResultCodes.ByName("InvalidCommandType"));
     }
 
     /// <inheritdoc />
-    IGenericResult<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
+    Result<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
     {
         var result = Create(configuration);
-        return result.IsSuccess && result.Value is not null
-            ? GenericResult<IGenericService>.Success(result.Value)
-            : result.ToNewResult<IGenericService>();
+        return result.HasSucceeded(out var resultValue) && resultValue is not null
+            ? Result<IGenericService>.Succeeded(resultValue)
+            : result.PassUp<IGenericService>();
     }
 
     /// <inheritdoc />
-    public IGenericResult<T> Create<T>(IGenericConfiguration configuration)
+    public Result<T> Create<T>(IGenericConfiguration configuration)
         where T : IGenericService
     {
         var result = Create(configuration);
-        return result.IsSuccess && result.Value is T typed
-            ? GenericResult<T>.Success(typed)
-            : result.ToNewResult<T>();
+        return result.HasSucceeded(out var resultValue) && resultValue is T typed
+            ? Result<T>.Succeeded(typed)
+            : result.PassUp<T>();
     }
 }

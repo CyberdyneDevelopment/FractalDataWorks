@@ -35,105 +35,109 @@ public sealed class DefaultAuthorizationService : IFrameworkAuthorizationService
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> Authorize(
+    [ReturnsResultCodeRange(21000, 21002)]
+    public async Task<Result<bool>> Authorize(
         IAuthenticationContext context,
         string resource,
         string action,
         CancellationToken cancellationToken = default)
     {
         if (context is null)
-            return GenericResult<bool>.Failure(AuthorizationLog.AuthorizationContextNull(_logger));
+            return Failure.From(AuthorizationLog<DefaultAuthorizationService>.AuthorizationContextNull(_logger));
 
         if (string.IsNullOrWhiteSpace(resource))
-            return GenericResult<bool>.Failure(AuthorizationLog.ResourceRequired(_logger));
+            return Failure.From(AuthorizationLog<DefaultAuthorizationService>.ResourceRequired(_logger));
 
         if (string.IsNullOrWhiteSpace(action))
-            return GenericResult<bool>.Failure(AuthorizationLog.ActionRequired(_logger));
+            return Failure.From(AuthorizationLog<DefaultAuthorizationService>.ActionRequired(_logger));
 
         if (!context.IsAuthenticated)
         {
-            AuthorizationLog.AuthorizationDeniedNotAuthenticated(_logger, resource, action);
-            return GenericResult<bool>.Success(false);
+            AuthorizationLog<DefaultAuthorizationService>.AuthorizationDeniedNotAuthenticated(_logger, resource, action);
+            return Result<bool>.Succeeded(false);
         }
 
         var userPermissions = await GetEffectivePermissions(context, cancellationToken).ConfigureAwait(false);
 
         if (userPermissions is null)
-            return GenericResult<bool>.Success(false);
+            return Result<bool>.Succeeded(false);
 
         var permissionName = $"{resource}:{action}";
 
         var hasPermission = PermissionCoverage.Covers(userPermissions, permissionName);
 
         if (hasPermission)
-            AuthorizationLog.AuthorizationGranted(_logger, context.UserId, permissionName);
+            AuthorizationLog<DefaultAuthorizationService>.AuthorizationGranted(_logger, context.UserId, permissionName);
         else
-            AuthorizationLog.AuthorizationDenied(_logger, context.UserId, permissionName);
+            AuthorizationLog<DefaultAuthorizationService>.AuthorizationDenied(_logger, context.UserId, permissionName);
 
-        return GenericResult<bool>.Success(hasPermission);
+        return Result<bool>.Succeeded(hasPermission);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<bool>> HasRole(
+    [ReturnsResultCodes(21000, 21003)]
+    public Task<Result<bool>> HasRole(
         IAuthenticationContext context,
         string role,
         CancellationToken cancellationToken = default)
     {
         if (context is null)
-            return Task.FromResult<IGenericResult<bool>>(
-                GenericResult<bool>.Failure(AuthorizationLog.AuthorizationContextNull(_logger)));
+            return Task.FromResult<Result<bool>>(
+                Failure.From(AuthorizationLog<DefaultAuthorizationService>.AuthorizationContextNull(_logger)));
 
         if (string.IsNullOrWhiteSpace(role))
-            return Task.FromResult<IGenericResult<bool>>(
-                GenericResult<bool>.Failure(AuthorizationLog.RoleRequired(_logger)));
+            return Task.FromResult<Result<bool>>(
+                Failure.From(AuthorizationLog<DefaultAuthorizationService>.RoleRequired(_logger)));
 
         if (!context.IsAuthenticated)
-            return Task.FromResult<IGenericResult<bool>>(GenericResult<bool>.Success(false));
+            return Task.FromResult<Result<bool>>(Result<bool>.Succeeded(false));
 
         var userRoles = GetUserRoles(context);
-        return Task.FromResult<IGenericResult<bool>>(
-            GenericResult<bool>.Success(userRoles.Contains(role, StringComparer.OrdinalIgnoreCase)));
+        return Task.FromResult<Result<bool>>(
+            Result<bool>.Succeeded(userRoles.Contains(role, StringComparer.OrdinalIgnoreCase)));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> HasPermission(
+    [ReturnsResultCodes(21000, 21004)]
+    public async Task<Result<bool>> HasPermission(
         IAuthenticationContext context,
         string permission,
         CancellationToken cancellationToken = default)
     {
         if (context is null)
-            return GenericResult<bool>.Failure(AuthorizationLog.AuthorizationContextNull(_logger));
+            return Failure.From(AuthorizationLog<DefaultAuthorizationService>.AuthorizationContextNull(_logger));
 
         if (string.IsNullOrWhiteSpace(permission))
-            return GenericResult<bool>.Failure(AuthorizationLog.PermissionRequired(_logger));
+            return Failure.From(AuthorizationLog<DefaultAuthorizationService>.PermissionRequired(_logger));
 
         if (!context.IsAuthenticated)
-            return GenericResult<bool>.Success(false);
+            return Result<bool>.Succeeded(false);
 
         var userPermissions = await GetEffectivePermissions(context, cancellationToken).ConfigureAwait(false);
 
         if (userPermissions is null)
-            return GenericResult<bool>.Success(false);
+            return Result<bool>.Succeeded(false);
 
-        return GenericResult<bool>.Success(PermissionCoverage.Covers(userPermissions, permission));
+        return Result<bool>.Succeeded(PermissionCoverage.Covers(userPermissions, permission));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IEnumerable<string>>> GetRoles(
+    [ReturnsResultCodes(21000)]
+    public Task<Result<IEnumerable<string>>> GetRoles(
         IAuthenticationContext context,
         CancellationToken cancellationToken = default)
     {
         if (context is null)
-            return Task.FromResult<IGenericResult<IEnumerable<string>>>(
-                GenericResult<IEnumerable<string>>.Failure(AuthorizationLog.AuthorizationContextNull(_logger)));
+            return Task.FromResult<Result<IEnumerable<string>>>(
+                Failure.From(AuthorizationLog<DefaultAuthorizationService>.AuthorizationContextNull(_logger)));
 
         if (!context.IsAuthenticated)
-            return Task.FromResult<IGenericResult<IEnumerable<string>>>(
-                GenericResult<IEnumerable<string>>.Success(Enumerable.Empty<string>()));
+            return Task.FromResult<Result<IEnumerable<string>>>(
+                Result<IEnumerable<string>>.Succeeded(Enumerable.Empty<string>()));
 
         var roles = GetUserRoles(context);
-        return Task.FromResult<IGenericResult<IEnumerable<string>>>(
-            GenericResult<IEnumerable<string>>.Success(roles));
+        return Task.FromResult<Result<IEnumerable<string>>>(
+            Result<IEnumerable<string>>.Succeeded(roles));
     }
 
     private static HashSet<string> GetUserRoles(IAuthenticationContext context)
@@ -151,7 +155,7 @@ public sealed class DefaultAuthorizationService : IFrameworkAuthorizationService
     {
         var permissions = new HashSet<string>(context.Permissions, StringComparer.OrdinalIgnoreCase);
 
-        AuthorizationLog.ThreeTierPermissionsResolved(
+        AuthorizationLog<DefaultAuthorizationService>.ThreeTierPermissionsResolved(
             _logger, 0, 0, 0, permissions.Count, context.UserId);
 
         return Task.FromResult<HashSet<string>?>(permissions);

@@ -13,7 +13,7 @@ namespace Fdw.Services.Data.Endpoints.Tests;
 public sealed class DataStoreContainerNameRefusalTests
 {
     private static bool Refused(string name, string? format, bool fileStore)
-        => DataStoreContainerBuilder.NameRefusal(name, format, fileStore, NullLogger.Instance) is not null;
+        => !DataStoreContainerBuilder.NameRefusal(name, format, fileStore, NullLogger.Instance).IsSuccess;
 
     [Theory]
     [InlineData("earthquakes-export.xlsx", "Xlsx", true)]
@@ -41,7 +41,7 @@ public sealed class DataStoreContainerNameRefusalTests
     [Fact]
     public void TheRefusalSaysWhatToNameTheContainer()
     {
-        var refusal = DataStoreContainerBuilder.NameRefusal("earthquakes-export.xlsx", "Xlsx", true, NullLogger.Instance)!;
+        var refusal = DataStoreContainerBuilder.NameRefusal("earthquakes-export.xlsx", "Xlsx", true, NullLogger.Instance);
 
         refusal.Code!.Code.ShouldBe("DATA-21022");
         refusal.Code.FormatClientMessage(refusal.Details)

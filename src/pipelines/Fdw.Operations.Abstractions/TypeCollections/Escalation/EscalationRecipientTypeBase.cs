@@ -39,7 +39,9 @@ public abstract class EscalationRecipientTypeBase : TypeOptionBase<EscalationRec
     /// does not hold included) refuses, so a recipient no type can judge is never sent to (FDW-9245). Not abstract because the collection's
     /// generated unknown type would otherwise be given a stub that answers nothing.
     /// </remarks>
-    public virtual Task<IGenericResult> Admit(string recipient, IOutboundAddressPolicy addresses, IRecipientDomainPolicy domains, ILogger logger, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult>(GenericResult.Failure(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> Admit(string recipient, IOutboundAddressPolicy addresses, IRecipientDomainPolicy domains, ILogger logger, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Failure.From(
             OperationsResultCodes.ByName("EscalationRecipientTypeNotAdmitted"), logger, ResultDetails.Create("type", Name)));
 }

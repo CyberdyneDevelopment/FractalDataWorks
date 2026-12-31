@@ -26,8 +26,6 @@ internal static class TypeCollectionParameters
         AddConfigurationFields(typeOption, parameters);
         if (typeOption is ILoadOptionShape shape)
             AddLoadOptions(shape, parameters);
-        if (typeOption is ILoadStepKind kind)
-            AddStepKindParameters(kind, parameters);
         if (typeOption is IValueSourceKind source)
             AddValueSourceParameters(source, parameters);
         if (typeOption is IStageMemberShape stage)
@@ -55,15 +53,6 @@ internal static class TypeCollectionParameters
             parameters.Add(Parameter("versioning", "Versioning", false, "Close the current row and open a new one when a compare column differs"));
         if (shape.AllowsSoftDelete)
             parameters.Add(Parameter("softDelete", "SoftDelete", false, "Set a deleted flag instead of removing the row"));
-    }
-
-    private static void AddStepKindParameters(ILoadStepKind kind, List<TypeCollectionValueParameterDto> parameters)
-    {
-        if (kind.UsesSourceDataSet)
-        {
-            parameters.Add(Parameter("sourceDataSet", "DataSet", true, "Data set the rows are copied from, on the destination's connection"));
-            parameters.Add(Parameter("filterExpression", "Expression", false, "Filter on the source; may reference {{run parameters}}"));
-        }
     }
 
     // A transform kind lists the members of a pipeline stage body it owns, so the console builds a stage's form from them.
@@ -121,8 +110,6 @@ internal static class TypeCollectionParameters
 
     private static void AddValueSourceParameters(IValueSourceKind source, List<TypeCollectionValueParameterDto> parameters)
     {
-        if (source.RequiresSourceField)
-            parameters.Add(Parameter("sourceField", "Field", true, "Source field that supplies the column"));
         if (source.RequiresConstant)
         {
             parameters.Add(Parameter("valueType", "DataType", true, "Type of the constant"));

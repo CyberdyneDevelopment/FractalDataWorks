@@ -32,24 +32,23 @@ public sealed class FindDuplicatesTranslator : RoslynCommandTranslatorBase<FindD
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<IReadOnlyList<DuplicateGroup>>>> Translate(
+    [ReturnsResultCodes]
+    public override async Task<Result<QueryResult<IReadOnlyList<DuplicateGroup>>>> Translate(
         FindDuplicatesCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FindDuplicatesTranslatorLog.Scanning(Logger, command.MinLines, command.MinTokens);
+        FindDuplicatesTranslatorLog<RoslynCommandTranslatorBase>.Scanning(Logger, command.MinLines, command.MinTokens);
 
         var codeBlocks = new Dictionary<string, List<DuplicateCodeBlock>>(StringComparer.Ordinal);
 
         foreach (var project in solution.Projects)
         {
-            if (cancellationToken.IsCancellationRequested)
-                break;
+            cancellationToken.ThrowIfCancellationRequested();
 
             foreach (var document in project.Documents)
             {
-                if (cancellationToken.IsCancellationRequested)
-                    break;
+                cancellationToken.ThrowIfCancellationRequested();
 
                 var syntaxRoot = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
                 if (syntaxRoot is null)
@@ -99,9 +98,9 @@ public sealed class FindDuplicatesTranslator : RoslynCommandTranslatorBase<FindD
             $"Found {duplicates.Count} duplicate code blocks",
             duplicates);
 
-        FindDuplicatesTranslatorLog.Found(Logger, duplicates.Count);
+        FindDuplicatesTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, duplicates.Count);
 
-        return GenericResult<QueryResult<IReadOnlyList<DuplicateGroup>>>.Success(result);
+        return Result<QueryResult<IReadOnlyList<DuplicateGroup>>>.Succeeded(result);
     }
 
     private static string NormalizeCode(string code)

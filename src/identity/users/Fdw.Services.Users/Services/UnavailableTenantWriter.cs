@@ -16,7 +16,7 @@ namespace Fdw.Services.Users.Services;
 /// </summary>
 public sealed class UnavailableTenantWriter : ITenantWriter
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<UnavailableTenantWriter> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="UnavailableTenantWriter"/> class.</summary>
     /// <param name="logger">The logger.</param>
@@ -26,22 +26,26 @@ public sealed class UnavailableTenantWriter : ITenantWriter
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<Guid>> Create(NewTenant tenant, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(62741)]
+    public Task<Result<Guid>> Create(NewTenant tenant, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IGenericResult<Guid>>(GenericResult<Guid>.Failure(UnavailableWritersLog.TenantWriterUnavailable(_logger, "made")));
+        return Task.FromResult<Result<Guid>>(Failure.From(UnavailableWritersLog<UnavailableTenantWriter>.TenantWriterUnavailable(_logger, "made")));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Update(Guid tenantId, TenantChange change, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(62741)]
+    public Task<Result> Update(Guid tenantId, TenantChange change, CancellationToken cancellationToken = default)
     {
-        return Task.FromResult<IGenericResult>(GenericResult.Failure(UnavailableWritersLog.TenantWriterUnavailable(_logger, "changed")));
+        return Task.FromResult<Result>(Failure.From(UnavailableWritersLog<UnavailableTenantWriter>.TenantWriterUnavailable(_logger, "changed")));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Delete(Guid tenantId, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult>(GenericResult.Failure(UnavailableWritersLog.TenantWriterUnavailable(_logger, "deleted")));
+    [ReturnsResultCodes(62741)]
+    public Task<Result> Delete(Guid tenantId, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Failure.From(UnavailableWritersLog<UnavailableTenantWriter>.TenantWriterUnavailable(_logger, "deleted")));
 
     /// <inheritdoc />
-    public Task<IGenericResult> SetDeleted(Guid tenantId, bool isDeleted, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult>(GenericResult.Failure(UnavailableWritersLog.TenantWriterUnavailable(_logger, "marked deleted or restored")));
+    [ReturnsResultCodes(62741)]
+    public Task<Result> SetDeleted(Guid tenantId, bool isDeleted, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Failure.From(UnavailableWritersLog<UnavailableTenantWriter>.TenantWriterUnavailable(_logger, "marked deleted or restored")));
 }

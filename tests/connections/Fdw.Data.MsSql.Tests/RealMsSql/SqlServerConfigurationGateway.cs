@@ -46,6 +46,9 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
     /// <summary>Gets or sets a value indicating whether a statement sent outside a unit is kept, as a host keeps it (FDW-9996); a test's read leaves it off.</summary>
     internal bool KeepsSingleStatements { get; set; }
 
+    /// <summary>Gets or sets the connection's MaxParametersBeforeTempTable: an insert that needs more parameters is copied in bulk, and a longer key list goes into a temporary table.</summary>
+    internal int MaxParameters { get; set; } = 50;
+
     /// <summary>Gets the statements sent to SQL Server, in order.</summary>
     internal List<string> Statements { get; } = [];
 
@@ -83,10 +86,10 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
     bool IPlatformService.IsAvailable => true;
 
     /// <inheritdoc/>
-    public IGenericResult<IConfigurationGateway> Get(string connectionName) => GenericResult<IConfigurationGateway>.Success(this);
+    public Result<IConfigurationGateway> Get(string connectionName) => Result<IConfigurationGateway>.Succeeded(this);
 
     /// <inheritdoc/>
-    public IGenericResult Register(IConfigurationGateway gateway) => throw new NotSupportedException();
+    public Result Register(IConfigurationGateway gateway) => throw new NotSupportedException();
 
     /// <inheritdoc/>
     public void InvalidateCachedResults(DataStoreTarget target)
@@ -94,7 +97,7 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+    public async Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
     {
         await using var unit = await Begin(isUnitOfWork: false, cancellationToken);
         var answer = await unit.Execute<T>(command, target, cancellationToken);
@@ -107,49 +110,49 @@ internal sealed class SqlServerConfigurationGateway : IConfigurationGateway, ICo
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<T>> Execute<T>(
+    public Task<Result<T>> Execute<T>(
         IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
         => Execute<T>(command, target, cancellationToken);
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(
+    public async Task<Result<IDataGatewayTransaction>> BeginTransaction(
         string connectionName, CancellationToken cancellationToken = default)
-        => GenericResult<IDataGatewayTransaction>.Success(await Begin(isUnitOfWork: true, cancellationToken));
+        => Result<IDataGatewayTransaction>.Succeeded(await Begin(isUnitOfWork: true, cancellationToken));
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+    public Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IEnumerable<object>>> Execute(
+    public Task<Result<IEnumerable<object>>> Execute(
         IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
     /// <inheritdoc/>
-    public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+    public Task<Result<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
     /// <inheritdoc/>
-    public Task<IGenericResult<T>> Execute<T>(
+    public Task<Result<T>> Execute<T>(
         IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
+    public Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(
         IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(
+    public Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(
         IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
     /// <inheritdoc/>
-    Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+    Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
         => throw new NotSupportedException();
 
     /// <inheritdoc/>
-    Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+    Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
         => throw new NotSupportedException();
 
     /// <summary>Adds a statement sent to SQL Server.</summary>

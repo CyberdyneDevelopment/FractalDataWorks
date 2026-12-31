@@ -73,25 +73,29 @@ public abstract class UpdateWorkspaceRelationshipEndpointBase
         => request.RelationshipId.ToString();
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<WorkspaceMapEdgeDto?>> FindForUpdate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<WorkspaceMapEdgeDto?>> FindForUpdate(
         UpdateWorkspaceRelationshipRequest request, CancellationToken ct)
     {
         var workspace = await _workspaces.Get(request.Name, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<WorkspaceMapEdgeDto?>();
-        if (workspace.Value is null) return GenericResult<WorkspaceMapEdgeDto?>.Success(null);
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace.PassUp<WorkspaceMapEdgeDto?>();
+        if (workspaceValue is null) return Result<WorkspaceMapEdgeDto?>.NoValue();
 
-        var permitted = await _access.MayWrite(workspace.Value, ct).ConfigureAwait(false);
-        if (permitted.IsFailure) return permitted.ToNewResult<WorkspaceMapEdgeDto?>();
+        var permitted = await _access.MayWrite(workspaceValue, ct).ConfigureAwait(false);
+        if (!permitted.IsSuccess) return permitted.PassUp<WorkspaceMapEdgeDto?>();
 
         // Found in the workspace's composed relationships. The aggregate is kept for the write: the change
         // is saved with the workspace, which writes its children under the workspace's current row.
-        _workspace = workspace.Value;
-        _existing = workspace.Value.Relationships.FirstOrDefault(x => x.Id == request.RelationshipId);
-        return GenericResult<WorkspaceMapEdgeDto?>.Success(_existing is null ? null : ToDto(_existing));
+        _workspace = workspaceValue;
+        _existing = workspaceValue.Relationships.FirstOrDefault(x => x.Id == request.RelationshipId);
+        return _existing is null ? Result<WorkspaceMapEdgeDto?>.NoValue() : Result<WorkspaceMapEdgeDto?>.Succeeded(ToDto(_existing));
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<WorkspaceMapEdgeDto>> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<WorkspaceMapEdgeDto>> Update(
         UpdateWorkspaceRelationshipRequest request, WorkspaceMapEdgeDto existing, CancellationToken ct)
     {
         // FindForUpdate always runs before Update in CrudUpdateEndpointBase.HandleAsync, and a null
@@ -100,11 +104,11 @@ public abstract class UpdateWorkspaceRelationshipEndpointBase
 
         var leftField = await WorkspaceFieldOwnershipValidator.Validate(
             _dataSets, Logger, request.Name, "left", row.LeftDataSetId, request.LeftFieldId, ct).ConfigureAwait(false);
-        if (leftField.IsFailure) return leftField.ToNewResult<WorkspaceMapEdgeDto>();
+        if (!leftField.IsSuccess) return leftField.PassUp<WorkspaceMapEdgeDto>();
 
         var rightField = await WorkspaceFieldOwnershipValidator.Validate(
             _dataSets, Logger, request.Name, "right", row.RightDataSetId, request.RightFieldId, ct).ConfigureAwait(false);
-        if (rightField.IsFailure) return rightField.ToNewResult<WorkspaceMapEdgeDto>();
+        if (!rightField.IsSuccess) return rightField.PassUp<WorkspaceMapEdgeDto>();
 
         row.LeftFieldId = request.LeftFieldId;
         row.RightFieldId = request.RightFieldId;
@@ -116,9 +120,9 @@ public abstract class UpdateWorkspaceRelationshipEndpointBase
 
         // row is the instance inside the aggregate's Relationships, so the aggregate already carries the change.
         var saved = await _workspaces.Update(_workspace!, _workspace!.Domain, _workspace.Implementation, _workspace.Name, ct).ConfigureAwait(false);
-        if (saved.IsFailure) return saved.ToNewResult<WorkspaceMapEdgeDto>();
+        if (!saved.IsSuccess) return saved.PassUp<WorkspaceMapEdgeDto>();
 
-        return GenericResult<WorkspaceMapEdgeDto>.Success(ToDto(row));
+        return Result<WorkspaceMapEdgeDto>.Succeeded(ToDto(row));
     }
 
     private static WorkspaceMapEdgeDto ToDto(WorkspaceRelationshipConfiguration rel) => new()

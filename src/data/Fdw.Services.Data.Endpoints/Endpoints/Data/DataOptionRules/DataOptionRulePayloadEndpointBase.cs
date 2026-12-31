@@ -20,7 +20,7 @@ public abstract class DataOptionRulePayloadEndpointBase<TRequest> : DataOptionRu
     /// <param name="logger">The logger of the concrete endpoint.</param>
     /// <param name="rules">The rule service.</param>
     /// <param name="names">The names directory.</param>
-    protected DataOptionRulePayloadEndpointBase(ILogger? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
+    protected DataOptionRulePayloadEndpointBase(ILogger<DataOptionRulePayloadEndpointBase<TRequest>>? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
         : base(logger)
     {
         Rules = rules;
@@ -37,13 +37,18 @@ public abstract class DataOptionRulePayloadEndpointBase<TRequest> : DataOptionRu
     /// <param name="answer">The service's answer.</param>
     /// <param name="cancellationToken">Cancels the read of the names.</param>
     /// <returns>The payload; or why there is none.</returns>
-    protected async Task<IGenericResult<DataOptionRulePayload>> Payload(IGenericResult<DataConfigurationRule> answer, CancellationToken cancellationToken)
-        => answer.IsSuccess && answer.Value is { } rule
+    [ReturnsCodesOfArgument(nameof(answer))]
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected async Task<Result<DataOptionRulePayload>> Payload(Result<DataConfigurationRule> answer, CancellationToken cancellationToken)
+        => answer.HasSucceeded(out var answerValue) && answerValue is { } rule
             ? await DataOptionRuleMapping.Payload(rule, Names, cancellationToken).ConfigureAwait(false)
-            : answer.ToNewResult<DataOptionRulePayload>();
+            : answer.PassUp<DataOptionRulePayload>();
 
     /// <summary>A failure of this route with a coded message of its own.</summary>
     /// <param name="message">The message.</param>
     /// <returns>The failure.</returns>
-    protected static IGenericResult<DataOptionRulePayload> Refused(IGenericMessage message) => GenericResult<DataOptionRulePayload>.Failure(message);
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(message))]
+    protected static Result<DataOptionRulePayload> Refused(IGenericMessage message) => Failure.From(message);
 }

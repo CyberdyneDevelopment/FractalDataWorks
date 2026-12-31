@@ -33,10 +33,12 @@ public abstract class ListConnectionTypesEndpointBase : CrudListEndpointBase<Con
         "Returns a list of all available connection types registered via source-generated ServiceTypeCollections.";
 
     /// <summary>Loads all registered connection types as summary DTOs.</summary>
-    protected override Task<IGenericResult<List<ConnectionTypeSummaryDto>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<ConnectionTypeSummaryDto>>> LoadItems(CancellationToken ct)
     {
         var items = MapConnectionTypes();
-        return Task.FromResult(GenericResult<List<ConnectionTypeSummaryDto>>.Success(items.ToList()));
+        return Task.FromResult(Result<List<ConnectionTypeSummaryDto>>.Succeeded(items.ToList()));
     }
 
     /// <summary>Maps all registered connection types to summary DTOs.</summary>

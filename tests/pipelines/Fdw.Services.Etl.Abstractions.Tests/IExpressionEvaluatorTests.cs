@@ -22,9 +22,8 @@ public class IExpressionEvaluatorTests
         var result = evaluator.Evaluate<int>("x * 2", variables);
 
         // Assert
-        result.ShouldNotBeNull();
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(10);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(10);
     }
 
     [Fact]
@@ -40,7 +39,7 @@ public class IExpressionEvaluatorTests
         var result = evaluator.Evaluate<string>("name + ' Result'", variables);
 
         // Assert
-        result.Value.ShouldBe("Test Result");
+        result.ShouldHaveSucceeded().ShouldBe("Test Result");
     }
 
     [Fact]
@@ -56,8 +55,8 @@ public class IExpressionEvaluatorTests
         var result = evaluator.Evaluate<int>("42", variables);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(42);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(42);
     }
 
     [Fact]
@@ -73,9 +72,8 @@ public class IExpressionEvaluatorTests
         var result = evaluator.EvaluatePredicate("age > 18", variables);
 
         // Assert
-        result.ShouldNotBeNull();
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeTrue();
     }
 
     [Fact]
@@ -91,8 +89,8 @@ public class IExpressionEvaluatorTests
         var result = evaluator.EvaluatePredicate("age > 18", variables);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeFalse();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -107,7 +105,6 @@ public class IExpressionEvaluatorTests
         var result = evaluator.ValidateExpression("x + y");
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsSuccess.ShouldBeTrue();
     }
 
@@ -155,7 +152,7 @@ public class IExpressionEvaluatorTests
         var result = evaluator.Evaluate<int>("invalid", variables);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -172,7 +169,7 @@ public class IExpressionEvaluatorTests
         var result = evaluator.EvaluatePredicate("invalid", variables);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -190,59 +187,59 @@ public class IExpressionEvaluatorTests
         }
 
 #pragma warning disable CA1859 // explicit interface implementation parameter, cannot narrow
-        public IGenericResult<T> Evaluate<T>(string expression, IReadOnlyDictionary<string, object?> variables)
+        public Result<T> Evaluate<T>(string expression, IReadOnlyDictionary<string, object?> variables)
 #pragma warning restore CA1859
         {
             if (_shouldFail)
             {
-                return GenericResult<T>.Failure(new GenericMessage("Evaluation failed"));
+                return Failure.From(new GenericMessage("Evaluation failed"));
             }
 
             // Simulate simple evaluation
             if (expression == "x * 2" && variables.TryGetValue("x", out var x))
             {
-                return GenericResult<T>.Success((T)(object)((int)x! * 2));
+                return Result<T>.Succeeded((T)(object)((int)x! * 2));
             }
             if (expression == "name + ' Result'" && variables.TryGetValue("name", out var name))
             {
-                return GenericResult<T>.Success((T)(object)$"{name} Result");
+                return Result<T>.Succeeded((T)(object)$"{name} Result");
             }
             if (expression == "42")
             {
-                return GenericResult<T>.Success((T)(object)42);
+                return Result<T>.Succeeded((T)(object)42);
             }
 
-            return GenericResult<T>.Success(default!);
+            return Result<T>.NoValue();
         }
 
-        public IGenericResult<bool> EvaluatePredicate(string expression, IReadOnlyDictionary<string, object?> variables)
+        public Result<bool> EvaluatePredicate(string expression, IReadOnlyDictionary<string, object?> variables)
         {
             if (_shouldFail)
             {
-                return GenericResult<bool>.Failure(new GenericMessage("Evaluation failed"));
+                return Failure.From(new GenericMessage("Evaluation failed"));
             }
 
             if (expression == "age > 18" && variables.TryGetValue("age", out var age))
             {
-                return GenericResult<bool>.Success((int)age! > 18);
+                return Result<bool>.Succeeded((int)age! > 18);
             }
 
-            return GenericResult<bool>.Success(true);
+            return Result<bool>.Succeeded(true);
         }
 
-        public IGenericResult ValidateExpression(string expression)
+        public Result ValidateExpression(string expression)
         {
             if (string.IsNullOrEmpty(expression))
             {
-                return GenericResult.Failure(new GenericMessage("Expression is empty"));
+                return Failure.From(new GenericMessage("Expression is empty"));
             }
 
             if (expression.Contains("invalid", System.StringComparison.Ordinal))
             {
-                return GenericResult.Failure(new GenericMessage("Invalid expression syntax"));
+                return Failure.From(new GenericMessage("Invalid expression syntax"));
             }
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
     }
 }

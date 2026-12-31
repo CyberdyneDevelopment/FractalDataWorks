@@ -18,14 +18,14 @@ namespace Fdw.Documents.Records;
 internal sealed class DocumentRecordCommandRunner
 {
     private readonly IDocumentRecordConnection _connection;
-    private readonly ILogger _logger;
+    private readonly ILogger<ConnectionDocumentRecordStore> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DocumentRecordCommandRunner"/> class.</summary>
     /// <param name="connection">The organization's DocumentRecord connection.</param>
     /// <param name="organizationId">The organization the store was found for.</param>
     /// <param name="tenantId">The organization's tenant.</param>
     /// <param name="logger">The logger.</param>
-    public DocumentRecordCommandRunner(IDocumentRecordConnection connection, Guid organizationId, Guid tenantId, ILogger logger)
+    public DocumentRecordCommandRunner(IDocumentRecordConnection connection, Guid organizationId, Guid tenantId, ILogger<ConnectionDocumentRecordStore> logger)
     {
         _connection = connection;
         _logger = logger;
@@ -48,7 +48,9 @@ internal sealed class DocumentRecordCommandRunner
     /// <param name="command">The command.</param>
     /// <param name="cancellationToken">Cancels the command.</param>
     /// <returns>The connection's answer, or the refusal.</returns>
-    public Task<IGenericResult<T>> Run<T>(Guid organizationId, IDocumentRecordCommand<T> command, CancellationToken cancellationToken) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<T>> Run<T>(Guid organizationId, IDocumentRecordCommand<T> command, CancellationToken cancellationToken) =>
         organizationId == OrganizationId
             ? Send(command, cancellationToken)
             : Task.FromResult(Refused<T>(command.CommandType, $"the store was found for organization '{OrganizationId}', not '{organizationId}'"));
@@ -60,7 +62,9 @@ internal sealed class DocumentRecordCommandRunner
     /// <param name="command">The command.</param>
     /// <param name="cancellationToken">Cancels the command.</param>
     /// <returns>The connection's answer, or the refusal.</returns>
-    public Task<IGenericResult<T>> Run<T>(Guid tenantId, Guid? organizationId, IDocumentRecordCommand<T> command, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<T>> Run<T>(Guid tenantId, Guid? organizationId, IDocumentRecordCommand<T> command, CancellationToken cancellationToken)
     {
         if (tenantId != TenantId)
         {
@@ -72,14 +76,16 @@ internal sealed class DocumentRecordCommandRunner
             : Send(command, cancellationToken);
     }
 
-    private async Task<IGenericResult<T>> Send<T>(IDocumentRecordCommand<T> command, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<T>> Send<T>(IDocumentRecordCommand<T> command, CancellationToken cancellationToken)
     {
         if (command.FirstProblem() is { } problem)
         {
             return Refused<T>(command.CommandType, problem);
         }
 
-        DocumentRecordStoreLog.CommandSent(_logger, command.CommandType, OrganizationId);
+        DocumentRecordStoreLog<ConnectionDocumentRecordStore>.CommandSent(_logger, command.CommandType, OrganizationId);
         return await _connection.Execute(command, cancellationToken).ConfigureAwait(false);
     }
 
@@ -88,11 +94,10 @@ internal sealed class DocumentRecordCommandRunner
     /// <param name="command">The command's name.</param>
     /// <param name="reason">Why it is refused.</param>
     /// <returns>The refusal.</returns>
-    public IGenericResult<T> Refused<T>(string command, string reason)
+    [ReturnsResultCodes(20457)]
+    public Result<T> Refused<T>(string command, string reason)
     {
-        return GenericResult<T>.Failure(
-            DocumentRecordResultCodes.ByName("DocumentRecordCommandRefused"),
-            _logger,
+        return Failure.From(DocumentRecordResultCodes.ByName("DocumentRecordCommandRefused"), _logger,
             ResultDetails.Create("Command", command, "Reason", reason, "OrganizationId", OrganizationId));
     }
 }

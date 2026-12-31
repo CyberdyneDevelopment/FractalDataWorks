@@ -52,12 +52,12 @@ public sealed class DataStoreDescriptionsTests
                         if (texts.TryGetValue(idOf(thing), out var text)) fill(thing, text);
                     }
                 })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
     private void TheReaderFails<T>()
         => _reader
             .Setup(r => r.Fill("DataStore", "Text", It.IsAny<IReadOnlyList<T>>(), It.IsAny<Func<T, Guid>>(), It.IsAny<Action<T, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -90,11 +90,11 @@ public sealed class DataStoreDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("DataStore", "Text", OpsDb, "OpsDb", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         // A store with no paths holds no children: each child type is kept in step with an empty list, which removes what the store no longer holds.
         _writer
             .Setup(w => w.DescribeOwned(It.IsAny<string>(), "Text", It.Is<DescriptionOwner>(owner => owner.Id == OpsDb), It.Is<IReadOnlyList<OwnedDescription>>(things => things.Count == 0), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Stores().Written(new DataStoreImplementationConfiguration { Id = OpsDb, Name = "OpsDb", ConnectionId = Guid.NewGuid(), Description = text }, null!, TestContext.Current.CancellationToken);
 
@@ -122,7 +122,7 @@ public sealed class DataStoreDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("DataStore", "Text", OpsDb, "OpsDb", "OpsDb — operational runtime data", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Stores().Written(
             new DataStoreImplementationConfiguration { Id = OpsDb, Name = "OpsDb", ConnectionId = Guid.NewGuid(), Description = "OpsDb — operational runtime data" }, null!, TestContext.Current.CancellationToken);
@@ -171,7 +171,7 @@ public sealed class DataStoreDescriptionsTests
             .Setup(r => r.Fill(
                 "DataStore", "Text", It.IsAny<IReadOnlyList<IDataStoreImplementationConfiguration>>(), It.IsAny<Func<IDataStoreImplementationConfiguration, Guid>>(),
                 It.IsAny<Action<IDataStoreImplementationConfiguration, string>>(), cancelled.Token))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         await Stores().Read([new DataStoreImplementationConfiguration { Id = OpsDb, Name = "OpsDb" }], null, cancelled.Token);
 
@@ -182,15 +182,52 @@ public sealed class DataStoreDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingAStoreRemovesItsDescriptionsAndThoseOfItsPathsContainersFieldsAndKeysInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("DataStore", OpsDb, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("DataStore", OpsDb, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         foreach (var type in new[] { "DataPath", "DataContainer", "DataContainerField", "DataContainerKey" })
         {
-            _writer.Setup(w => w.DeleteOwnedBy(type, OpsDb, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            _writer.Setup(w => w.DeleteOwnedBy(type, OpsDb, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         }
 
         (await Stores().RemoveReferences(OpsDb, null!, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 
         _writer.VerifyAll();
+    }
+
+    // FDW-7096: a cancel the descriptions writer or reader answers comes back from the provider's save, read and removal hooks as that cancel, so the
+    // base does not go on as though the store were described, filled or cleared. The first call cancels; the calls after it are set up to succeed, so
+    // a hook that goes on anyway answers a success and the check says so.
+    [Fact]
+    public async Task ASaveWhoseDescriptionWriteWasCancelledPassesTheCancelUp()
+    {
+        _writer
+            .Setup(w => w.Describe("DataStore", "Text", OpsDb, "OpsDb", It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Cancels.Plain());
+        _writer
+            .Setup(w => w.DescribeOwned(It.IsAny<string>(), "Text", It.IsAny<DescriptionOwner>(), It.IsAny<IReadOnlyList<OwnedDescription>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Succeeded());
+
+        Cancels.ShouldBeTheCancel(await Stores().Written(new DataStoreImplementationConfiguration { Id = OpsDb, Name = "OpsDb", ConnectionId = Guid.NewGuid() }, null!, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task AReadOfComposedStoresWhoseFillWasCancelledPassesTheCancelUp()
+    {
+        _reader
+            .Setup(r => r.Fill("DataStore", "Text", It.IsAny<IReadOnlyList<IDataStoreImplementationConfiguration>>(), It.IsAny<Func<IDataStoreImplementationConfiguration, Guid>>(),
+                It.IsAny<Action<IDataStoreImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Cancels.Plain());
+
+        Cancels.ShouldBeTheCancel(
+            await Stores().Read([new DataStoreImplementationConfiguration { Id = OpsDb, Name = "OpsDb" }], null, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ARemovalWhoseDescriptionDeleteWasCancelledPassesTheCancelUp()
+    {
+        _writer.Setup(w => w.DeleteAbout("DataStore", OpsDb, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Cancels.Plain());
+        _writer.Setup(w => w.DeleteOwnedBy(It.IsAny<string>(), OpsDb, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+
+        Cancels.ShouldBeTheCancel(await Stores().RemoveReferences(OpsDb, null!, TestContext.Current.CancellationToken));
     }
 
     // A store with one path, one container under it, and that container's field and key: each child has a description but the key, which has none.
@@ -204,7 +241,7 @@ public sealed class DataStoreDescriptionsTests
             [
                 new DataPathConfiguration
                 {
-                    Id = Child(n, 1), Name = "dbo", Description = "the dbo schema",
+                    Id = Child(n, 1), Name = "dbo", PathValue = "dbo", Description = "the dbo schema",
                     Containers =
                     [
                         new DataContainerConfiguration
@@ -223,7 +260,7 @@ public sealed class DataStoreDescriptionsTests
     private void TheReaderOwns(string type, Dictionary<Guid, string> texts, params Guid[] owners)
         => _reader
             .Setup(r => r.ReadOwnedBy(type, "Text", It.Is<IReadOnlyCollection<Guid>>(ids => ids.OrderBy(id => id).SequenceEqual(owners.OrderBy(id => id))), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(texts.ToDictionary(
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(texts.ToDictionary(
                 pair => pair.Key, pair => new DescriptionEntry(new DescriptionKey(type, "Text", pair.Key, "en-US"), "thing", new DescriptionOwner(owners[0], "store"), pair.Value))));
 
     [Fact]
@@ -244,12 +281,12 @@ public sealed class DataStoreDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("DataStore", "Text", OpsDb, "OpsDb", null, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var handed = new Dictionary<string, List<OwnedDescription>>(StringComparer.Ordinal);
         _writer
             .Setup(w => w.DescribeOwned(It.IsAny<string>(), "Text", It.Is<DescriptionOwner>(owner => owner.Id == OpsDb && owner.Name == "OpsDb"), It.IsAny<IReadOnlyList<OwnedDescription>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback<string, string, DescriptionOwner, IReadOnlyList<OwnedDescription>, ConfigurationWriteScope, CancellationToken>((type, _, _, things, _, _) => handed[type] = [.. things])
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Stores().Written(StoreWithChildren(OpsDb, "OpsDb", 1), null!, TestContext.Current.CancellationToken);
 
@@ -322,7 +359,7 @@ public sealed class DataStoreDescriptionsTests
         TheReaderHolds<IDataStoreImplementationConfiguration>(new Dictionary<Guid, string>());
         _reader
             .Setup(r => r.ReadOwnedBy("DataPath", "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var read = await Stores().Read([StoreWithChildren(OpsDb, "OpsDb", 1)], null, TestContext.Current.CancellationToken);
 

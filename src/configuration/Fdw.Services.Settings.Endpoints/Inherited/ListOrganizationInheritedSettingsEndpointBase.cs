@@ -36,12 +36,12 @@ public abstract class ListOrganizationInheritedSettingsEndpointBase : Endpoint<O
     public override async Task HandleAsync(OrganizationInheritedSettingsRequest req, CancellationToken ct)
     {
         var listed = await _settings.List(SettingScope.ForOrganization(req.OrganizationId), ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is null)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is null)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(listed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(listed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(InheritedSettingMap.Of(listed.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(InheritedSettingMap.Of(listedValue), ct).ConfigureAwait(false);
     }
 }

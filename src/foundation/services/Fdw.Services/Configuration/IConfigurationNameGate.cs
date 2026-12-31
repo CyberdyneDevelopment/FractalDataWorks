@@ -20,5 +20,7 @@ public interface IConfigurationNameGate<in TImplementationConfiguration>
     /// <param name="unit">The write's unit of work. A read of the member's own table runs on it.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success to go on; otherwise the refusal that is the write's result.</returns>
-    Task<IGenericResult> AdmitsName(TImplementationConfiguration record, string name, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> AdmitsName(TImplementationConfiguration record, string name, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 }

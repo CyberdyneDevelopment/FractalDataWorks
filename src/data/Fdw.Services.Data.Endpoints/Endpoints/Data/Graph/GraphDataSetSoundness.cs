@@ -41,60 +41,64 @@ internal static class GraphDataSetSoundness
     private const string IntendedSources = "intendedSources";
 
     /// <summary>Judges a Graph data set as it would be stored.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="draft">The data set: its fields out, graph and intended sources.</param>
     /// <param name="sources">Reads the data sets and data stores the data set reads or intends to read.</param>
     /// <param name="judgeShape">Whether the graph's shape is judged; false when the body states a graph that could not be read, which is one problem of its own.</param>
     /// <param name="logger">The logger each problem is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Every problem and every intended source not bound yet, or the failure of a read.</returns>
-    internal static async Task<IGenericResult<GraphDataSetCheckResult>> Check(
-        GraphDataSetConfiguration draft, IGraphDataSetSources sources, bool judgeShape, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<GraphDataSetCheckResult>> Check<TOwner>(
+        GraphDataSetConfiguration draft, IGraphDataSetSources sources, bool judgeShape, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
         var checkedDraft = await GraphDataSetCheck.Check(draft, sources, logger, cancellationToken).ConfigureAwait(false);
-        if (checkedDraft.IsFailure || checkedDraft.Value is null)
+        if (!checkedDraft.HasSucceeded(out var checkedDraftValue) || checkedDraftValue is null)
         {
             return checkedDraft;
         }
 
-        List<GraphDataSetProblem> problems = [.. checkedDraft.Value.Problems];
+        List<GraphDataSetProblem> problems = [.. checkedDraftValue.Problems];
         List<GraphDataSetProblem> notes = [];
         if (judgeShape)
         {
             problems.AddRange(ShapeProblems(draft, logger));
             var fed = await GraphDataSetFedFields.Judge(draft, GraphDataSetPipelines.Read(draft, ShapeCheckLinkCapacity), sources, logger, cancellationToken).ConfigureAwait(false);
-            if (fed.IsFailure)
+            if (!fed.HasSucceeded(out var fedValue))
             {
-                return fed.ToNewResult<GraphDataSetCheckResult>();
+                return fed.PassUp<GraphDataSetCheckResult>();
             }
 
-            problems.AddRange(fed.Value.Problems);
-            notes.AddRange(fed.Value.Notes);
+            problems.AddRange(fedValue.Problems);
+            notes.AddRange(fedValue.Notes);
         }
 
         problems.AddRange(IntentProblems(draft, logger));
-        return GenericResult<GraphDataSetCheckResult>.Success(new GraphDataSetCheckResult(problems, checkedDraft.Value.NotBound, notes));
+        return Result<GraphDataSetCheckResult>.Succeeded(new GraphDataSetCheckResult(problems, checkedDraftValue.NotBound, notes));
     }
 
     /// <summary>Judges the data set a route is about to save: success when it is sound, or the refusal that lists each problem with its code and path.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="draft">The data set as it would be stored.</param>
     /// <param name="sources">Reads the data sets and data stores the data set reads or intends to read.</param>
     /// <param name="logger">The logger each problem and the refusal are written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success, the refusal, or the failure of a read.</returns>
-    internal static async Task<IGenericResult> Judge(
-        GraphDataSetConfiguration draft, IGraphDataSetSources sources, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> Judge<TOwner>(
+        GraphDataSetConfiguration draft, IGraphDataSetSources sources, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
         var judged = await Check(draft, sources, true, logger, cancellationToken).ConfigureAwait(false);
-        if (judged.IsFailure || judged.Value is null)
+        if (!judged.HasSucceeded(out var judgedValue) || judgedValue is null)
         {
-            return judged;
+            return judged.PassUp();
         }
 
-        return judged.Value.Problems.Count == 0
-            ? GenericResult.Success()
-            : GenericResult.Failure(
-                DataServiceResultCodes.ByName("GraphDataSetDraftNotSound"), logger,
-                ResultDetails.Create("dataSet", draft.Name, "problems", string.Join("; ", judged.Value.Problems.Select(problem => $"{problem.Code} {problem.Message} ({string.Join('/', problem.Path)})"))));
+        return judgedValue.Problems.Count == 0
+            ? Result.Succeeded()
+            : Failure.From(DataServiceResultCodes.ByName("GraphDataSetDraftNotSound"), logger, ResultDetails.Create("dataSet", draft.Name, "problems", string.Join("; ", judgedValue.Problems.Select(problem => $"{problem.Code} {problem.Message} ({string.Join('/', problem.Path)})"))));
     }
 
     /// <summary>Makes an engine problem of a graph a problem of the data set.</summary>
@@ -114,7 +118,7 @@ internal static class GraphDataSetSoundness
 
     // The engine's check of the graph the data set stores, as the read builds it, and the join keys. A component of a refused kind is the check's to name, so the
     // engine's problems for it are left out.
-    private static IEnumerable<GraphDataSetProblem> ShapeProblems(GraphDataSetConfiguration draft, ILogger logger)
+    private static IEnumerable<GraphDataSetProblem> ShapeProblems<TOwner>(GraphDataSetConfiguration draft, ILogger<TOwner> logger)
     {
         if (draft.Components.Count == 0)
         {

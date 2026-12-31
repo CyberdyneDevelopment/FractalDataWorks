@@ -193,14 +193,14 @@ Feature: A list that reads every row finds a thing by its descriptions
       | annotations |
 
   # A table that cannot be read is the store's own failure, with the store's code, and not a failure of the list's own (FDW-8484).
-  # Fixture/hold-organization-roles-lock.sql holds the table while this runs. The code is the first failure message the store gives: the connection's command timeout, MSSQL-81010
-  # (Transient, 503); its query timeout, MSSQL-81001, follows it, and a route's answer takes the first message's number (FDW-8883).
+  # Fixture/hold-organization-roles-lock.sql holds the table while this runs. The code is the first failure message the store gives: the connection's command timeout, MSSQL-111010
+  # (GatewayTimeout, 504); its query timeout, MSSQL-111001, follows it, and a route's answer takes the first message's number (FDW-8883).
   @unavailable-store
   Scenario: The organization roles list answers the store's own failure when its table cannot be read
     Given the organization roles table is held by the fixture
     When the person lists the "organization roles" list
-    Then the answer status is 503
-    And the answer carries the code MSSQL-81010
+    Then the answer status is 504
+    And the answer carries the code MSSQL-111010
     And the answer carries no code AUTHORIZATION-72750
 
   @no-language

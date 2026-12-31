@@ -11,7 +11,7 @@ public sealed class ResultDetailsSharingTests
 {
     private const int Iterations = 20_000;
 
-    private static IGenericResult Failed() => GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "boom", "MSSQL-70001"));
+    private static Result Failed() => Failure.From(new GenericMessage(MessageSeverity.Error, "boom", "MSSQL-70001"));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -19,7 +19,7 @@ public sealed class ResultDetailsSharingTests
     public void DisposingDetailsAResultHoldsLeavesTheResultsDetailsIntact()
     {
         var details = ResultDetails.Create("connectionId", "abc");
-        var result = GenericResult.WithDetails(Failed(), details);
+        var result = Failed().WithDetails(details);
 
         details.Dispose();
 
@@ -31,8 +31,8 @@ public sealed class ResultDetailsSharingTests
     [Trait("Category", "CoreFramework")]
     public void DisposingACopiedResultsDetailsLeavesTheSourcesDetailsIntact()
     {
-        var source = GenericResult.WithDetails(Failed(), ResultDetails.Create("connectionId", "abc"));
-        var copy = source.ToNewResult<string>();
+        var source = Failed().WithDetails(ResultDetails.Create("connectionId", "abc"));
+        var copy = source.PassUp<string>();
 
         copy.Details.ShouldNotBeNull().Dispose();
 
@@ -46,10 +46,10 @@ public sealed class ResultDetailsSharingTests
     public void ADisposedDetailsObjectIsNeverIssuedToAnotherResult()
     {
         var details = ResultDetails.Create("owner", "first");
-        var first = GenericResult.WithDetails(Failed(), details);
+        var first = Failed().WithDetails(details);
         details.Dispose();
 
-        var second = GenericResult.WithDetails(Failed(), ResultDetails.Create("owner", "second"));
+        var second = Failed().WithDetails(ResultDetails.Create("owner", "second"));
 
         ReferenceEquals(first.Details, second.Details).ShouldBeFalse();
         first.Details.ShouldNotBeNull().Data["owner"].ShouldBe("first");
@@ -62,7 +62,7 @@ public sealed class ResultDetailsSharingTests
     public void ParallelCreateMergeAndDisposeKeepEveryResultsOwnDetails()
     {
         // One result whose details other threads merge from while consumers dispose them.
-        var shared = GenericResult.WithDetails(Failed(), ResultDetails.Create("a", 1, "b", 2, "c", 3));
+        var shared = Failed().WithDetails(ResultDetails.Create("a", 1, "b", 2, "c", 3));
 
         Parallel.For(0, Iterations, i =>
         {
@@ -71,16 +71,16 @@ public sealed class ResultDetailsSharingTests
                 shared.Details.ShouldNotBeNull().Dispose();
             }
 
-            var merged = GenericResult.WithDetails(shared, ResultDetails.Create("x", i));
+            var merged = shared.WithDetails(ResultDetails.Create("x", i));
             var mergedData = merged.Details.ShouldNotBeNull().Data;
             mergedData.Count.ShouldBe(4);
             mergedData["a"].ShouldBe(1);
             mergedData["x"].ShouldBe(i);
 
             var own = ResultDetails.Create("owner", i);
-            var result = GenericResult.WithDetails(Failed(), own);
+            var result = Failed().WithDetails(own);
             own.Dispose();
-            var other = GenericResult.WithDetails(Failed(), ResultDetails.Create("owner", -i - 1));
+            var other = Failed().WithDetails(ResultDetails.Create("owner", -i - 1));
 
             result.Details.ShouldNotBeNull().Data["owner"].ShouldBe(i);
             other.Details.ShouldNotBeNull().Data["owner"].ShouldBe(-i - 1);

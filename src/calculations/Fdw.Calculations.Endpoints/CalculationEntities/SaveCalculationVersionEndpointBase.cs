@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Calculations;
@@ -52,12 +53,12 @@ public abstract class SaveCalculationVersionEndpointBase : Endpoint<SaveCalculat
     {
         if (_authContext.Current is not { IsAuthenticated: true, ActiveTenantId: { } tenantId })
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CalculationsAnswerLog.SaveCalculationVersionNotSignedIn(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(CalculationsAnswerLog<SaveCalculationVersionEndpointBase>.SaveCalculationVersionNotSignedIn(Logger.ForOwner<SaveCalculationVersionEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var saved = await CalculationVersionWrite.Save(_services, req, tenantId, WritePolicy, Logger, ct).ConfigureAwait(false);
-        if (saved.IsFailure || saved.Value is not { } response)
+        var saved = await CalculationVersionWrite.Save(_services, req, tenantId, WritePolicy, Logger.ForOwner<SaveCalculationVersionEndpointBase>(), ct).ConfigureAwait(false);
+        if (!saved.HasSucceeded(out var savedValue) || savedValue is not { } response)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(saved, HttpContext)).ConfigureAwait(false);
             return;

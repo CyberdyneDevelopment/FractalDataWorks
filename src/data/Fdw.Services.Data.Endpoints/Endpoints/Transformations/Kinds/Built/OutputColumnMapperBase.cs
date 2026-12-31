@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Fdw.Collections;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Sets;
 using Fdw.Services.Data.Clients.Models;
@@ -21,20 +22,24 @@ public abstract class OutputColumnMapperBase : TypeOptionBase<OutputColumnMapper
     }
 
     /// <inheritdoc />
-    public IGenericResult<OutputColumnDefinition> Map(string output, OutputColumnPayload column, int maxDepth, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<OutputColumnDefinition> Map(string output, OutputColumnPayload column, int maxDepth, ILogger logger)
     {
         var problem = Problem(column);
-        return problem is null ? Make(output, column, maxDepth, logger) : Refused(output, column, problem, logger);
+        return problem is null ? Make(output, column, maxDepth, logger) : Refused(output, column, problem, logger.ForOwner<OutputColumnMapperBase>());
     }
 
     /// <summary>Refuses a column, naming the output, the column and the reason.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="output">The output the column is in.</param>
     /// <param name="column">The column the request states.</param>
     /// <param name="reason">What is wrong, in a sentence.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The failed result.</returns>
-    public static IGenericResult<OutputColumnDefinition> Refused(string output, OutputColumnPayload column, string reason, ILogger logger) =>
-        GenericResult<OutputColumnDefinition>.Failure(BuiltTransformationEndpointLog.OutputInvalid(logger, output, $"column '{column.Name}': {reason}"));
+    [ReturnsResultCodes(21572)]
+    public static Result<OutputColumnDefinition> Refused<TOwner>(string output, OutputColumnPayload column, string reason, ILogger<TOwner> logger) =>
+        Failure.From(BuiltTransformationEndpointLog<TOwner>.OutputInvalid(logger, output, $"column '{column.Name}': {reason}"));
 
     /// <summary>Names the members of the payload that this kind does not take.</summary>
     /// <param name="column">The column the request states.</param>
@@ -47,7 +52,9 @@ public abstract class OutputColumnMapperBase : TypeOptionBase<OutputColumnMapper
     /// <param name="maxDepth">The deepest formula the set allows.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The definition, or the refusal.</returns>
-    public abstract IGenericResult<OutputColumnDefinition> Make(string output, OutputColumnPayload column, int maxDepth, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<OutputColumnDefinition> Make(string output, OutputColumnPayload column, int maxDepth, ILogger logger);
 
     /// <summary>Refuses a column that states a member this kind does not take.</summary>
     /// <param name="takes">What the kind takes.</param>

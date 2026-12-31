@@ -20,7 +20,7 @@ public abstract class QueryRolesEndpointBase : QueryDomainEndpointBase<RoleDomai
     /// <summary>Initializes a new instance of the <see cref="QueryRolesEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="roleProvider">Reads the page from the roles domain table.</param>
-    protected QueryRolesEndpointBase(ILogger logger, IRoleConfigurationProvider roleProvider)
+    protected QueryRolesEndpointBase(ILogger<QueryRolesEndpointBase> logger, IRoleConfigurationProvider roleProvider)
         : base(logger, roleProvider)
     {
     }

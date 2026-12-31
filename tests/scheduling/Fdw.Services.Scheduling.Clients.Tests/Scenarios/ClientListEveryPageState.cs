@@ -12,5 +12,5 @@ internal sealed class ClientListEveryPageState
     /// <summary>Gets the requests the scheduler was asked, in order.</summary>
     public List<string> Asked { get; } = [];
 
-    public IGenericResult<IReadOnlyList<ScheduleInfoDto>>? Listed { get; set; }
+    public Result<IReadOnlyList<ScheduleInfoDto>>? Listed { get; set; }
 }

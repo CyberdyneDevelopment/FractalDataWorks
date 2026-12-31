@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Fdw.Abstractions;
 
 namespace Fdw.Data;
 
@@ -34,7 +35,7 @@ public static class NumberValues
         if (value is float or double)
         {
             var real = Convert.ToDouble(value, CultureInfo.InvariantCulture);
-            return double.IsFinite(real) && Math.Abs(real) < (double)decimal.MaxValue ? (decimal)real : real;
+            return double.IsFinite(real) && Math.Abs(real) < (double)decimal.MaxValue ? DecimalValues.FromDouble(real) : real;
         }
 
         return Convert.ToDecimal(value, CultureInfo.InvariantCulture);

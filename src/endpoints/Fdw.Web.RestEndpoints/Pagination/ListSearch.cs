@@ -104,10 +104,12 @@ public sealed class ListSearch
     }
 
     /// <summary>Reads the search a list request asks for.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="context">The current request.</param>
     /// <param name="logger">The calling endpoint's logger.</param>
     /// <returns>The search; a failure when <c>match</c> names no way to compare, an <c>id</c> is not a GUID or there are more than <see cref="IConfigurationGatewayProvider.KeyChunkSize"/>, or <c>total</c> is not true or false.</returns>
-    public static IGenericResult<ListSearch> Parse(HttpContext context, ILogger logger)
+    [ReturnsResultCodes(21003, 91010, 61005)]
+    public static Result<ListSearch> Parse<TOwner>(HttpContext context, ILogger<TOwner> logger)
     {
         var query = context.Request.Query;
 
@@ -116,58 +118,60 @@ public sealed class ListSearch
             : null;
 
         var match = ReadMatch(query, logger);
-        if (match.IsFailure)
-            return match.ToNewResult<ListSearch>();
+        if (!match.HasSucceeded(out var matchValue))
+            return match.PassUp<ListSearch>();
 
         var ids = ReadIds(context, query, logger);
-        if (ids.IsFailure)
-            return ids.ToNewResult<ListSearch>();
+        if (!ids.HasSucceeded(out var idsValue))
+            return ids.PassUp<ListSearch>();
 
         var includeTotal = QueryFlag.Read(context, "total", logger);
-        return includeTotal.IsFailure
-            ? includeTotal.ToNewResult<ListSearch>()
-            : GenericResult<ListSearch>.Success(new ListSearch(text, match.Value!, ids.Value!, includeTotal.Value));
+        return !includeTotal.HasSucceeded(out var includeTotalValue)
+            ? includeTotal.PassUp<ListSearch>()
+            : Result<ListSearch>.Succeeded(new ListSearch(text, matchValue!, idsValue!, includeTotalValue));
     }
 
     // The way ?match= names, or the way the list documents when the request does not name one; a word that names none is refused.
-    private static IGenericResult<IListMatch> ReadMatch(IQueryCollection query, ILogger logger)
+    [ReturnsResultCodes(21003)]
+    private static Result<IListMatch> ReadMatch<TOwner>(IQueryCollection query, ILogger<TOwner> logger)
     {
         if (!query.TryGetValue("match", out var word))
-            return GenericResult<IListMatch>.Success(ListMatches.ByWire("contains"));
+            return Result<IListMatch>.Succeeded(ListMatches.ByWire("contains"));
 
         var found = ListMatches.ByWire(word.ToString());
         return ReferenceEquals(found, ListMatches.NotFound)
-            ? GenericResult<IListMatch>.Failure(EndpointLogger.PaginationValueInvalid(logger, "match", word.ToString(), "contains, startsWith or exact"))
-            : GenericResult<IListMatch>.Success(found);
+            ? Failure.From(EndpointLogger<TOwner>.PaginationValueInvalid(logger, "match", word.ToString(), "contains, startsWith or exact"))
+            : Result<IListMatch>.Succeeded(found);
     }
 
     // The identifiers ?id= names, repeated or comma separated, each once; one that is not a GUID, or more than one statement carries, is refused.
-    private static IGenericResult<IReadOnlyList<Guid>> ReadIds(HttpContext context, IQueryCollection query, ILogger logger)
+    [ReturnsResultCodes(21003, 61005)]
+    private static Result<IReadOnlyList<Guid>> ReadIds<TOwner>(HttpContext context, IQueryCollection query, ILogger<TOwner> logger)
     {
         var ids = new List<Guid>();
         if (!query.TryGetValue("id", out var named))
-            return GenericResult<IReadOnlyList<Guid>>.Success(ids);
+            return Result<IReadOnlyList<Guid>>.Succeeded(ids);
 
         // Why the most is read here and only when ids are stated: it is the host's configuration (the keys one statement carries, FDW-7106).
         if (context.RequestServices.GetService<IConfigurationGatewayProvider>() is not { } gateways)
-            return GenericResult<IReadOnlyList<Guid>>.Failure(EndpointLogger.ListSearchKeyLimitUnavailable(logger, nameof(IConfigurationGatewayProvider)));
+            return Failure.From(EndpointLogger<TOwner>.ListSearchKeyLimitUnavailable(logger, nameof(IConfigurationGatewayProvider)));
 
         // StringValues joins a repeated parameter with commas, so ?id=a&id=b and ?id=a,b read the same.
         foreach (var part in named.ToString().Split(','))
         {
             var identifier = part.Trim();
             if (!Guid.TryParse(identifier, out var id))
-                return GenericResult<IReadOnlyList<Guid>>.Failure(EndpointLogger.PaginationValueInvalid(logger, "id", identifier, "a GUID"));
+                return Failure.From(EndpointLogger<TOwner>.PaginationValueInvalid(logger, "id", identifier, "a GUID"));
 
             if (!ids.Contains(id))
                 ids.Add(id);
 
             if (ids.Count > gateways.KeyChunkSize)
-                return GenericResult<IReadOnlyList<Guid>>.Failure(EndpointLogger.PaginationValueInvalid(
+                return Failure.From(EndpointLogger<TOwner>.PaginationValueInvalid(
                     logger, "id", $"more than {gateways.KeyChunkSize} identifiers", $"at most {gateways.KeyChunkSize} identifiers in one call"));
         }
 
-        return GenericResult<IReadOnlyList<Guid>>.Success(ids);
+        return Result<IReadOnlyList<Guid>>.Succeeded(ids);
     }
 
     /// <summary>Says whether any of the values a member offers matches the text, for a list that is searched in memory.</summary>

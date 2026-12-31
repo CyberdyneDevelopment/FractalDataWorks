@@ -15,7 +15,7 @@ public abstract class ResumeExecutionEndpointBase : ExecutionRunStateEndpointBas
     /// <summary>
     /// Initializes a new instance of the <see cref="ResumeExecutionEndpointBase"/> class.
     /// </summary>
-    protected ResumeExecutionEndpointBase(ILogger logger, IExecutionTracker tracker, IExecutionRunControl runControl, IUserNames userNames)
+    protected ResumeExecutionEndpointBase(ILogger<ResumeExecutionEndpointBase> logger, IExecutionTracker tracker, IExecutionRunControl runControl, IUserNames userNames)
         : base(logger, tracker, runControl, userNames)
     {
     }
@@ -42,7 +42,9 @@ public abstract class ResumeExecutionEndpointBase : ExecutionRunStateEndpointBas
     protected override string Verb => "resume";
 
     /// <inheritdoc/>
-    protected override IGenericResult Act(Guid executionId) => RunControl.Resume(executionId);
+    [ReturnsResultCodeRange(20000, 59999)]
+    [ReturnsResultCodeRange(70000, 119999)]
+    protected override Result Act(Guid executionId) => RunControl.Resume(executionId);
 
     /// <inheritdoc/>
     protected override void Undo(Guid executionId) => RunControl.Pause(executionId);

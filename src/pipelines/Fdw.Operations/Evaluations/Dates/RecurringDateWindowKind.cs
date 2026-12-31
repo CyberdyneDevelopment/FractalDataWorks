@@ -57,7 +57,8 @@ public sealed class RecurringDateWindowKind : DateWindowKindBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<DateWindowOccurrence> Locate(DateWindowEvaluationConfiguration window, DateTimeOffset at, TimeZoneInfo zone, ILogger logger)
+    [ReturnsResultCodes(20026)]
+    public override Result<DateWindowOccurrence> Locate(DateWindowEvaluationConfiguration window, DateTimeOffset at, TimeZoneInfo zone, ILogger logger)
     {
         if (window is not { FromTime: { } from, ToTime: { } to })
         {
@@ -77,7 +78,7 @@ public sealed class RecurringDateWindowKind : DateWindowKindBase
             var occurrence = new DateWindowOccurrence(Wall(day, from, zone), Wall(to > from ? day : day.AddDays(1), to, zone));
             if (occurrence.End > at)
             {
-                return GenericResult<DateWindowOccurrence>.Success(occurrence);
+                return Result<DateWindowOccurrence>.Succeeded(occurrence);
             }
         }
 
@@ -86,11 +87,12 @@ public sealed class RecurringDateWindowKind : DateWindowKindBase
 
     /// <inheritdoc/>
     /// <remarks>The days are looked at from today back a week and a day, so an occurrence of every stated day has ended once; the first that ended is the newest.</remarks>
-    public override IGenericResult<IReadOnlyList<DateWindowOccurrence>> LastEnded(DateWindowEvaluationConfiguration window, DateTimeOffset at, TimeZoneInfo zone, ILogger logger)
+    [ReturnsResultCodes(20026, 91010)]
+    public override Result<IReadOnlyList<DateWindowOccurrence>> LastEnded(DateWindowEvaluationConfiguration window, DateTimeOffset at, TimeZoneInfo zone, ILogger logger)
     {
         if (window is not { FromTime: { } from, ToTime: { } to })
         {
-            return Invalid(window, "a Recurring window states FromTime and ToTime", logger).ToNewResult<IReadOnlyList<DateWindowOccurrence>>();
+            return Invalid(window, "a Recurring window states FromTime and ToTime", logger).PassUp<IReadOnlyList<DateWindowOccurrence>>();
         }
 
         var open = WeekDays.All().Where(day => window.Days.Any(stated => string.Equals(stated.Day, day.Name, StringComparison.Ordinal))).Select(day => day.Day).ToHashSet();
@@ -106,11 +108,11 @@ public sealed class RecurringDateWindowKind : DateWindowKindBase
             var occurrence = new DateWindowOccurrence(Wall(day, from, zone), Wall(to > from ? day : day.AddDays(1), to, zone));
             if (occurrence.End <= at)
             {
-                return GenericResult<IReadOnlyList<DateWindowOccurrence>>.Success([occurrence]);
+                return Result<IReadOnlyList<DateWindowOccurrence>>.Succeeded([occurrence]);
             }
         }
 
-        return Invalid(window, "a Recurring window states at least one day", logger).ToNewResult<IReadOnlyList<DateWindowOccurrence>>();
+        return Invalid(window, "a Recurring window states at least one day", logger).PassUp<IReadOnlyList<DateWindowOccurrence>>();
     }
 
     // A wall time of the zone as a moment. A time the clocks skip is read at the offset before the change, as TimeZoneInfo gives for it.

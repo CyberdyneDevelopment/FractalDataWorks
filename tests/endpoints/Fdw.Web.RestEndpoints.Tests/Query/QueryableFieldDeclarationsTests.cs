@@ -30,7 +30,7 @@ public sealed class QueryableFieldDeclarationsTests
     [Trait("Priority", "P0")]
     public void AFilledFieldThatTheMapperDoesNotReachIsAValidDeclaration()
     {
-        QueryableFieldDeclarations.Check("things", nameof(DescribedThing), [Name, Description], Mapper, NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        QueryableFieldDeclarations.Check("things", nameof(DescribedThing), [Name, Description], Mapper, NullLogger<QueryableFieldDeclarationsTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -38,7 +38,7 @@ public sealed class QueryableFieldDeclarationsTests
     public void AColumnFieldThatTheMapperDoesNotReachIsRefusedAsTheResourcesDefect()
     {
         var checkedFields = QueryableFieldDeclarations.Check(
-            "things", nameof(DescribedThing), [Name, new QueryableField("description", "Description", typeof(string))], Mapper, NullLogger.Instance);
+            "things", nameof(DescribedThing), [Name, new QueryableField("description", "Description", typeof(string))], Mapper, NullLogger<QueryableFieldDeclarationsTests>.Instance);
 
         checkedFields.IsFailure.ShouldBeTrue();
         checkedFields.Messages[^1].Code.ShouldBe("RESTENDPOINTS-60004");
@@ -57,7 +57,7 @@ public sealed class QueryableFieldDeclarationsTests
             },
         };
 
-        var refused = QueryableFieldDeclarations.Refuse("things", request, [Name, Description], NullLogger.Instance);
+        var refused = QueryableFieldDeclarations.Refuse("things", request, [Name, Description], NullLogger<QueryableFieldDeclarationsTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.Messages[^1].Code.ShouldBe("RESTENDPOINTS-20002");
@@ -69,7 +69,7 @@ public sealed class QueryableFieldDeclarationsTests
     {
         var request = new QueryRequest { Sort = [new QuerySort { Field = "name", Direction = "Ascending" }, new QuerySort { Field = "description", Direction = "Descending" }] };
 
-        var refused = QueryableFieldDeclarations.Refuse("things", request, [Name, Description], NullLogger.Instance);
+        var refused = QueryableFieldDeclarations.Refuse("things", request, [Name, Description], NullLogger<QueryableFieldDeclarationsTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.Messages[^1].Code.ShouldBe("RESTENDPOINTS-20003");
@@ -85,7 +85,7 @@ public sealed class QueryableFieldDeclarationsTests
             Sort = [new QuerySort { Field = "name", Direction = "Ascending" }],
         };
 
-        QueryableFieldDeclarations.Refuse("things", request, [Name, Description], NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        QueryableFieldDeclarations.Refuse("things", request, [Name, Description], NullLogger<QueryableFieldDeclarationsTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]

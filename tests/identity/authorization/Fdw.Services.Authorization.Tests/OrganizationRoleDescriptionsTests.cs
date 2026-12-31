@@ -79,7 +79,7 @@ public sealed class OrganizationRoleDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("OrganizationRole", "Text", First, "first", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Provider().Written(new OrganizationRoleImplementationConfiguration { Id = First, Name = "first", Description = text }, null!, TestContext.Current.CancellationToken);
 
@@ -93,7 +93,7 @@ public sealed class OrganizationRoleDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("OrganizationRole", "Text", First, "first", "Text", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(new OrganizationRoleImplementationConfiguration { Id = First, Name = "first", Description = "Text" }, null!, TestContext.Current.CancellationToken);
 
@@ -107,8 +107,8 @@ public sealed class OrganizationRoleDescriptionsTests
     {
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
-        _writer.Setup(w => w.Describe("OrganizationRole", "Text", First, "first", "Text", It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult.Success());
-        _writer.Setup(w => w.DeleteAbout("OrganizationRole", First, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.Describe("OrganizationRole", "Text", First, "first", "Text", It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(Result.Succeeded());
+        _writer.Setup(w => w.DeleteAbout("OrganizationRole", First, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(Result.Succeeded());
 
         await Provider().Written(new OrganizationRoleImplementationConfiguration { Id = First, Name = "first", Description = "Text" }, null!, cancelled.Token);
         await Provider().RemoveReferences(First, null!, cancelled.Token);
@@ -120,7 +120,7 @@ public sealed class OrganizationRoleDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingOrganizationRoleRemovesItsDescriptionsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("OrganizationRole", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("OrganizationRole", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         (await Provider().RemoveReferences(First, null!, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 

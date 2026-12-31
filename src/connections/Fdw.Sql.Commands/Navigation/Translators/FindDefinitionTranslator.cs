@@ -16,11 +16,12 @@ public sealed class FindDefinitionTranslator : SqlCommandTranslatorBase<FindDefi
 {
     public FindDefinitionTranslator() : base("FindDefinition", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(FindDefinitionCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(FindDefinitionCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<FindDefinitionTranslator>.Instance;
-        FindDefinitionTranslatorLog.Translating(logger, nameof(FindDefinitionCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(FindDefinitionTranslatorLog.NotYetImplemented(logger, nameof(FindDefinitionCommand))));
+        FindDefinitionTranslatorLog<FindDefinitionTranslator>.Translating(logger, nameof(FindDefinitionCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(FindDefinitionTranslatorLog<FindDefinitionTranslator>.NotYetImplemented(logger, nameof(FindDefinitionCommand))));
     }
 }

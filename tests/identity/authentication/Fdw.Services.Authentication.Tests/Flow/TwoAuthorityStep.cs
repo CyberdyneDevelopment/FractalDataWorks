@@ -39,26 +39,26 @@ internal sealed class TwoAuthorityStep : IConfiguredFederatingAuthenticationStep
     /// <summary>The settings a step row gives this step to name an authority.</summary>
     public static string Settings(string authority) => JsonSerializer.Serialize(new { Authority = authority });
 
-    public Task<IGenericResult<string>> GetAuthorityName(CancellationToken cancellationToken = default) => Task.FromResult(Ambiguous<string>());
+    public Task<Result<string>> GetAuthorityName(CancellationToken cancellationToken = default) => Task.FromResult(Ambiguous<string>());
 
-    public Task<IGenericResult<string>> GetIssuer(CancellationToken cancellationToken = default) => Task.FromResult(Ambiguous<string>());
+    public Task<Result<string>> GetIssuer(CancellationToken cancellationToken = default) => Task.FromResult(Ambiguous<string>());
 
-    public Task<IGenericResult<IReadOnlyList<string>>> ProvableMethods(CancellationToken cancellationToken = default)
+    public Task<Result<IReadOnlyList<string>>> ProvableMethods(CancellationToken cancellationToken = default)
         => Task.FromResult(Ambiguous<IReadOnlyList<string>>());
 
-    public Task<IGenericResult<string>> GetAuthorityName(string? configuration, CancellationToken cancellationToken = default)
-        => Task.FromResult(Named(configuration) is { } a ? GenericResult<string>.Success(a.Name) : Unnamed<string>());
+    public Task<Result<string>> GetAuthorityName(string? configuration, CancellationToken cancellationToken = default)
+        => Task.FromResult(Named(configuration) is { } a ? Result<string>.Succeeded(a.Name) : Unnamed<string>());
 
-    public Task<IGenericResult<string>> GetIssuer(string? configuration, CancellationToken cancellationToken = default)
-        => Task.FromResult(Named(configuration) is { } a ? GenericResult<string>.Success(a.Issuer) : Unnamed<string>());
+    public Task<Result<string>> GetIssuer(string? configuration, CancellationToken cancellationToken = default)
+        => Task.FromResult(Named(configuration) is { } a ? Result<string>.Succeeded(a.Issuer) : Unnamed<string>());
 
-    public Task<IGenericResult<IReadOnlyList<string>>> GetIssuers(CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<IReadOnlyList<string>>.Success([.. Authorities.Values.Select(a => a.Issuer)]));
+    public Task<Result<IReadOnlyList<string>>> GetIssuers(CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<IReadOnlyList<string>>.Succeeded([.. Authorities.Values.Select(a => a.Issuer)]));
 
-    public Task<IGenericResult<IReadOnlyList<string>>> ProvableMethods(string? configuration, CancellationToken cancellationToken = default)
-        => Task.FromResult(Named(configuration) is { } a ? GenericResult<IReadOnlyList<string>>.Success(a.Methods) : Unnamed<IReadOnlyList<string>>());
+    public Task<Result<IReadOnlyList<string>>> ProvableMethods(string? configuration, CancellationToken cancellationToken = default)
+        => Task.FromResult(Named(configuration) is { } a ? Result<IReadOnlyList<string>>.Succeeded(a.Methods) : Unnamed<IReadOnlyList<string>>());
 
-    public Task<IGenericResult<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
+    public Task<Result<StepOutcome>> Execute(AuthenticationContext context, ITenantProvider tenants, ITenantAccess access, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
 
     private static (string Name, string Issuer, string[] Methods)? Named(string? configuration)
@@ -69,7 +69,7 @@ internal sealed class TwoAuthorityStep : IConfiguredFederatingAuthenticationStep
             ? found
             : null;
 
-    private static IGenericResult<T> Ambiguous<T>() => GenericResult<T>.Failure(new GenericMessage("The authorities disagree on the issuer."));
+    private static Result<T> Ambiguous<T>() => Failure.From(new GenericMessage("The authorities disagree on the issuer."));
 
-    private static IGenericResult<T> Unnamed<T>() => GenericResult<T>.Failure(new GenericMessage("The settings name no declared authority."));
+    private static Result<T> Unnamed<T>() => Failure.From(new GenericMessage("The settings name no declared authority."));
 }

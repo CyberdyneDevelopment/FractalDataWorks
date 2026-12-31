@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Fdw.Collections;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Connections.MsSql.Logging;
@@ -99,6 +100,31 @@ public abstract partial class SqlErrorHandlers : TypeCollectionBase<SqlErrorHand
         => ByError(exception.Number, exception.Class).CreateFailureMessages(logger, exception, commandText);
 
     /// <summary>
+    /// The failure for a SQL error: the messages given, and the code of the error's handler when it states one. A connection answers this and not the messages
+    /// alone, so that a caller can tell a deadlock victim from other failures without knowing SQL Server.
+    /// </summary>
+    /// <param name="exception">The SQL exception the driver raised.</param>
+    /// <param name="messages">The messages of the failure, from <see cref="FailureMessages"/>.</param>
+    /// <returns>The failure.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Failure Failed(Microsoft.Data.SqlClient.SqlException exception, IReadOnlyList<IGenericMessage> messages)
+        => Failed(exception.Number, exception.Class, messages);
+
+    /// <summary>The failure for a SQL error known by its number and severity class; see <see cref="Failed(Microsoft.Data.SqlClient.SqlException, IReadOnlyList{IGenericMessage})"/>.</summary>
+    /// <param name="sqlErrorNumber">The SQL Server error number.</param>
+    /// <param name="sqlErrorClass">The severity class of the error.</param>
+    /// <param name="messages">The messages of the failure.</param>
+    /// <returns>The failure.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Failure Failed(int sqlErrorNumber, int sqlErrorClass, IReadOnlyList<IGenericMessage> messages)
+    {
+        var failed = Failure.From(messages);
+        return ByError(sqlErrorNumber, sqlErrorClass).FailureCode is { } code ? failed.WithCode(code) : failed;
+    }
+
+    /// <summary>
     /// User-declared partial of the generated NotFound sentinel.
     /// Captures full context for unhandled SQL errors.
     /// </summary>
@@ -111,8 +137,9 @@ public abstract partial class SqlErrorHandlers : TypeCollectionBase<SqlErrorHand
         public override bool IsRetryable => false;
 
         /// <inheritdoc />
+        [ReturnsResultCodes(71017)]
         public override IGenericMessage CreateFailureMessage(ILogger logger, Exception ex, string commandText)
-            => MsSqlConnectionLogger.UnhandledSqlError(logger, ex, commandText,
+            => MsSqlConnectionLogger<NotFoundSqlErrorHandlers>.UnhandledSqlError(logger.ForOwner<NotFoundSqlErrorHandlers>(), ex, commandText,
                 ex is Microsoft.Data.SqlClient.SqlException sqlEx ? sqlEx.Number : 0,
                 ex.Message);
 

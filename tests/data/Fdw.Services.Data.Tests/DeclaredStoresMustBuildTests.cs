@@ -22,7 +22,7 @@ namespace Fdw.Services.Data.Tests;
 [Trait("Category", "DeclaredStores")]
 public sealed class DeclaredStoresMustBuildTests
 {
-    private static readonly Microsoft.Extensions.Logging.ILogger Log = NullLogger.Instance;
+    private static readonly Microsoft.Extensions.Logging.ILogger<DeclaredStoresMustBuildTests> Log = NullLogger<DeclaredStoresMustBuildTests>.Instance;
 
     private const string TwoStoresOfKindsNobodyRegistered
         = """{"ConfigurationSchema":{"DataStores":[{"Name":"First","Implementation":"NoSuchStoreTypeOne","Paths":[]},{"Name":"Second","Implementation":"NoSuchStoreTypeTwo","Paths":[]}]}}""";
@@ -34,8 +34,8 @@ public sealed class DeclaredStoresMustBuildTests
         try
         {
             var loaded = ConfigurationSchemaLoader.Load(path, Log);
-            loaded.IsSuccess.ShouldBeTrue(loaded.CurrentMessage);
-            return loaded.Value!;
+            loaded.HasSucceeded(out var loadedValue).ShouldBeTrue(loaded.CurrentMessage);
+            return loadedValue!;
         }
         finally
         {
@@ -98,9 +98,9 @@ public sealed class DeclaredStoresMustBuildTests
     public void AGatewayTakesTheTreeTheRegistrationBuiltAndBuildsOneOnlyForAnotherSchema()
     {
         var registered = Loaded("""{"ConfigurationSchema":{}}""");
-        var tree = ConfigurationGateway.BuildFromSchema(registered, Log).Value!;
+        var tree = ConfigurationGateway.BuildFromSchema(registered, Log).ShouldHaveSucceeded();
 
-        ConfigurationGatewayTypes.TreeOf(registered, (registered, tree), Log).Value.ShouldBeSameAs(tree);
+        ConfigurationGatewayTypes.TreeOf(registered, (registered, tree), Log).ShouldHaveSucceeded().ShouldBeSameAs(tree);
         ConfigurationGatewayTypes.TreeOf(Loaded(TwoStoresOfKindsNobodyRegistered), (registered, tree), Log).IsFailure.ShouldBeTrue("the other schema is built, and its stores do not build");
     }
 
@@ -110,16 +110,16 @@ public sealed class DeclaredStoresMustBuildTests
     {
         var tree = ConfigurationGateway.BuildFromSchema(Loaded("""{"ConfigurationSchema":{}}"""), Log);
 
-        tree.IsSuccess.ShouldBeTrue(tree.CurrentMessage);
-        tree.Value.ShouldBeEmpty();
+        tree.HasSucceeded(out var treeValue).ShouldBeTrue(tree.CurrentMessage);
+        treeValue.ShouldBeEmpty();
     }
 
     private sealed class NoConnections : IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>
     {
-        public Task<IGenericResult<IGenericConnection>> Create(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<IGenericConnection>>(GenericResult<IGenericConnection>.Failure(new GenericMessage("no connection in this test")));
+        public Task<Result<IGenericConnection>> Create(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<IGenericConnection>>(Failure.From(new GenericMessage("no connection in this test")));
 
-        public Task<IGenericResult<Fdw.Abstractions.IGenericService>> Create(IImplementationConfiguration configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<Fdw.Abstractions.IGenericService>>(GenericResult<Fdw.Abstractions.IGenericService>.Failure(new GenericMessage("no connection in this test")));
+        public Task<Result<Fdw.Abstractions.IGenericService>> Create(IImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<Fdw.Abstractions.IGenericService>>(Failure.From(new GenericMessage("no connection in this test")));
     }
 }

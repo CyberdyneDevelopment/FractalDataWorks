@@ -15,7 +15,7 @@ public sealed class QualityInReferenceSetEvaluator : QualityEvaluatorBase<Qualit
     /// <summary>Initializes a new instance of the <see cref="QualityInReferenceSetEvaluator"/> class.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger.</param>
-    public QualityInReferenceSetEvaluator(QualityInReferenceSetEvaluationConfiguration configuration, ILogger logger)
+    public QualityInReferenceSetEvaluator(QualityInReferenceSetEvaluationConfiguration configuration, ILogger<QualityInReferenceSetEvaluator> logger)
         : base(configuration, logger)
     {
     }

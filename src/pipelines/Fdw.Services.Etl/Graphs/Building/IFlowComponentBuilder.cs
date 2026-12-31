@@ -22,5 +22,8 @@ public interface IFlowComponentBuilder : ITypeOption<int, IFlowComponentBuilder>
     /// <param name="component">The stored component.</param>
     /// <param name="context">What the run builds with.</param>
     /// <returns>The flow component, or the failure that says what the component's settings get wrong.</returns>
-    IGenericResult<IFlowComponent> Build(PipelineComponentConfiguration component, FlowBuildContext context);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<IFlowComponent> Build(PipelineComponentConfiguration component, FlowBuildContext context);
 }

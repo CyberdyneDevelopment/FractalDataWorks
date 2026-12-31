@@ -20,5 +20,7 @@ public abstract class ResultFormatBase : TypeOptionBase<ResultFormatBase>, IResu
     public string Wording { get; }
 
     /// <inheritdoc />
-    public abstract IGenericResult<RunReading> Read(string content, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<RunReading> Read(string content, ILogger logger);
 }

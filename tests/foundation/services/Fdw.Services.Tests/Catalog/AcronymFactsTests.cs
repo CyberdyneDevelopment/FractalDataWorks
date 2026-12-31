@@ -35,7 +35,7 @@ public class AcronymFactsTests
     {
         var provider = new Mock<IGlossaryTermConfigurationProvider>();
         provider.Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IGlossaryTermImplementationConfiguration>>.Success(terms));
+            .ReturnsAsync(Result<IReadOnlyList<IGlossaryTermImplementationConfiguration>>.Succeeded(terms));
         return provider;
     }
 
@@ -44,8 +44,8 @@ public class AcronymFactsTests
     [Trait("Category", "Api")]
     public void AnAcronymThatStatesBothFactsIsValidAndATermThatStatesNeitherIsNotAnAcronym()
     {
-        AcronymFacts.Refusal("MTD", "Month to date", true, NullLogger.Instance).ShouldBeNull();
-        AcronymFacts.Refusal("Churn", null, null, NullLogger.Instance).ShouldBeNull();
+        AcronymFacts.Refusal("MTD", "Month to date", true, NullLogger<AcronymFactsTests>.Instance).ShouldBeNull();
+        AcronymFacts.Refusal("Churn", null, null, NullLogger<AcronymFactsTests>.Instance).ShouldBeNull();
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public class AcronymFactsTests
     [Trait("Category", "Api")]
     public void AnAcronymThatDoesNotSayWhetherItIsApprovedIsRefused()
     {
-        AcronymFacts.Refusal("MTD", "Month to date", null, NullLogger.Instance).ShouldNotBeNull().Code.ShouldNotBeNull().ShouldContain("22732");
+        AcronymFacts.Refusal("MTD", "Month to date", null, NullLogger<AcronymFactsTests>.Instance).ShouldNotBeNull().Code.ShouldNotBeNull().ShouldContain("22732");
     }
 
     [Fact]
@@ -61,7 +61,7 @@ public class AcronymFactsTests
     [Trait("Category", "Api")]
     public void ATermThatIsApprovedWithoutStatingWhatItStandsForIsRefused()
     {
-        AcronymFacts.Refusal("Churn", null, true, NullLogger.Instance).ShouldNotBeNull().Code.ShouldNotBeNull().ShouldContain("22733");
+        AcronymFacts.Refusal("Churn", null, true, NullLogger<AcronymFactsTests>.Instance).ShouldNotBeNull().Code.ShouldNotBeNull().ShouldContain("22733");
     }
 
     [Fact]
@@ -69,9 +69,9 @@ public class AcronymFactsTests
     [Trait("Category", "Api")]
     public void AnEmptyAndATooLongStandsForAreRefused()
     {
-        AcronymFacts.Refusal("MTD", "  ", true, NullLogger.Instance).ShouldNotBeNull().Code.ShouldNotBeNull().ShouldContain("22730");
-        AcronymFacts.Refusal("MTD", new string('x', AcronymFacts.MaxStandsForLength + 1), true, NullLogger.Instance).ShouldNotBeNull().Code.ShouldNotBeNull().ShouldContain("22731");
-        AcronymFacts.Refusal("MTD", new string('x', AcronymFacts.MaxStandsForLength), true, NullLogger.Instance).ShouldBeNull();
+        AcronymFacts.Refusal("MTD", "  ", true, NullLogger<AcronymFactsTests>.Instance).ShouldNotBeNull().Code.ShouldNotBeNull().ShouldContain("22730");
+        AcronymFacts.Refusal("MTD", new string('x', AcronymFacts.MaxStandsForLength + 1), true, NullLogger<AcronymFactsTests>.Instance).ShouldNotBeNull().Code.ShouldNotBeNull().ShouldContain("22731");
+        AcronymFacts.Refusal("MTD", new string('x', AcronymFacts.MaxStandsForLength), true, NullLogger<AcronymFactsTests>.Instance).ShouldBeNull();
     }
 
     [Fact]
@@ -94,8 +94,8 @@ public class AcronymFactsTests
     {
         var provider = Provider(Term("MTD"));
 
-        var taken = await AcronymFacts.Check(provider.Object, "mtd", "Month to date", true, null, NullLogger.Instance, TestContext.Current.CancellationToken);
-        var fresh = await AcronymFacts.Check(provider.Object, "QTD", "Quarter to date", true, null, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var taken = await AcronymFacts.Check(provider.Object, "mtd", "Month to date", true, null, NullLogger<AcronymFactsTests>.Instance, TestContext.Current.CancellationToken);
+        var fresh = await AcronymFacts.Check(provider.Object, "QTD", "Quarter to date", true, null, NullLogger<AcronymFactsTests>.Instance, TestContext.Current.CancellationToken);
 
         taken.IsFailure.ShouldBeTrue();
         taken.CurrentMessage.ShouldNotBeNull();
@@ -109,7 +109,7 @@ public class AcronymFactsTests
     {
         var provider = Provider();
 
-        var refused = await AcronymFacts.Check(provider.Object, "MTD", "Month to date", null, null, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var refused = await AcronymFacts.Check(provider.Object, "MTD", "Month to date", null, null, NullLogger<AcronymFactsTests>.Instance, TestContext.Current.CancellationToken);
 
         refused.IsFailure.ShouldBeTrue();
         provider.Verify(p => p.Get(It.IsAny<CancellationToken>()), Times.Never);

@@ -12,6 +12,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.PostgreSql.Logging;
 using Fdw.Data.PostgreSql.Results;
 using Fdw.Data.PostgreSql.Translators;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -51,7 +52,8 @@ public sealed class PostgreSqlFindTranslator : PostgreSqlDataCommandTranslatorBa
     /// <summary>
     /// Base Translate - dispatches to find-specific logic or returns error for invalid command types.
     /// </summary>
-    public override Task<IGenericResult<NpgsqlCommand>> Translate(
+    [ReturnsResultCodes(21000, 21005, 91000, 91007)]
+    public override Task<Result<NpgsqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
@@ -61,35 +63,36 @@ public sealed class PostgreSqlFindTranslator : PostgreSqlDataCommandTranslatorBa
             command.GetType().IsGenericType &&
             command.GetType().GetGenericTypeDefinition() == typeof(FindCommand<>))
         {
-            return TranslateFind(command, container, logger);
+            return TranslateFind(command, container, logger, cancellationToken);
         }
 
-        return Task.FromResult(
-            GenericResult<NpgsqlCommand>.Failure(
-                PostgreSqlTranslatorLog.InvalidCommandType(
-                    logger,
+        return Task.FromResult<Result<NpgsqlCommand>>(
+            Failure.From(PostgreSqlTranslatorLog<PostgreSqlFindTranslator>.InvalidCommandType(
+                    logger.ForOwner<PostgreSqlFindTranslator>(),
                     "PostgreSqlFindTranslator",
                     "FindCommand<T>",
                     command.GetType().Name)));
     }
 
-    private static Task<IGenericResult<NpgsqlCommand>> TranslateFind(
+    [ReturnsResultCodes(21000, 21005, 91007)]
+    private static Task<Result<NpgsqlCommand>> TranslateFind(
         IDataCommand command,
         IStorageContainer container,
-        ILogger logger)
+        ILogger logger,
+        CancellationToken cancellationToken)
     {
         try
         {
             if (container == null)
             {
-                return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger));
+                return Task.FromResult<Result<NpgsqlCommand>>(
+                    Failure.From(PostgreSqlDataResultCodes.ByName("ContainerNull"), logger));
             }
 
             if (container.Path is not IDatabasePath dbPath)
             {
-                return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
+                return Task.FromResult<Result<NpgsqlCommand>>(
+                    Failure.From(PostgreSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
             }
 
             // Extract FindCommand properties via reflection (generic type erasure)
@@ -101,10 +104,8 @@ public sealed class PostgreSqlFindTranslator : PostgreSqlDataCommandTranslatorBa
 
             if (string.IsNullOrWhiteSpace(searchTerm))
             {
-                return Task.FromResult(
-                    GenericResult<NpgsqlCommand>.Failure(
-                        PostgreSqlDataResultCodes.ByName("FindTranslationFailed"), logger,
-                        ResultDetails.Create("ErrorMessage", "SearchTerm cannot be empty")));
+                return Task.FromResult<Result<NpgsqlCommand>>(
+                    Failure.From(PostgreSqlDataResultCodes.ByName("FindTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", "SearchTerm cannot be empty")));
             }
 
             var npgsqlCommand = BuildFindStatement(
@@ -115,14 +116,12 @@ public sealed class PostgreSqlFindTranslator : PostgreSqlDataCommandTranslatorBa
                 caseSensitive,
                 maxResults);
 
-            return Task.FromResult(GenericResult<NpgsqlCommand>.Success(npgsqlCommand));
+            return Task.FromResult(Result<NpgsqlCommand>.Succeeded(npgsqlCommand));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(
-                GenericResult<NpgsqlCommand>.Failure(
-                    PostgreSqlDataResultCodes.ByName("FindTranslationFailed"), logger,
-                    ResultDetails.Create("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<NpgsqlCommand>>(
+                Failure.From(PostgreSqlDataResultCodes.ByName("FindTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
@@ -155,9 +154,9 @@ public sealed class PostgreSqlFindTranslator : PostgreSqlDataCommandTranslatorBa
 
         sql.Append("SELECT");
 
-        // A search returns the detail columns: each field's datum type decides, and a search includes no
-        // Metadata, Description or DbKey columns (FDW-988).
-        var returnedFields = container.Schema.GetReturnedFields(includeMetadata: false, includeDescriptions: false, includeKeys: false, includePrivileged: false);
+        // A search returns the detail columns: a search states no datum types, so each field's datum type
+        // decides (FDW-988).
+        var returnedFields = container.Schema.GetReturnedFields(returned: [], leftOut: []);
         if (returnedFields.Count > 0)
         {
             var fields = string.Join(", ", returnedFields.Select(f => dialect.QuoteIdentifier(f.Name)));

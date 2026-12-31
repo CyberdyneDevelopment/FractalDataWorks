@@ -31,27 +31,25 @@ public sealed class AnalyzeNullabilityTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<NullabilityAnalysisData>>> Translate(
+    [ReturnsResultCodes(31001, 91003, 91009)]
+    public override async Task<Result<QueryResult<NullabilityAnalysisData>>> Translate(
         AnalyzeNullabilityCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        AnalyzeNullabilityTranslatorLog.Analyzing(Logger, command.FilePath);
+        AnalyzeNullabilityTranslatorLog<RoslynCommandTranslatorBase>.Analyzing(Logger, command.FilePath);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<QueryResult<NullabilityAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<QueryResult<NullabilityAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -59,8 +57,7 @@ public sealed class AnalyzeNullabilityTranslator
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            return GenericResult<QueryResult<NullabilityAnalysisData>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var symbols = new List<NullabilitySymbol>();
@@ -126,9 +123,9 @@ public sealed class AnalyzeNullabilityTranslator
             $"Analyzed {symbols.Count} symbols: {nullableCount} nullable, {nonNullableCount} non-nullable",
             data);
 
-        AnalyzeNullabilityTranslatorLog.Analyzed(Logger, command.FilePath, symbols.Count, nullableCount, nonNullableCount);
+        AnalyzeNullabilityTranslatorLog<RoslynCommandTranslatorBase>.Analyzed(Logger, command.FilePath, symbols.Count, nullableCount, nonNullableCount);
 
-        return GenericResult<QueryResult<NullabilityAnalysisData>>.Success(result);
+        return Result<QueryResult<NullabilityAnalysisData>>.Succeeded(result);
     }
 
     private static NullabilitySymbol CreateNullabilityInfo(ISymbol symbol, string memberKind, Location location)

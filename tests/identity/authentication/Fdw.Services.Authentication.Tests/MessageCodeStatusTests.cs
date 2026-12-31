@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using System.Linq;
@@ -27,31 +28,31 @@ public sealed class MessageCodeStatusTests
     private static int StatusOf(IGenericMessage message)
     {
         var code = message.Code.ShouldNotBeNull();
-        return ResultCategories.ById(int.Parse(code[(code.LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
+        return ResultCategories.ById(int.Parse(code[(code.AsSpan().LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void ASignInCodeThatRedeemsNothingAnswersUnauthorized()
-        => StatusOf(DatabaseAuthorizationCodeStoreLog.NotRedeemable(NullLogger<DatabaseAuthorizationCodeStore>.Instance)).ShouldBe(401);
+        => StatusOf(DatabaseAuthorizationCodeStoreLog<DatabaseAuthorizationCodeStore>.NotRedeemable(NullLogger<DatabaseAuthorizationCodeStore>.Instance)).ShouldBe(401);
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AResumeTokenThatResumesNothingAnswersUnauthorizedFromEitherStore()
     {
-        StatusOf(DatabaseExecutionStoreLog.NotResumable(NullLogger<DatabaseExecutionStore>.Instance)).ShouldBe(401);
-        StatusOf(ExecutionStoreLog.NotResumable(NullLogger<InMemoryExecutionStore>.Instance)).ShouldBe(401);
+        StatusOf(DatabaseExecutionStoreLog<DatabaseExecutionStore>.NotResumable(NullLogger<DatabaseExecutionStore>.Instance)).ShouldBe(401);
+        StatusOf(ExecutionStoreLog<InMemoryExecutionStore>.NotResumable(NullLogger<InMemoryExecutionStore>.Instance)).ShouldBe(401);
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AFlowNobodyConfiguredAnswersNotFound()
-        => StatusOf(FlowProviderLog.NoSuchFlow(NullLogger<AuthenticationFlowProvider>.Instance, "ghost", "password")).ShouldBe(404);
+        => StatusOf(FlowProviderLog<AuthenticationFlowProvider>.NoSuchFlow(NullLogger<AuthenticationFlowProvider>.Instance, "ghost", "password")).ShouldBe(404);
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AnAuthenticationEntryWithoutANameAnswersServerError()
-        => StatusOf(AuthenticationValidationLog.EntryMissingName(NullLogger.Instance, "AuthenticationServices:0")).ShouldBe(500);
+        => StatusOf(AuthenticationValidationLog<MessageCodeStatusTests>.EntryMissingName(NullLogger<MessageCodeStatusTests>.Instance, "AuthenticationServices:0")).ShouldBe(500);
 
     // FDW-8575: a sign-in that checked a credential and refused it, and one that had nothing to check, are the caller's 401 and 400, with the
     // same text whatever the cause so the answer says nothing the caller could use.
@@ -79,7 +80,7 @@ public sealed class MessageCodeStatusTests
     [InlineData("A token claiming issuer 'https://idp.test' was rejected: SecurityTokenInvalidSignatureException")]
     public void ARefusedCredentialAnswers401WithOneTextAndNoCause(string cause)
     {
-        var refusal = CredentialRefusals.Refused(new GenericMessage(MessageSeverity.Information, cause, "AUTHENTICATION-91241"));
+        var refusal = CredentialRefusals.Refused(new GenericMessage(MessageSeverity.Information, cause, "AUTHENTICATION-51273"));
 
         var (status, problem) = ResultHttpStatusMapper.Map(refusal, new DefaultHttpContext());
 
@@ -89,14 +90,15 @@ public sealed class MessageCodeStatusTests
         detail.ShouldBe("The credential was not accepted");
         detail.ShouldNotContain("dana");
         detail.ShouldNotContain("idp.test");
-        refusal.InnerResult.ShouldNotBeNull().Messages.Select(message => message.Message).ShouldContain(cause);
+        refusal.RootCause.HasValue.ShouldBeTrue();
+        refusal.RootCause.GetValueOrDefault().Messages.Select(message => message.Message).ShouldContain(cause);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public void ANotPresentedCredentialAnswers400()
     {
-        var refusal = CredentialRefusals.NotPresented(new GenericMessage(MessageSeverity.Information, "A username and password are required", "AUTHENTICATION-91242"));
+        var refusal = CredentialRefusals.NotPresented(new GenericMessage(MessageSeverity.Information, "A username and password are required", "AUTHENTICATION-21309"));
 
         var (status, problem) = ResultHttpStatusMapper.Map(refusal, new DefaultHttpContext());
 
@@ -108,7 +110,7 @@ public sealed class MessageCodeStatusTests
     [Fact]
     [Trait("Priority", "P1")]
     public void ARejectedTokenIsAnAuthenticationFailure()
-        => StatusOf(AuthenticationValidationLog.TokenRejected(NullLogger.Instance, "Local", "expired")).ShouldBe(401);
+        => StatusOf(AuthenticationValidationLog<MessageCodeStatusTests>.TokenRejected(NullLogger<MessageCodeStatusTests>.Instance, "Local", "expired")).ShouldBe(401);
 
     // FDW-9079 (Release-Supervisor 2026-12-05): "ONE line per refused sign-in, no exception". The step's MessageLogging method writes the
     // line and returns the message; Refused and NotPresented carry the code on the chain and write nothing beside it.
@@ -119,11 +121,12 @@ public sealed class MessageCodeStatusTests
     {
         var lines = new LineCounter();
 
-        var refusal = CredentialRefusals.Refused(AuthenticationValidationLog.TokenRejected(lines, "Local", "expired"));
+        var refusal = CredentialRefusals.Refused(AuthenticationValidationLog<MessageCodeStatusTests>.TokenRejected(lines.ForOwner<MessageCodeStatusTests>(), "Local", "expired"));
 
         lines.Lines.ShouldBe(1);
         refusal.Code.ShouldBe(AuthenticationResultCodes.ByName("CredentialRefused"));
-        refusal.InnerResult.ShouldNotBeNull().Messages.Count().ShouldBe(1);
+        refusal.RootCause.HasValue.ShouldBeTrue();
+        refusal.RootCause.GetValueOrDefault().Messages.ShouldHaveSingleItem();
     }
 
     [Fact]
@@ -133,7 +136,7 @@ public sealed class MessageCodeStatusTests
     {
         var lines = new LineCounter();
 
-        var refusal = CredentialRefusals.NotPresented(AuthenticationValidationLog.TokenRejected(lines, "Local", "missing"));
+        var refusal = CredentialRefusals.NotPresented(AuthenticationValidationLog<MessageCodeStatusTests>.TokenRejected(lines.ForOwner<MessageCodeStatusTests>(), "Local", "missing"));
 
         lines.Lines.ShouldBe(1);
         refusal.Code.ShouldBe(AuthenticationResultCodes.ByName("CredentialNotPresented"));

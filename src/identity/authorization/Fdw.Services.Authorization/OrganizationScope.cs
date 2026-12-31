@@ -47,52 +47,60 @@ public sealed class OrganizationScope : IOrganizationScope
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<Guid>> TenantOf(Guid organizationId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<Guid>> TenantOf(Guid organizationId, CancellationToken cancellationToken = default) =>
         Locate(organizationId, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<Guid>> TenantOf(string right, Guid organizationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Guid>> TenantOf(string right, Guid organizationId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(right))
-            return GenericResult<Guid>.Failure(OrganizationAccessLog.TenantRightRequired(_logger, organizationId));
+            return Failure.From(OrganizationAccessLog<OrganizationScope>.TenantRightRequired(_logger, organizationId));
 
         var located = await Locate(organizationId, cancellationToken).ConfigureAwait(false);
-        if (located.IsFailure)
+        if (!located.HasSucceeded(out var locatedValue))
         {
             return located;
         }
 
-        var may = await _authority.May(right, new ThingScope(located.Value, organizationId), cancellationToken).ConfigureAwait(false);
+        var may = await _authority.May(right, new ThingScope(locatedValue, organizationId), cancellationToken).ConfigureAwait(false);
+        if (may.IsCancelled) return may.PassUp<Guid>();
+
         if (may.IsSuccess)
         {
             return located;
         }
 
-        return ActsIn(located.Value)
-            ? may.ToNewResult<Guid>()
-            : GenericResult<Guid>.Failure(OrganizationAccessLog.OrganizationNotFound(_logger, organizationId));
+        return ActsIn(locatedValue)
+            ? may.PassUp<Guid>()
+            : Failure.From(OrganizationAccessLog<OrganizationScope>.OrganizationNotFound(_logger, organizationId));
     }
 
     private bool ActsIn(Guid tenantId) => _authContext.Current is { } caller && caller.ActiveTenantId == tenantId;
 
     // The organization's tenant when a caller is signed in and the organization exists. Which tenants the caller may reach is not asked here.
-    private async Task<IGenericResult<Guid>> Locate(Guid organizationId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Guid>> Locate(Guid organizationId, CancellationToken cancellationToken)
     {
         if (_authContext.Current is not { IsAuthenticated: true })
         {
-            return GenericResult<Guid>.Failure(OrganizationAccessLog.CallerRequired(_logger));
+            return Failure.From(OrganizationAccessLog<OrganizationScope>.CallerRequired(_logger));
         }
 
         var found = await _organizations.Get(organizationId, cancellationToken).ConfigureAwait(false);
         // A lookup that could not be made (the store unavailable) keeps its own coded failure, so an operator is told the lookup failed and not that the organization
         // does not exist (FDW-4573).
-        if (found.IsFailure)
+        if (!found.HasSucceeded(out var foundValue))
         {
-            return found.ToNewResult<Guid>();
+            return found.PassUp<Guid>();
         }
 
-        return found.Value is { } organization
-            ? GenericResult<Guid>.Success(organization.TenantId)
-            : GenericResult<Guid>.Failure(OrganizationAccessLog.OrganizationNotFound(_logger, organizationId));
+        return foundValue is { } organization
+            ? Result<Guid>.Succeeded(organization.TenantId)
+            : Failure.From(OrganizationAccessLog<OrganizationScope>.OrganizationNotFound(_logger, organizationId));
     }
 }

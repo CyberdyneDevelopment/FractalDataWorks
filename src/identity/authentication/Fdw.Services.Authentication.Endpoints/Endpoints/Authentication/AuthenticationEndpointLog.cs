@@ -9,8 +9,9 @@ namespace Fdw.Services.Authentication.Endpoints;
 /// MessageLogging for authentication endpoint operations.
 /// EventId range: 7110-7130
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("ENDPOINTS4")]
-public static partial class AuthenticationEndpointLog
+public static partial class AuthenticationEndpointLog<T>
 {
     /// <summary>
     /// Logged at Information level when a user authentication attempt begins.
@@ -20,7 +21,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Information,
         Message = "Authenticating user '{username}'")]
     public static partial IGenericMessage AuthenticatingUser(
-        ILogger logger,
+        ILogger<T> logger,
         string username);
 
     /// <summary>
@@ -31,7 +32,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Information,
         Message = "Authentication succeeded for user '{username}'")]
     public static partial IGenericMessage AuthenticationSucceeded(
-        ILogger logger,
+        ILogger<T> logger,
         string username);
 
     /// <summary>
@@ -42,7 +43,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Warning,
         Message = "Authentication failed for user '{username}'")]
     public static partial IGenericMessage AuthenticationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string? username);
 
     /// <summary>
@@ -53,7 +54,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Debug,
         Message = "Refreshing authentication token")]
     public static partial IGenericMessage RefreshingToken(
-        ILogger logger);
+        ILogger<T> logger);
 
     /// <summary>
     /// Logged at Information level when a token is refreshed successfully.
@@ -63,7 +64,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Information,
         Message = "Authentication token refreshed successfully")]
     public static partial IGenericMessage TokenRefreshed(
-        ILogger logger);
+        ILogger<T> logger);
 
     /// <summary>
     /// Logged at Warning level when a token refresh fails.
@@ -73,7 +74,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Warning,
         Message = "Token refresh failed: {reason}")]
     public static partial IGenericMessage TokenRefreshFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string reason);
 
     /// <summary>
@@ -84,7 +85,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Debug,
         Message = "Logging out user '{username}'")]
     public static partial IGenericMessage LoggingOut(
-        ILogger logger,
+        ILogger<T> logger,
         string? username);
 
     /// <summary>
@@ -95,7 +96,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Information,
         Message = "Logout completed for user '{username}'")]
     public static partial IGenericMessage LogoutCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string? username);
 
     /// <summary>
@@ -106,7 +107,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Debug,
         Message = "Getting user info for current user")]
     public static partial IGenericMessage GettingUserInfo(
-        ILogger logger);
+        ILogger<T> logger);
 
     /// <summary>
     /// Logged at Debug level when user info is retrieved.
@@ -116,7 +117,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Debug,
         Message = "User info retrieved for '{username}'")]
     public static partial IGenericMessage UserInfoRetrieved(
-        ILogger logger,
+        ILogger<T> logger,
         string username);
 
     /// <summary>
@@ -127,7 +128,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Error,
         Message = "Authentication exception during '{operation}'")]
     public static partial IGenericMessage AuthenticationException(
-        ILogger logger,
+        ILogger<T> logger,
         Exception ex,
         string operation);
 
@@ -139,7 +140,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Warning,
         Message = "Authentication service not available: {reason}")]
     public static partial IGenericMessage AuthenticationServiceNotAvailable(
-        ILogger logger,
+        ILogger<T> logger,
         string reason);
 
     /// <summary>
@@ -150,7 +151,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Warning,
         Message = "User identity not found in authentication context")]
     public static partial IGenericMessage UserIdentityNotFound(
-        ILogger logger);
+        ILogger<T> logger);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Password operations (7123-7126)
@@ -164,7 +165,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Trace,
         Message = "Password change requested for user '{username}'")]
     public static partial IGenericMessage PasswordChangeRequested(
-        ILogger logger,
+        ILogger<T> logger,
         string username);
 
     /// <summary>
@@ -175,7 +176,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Information,
         Message = "Password changed successfully for user '{username}'")]
     public static partial IGenericMessage PasswordChanged(
-        ILogger logger,
+        ILogger<T> logger,
         string username);
 
     /// <summary>
@@ -186,7 +187,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Warning,
         Message = "Password change failed for user '{username}'")]
     public static partial IGenericMessage PasswordChangeFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string username);
 
     /// <summary>
@@ -197,7 +198,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Trace,
         Message = "Password reset requested for user '{userId}' by admin '{admin}'")]
     public static partial IGenericMessage PasswordResetRequested(
-        ILogger logger,
+        ILogger<T> logger,
         string userId,
         string admin);
 
@@ -209,7 +210,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Information,
         Message = "Password reset completed for user '{userId}'")]
     public static partial IGenericMessage PasswordResetCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         string userId);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -224,7 +225,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Trace,
         Message = "Creating personal access token for user '{username}'")]
     public static partial IGenericMessage CreatingPersonalAccessToken(
-        ILogger logger,
+        ILogger<T> logger,
         string username);
 
     /// <summary>
@@ -235,7 +236,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Information,
         Message = "Personal access token created for user '{username}'")]
     public static partial IGenericMessage PersonalAccessTokenCreated(
-        ILogger logger,
+        ILogger<T> logger,
         string username);
 
     /// <summary>
@@ -246,7 +247,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Trace,
         Message = "Listing personal access tokens for user '{username}'")]
     public static partial IGenericMessage ListingPersonalAccessTokens(
-        ILogger logger,
+        ILogger<T> logger,
         string username);
 
     /// <summary>
@@ -257,7 +258,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Trace,
         Message = "Revoking personal access token '{tokenId}' for user '{username}'")]
     public static partial IGenericMessage RevokingPersonalAccessToken(
-        ILogger logger,
+        ILogger<T> logger,
         string tokenId,
         string username);
 
@@ -273,7 +274,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Trace,
         Message = "Creating agent key '{label}'")]
     public static partial IGenericMessage CreatingAgentKey(
-        ILogger logger,
+        ILogger<T> logger,
         string label);
 
     /// <summary>
@@ -284,7 +285,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Information,
         Message = "Agent key '{label}' created")]
     public static partial IGenericMessage AgentKeyCreated(
-        ILogger logger,
+        ILogger<T> logger,
         string label);
 
     /// <summary>
@@ -295,7 +296,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Trace,
         Message = "Listing agent keys")]
     public static partial IGenericMessage ListingAgentKeys(
-        ILogger logger);
+        ILogger<T> logger);
 
     /// <summary>
     /// Logged at Trace level when deleting an agent key.
@@ -305,7 +306,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Trace,
         Message = "Deleting agent key '{keyId}'")]
     public static partial IGenericMessage DeletingAgentKey(
-        ILogger logger,
+        ILogger<T> logger,
         string keyId);
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -320,7 +321,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Trace,
         Message = "Getting preferences for user '{username}'")]
     public static partial IGenericMessage GettingUserPreferences(
-        ILogger logger,
+        ILogger<T> logger,
         string username);
 
     /// <summary>
@@ -331,7 +332,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Trace,
         Message = "Updating preferences for user '{username}'")]
     public static partial IGenericMessage UpdatingUserPreferences(
-        ILogger logger,
+        ILogger<T> logger,
         string username);
 
     /// <summary>
@@ -342,7 +343,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Trace,
         Message = "Listed {count} sign-in flows for administration")]
     public static partial IGenericMessage FlowsListed(
-        ILogger logger,
+        ILogger<T> logger,
         int count);
 
     /// <summary>
@@ -353,7 +354,7 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Information,
         Message = "Administrator asked to {change} sign-in flow '{flowName}'")]
     public static partial IGenericMessage FlowChangeRequested(
-        ILogger logger,
+        ILogger<T> logger,
         string change,
         string flowName);
 
@@ -365,54 +366,54 @@ public static partial class AuthenticationEndpointLog
         Level = LogLevel.Warning,
         Message = "Change to sign-in flow '{flowName}' refused: the calling token names no user to answer for it")]
     public static partial IGenericMessage FlowChangeCallerUnknown(
-        ILogger logger,
+        ILogger<T> logger,
         string flowName);
 
     /// <summary>Logs that the request failed: Password change failed. Verify your current password is correct.</summary>
     [MessageLogging(EventId = 20001, Level = LogLevel.Warning, Message = "Password change failed. Verify your current password is correct.", ClientMessage = "Password change failed. Verify your current password is correct.")]
-    public static partial IGenericMessage ChangePasswordPasswordChangeFailedVerifyYour(ILogger logger);
+    public static partial IGenericMessage ChangePasswordPasswordChangeFailedVerifyYour(ILogger<T> logger);
 
     /// <summary>Logs that The request to authentication flow change was refused: the caller is not allowed.</summary>
     [MessageLogging(EventId = 100001, Level = LogLevel.Warning, Message = "The request to authentication flow change was refused: the caller is not allowed", ClientMessage = "You are not allowed to authentication flow change")]
-    public static partial IGenericMessage AuthenticationFlowChangeForbidden(ILogger logger);
+    public static partial IGenericMessage AuthenticationFlowChangeForbidden(ILogger<T> logger);
 
     /// <summary>Logs that the request to change a sign-in flow was refused: the caller does not administer the platform.</summary>
     [MessageLogging(EventId = 100240, Level = LogLevel.Warning, Message = "The request to change a sign-in flow was refused: the caller is not the platform administrator", ClientMessage = "Changing a sign-in flow requires the platform administrator")]
-    public static partial IGenericMessage AuthenticationFlowChangePlatformAdministratorRequired(ILogger logger);
+    public static partial IGenericMessage AuthenticationFlowChangePlatformAdministratorRequired(ILogger<T> logger);
 
     /// <summary>Logs that The request to change password was refused: the caller is not signed in.</summary>
     [MessageLogging(EventId = 51006, Level = LogLevel.Warning, Message = "The request to change password was refused: the caller is not signed in", ClientMessage = "You must be signed in to change password")]
-    public static partial IGenericMessage ChangePasswordNotSignedIn(ILogger logger);
+    public static partial IGenericMessage ChangePasswordNotSignedIn(ILogger<T> logger);
 
     /// <summary>Logs that The request to get me was refused: the caller is not signed in.</summary>
     [MessageLogging(EventId = 51007, Level = LogLevel.Warning, Message = "The request to get me was refused: the caller is not signed in", ClientMessage = "You must be signed in to get me")]
-    public static partial IGenericMessage GetMeNotSignedIn(ILogger logger);
+    public static partial IGenericMessage GetMeNotSignedIn(ILogger<T> logger);
 
     /// <summary>Logs that the request failed: isEnabled is required: it is the only thing this route changes.</summary>
     [MessageLogging(EventId = 20002, Level = LogLevel.Warning, Message = "isEnabled is required: it is the only thing this route changes.", ClientMessage = "isEnabled is required: it is the only thing this route changes.")]
-    public static partial IGenericMessage UpdateAuthenticationFlowIsenabledIsRequiredItIs(ILogger logger);
+    public static partial IGenericMessage UpdateAuthenticationFlowIsenabledIsRequiredItIs(ILogger<T> logger);
 
     /// <summary>Logs that the request failed: permission is required.</summary>
     [MessageLogging(EventId = 20003, Level = LogLevel.Warning, Message = "permission is required.", ClientMessage = "permission is required.")]
-    public static partial IGenericMessage SetAuthenticationFlowPermissionPermissionIsRequired(ILogger logger);
+    public static partial IGenericMessage SetAuthenticationFlowPermissionPermissionIsRequired(ILogger<T> logger);
 
     /// <summary>Logs that Authentication flow change was not found, or is not visible to the caller.</summary>
     [MessageLogging(EventId = 30001, Level = LogLevel.Warning, Message = "Authentication flow change was not found, or is not visible to the caller", ClientMessage = "Authentication flow change was not found")]
-    public static partial IGenericMessage AuthenticationFlowChangeNotFound(ILogger logger);
+    public static partial IGenericMessage AuthenticationFlowChangeNotFound(ILogger<T> logger);
 
     /// <summary>Logs that Me was not found, or is not visible to the caller.</summary>
     [MessageLogging(EventId = 30002, Level = LogLevel.Warning, Message = "Me was not found, or is not visible to the caller", ClientMessage = "Me was not found")]
-    public static partial IGenericMessage GetMeNotFound(ILogger logger);
+    public static partial IGenericMessage GetMeNotFound(ILogger<T> logger);
 
     /// <summary>Logs that get me failed unexpectedly.</summary>
     [MessageLogging(EventId = 90001, Level = LogLevel.Error, Message = "Get me failed unexpectedly", ClientMessage = "Get me failed unexpectedly")]
-    public static partial IGenericMessage GetMeFaulted(ILogger logger);
+    public static partial IGenericMessage GetMeFaulted(ILogger<T> logger);
 
     /// <summary>Logs that change password failed unexpectedly.</summary>
     [MessageLogging(EventId = 90002, Level = LogLevel.Error, Message = "Change password failed unexpectedly", ClientMessage = "Change password failed unexpectedly")]
-    public static partial IGenericMessage ChangePasswordFaulted(ILogger logger);
+    public static partial IGenericMessage ChangePasswordFaulted(ILogger<T> logger);
 
     /// <summary>Logs that logout failed unexpectedly.</summary>
     [MessageLogging(EventId = 90003, Level = LogLevel.Error, Message = "Logout failed unexpectedly", ClientMessage = "Logout failed unexpectedly")]
-    public static partial IGenericMessage LogoutFaulted(ILogger logger);
+    public static partial IGenericMessage LogoutFaulted(ILogger<T> logger);
 }

@@ -51,7 +51,7 @@ internal sealed class RealSignIns : IDisposable
     public RealSignIns()
     {
         var credentials = new SigningCredentials(new RsaSecurityKey(_rsa) { KeyId = "test-key" }, SecurityAlgorithms.RsaSha256);
-        _key.Setup(k => k.Current(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<SigningCredentials>.Success(credentials));
+        _key.Setup(k => k.Current(It.IsAny<CancellationToken>())).ReturnsAsync(Result<SigningCredentials>.Succeeded(credentials));
 
         // The store's connection, as a host's configuration schema declares it. The real store comes from the domain's own registration.
         AuthConnection.Declare("AuthDb").ShouldBeTrue();
@@ -120,10 +120,10 @@ internal sealed class RealSignIns : IDisposable
         };
         var issued = await new JwtTokenIssuer(new JwtTokenIssuerConfiguration { Issuer = Issuer, Lifetime = TimeSpan.FromMinutes(15) }, _key.Object)
             .Issue(request, cancellationToken);
-        issued.IsSuccess.ShouldBeTrue(issued.CurrentMessage);
+        issued.HasSucceeded(out var issuedValue).ShouldBeTrue(issued.CurrentMessage);
 
         var createdAt = DateTimeOffset.UtcNow;
-        return (issued.Value!.AccessToken, new SessionRecord
+        return (issuedValue!.AccessToken, new SessionRecord
         {
             Id = Guid.CreateVersion7(createdAt),
             ServiceName = SessionServiceName,
@@ -138,18 +138,18 @@ internal sealed class RealSignIns : IDisposable
     {
         var sessions = new Mock<ISessionStore>();
         sessions.Setup(s => s.Use("raw-session-id", SessionServiceName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<SessionRecord>.Success(signIn.Session));
+            .ReturnsAsync(Result<SessionRecord>.Succeeded(signIn.Session));
         var session = await new SessionAuthenticator(sessions.Object, Revocations)
             .Authenticate("raw-session-id", SessionServiceName, "Session", cancellationToken);
 
-        return ((await AuthenticateToken(signIn.Token)).Succeeded, session.IsSuccess);
+        return ((await AuthenticateToken(signIn.Token)).Succeeded, session.HasSucceeded(out _));
     }
 
     private async Task<AuthenticateResult> AuthenticateToken(string token)
     {
         var configuration = new Mock<IAuthenticationServiceConfigurationProvider>();
         configuration.Setup(p => p.Get(ServiceName, ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IAuthenticationServiceImplementationConfiguration>.Success(new LocalKeyAuthenticationConfiguration
+            .ReturnsAsync(Result<IAuthenticationServiceImplementationConfiguration>.Succeeded(new LocalKeyAuthenticationConfiguration
             {
                 Name = ServiceName,
                 Authority = Issuer,
@@ -169,24 +169,25 @@ internal sealed class RealSignIns : IDisposable
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
             {
-                if (Unendable)
-                    return GenericResult<int>.Failure(new GenericMessage(MessageSeverity.Error, "the database did not take the row", "STORE-90001"));
+                if (!Unendable)
+                    _cutOffs.AddRange((IEnumerable<UserTokenRevocationEntry>)((IDataCommandWithInput)command).InputData!);
 
-                _cutOffs.AddRange((IEnumerable<UserTokenRevocationEntry>)((IDataCommandWithInput)command).InputData!);
-                return GenericResult<int>.Success(1);
+                return Unendable
+                    ? Failure.From(new GenericMessage(MessageSeverity.Error, "the database did not take the row", "STORE-90001"))
+                    : Result<int>.Succeeded(1);
             });
         gateway.Setup(g => g.Execute<IEnumerable<UserTokenRevocationEntry>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
-                GenericResult<IEnumerable<UserTokenRevocationEntry>>.Success([.. _cutOffs.Where(row => Satisfies(row, command))]));
+                Result<IEnumerable<UserTokenRevocationEntry>>.Succeeded([.. _cutOffs.Where(row => Satisfies(row, command))]));
 
         // No single token is revoked here.
         gateway.Setup(g => g.Execute<IEnumerable<RevokedAccessTokenEntry>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<RevokedAccessTokenEntry>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<RevokedAccessTokenEntry>>.Succeeded([]));
 
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get("AuthDb")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get("AuthDb")).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return gateways.Object;
     }
 
@@ -199,5 +200,5 @@ internal sealed class RealSignIns : IDisposable
                 [nameof(UserTokenRevocationEntry.RevokedAt)] = row.RevokedAt,
             },
             ((IQueryCommand)command).Filter!.Root!,
-            NullLogger.Instance).Value;
+            NullLogger.Instance).ShouldHaveSucceeded();
 }

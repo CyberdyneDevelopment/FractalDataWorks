@@ -31,12 +31,12 @@ public sealed class AdministratorOfTenantTests
     public AdministratorOfTenantTests()
     {
         _users.Setup(u => u.Get(Administrator, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Success(Mock.Of<IUserImplementationConfiguration>()));
-        _grantRule.Setup(g => g.CanGiveInNewTenant(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result<IUserImplementationConfiguration>.Succeeded(Mock.Of<IUserImplementationConfiguration>()));
+        _grantRule.Setup(g => g.CanGiveInNewTenant(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         _memberships.Setup(m => m.Save(It.IsAny<UserTenantImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
-        _memberships.Setup(m => m.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        _roles.Setup(r => r.Assign(Administrator, "Admin", Made, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
+        _memberships.Setup(m => m.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        _roles.Setup(r => r.Assign(Administrator, "Admin", Made, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
     }
 
     private AdministratorOfTenant Part => new(_users.Object, _memberships.Object, _grantRule.Object, _roles.Object);
@@ -70,7 +70,7 @@ public sealed class AdministratorOfTenantTests
     [Fact]
     public async Task APersonWithNoAccountIsRefused()
     {
-        _users.Setup(u => u.Get(Administrator, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Success(null!));
+        _users.Setup(u => u.Get(Administrator, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IUserImplementationConfiguration>.NoValue());
 
         var allowed = await Part.Check(Beta(), Token);
 
@@ -83,7 +83,7 @@ public sealed class AdministratorOfTenantTests
     public async Task APersonWhoseReadFailedIsAnsweredWithThatFailure()
     {
         _users.Setup(u => u.Get(Administrator, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Failure(new GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
 
         (await Part.Check(Beta(), Token)).CurrentMessage.ShouldBe("the store is down");
     }
@@ -91,7 +91,7 @@ public sealed class AdministratorOfTenantTests
     [Fact]
     public async Task ARoleTheCallerMayNotGiveIsRefused()
     {
-        _grantRule.Setup(g => g.CanGiveInNewTenant(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Failure(new GenericMessage("you lack users:write")));
+        _grantRule.Setup(g => g.CanGiveInNewTenant(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new GenericMessage("you lack users:write")));
 
         (await Part.Check(Beta(), Token)).CurrentMessage.ShouldBe("you lack users:write");
     }
@@ -100,7 +100,7 @@ public sealed class AdministratorOfTenantTests
     public async Task AMembershipThatCannotBeSavedGivesNoRole()
     {
         _memberships.Setup(m => m.Save(It.IsAny<UserTenantImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new GenericMessage("not saved")));
+            .ReturnsAsync(Failure.From(new GenericMessage("not saved")));
 
         (await Part.Make(Beta(), Made, Token)).CurrentMessage.ShouldBe("not saved");
         _roles.Verify(r => r.Assign(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -110,7 +110,7 @@ public sealed class AdministratorOfTenantTests
     public async Task RemovingItDeletesTheMembershipThatWasSaved()
     {
         _memberships.Setup(m => m.Get(Membership, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IUserTenantImplementationConfiguration>.Success(new UserTenantImplementationConfiguration { Name = Membership }));
+            .ReturnsAsync(Result<IUserTenantImplementationConfiguration>.Succeeded(new UserTenantImplementationConfiguration { Name = Membership }));
 
         (await Part.Remove(Beta(), Made, Token)).IsSuccess.ShouldBeTrue();
         _memberships.Verify(m => m.Delete(Membership, It.IsAny<CancellationToken>()), Times.Once);
@@ -119,7 +119,7 @@ public sealed class AdministratorOfTenantTests
     [Fact]
     public async Task RemovingItWhenNoMembershipWasSavedIsASuccessAndDeletesNothing()
     {
-        _memberships.Setup(m => m.Get(Membership, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IUserTenantImplementationConfiguration>.Success(null!));
+        _memberships.Setup(m => m.Get(Membership, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IUserTenantImplementationConfiguration>.NoValue());
 
         (await Part.Remove(Beta(), Made, Token)).IsSuccess.ShouldBeTrue();
         _memberships.Verify(m => m.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);

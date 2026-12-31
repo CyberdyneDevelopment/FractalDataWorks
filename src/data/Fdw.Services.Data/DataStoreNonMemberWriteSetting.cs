@@ -22,49 +22,54 @@ namespace Fdw.Services.Data;
 internal sealed class DataStoreNonMemberWriteSetting
 {
     private readonly IInheritedSettings _settings;
-    private readonly ILogger _logger;
+    private readonly ILogger<DataStoreItemOwnership> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DataStoreNonMemberWriteSetting"/> class.</summary>
     /// <param name="settings">Reads the setting in force.</param>
     /// <param name="logger">The logger.</param>
-    internal DataStoreNonMemberWriteSetting(IInheritedSettings settings, ILogger? logger)
+    internal DataStoreNonMemberWriteSetting(IInheritedSettings settings, ILogger<DataStoreItemOwnership>? logger)
     {
         _settings = settings;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<DataStoreItemOwnership>.Instance;
     }
 
     /// <summary>What applies to a write of an item a workspace of the tenant owns.</summary>
     /// <param name="tenantId">The owning workspace's tenant.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The value that applies; a failure when the settings cannot be read or state a value that is none of the choices.</returns>
-    internal async Task<IGenericResult<IDataStoreNonMemberWrite>> For(Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<IDataStoreNonMemberWrite>> For(Guid tenantId, CancellationToken cancellationToken = default)
     {
         const string name = SettingDefinitions.DataStoreOwnerNonMemberWrite;
         var read = await _settings.InForce(SettingScope.ForTenant(tenantId), [name], cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (read.IsCancelled) return read.PassUp<IDataStoreNonMemberWrite>();
+        if (!read.HasSucceeded(out var readValue))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return GenericResult.Caused(read, DataStoreItemOwnershipLog.NonMemberWriteSettingUnread(_logger, name, read.FailureReason().Message))
-                .ToNewResult<IDataStoreNonMemberWrite>();
+            return read.Caused(DataStoreItemOwnershipLog<DataStoreItemOwnership>.NonMemberWriteSettingUnread(_logger, name, read.FailureReason().Message)).WithoutValue()
+                .PassUp<IDataStoreNonMemberWrite>();
         }
 
-        if (read.Value is not { } inForce) return read.ToNewResult<IDataStoreNonMemberWrite>();
+        if (readValue is not { } inForce) return read.PassUp<IDataStoreNonMemberWrite>();
 
         return inForce.Count > 0 ? Chosen(inForce[0].Value) : Declared();
     }
 
-    private IGenericResult<IDataStoreNonMemberWrite> Declared()
+    [ReturnsResultCodes(61048, 91010, 91764)]
+    private Result<IDataStoreNonMemberWrite> Declared()
     {
         var declared = DeclaredSetting.Name(DataStoreOwnerWriteOption.Instance, SettingDefinitions.DataStoreOwnerNonMemberWrite, _logger);
-        return !declared.IsSuccess || declared.Value is null ? declared.ToNewResult<IDataStoreNonMemberWrite>() : Chosen(declared.Value);
+        return !declared.HasSucceeded(out var declaredValue) || declaredValue is null ? declared.PassUp<IDataStoreNonMemberWrite>() : Chosen(declaredValue);
     }
 
-    private IGenericResult<IDataStoreNonMemberWrite> Chosen(string value)
+    [ReturnsResultCodes(91764)]
+    private Result<IDataStoreNonMemberWrite> Chosen(string value)
     {
         var choice = DataStoreNonMemberWrites.ByName(value);
         return ReferenceEquals(choice, DataStoreNonMemberWrites.NotFound)
-            ? GenericResult<IDataStoreNonMemberWrite>.Failure(DataStoreItemOwnershipLog.NonMemberWriteSettingUnknown(
+            ? Failure.From(DataStoreItemOwnershipLog<DataStoreItemOwnership>.NonMemberWriteSettingUnknown(
                 _logger, SettingDefinitions.DataStoreOwnerNonMemberWrite, value, string.Join(", ", DataStoreNonMemberWrites.All().Select(option => option.Name))))
-            : GenericResult<IDataStoreNonMemberWrite>.Success(choice);
+            : Result<IDataStoreNonMemberWrite>.Succeeded(choice);
     }
 }

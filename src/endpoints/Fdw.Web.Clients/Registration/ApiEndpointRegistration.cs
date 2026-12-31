@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services;
 using Fdw.Services.Abstractions;
@@ -99,15 +100,17 @@ public static class ApiEndpointRegistration
         {
             var declared = ReadEndpoint(connectionName, services);
 
-            if (declared is null)
+            if (declared.IsNone)
             {
-                ApiEndpointLog.EndpointNotDeclared(Logger(services), connectionName);
+                ApiEndpointLog<HttpConnectionConfigurationBase>.EndpointNotDeclared(Logger(services), connectionName);
                 return;
             }
 
-            // A declared endpoint that could not be filled has been reported where it was read; the client gets no base address.
-            if (declared is { IsSuccess: true, Value: { } http })
+            if (declared.HasSucceeded(out var httpRead) && httpRead is { } http)
                 client.BaseAddress = new Uri(http.BaseUrl);
+
+            // Ended here (FDW-10710): this action answers nobody, and an exception from it would stop the host's endpoint mapping. The client gets no base address.
+            declared.LogAndEnd(reason => ApiEndpointLog<HttpConnectionConfigurationBase>.EndpointNotRead(Logger(services), connectionName, reason.Message));
         });
 
         // Why the primary handler is the allowed-address handler (FDW-9298): the base address is whatever the stored Http connection row states, and this client attaches
@@ -129,70 +132,83 @@ public static class ApiEndpointRegistration
     /// The declared base URL with its slot placeholders filled, or a failure with its message when the platform has no connection of that name,
     /// when the connection is not an Http connection, when it states no address, or when a placeholder it states cannot be filled.
     /// </returns>
-    public static async Task<IGenericResult<string>> ReadDeclaredEndpoint(string connectionName, IServiceProvider services, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<string>> ReadDeclaredEndpoint(string connectionName, IServiceProvider services, CancellationToken cancellationToken = default)
     {
         var logger = Logger(services);
         if (services.GetService(typeof(IConnectionConfigurationProvider)) is not IPlatformOwnedReader<IConnectionImplementationConfiguration> connections)
-            return GenericResult<string>.Failure(ApiEndpointLog.EndpointNotDeclared(logger, connectionName));
+            return Failure.From(ApiEndpointLog<HttpConnectionConfigurationBase>.EndpointNotDeclared(logger, connectionName));
 
-        IGenericResult<IConnectionImplementationConfiguration> read;
+        Result<IConnectionImplementationConfiguration> read;
         using (new SystemAuthenticationContextScope(services.GetRequiredService<IAuthenticationContextAccessor>()))
         {
             read = await connections.GetPlatformOwned(connectionName, cancellationToken).ConfigureAwait(false);
         }
 
         // A read that failed says why with its own code; only a read that answered with no connection is reported as a missing one.
-        if (read.IsFailure)
-            return read.ToNewResult<string>();
+        // On the unions that is a None: GetPlatformOwned answers one for a name the platform does not hold.
+        if (!read.IsSuccess && !read.IsNone)
+            return read.PassUp<string>();
 
-        if (read.Value is not { } connection)
-            return GenericResult<string>.Failure(ApiEndpointLog.EndpointConnectionMissing(logger, connectionName, string.Empty));
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } connection)
+            return Failure.From(ApiEndpointLog<HttpConnectionConfigurationBase>.EndpointConnectionMissing(logger, connectionName, string.Empty));
 
         if (connection is not HttpConnectionConfigurationBase http)
-            return GenericResult<string>.Failure(ApiEndpointLog.EndpointConnectionNotHttp(logger, connectionName, connection.Implementation));
+            return Failure.From(ApiEndpointLog<HttpConnectionConfigurationBase>.EndpointConnectionNotHttp(logger, connectionName, connection.Implementation));
 
         if (string.IsNullOrWhiteSpace(http.BaseUrl))
-            return GenericResult<string>.Failure(ApiEndpointLog.EndpointNotDeclared(logger, connectionName));
+            return Failure.From(ApiEndpointLog<HttpConnectionConfigurationBase>.EndpointNotDeclared(logger, connectionName));
 
         var filled = SlotPlaceholderFilling.FillOnACopy(http, services.GetService<ISlotValues>(), connectionName, nameof(ApiEndpointRegistration), logger);
-        return filled.IsFailure || filled.Value is not { } address
-            ? GenericResult<string>.Failure(ApiEndpointLog.EndpointNotFilled(logger, connectionName, filled.CurrentMessage ?? string.Empty))
-            : GenericResult<string>.Success(address.BaseUrl);
+        if (filled.IsCancelled)
+            return filled.PassUp<string>();
+
+        return !filled.HasSucceeded(out var filledValue) || filledValue is not { } address
+            ? filled.Caused(ApiEndpointLog<HttpConnectionConfigurationBase>.EndpointNotFilled(logger, connectionName, filled.CurrentMessage ?? string.Empty)).PassUp<string>()
+            : Result<string>.Succeeded(address.BaseUrl);
     }
 
     /// <summary>
     /// Resolves the base address declared for <paramref name="clientName"/> by the platform's HTTP connection of
-    /// that name (the row a platform tenant owns, never a tenant's), or null when none is declared.
+    /// that name (the row a platform tenant owns, never a tenant's), or a None when none is declared.
     /// </summary>
     /// <param name="clientName">The API client's name.</param>
     /// <param name="services">The scope resolving this client.</param>
     /// <returns>
-    /// The declared base URL with its slot placeholders filled, or null when nothing declares one, or when it states a placeholder that cannot be filled (reported
-    /// as an error).
+    /// The declared base URL with its slot placeholders filled; a None when nothing declares one; or the failure when it could not be read, or when it states a
+    /// placeholder that cannot be filled.
     /// </returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="clientName"/> is empty.</exception>
     /// <remarks>
-    /// Null stays a real answer. A host registers a client for every package it references and calls a
+    /// None stays a real answer. A host registers a client for every package it references and calls a
     /// few — reference-api registers around thirty-five and uses two — so requiring an endpoint for each
     /// would mean declaring URLs nobody resolves, and the only way to satisfy that is to invent them.
-    /// Null means "nothing declares one" and the caller reports it through EndpointNotDeclared; no
+    /// None means "nothing declares one" and the caller reports it through EndpointNotDeclared; no
     /// endpoint is ever invented.
     /// </remarks>
-    public static string? ResolveEndpoint(string clientName, IServiceProvider? services = null)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<string> ResolveEndpoint(string clientName, IServiceProvider? services = null)
     {
         if (string.IsNullOrEmpty(clientName)) throw new ArgumentException("A client name is required.", nameof(clientName));
 
-        return ReadEndpoint(clientName, services) is { IsSuccess: true, Value: { } http } ? http.BaseUrl : null;
+        var declared = ReadEndpoint(clientName, services);
+        return declared.HasSucceeded(out var httpRead) && httpRead is { } http
+            ? Result<string>.Succeeded(http.BaseUrl)
+            : declared.PassUp<string>();
     }
 
-    // The HTTP connection that declares the client's endpoint, its slot placeholders filled on a copy; null when nothing declares one; a failure, already logged,
-    // when a declared one cannot be filled.
-    private static IGenericResult<HttpConnectionConfigurationBase>? ReadEndpoint(string clientName, IServiceProvider? services)
+    // The HTTP connection that declares the client's endpoint, its slot placeholders filled on a copy; a None when nothing declares one; a failure when it
+    // cannot be read or filled.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Result<HttpConnectionConfigurationBase> ReadEndpoint(string clientName, IServiceProvider? services)
     {
         // The connection provider is asked for the platform's own read (FDW-9322): the one object is both the domain provider and an IPlatformOwnedReader, which every provider
         // of this framework is. A provider that is not one cannot say which row is the platform's, so it declares nothing.
         if (services?.GetService(typeof(IConnectionConfigurationProvider)) is not IPlatformOwnedReader<IConnectionImplementationConfiguration> connections)
-            return null;
+            return Result<HttpConnectionConfigurationBase>.NoValue();
 
         // Why sync-over-async: this runs inside AddHttpClient's configure delegate, which the factory
         // invokes per CreateClient and which has no asynchronous form. Keeping the throw contained
@@ -210,22 +226,23 @@ public static class ApiEndpointRegistration
         var result = connections.GetPlatformOwned(clientName, CancellationToken.None).GetAwaiter().GetResult();
 #pragma warning restore VSTHRD002
 
+        // A read that failed is not a client nothing declares (FDW-10710).
+        if (!result.IsSuccess && !result.IsNone)
+            return result.PassUp<HttpConnectionConfigurationBase>();
+
         // A connection of another kind under this name declares something else, not an endpoint.
         // A read through the domain is already dispatched, so what comes back IS the implementation.
-        if (!result.IsSuccess || result.Value is not HttpConnectionConfigurationBase http || string.IsNullOrWhiteSpace(http.BaseUrl))
-            return null;
+        if (!result.HasSucceeded(out var resultValue) || resultValue is not HttpConnectionConfigurationBase http || string.IsNullOrWhiteSpace(http.BaseUrl))
+            return Result<HttpConnectionConfigurationBase>.NoValue();
 
         // Why here (FDW-8433): this reads the row's address itself and builds no connection, so it fills the placeholders the row states.
-        var filled = SlotPlaceholderFilling.FillOnACopy(
+        return SlotPlaceholderFilling.FillOnACopy(
             http, services.GetService<ISlotValues>(), clientName, nameof(ApiEndpointRegistration), Logger(services));
-        if (filled.IsFailure)
-            ApiEndpointLog.EndpointNotFilled(Logger(services), clientName, filled.CurrentMessage ?? string.Empty);
-
-        return filled;
     }
 
-    private static ILogger Logger(IServiceProvider services)
+    // A static class owns no logger, so the lines belong to the connection that declares the endpoint; their category stays this class.
+    private static ILogger<HttpConnectionConfigurationBase> Logger(IServiceProvider services)
         => services.GetService<ILoggerFactory>() is ILoggerFactory factory
-            ? factory.CreateLogger(typeof(ApiEndpointRegistration))
-            : NullLogger.Instance;
+            ? factory.CreateLogger(typeof(ApiEndpointRegistration)).ForOwner<HttpConnectionConfigurationBase>()
+            : NullLogger<HttpConnectionConfigurationBase>.Instance;
 }

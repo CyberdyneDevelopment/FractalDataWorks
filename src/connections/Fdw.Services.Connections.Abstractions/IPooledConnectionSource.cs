@@ -35,5 +35,7 @@ public interface IPooledConnectionSource : IGenericConnection
     /// <summary>Opens a session. ADO.NET pools by connection string, so repeated calls are cheap.</summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The open session, or the coded refusal. An error of the server is thrown, as the provider's own open throws it.</returns>
-    Task<IGenericResult<IPooledSession>> OpenSession(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IPooledSession>> OpenSession(CancellationToken cancellationToken = default);
 }

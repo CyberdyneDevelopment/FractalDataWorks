@@ -38,22 +38,22 @@ public sealed class DataSetWriteScopeTests
         container.Setup(c => c.Parent.Store.ConnectionId).Returns(ConnectionId);
         var stores = new Mock<IDataStoreProvider>();
         stores.Setup(s => s.Get("Store", "dbo", "Order", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataContainer>.Success(container.Object));
+            .ReturnsAsync(Result<IDataContainer>.Succeeded(container.Object));
 
         var sent = new List<IDataCommand>();
         var connection = new Mock<IDataConnection>();
         connection.Setup(c => c.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, IDataContainer, CancellationToken>((command, _, _) => sent.Add(command))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         var connections = new Mock<IDataConnectionProvider>();
-        connections.Setup(c => c.Get(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataConnection>.Success(connection.Object));
+        connections.Setup(c => c.Get(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataConnection>.Succeeded(connection.Object));
 
         var gateways = new Mock<IConfigurationGatewayProvider>();
         var resolver = new FieldMappingTransformationResolver(
             gateways.Object,
             new TransformationConfigurationProvider(
                 NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries()));
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries(), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded()))));
 
         var config = new SimpleDataSetConfiguration
         {
@@ -77,10 +77,10 @@ public sealed class DataSetWriteScopeTests
 
         return (new DataSetExecutionContext(
             config, connections.Object, stores.Object,
-            new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance), resolver, NullLogger.Instance), sent);
+            new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance), resolver, NullLogger.Instance, new ContainerReader(null, null, null)), sent);
     }
 
-    private static Task<IGenericResult<int>> Write(DataSetExecutionContext context, IDataCommand command) =>
+    private static Task<Result<int>> Write(DataSetExecutionContext context, IDataCommand command) =>
         new SimpleDataSetType().Execute<int>(context, command, TestContext.Current.CancellationToken);
 
     private static Dictionary<string, object?> Row(string status) => new(StringComparer.Ordinal) { ["status"] = status, ["qty"] = 4 };
@@ -97,7 +97,7 @@ public sealed class DataSetWriteScopeTests
 
         var result = await Write(context, update);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var group = ((IFilterableCommand)sent.ShouldHaveSingleItem()).Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>();
         group.Nodes.Cast<IFilterCondition>().Select(c => c.PropertyName).ShouldBe(["status", "qty"]);
     }
@@ -110,7 +110,7 @@ public sealed class DataSetWriteScopeTests
 
         var result = await Write(context, new DeleteCommand { AllRows = true });
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var delete = sent.ShouldHaveSingleItem().ShouldBeOfType<DeleteCommand>();
         delete.AllRows.ShouldBeFalse();
         delete.Filter.ShouldNotBeNull().Root.ShouldBeAssignableTo<IFilterCondition>().ShouldNotBeNull().PropertyName.ShouldBe("status");
@@ -125,7 +125,7 @@ public sealed class DataSetWriteScopeTests
 
         var result = await Write(context, insert);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         sent.ShouldHaveSingleItem().ShouldBeSameAs(insert);
     }
 
@@ -167,7 +167,7 @@ public sealed class DataSetWriteScopeTests
 
         var result = await Write(context, delete);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         sent.ShouldHaveSingleItem().ShouldBeSameAs(delete);
     }
 }

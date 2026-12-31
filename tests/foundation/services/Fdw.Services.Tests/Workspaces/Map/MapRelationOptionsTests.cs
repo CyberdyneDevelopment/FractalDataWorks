@@ -24,8 +24,8 @@ public class MapRelationOptionsTests
             null,
             NullLogger.Instance);
 
-        graph.IsSuccess.ShouldBeTrue();
-        graph.Value!.Neighbourhood(DataSetId(1), LineageDirections.Both, 1, KindsOf("DataSet"), LineageLimitsForTests.MaxNodes).Flows.ShouldBeEmpty();
+        graph.HasSucceeded(out var graphValue).ShouldBeTrue();
+        graphValue!.Neighbourhood(DataSetId(1), LineageDirections.Both, 1, KindsOf("DataSet"), LineageLimitsForTests.MaxNodes).Flows.ShouldBeEmpty();
     }
 
     [Fact]

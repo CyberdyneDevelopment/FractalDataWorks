@@ -19,6 +19,8 @@ namespace Fdw.Services.Connections.Abstractions;
 /// meaning for a fixed registry, which it did by returning failures and no-ops — a contract it appeared
 /// to satisfy and did not.
 /// </remarks>
+[ReturnsResultCodeRange(30000, 39999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IServiceConnectionProvider
 {
     /// <summary>Registers a pre-built connection under a logical name.</summary>
@@ -30,16 +32,16 @@ public interface IServiceConnectionProvider
     /// <param name="name">The logical name.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The connection, or a structured failure when the name is not registered.</returns>
-    Task<IGenericResult<IGenericConnection>> Get(string name, CancellationToken cancellationToken = default);
+    Task<Result<IGenericConnection>> Get(string name, CancellationToken cancellationToken = default);
 
     /// <summary>Gets a registered connection by its durable id.</summary>
     /// <param name="id">The connection's id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The connection, or a structured failure when the id is not registered.</returns>
-    Task<IGenericResult<IGenericConnection>> Get(Guid id, CancellationToken cancellationToken = default);
+    Task<Result<IGenericConnection>> Get(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>Gets every registered connection.</summary>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The registered connections.</returns>
-    Task<IGenericResult<IReadOnlyList<IGenericConnection>>> Get(CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<IGenericConnection>>> Get(CancellationToken cancellationToken = default);
 }

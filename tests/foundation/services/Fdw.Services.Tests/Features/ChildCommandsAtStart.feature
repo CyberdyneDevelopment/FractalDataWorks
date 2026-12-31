@@ -44,13 +44,13 @@ Feature: A domain that cannot attach an implementation stops the host at start
   Scenario: The start check states a domain provider that cannot be built, and does not throw
     Given a host whose domain provider needs a service the host does not register
     When the host's declared domain providers are checked at start
-    Then the start fails with the code ABSTRACTIONS3-11067
+    Then the start fails with the code ABSTRACTIONS3-62016
     And the start refusal states "StartCheckDomainProvider"
 
   Scenario: The start check states a declared domain provider the host does not register
     Given a host that declares a domain provider it does not register
     When the host's declared domain providers are checked at start
-    Then the start fails with the code ABSTRACTIONS3-11066
+    Then the start fails with the code ABSTRACTIONS3-62015
 
   Scenario: A host whose domain accepted every attach starts
     Given a host whose domain provider attaches the Federated data set provider

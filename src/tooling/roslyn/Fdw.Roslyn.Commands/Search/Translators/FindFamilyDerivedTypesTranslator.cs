@@ -50,32 +50,30 @@ public sealed class FindFamilyDerivedTypesTranslator : RoslynCommandTranslatorBa
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<IReadOnlyList<FamilyDerivedType>>>> Translate(
+    [ReturnsResultCodes(20000, 91008)]
+    public override async Task<Result<QueryResult<IReadOnlyList<FamilyDerivedType>>>> Translate(
         FindFamilyDerivedTypesCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FindFamilyDerivedTypesTranslatorLog.TranslateStart(_logger, command.RootTypeName);
+        FindFamilyDerivedTypesTranslatorLog<FindFamilyDerivedTypesTranslator>.TranslateStart(_logger, command.RootTypeName);
 
         if (string.IsNullOrEmpty(command.RootTypeName))
         {
-            return GenericResult<QueryResult<IReadOnlyList<FamilyDerivedType>>>.Failure(
-                RoslynResultCodes.ByName("ClassNameRequired"), _logger);
+            return Failure.From(RoslynResultCodes.ByName("ClassNameRequired"), _logger);
         }
 
         var root = await FamilyTypeResolver.Resolve(command.RootTypeName, solution, cancellationToken, _logger).ConfigureAwait(false);
         if (root is null)
         {
-            return GenericResult<QueryResult<IReadOnlyList<FamilyDerivedType>>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetTypeSymbol"),
-                _logger,
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetTypeSymbol"), _logger,
                 ResultDetails.Create().With("RootTypeName", command.RootTypeName));
         }
 
         var rootMemberKeys = FamilyMemberHelpers.GetDeclaredPublicMembers(root, _logger)
             .Select(m => FamilyMemberHelpers.GetMemberKey(m, _logger))
             .ToHashSet(StringComparer.Ordinal);
-        FindFamilyDerivedTypesTranslatorLog.RootResolved(_logger, root.Name, rootMemberKeys.Count);
+        FindFamilyDerivedTypesTranslatorLog<FindFamilyDerivedTypesTranslator>.RootResolved(_logger, root.Name, rootMemberKeys.Count);
 
         var matches = new List<FamilyDerivedType>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -84,16 +82,16 @@ public sealed class FindFamilyDerivedTypesTranslator : RoslynCommandTranslatorBa
         {
             if (cancellationToken.IsCancellationRequested)
             {
-                FindFamilyDerivedTypesTranslatorLog.Cancelled(_logger);
-                break;
+                FindFamilyDerivedTypesTranslatorLog<FindFamilyDerivedTypesTranslator>.Cancelled(_logger);
+                throw new OperationCanceledException(cancellationToken);
             }
 
-            FindFamilyDerivedTypesTranslatorLog.ProjectScanStart(_logger, project.Name);
+            FindFamilyDerivedTypesTranslatorLog<FindFamilyDerivedTypesTranslator>.ProjectScanStart(_logger, project.Name);
 
             var compilation = await project.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
             if (compilation is null)
             {
-                FindFamilyDerivedTypesTranslatorLog.ProjectSkippedNoCompilation(_logger, project.Name);
+                FindFamilyDerivedTypesTranslatorLog<FindFamilyDerivedTypesTranslator>.ProjectSkippedNoCompilation(_logger, project.Name);
                 continue;
             }
 
@@ -101,13 +99,13 @@ public sealed class FindFamilyDerivedTypesTranslator : RoslynCommandTranslatorBa
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
-                    FindFamilyDerivedTypesTranslatorLog.Cancelled(_logger);
-                    break;
+                    FindFamilyDerivedTypesTranslatorLog<FindFamilyDerivedTypesTranslator>.Cancelled(_logger);
+                    throw new OperationCanceledException(cancellationToken);
                 }
 
                 if (SymbolEqualityComparer.Default.Equals(type, root))
                 {
-                    FindFamilyDerivedTypesTranslatorLog.TypeFilteredOut(_logger, type.Name, "is-root");
+                    FindFamilyDerivedTypesTranslatorLog<FindFamilyDerivedTypesTranslator>.TypeFilteredOut(_logger, type.Name, "is-root");
                     continue;
                 }
 
@@ -116,19 +114,19 @@ public sealed class FindFamilyDerivedTypesTranslator : RoslynCommandTranslatorBa
                 var isAbstractClass = type.TypeKind == TypeKind.Class && type.IsAbstract;
                 if (!isInterface && !isAbstractClass)
                 {
-                    FindFamilyDerivedTypesTranslatorLog.TypeFilteredOut(_logger, type.Name, "not-interface-or-abstract-class");
+                    FindFamilyDerivedTypesTranslatorLog<FindFamilyDerivedTypesTranslator>.TypeFilteredOut(_logger, type.Name, "not-interface-or-abstract-class");
                     continue;
                 }
 
                 if (!FamilyMemberHelpers.DerivesFrom(type, root, _logger))
                 {
-                    FindFamilyDerivedTypesTranslatorLog.TypeFilteredOut(_logger, type.Name, "does-not-derive-from-root");
+                    FindFamilyDerivedTypesTranslatorLog<FindFamilyDerivedTypesTranslator>.TypeFilteredOut(_logger, type.Name, "does-not-derive-from-root");
                     continue;
                 }
 
                 if (!seen.Add(type.ToDisplayString()))
                 {
-                    FindFamilyDerivedTypesTranslatorLog.TypeFilteredOut(_logger, type.Name, "duplicate");
+                    FindFamilyDerivedTypesTranslatorLog<FindFamilyDerivedTypesTranslator>.TypeFilteredOut(_logger, type.Name, "duplicate");
                     continue;
                 }
 
@@ -152,16 +150,16 @@ public sealed class FindFamilyDerivedTypesTranslator : RoslynCommandTranslatorBa
                     lineSpan?.Path ?? string.Empty,
                     lineSpan is null ? 0 : lineSpan.Value.StartLinePosition.Line + 1));
 
-                FindFamilyDerivedTypesTranslatorLog.DerivedMatchFound(_logger, type.Name, kindLabel, extras.Count);
+                FindFamilyDerivedTypesTranslatorLog<FindFamilyDerivedTypesTranslator>.DerivedMatchFound(_logger, type.Name, kindLabel, extras.Count);
             }
         }
 
-        FindFamilyDerivedTypesTranslatorLog.TranslateSuccess(_logger, root.Name, matches.Count);
+        FindFamilyDerivedTypesTranslatorLog<FindFamilyDerivedTypesTranslator>.TranslateSuccess(_logger, root.Name, matches.Count);
 
         var result = new QueryResult<IReadOnlyList<FamilyDerivedType>>(
             $"Found {matches.Count} derived interface/abstract type(s) for '{root.Name}'",
             matches);
 
-        return GenericResult<QueryResult<IReadOnlyList<FamilyDerivedType>>>.Success(result);
+        return Result<QueryResult<IReadOnlyList<FamilyDerivedType>>>.Succeeded(result);
     }
 }

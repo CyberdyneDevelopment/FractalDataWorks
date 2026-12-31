@@ -23,7 +23,7 @@ public sealed class PredicateOperatorsTests
         {
             option.Symbols.ShouldNotBeEmpty(option.Name);
             var parsed = RecordPredicates.Parse(option.Example, NullLogger.Instance);
-            parsed.IsSuccess.ShouldBeTrue($"{option.Name}: {option.Example} -> {parsed.CurrentMessage}");
+            parsed.HasSucceeded(out _).ShouldBeTrue($"{option.Name}: {option.Example} -> {parsed.CurrentMessage}");
         }
     }
 

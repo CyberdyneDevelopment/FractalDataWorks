@@ -14,7 +14,7 @@ public class MapChildrenQueryTests
     [Fact]
     public void ARequestWithNoOptionsAsksForEveryContainerAndDescribesNoPage()
     {
-        var query = MapChildrenQuery.Parse(new MapChildrenRequest { NodeId = "x" }, MapKinds.DataStore, NullLogger.Instance).Value!;
+        var query = MapChildrenQuery.Parse(new MapChildrenRequest { NodeId = "x" }, MapKinds.DataStore, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         query.Containers.ShouldBeTrue();
         query.DataSetFields.ShouldBeFalse();
@@ -41,7 +41,7 @@ public class MapChildrenQueryTests
         var request = new MapChildrenRequest { NodeId = "x", Kinds = "DataSetField" };
 
         MapChildrenQuery.Parse(request, MapKinds.DataStore, NullLogger.Instance).IsFailure.ShouldBeTrue();
-        var query = MapChildrenQuery.Parse(request, MapKinds.DataSet, NullLogger.Instance).Value!;
+        var query = MapChildrenQuery.Parse(request, MapKinds.DataSet, NullLogger.Instance).ShouldHaveSucceeded()!;
         query.DataSetFields.ShouldBeTrue();
         query.Containers.ShouldBeFalse();
     }
@@ -49,7 +49,7 @@ public class MapChildrenQueryTests
     [Fact]
     public void SearchIgnoresCaseAndTheResultIsInKindThenNameOrder()
     {
-        var query = MapChildrenQuery.Parse(new MapChildrenRequest { NodeId = "x", Q = "ORD" }, MapKinds.DataSet, NullLogger.Instance).Value!;
+        var query = MapChildrenQuery.Parse(new MapChildrenRequest { NodeId = "x", Q = "ORD" }, MapKinds.DataSet, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         var matching = query.Match(Children("Reorders", "Customers", "orders", "Orders2"));
 
@@ -59,7 +59,7 @@ public class MapChildrenQueryTests
     [Fact]
     public void APageSaysWhereItStartedAndWhetherMoreFollow()
     {
-        var query = MapChildrenQuery.Parse(new MapChildrenRequest { NodeId = "x", Skip = 2, Take = 2 }, MapKinds.DataSet, NullLogger.Instance).Value!;
+        var query = MapChildrenQuery.Parse(new MapChildrenRequest { NodeId = "x", Skip = 2, Take = 2 }, MapKinds.DataSet, NullLogger.Instance).ShouldHaveSucceeded()!;
         var matching = query.Match(Children("a", "b", "c", "d", "e"));
 
         var sent = query.Slice(matching);
@@ -75,7 +75,7 @@ public class MapChildrenQueryTests
     [Fact]
     public void ThePageThatReachesTheEndHasNoMore()
     {
-        var query = MapChildrenQuery.Parse(new MapChildrenRequest { NodeId = "x", Skip = 3, Take = 5 }, MapKinds.DataSet, NullLogger.Instance).Value!;
+        var query = MapChildrenQuery.Parse(new MapChildrenRequest { NodeId = "x", Skip = 3, Take = 5 }, MapKinds.DataSet, NullLogger.Instance).ShouldHaveSucceeded()!;
         var matching = query.Match(Children("a", "b", "c", "d", "e"));
 
         query.Describe(matching, query.Slice(matching))!.HasMore.ShouldBeFalse();

@@ -39,17 +39,17 @@ public sealed class TagServiceTests
     private TagService Service(ILogger<TagService> logger)
     {
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(Store)).Returns(GenericResult<IConfigurationGateway>.Success(_gateway.Object));
+        gateways.Setup(g => g.Get(Store)).Returns(Result<IConfigurationGateway>.Succeeded(_gateway.Object));
         _gateway
             .Setup(g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, _, _) => _written.Add(command))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null)));
+            .ReturnsAsync(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null)));
         _scope
             .Setup(s => s.Allows(It.IsAny<TagDomainConfiguration>(), It.IsAny<ITaggableKind>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _cited
             .Setup(c => c.StateOf(It.IsAny<Citation>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICitedState>.Success(CitedStates.Current));
+            .ReturnsAsync(Result<ICitedState>.Succeeded(CitedStates.Current));
         return new TagService(_tags.Object, gateways.Object, _scope.Object, _cited.Object, Store, logger);
     }
 
@@ -70,38 +70,37 @@ public sealed class TagServiceTests
     private void NoTagNamed(string name)
         => _tags
             .Setup(t => t.Get(name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITagImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<ITagImplementationConfiguration>.NoValue());
 
     private void TheStoreIsDownReadingTheTag(string name)
         => _tags
             .Setup(t => t.Get(name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITagImplementationConfiguration>.Failure(new Fdw.Messages.GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("the store is down")));
 
     private void TheStoreIsDownReadingTheDomainRow(string name)
     {
         _tags
             .Setup(t => t.Get(name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITagImplementationConfiguration>.Success(new TagImplementationConfiguration { Id = TagId, Name = name }));
+            .ReturnsAsync(Result<ITagImplementationConfiguration>.Succeeded(new TagImplementationConfiguration { Id = TagId, Name = name }));
         _tags
             .Setup(t => t.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<TagDomainConfiguration>>.Failure(new Fdw.Messages.GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("the store is down")));
     }
 
     private void TagExists(string name, string ownerKind = "Tenant")
     {
         _tags
             .Setup(t => t.Get(name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITagImplementationConfiguration>.Success(new TagImplementationConfiguration { Id = TagId, Name = name }));
+            .ReturnsAsync(Result<ITagImplementationConfiguration>.Succeeded(new TagImplementationConfiguration { Id = TagId, Name = name }));
         _tags
             .Setup(t => t.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<TagDomainConfiguration>>.Success(
-                [new TagDomainConfiguration { Id = TagId, Name = name, OwnerKind = ownerKind, OwnerId = Guid.NewGuid() }]));
+            .ReturnsAsync(Result<IReadOnlyList<TagDomainConfiguration>>.Succeeded([new TagDomainConfiguration { Id = TagId, Name = name, OwnerKind = ownerKind, OwnerId = Guid.NewGuid() }]));
     }
 
     private void LinksOfTheThing(params DataSetTagConfiguration[] links)
         => _gateway
             .Setup(g => g.Execute<IEnumerable<DataSetTagConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<DataSetTagConfiguration>>.Success(links));
+            .ReturnsAsync(Result<IEnumerable<DataSetTagConfiguration>>.Succeeded(links));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -125,7 +124,7 @@ public sealed class TagServiceTests
         var service = Service();
         _cited
             .Setup(c => c.StateOf(It.IsAny<Citation>(), Thing, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICitedState>.Success(CitedStates.Absent));
+            .ReturnsAsync(Result<ICitedState>.Succeeded(CitedStates.Absent));
 
         var linked = await service.Link("DataSet", Thing, "finance", TestContext.Current.CancellationToken);
 
@@ -145,7 +144,7 @@ public sealed class TagServiceTests
         var service = Service();
         _cited
             .Setup(c => c.StateOf(It.Is<Citation>(citation => citation.Container == "conn.Connection"), Thing, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICitedState>.Success(CitedStates.Absent));
+            .ReturnsAsync(Result<ICitedState>.Succeeded(CitedStates.Absent));
 
         var linked = await service.Link("Connection", Thing, "finance", TestContext.Current.CancellationToken);
 
@@ -163,7 +162,7 @@ public sealed class TagServiceTests
         var service = Service();
         _cited
             .Setup(c => c.StateOf(It.IsAny<Citation>(), Thing, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICitedState>.Success(CitedStates.Retired));
+            .ReturnsAsync(Result<ICitedState>.Succeeded(CitedStates.Retired));
 
         var linked = await service.Link("DataSet", Thing, "finance", TestContext.Current.CancellationToken);
 
@@ -194,7 +193,7 @@ public sealed class TagServiceTests
         var service = Service();
         _cited
             .Setup(c => c.StateOf(It.IsAny<Citation>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICitedState>.Failure(new Fdw.Messages.GenericMessage("gateway exploded")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("gateway exploded")));
 
         var linked = await service.Link("DataSet", Thing, "finance", TestContext.Current.CancellationToken);
 
@@ -211,13 +210,13 @@ public sealed class TagServiceTests
         var service = Service();
         _cited
             .Setup(c => c.StateOf(It.IsAny<Citation>(), Thing, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICitedState>.Success(CitedStates.Retired));
+            .ReturnsAsync(Result<ICitedState>.Succeeded(CitedStates.Retired));
 
         var tags = await service.TagsOf("DataSet", Thing, TestContext.Current.CancellationToken);
         var unlinked = await service.Unlink("DataSet", Thing, "finance", TestContext.Current.CancellationToken);
 
-        tags.IsSuccess.ShouldBeTrue();
-        tags.Value.ShouldBe(["finance"]);
+        tags.HasSucceeded(out var tagsValue).ShouldBeTrue();
+        tagsValue.ShouldBe(["finance"]);
         unlinked.IsSuccess.ShouldBeTrue();
         _cited.Verify(c => c.StateOf(It.IsAny<Citation>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -244,7 +243,7 @@ public sealed class TagServiceTests
         var service = Service();
         _scope
             .Setup(s => s.Allows(It.IsAny<TagDomainConfiguration>(), It.IsAny<ITaggableKind>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Failure(TagsResultCodes.ByName("TagNotInScope"), NullLogger.Instance, ResultDetails.Create("name", "finance")));
+            .ReturnsAsync(Failure.From(TagsResultCodes.ByName("TagNotInScope"), NullLogger.Instance, ResultDetails.Create("name", "finance")));
 
         var linked = await service.Link("DataSet", Thing, "finance", TestContext.Current.CancellationToken);
 
@@ -330,14 +329,14 @@ public sealed class TagServiceTests
         var tag = new TagImplementationConfiguration { Id = TagId, Name = "rl-tag" };
         _tags
             .SetupSequence(t => t.Get("rl-tag", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITagImplementationConfiguration>.Success(null!))
-            .ReturnsAsync(GenericResult<ITagImplementationConfiguration>.Success(tag));
+            .ReturnsAsync(Result<ITagImplementationConfiguration>.NoValue())
+            .ReturnsAsync(Result<ITagImplementationConfiguration>.Succeeded(tag));
         _tags
             .Setup(t => t.Save(It.IsAny<ITagImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), "rl-tag", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _tags
             .Setup(t => t.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<TagDomainConfiguration>>.Success(
+            .ReturnsAsync(Result<IReadOnlyList<TagDomainConfiguration>>.Succeeded(
                 [new TagDomainConfiguration { Id = TagId, Name = "rl-tag", OwnerKind = "Tenant", OwnerId = Guid.NewGuid() }]));
 
         var created = await Service(logged).Create("rl-tag", "Tenant", Guid.NewGuid(), null, TestContext.Current.CancellationToken);
@@ -352,7 +351,7 @@ public sealed class TagServiceTests
     {
         _tags
             .Setup(t => t.Get("rl-tag", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITagImplementationConfiguration>.Failure(new Fdw.Messages.GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("the store is down")));
 
         var created = await Service().Create("rl-tag", "Tenant", Guid.NewGuid(), null, TestContext.Current.CancellationToken);
 
@@ -501,23 +500,23 @@ public sealed class TagServiceTests
         var service = Service();
         _gateway
             .Setup(g => g.Execute<IEnumerable<DataSetTagConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<DataSetTagConfiguration>>.Success([new DataSetTagConfiguration { Id = Guid.NewGuid(), DataSetId = Thing, TagId = TagId }]));
+            .ReturnsAsync(Result<IEnumerable<DataSetTagConfiguration>>.Succeeded([new DataSetTagConfiguration { Id = Guid.NewGuid(), DataSetId = Thing, TagId = TagId }]));
         _gateway
             .Setup(g => g.Execute<IEnumerable<PipelineTagConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<PipelineTagConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<PipelineTagConfiguration>>.Succeeded([]));
         _gateway
             .Setup(g => g.Execute<IEnumerable<DataStoreTagConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<DataStoreTagConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<DataStoreTagConfiguration>>.Succeeded([]));
         _gateway
             .Setup(g => g.Execute<IEnumerable<ConnectionTagConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<ConnectionTagConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<ConnectionTagConfiguration>>.Succeeded([]));
         _gateway
             .Setup(g => g.Execute<IEnumerable<ScheduleTagConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<ScheduleTagConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<ScheduleTagConfiguration>>.Succeeded([]));
         _gateway
             .Setup(g => g.Execute<IEnumerable<CalculationTagConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<CalculationTagConfiguration>>.Success([]));
-        _tags.Setup(t => t.Delete(TagId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result<IEnumerable<CalculationTagConfiguration>>.Succeeded([]));
+        _tags.Setup(t => t.Delete(TagId, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         var deleted = await service.Delete("finance", TestContext.Current.CancellationToken);
 
@@ -538,8 +537,8 @@ public sealed class TagServiceTests
 
         var things = await Service().ThingsOf("DataSet", ["finance"], TestContext.Current.CancellationToken);
 
-        things.IsSuccess.ShouldBeTrue();
-        things.Value.ShouldNotBeNull().OrderBy(id => id).ToArray().ShouldBe(new[] { Thing, other }.OrderBy(id => id).ToArray());
+        things.HasSucceeded(out var thingsValue).ShouldBeTrue();
+        thingsValue.ShouldNotBeNull().OrderBy(id => id).ToArray().ShouldBe(new[] { Thing, other }.OrderBy(id => id).ToArray());
     }
 
     [Fact]
@@ -550,8 +549,7 @@ public sealed class TagServiceTests
         var second = Guid.Parse("00000000-0000-0000-0000-0000000000d2");
         _tags
             .Setup(t => t.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<TagDomainConfiguration>>.Success(
-            [
+            .ReturnsAsync(Result<IReadOnlyList<TagDomainConfiguration>>.Succeeded([
                 new TagDomainConfiguration { Id = TagId, Name = "finance", OwnerKind = "Tenant", OwnerId = Guid.NewGuid() },
                 new TagDomainConfiguration { Id = second, Name = "Audit", OwnerKind = "Tenant", OwnerId = Guid.NewGuid() },
             ]));
@@ -562,9 +560,9 @@ public sealed class TagServiceTests
 
         var byThing = await Service().TagsByThing("DataSet", TestContext.Current.CancellationToken);
 
-        byThing.IsSuccess.ShouldBeTrue();
-        byThing.Value![Thing].ShouldBe(["Audit", "finance"]);
-        byThing.Value[other].ShouldBe(["finance"]);
+        byThing.HasSucceeded(out var byThingValue).ShouldBeTrue();
+        byThingValue![Thing].ShouldBe(["Audit", "finance"]);
+        byThingValue[other].ShouldBe(["finance"]);
         _gateway.Verify(g => g.Execute<IEnumerable<DataSetTagConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()), Times.Once);
         _tags.Verify(t => t.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -577,8 +575,8 @@ public sealed class TagServiceTests
 
         var byThing = await Service().TagsByThing("DataSet", TestContext.Current.CancellationToken);
 
-        byThing.IsSuccess.ShouldBeTrue();
-        byThing.Value!.ShouldBeEmpty();
+        byThing.HasSucceeded(out var byThingValue).ShouldBeTrue();
+        byThingValue!.ShouldBeEmpty();
     }
 
     [Fact]
@@ -588,5 +586,19 @@ public sealed class TagServiceTests
         var byThing = await Service().TagsByThing("Planet", TestContext.Current.CancellationToken);
 
         byThing.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task GetPassesACancelledTagReadUpAsCancelled()
+    {
+        _tags
+            .Setup(t => t.Get("finance", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<ITagImplementationConfiguration>());
+
+        var tag = await Service().Get("finance", TestContext.Current.CancellationToken);
+
+        tag.IsFailure.ShouldBeFalse();
+        tag.ResultCode().ShouldBe(CancelledResult.ResultCode);
     }
 }

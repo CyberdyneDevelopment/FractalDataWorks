@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
@@ -34,8 +35,8 @@ public sealed class ConnectionEndpointBehaviorTests
 
         var bound = behavior.Bind(Json("""{ "host": "files.example.com", "username": "etl" }"""), Logger);
 
-        bound.IsSuccess.ShouldBeTrue();
-        var sftp = bound.Value.ShouldBeOfType<SftpTestConfiguration>();
+        bound.HasSucceeded(out var boundValue).ShouldBeTrue();
+        var sftp = boundValue.ShouldBeOfType<SftpTestConfiguration>();
         sftp.Host.ShouldBe("files.example.com");
         sftp.Username.ShouldBe("etl");
         sftp.Port.ShouldBe(22);
@@ -49,8 +50,8 @@ public sealed class ConnectionEndpointBehaviorTests
 
         var bound = behavior.Bind(Json("""{ "host": "h", "port": null }"""), Logger);
 
-        bound.IsSuccess.ShouldBeTrue();
-        bound.Value.ShouldBeOfType<SftpTestConfiguration>().Port.ShouldBe(22);
+        bound.HasSucceeded(out var boundValue).ShouldBeTrue();
+        boundValue.ShouldBeOfType<SftpTestConfiguration>().Port.ShouldBe(22);
     }
 
     [Fact]
@@ -89,7 +90,7 @@ public sealed class ConnectionEndpointBehaviorTests
 
         var bound = behavior.Bind(Json("""{ "Server": "legacy.example.com" }"""), Logger);
 
-        bound.Value.ShouldBeOfType<SftpTestConfiguration>().Host.ShouldBe("legacy.example.com");
+        bound.ShouldHaveSucceeded().ShouldBeOfType<SftpTestConfiguration>().Host.ShouldBe("legacy.example.com");
     }
 
     [Fact]
@@ -101,7 +102,7 @@ public sealed class ConnectionEndpointBehaviorTests
 
         var bound = behavior.Bind(Json("""{ "server": "old", "host": "new" }"""), Logger);
 
-        bound.Value.ShouldBeOfType<SftpTestConfiguration>().Host.ShouldBe("new");
+        bound.ShouldHaveSucceeded().ShouldBeOfType<SftpTestConfiguration>().Host.ShouldBe("new");
     }
 
     [Fact]
@@ -110,8 +111,8 @@ public sealed class ConnectionEndpointBehaviorTests
     {
         var behavior = new ConnectionEndpointBehavior(typeof(SftpTestConfiguration));
         behavior.Validate((configuration, logger) => string.IsNullOrEmpty(((SftpTestConfiguration)configuration).Host)
-            ? GenericResult.Failure(Fdw.Services.Connections.Logging.ConnectionEndpointBehaviorLog.ConfigurationRejected(logger, "Sftp", "host is required"))
-            : GenericResult.Success());
+            ? Failure.From(Fdw.Services.Connections.Logging.ConnectionEndpointBehaviorLog<ConnectionEndpointBehaviorTests>.ConfigurationRejected(logger.ForOwner<ConnectionEndpointBehaviorTests>(), "Sftp", "host is required"))
+            : Result.Succeeded());
 
         behavior.Bind(Json("""{ "username": "etl" }"""), Logger).IsFailure.ShouldBeTrue();
         behavior.Bind(Json("""{ "host": "h" }"""), Logger).IsSuccess.ShouldBeTrue();
@@ -141,8 +142,8 @@ public sealed class ConnectionEndpointBehaviorTests
     {
         var bound = MsSqlBehaviorWithItsValidator().Bind(Json("""{ "server": "db", "database": "Ops", "port": 1433, "defaultSchema": "dbo", "maxSerialInsert": 1000 }"""), Logger);
 
-        bound.IsSuccess.ShouldBeTrue();
-        bound.Value.ShouldBeOfType<MsSqlConnectionConfiguration>().MaxSerialInsert.ShouldBe(1000);
+        bound.HasSucceeded(out var boundValue).ShouldBeTrue();
+        boundValue.ShouldBeOfType<MsSqlConnectionConfiguration>().MaxSerialInsert.ShouldBe(1000);
     }
 
     [Fact]
@@ -210,8 +211,8 @@ public sealed class ConnectionEndpointBehaviorTests
 
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("CommandTimeoutSeconds");
-        accepted.IsSuccess.ShouldBeTrue();
-        accepted.Value.ShouldBeOfType<MsSqlConnectionConfiguration>().CommandTimeoutSeconds.ShouldBe(60);
+        accepted.HasSucceeded(out var acceptedValue).ShouldBeTrue();
+        acceptedValue.ShouldBeOfType<MsSqlConnectionConfiguration>().CommandTimeoutSeconds.ShouldBe(60);
     }
 
     [Fact]
@@ -237,7 +238,7 @@ public sealed class ConnectionEndpointBehaviorTests
             Json("""{ "server": "db", "port": 1433, "database": "Ops", "encrypt": true, "trustServerCertificate": false, "authenticationType": "SqlAuth", "additionalProperties": { "username": "sa" } }"""),
             Logger);
 
-        var msSql = bound.Value.ShouldBeOfType<MsSqlConnectionConfiguration>();
+        var msSql = bound.ShouldHaveSucceeded().ShouldBeOfType<MsSqlConnectionConfiguration>();
         msSql.Server.ShouldBe("db");
         msSql.Port.ShouldBe(1433);
         msSql.Encrypt.ShouldBeTrue();
@@ -256,7 +257,7 @@ public sealed class ConnectionEndpointBehaviorTests
 
         var merged = behavior.Merge(Json("""{ "containerName": "curated" }"""), stored, Logger);
 
-        var blob = merged.Value.ShouldBeOfType<AzureBlobTestConfiguration>();
+        var blob = merged.ShouldHaveSucceeded().ShouldBeOfType<AzureBlobTestConfiguration>();
         blob.ContainerName.ShouldBe("curated");
         blob.AccountName.ShouldBe("acct");
         blob.Id.ShouldBe(stored.Id);
@@ -275,7 +276,7 @@ public sealed class ConnectionEndpointBehaviorTests
 
         var merged = behavior.Merge(Json("""{ "metadata": { "user-agent": "fdw/2" } }"""), stored, Logger);
 
-        var metadata = merged.Value.ShouldBeOfType<AzureBlobTestConfiguration>().Metadata;
+        var metadata = merged.ShouldHaveSucceeded().ShouldBeOfType<AzureBlobTestConfiguration>().Metadata;
         metadata["owner"].ShouldBe("data-team");
         metadata["User-Agent"].ShouldBe("fdw/2");
         metadata.Count.ShouldBe(2);
@@ -291,7 +292,7 @@ public sealed class ConnectionEndpointBehaviorTests
         var merged = behavior.Merge(
             Json($$"""{ "secretKeyName": "{{ConnectionSecretMask.Value}}", "port": 2222 }"""), stored, Logger);
 
-        var sftp = merged.Value.ShouldBeOfType<SftpTestConfiguration>();
+        var sftp = merged.ShouldHaveSucceeded().ShouldBeOfType<SftpTestConfiguration>();
         sftp.SecretKeyName.ShouldBe("sftp-key");
         sftp.Port.ShouldBe(2222);
     }
@@ -308,7 +309,7 @@ public sealed class ConnectionEndpointBehaviorTests
         var merged = behavior.Merge(
             Json($$"""{ "additionalProperties": { "SecretKeyName": "{{ConnectionSecretMask.Value}}", "Username": "etl" } }"""), stored, Logger);
 
-        var msSql = merged.Value.ShouldBeOfType<MsSqlConnectionConfiguration>();
+        var msSql = merged.ShouldHaveSucceeded().ShouldBeOfType<MsSqlConnectionConfiguration>();
         msSql.AdditionalProperties["SecretKeyName"].ShouldBe("db-password");
         msSql.AdditionalProperties["Username"].ShouldBe("etl");
         msSql.Server.ShouldBe("db");
@@ -325,7 +326,7 @@ public sealed class ConnectionEndpointBehaviorTests
 
         var merged = behavior.Merge(Json("""{ "authentication": { "Domain": "CORP" } }"""), stored, Logger);
 
-        var entries = merged.Value.ShouldBeOfType<MsSqlConnectionConfiguration>().AdditionalProperties;
+        var entries = merged.ShouldHaveSucceeded().ShouldBeOfType<MsSqlConnectionConfiguration>().AdditionalProperties;
         entries["Username"].ShouldBe("sa");
         entries["Domain"].ShouldBe("CORP");
     }
@@ -342,7 +343,7 @@ public sealed class ConnectionEndpointBehaviorTests
             Name = "partner", HealthCheckEnabled = true, Host = "h", Username = "etl", SecretManagerName = "Vault", SecretKeyName = "sftp-key",
         };
 
-        var shown = behavior.Project(sftp, Logger).Value!.AsObject();
+        var shown = behavior.Project(sftp, Logger).ShouldHaveSucceeded()!.AsObject();
 
         shown["host"]!.GetValue<string>().ShouldBe("h");
         shown["secretKeyName"]!.GetValue<string>().ShouldBe(ConnectionSecretMask.Value);
@@ -361,7 +362,7 @@ public sealed class ConnectionEndpointBehaviorTests
         blob.Metadata["owner"] = "data-team";
         blob.Metadata["empty"] = null;
 
-        var shown = behavior.Project(blob, Logger).Value!.AsObject();
+        var shown = behavior.Project(blob, Logger).ShouldHaveSucceeded()!.AsObject();
 
         shown["metadata"]!["owner"]!.GetValue<string>().ShouldBe(ConnectionSecretMask.Value);
         shown["metadata"]!["empty"].ShouldBeNull();
@@ -382,7 +383,7 @@ public sealed class ConnectionEndpointBehaviorTests
         msSql.AdditionalProperties["Username"] = "sa";
         msSql.AdditionalProperties["SecretKeyName"] = "db-password";
 
-        var shown = behavior.Project(msSql, Logger).Value!.AsObject();
+        var shown = behavior.Project(msSql, Logger).ShouldHaveSucceeded()!.AsObject();
 
         shown["server"]!.GetValue<string>().ShouldBe("db");
         shown["additionalProperties"]!["Username"]!.GetValue<string>().ShouldBe("sa");
@@ -396,10 +397,10 @@ public sealed class ConnectionEndpointBehaviorTests
         var behavior = new ConnectionEndpointBehavior(typeof(SftpTestConfiguration));
         var stored = new SftpTestConfiguration { Host = "h", Port = 22, SecretKeyName = "sftp-key" };
 
-        var shown = behavior.Project(stored, Logger).Value!;
+        var shown = behavior.Project(stored, Logger).ShouldHaveSucceeded()!;
         var merged = behavior.Merge(Json(shown.ToJsonString()), stored, Logger);
 
-        var sftp = merged.Value.ShouldBeOfType<SftpTestConfiguration>();
+        var sftp = merged.ShouldHaveSucceeded().ShouldBeOfType<SftpTestConfiguration>();
         sftp.SecretKeyName.ShouldBe("sftp-key");
         sftp.Host.ShouldBe("h");
     }

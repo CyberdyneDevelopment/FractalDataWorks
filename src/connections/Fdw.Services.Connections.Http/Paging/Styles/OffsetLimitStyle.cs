@@ -28,23 +28,25 @@ public sealed class OffsetLimitStyle : HttpPagingStyleBase
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<HttpPagingPlan> CreatePlan(HttpPagingSettings settings, HttpReadWindow window)
+    [ReturnsResultCodes(21013, 61014, 91010)]
+    protected override Result<HttpPagingPlan> CreatePlan(HttpPagingSettings settings, HttpReadWindow window)
     {
         var pageSize = WholeNumber(settings, HttpPagingProperties.PageSize, 1);
-        if (pageSize.IsFailure) return pageSize.ToNewResult<HttpPagingPlan>();
+        if (!pageSize.HasSucceeded(out var pageSizeValue)) return pageSize.PassUp<HttpPagingPlan>();
         var maxPages = WholeNumber(settings, HttpPagingProperties.MaxPages, 1);
-        if (maxPages.IsFailure) return maxPages.ToNewResult<HttpPagingPlan>();
+        if (!maxPages.HasSucceeded(out var maxPagesValue)) return maxPages.PassUp<HttpPagingPlan>();
 
-        return GenericResult<HttpPagingPlan>.Success(new Offsets(
-            Name, settings, pageSize.Value, maxPages.Value, window,
+        return Result<HttpPagingPlan>.Succeeded(new Offsets(
+            Name, settings, pageSizeValue, maxPagesValue, window,
             Stated(settings, HttpPagingProperties.OffsetParameter)!, Stated(settings, HttpPagingProperties.LimitParameter)!));
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<HttpPagingWindow> CreateWindow(HttpPagingSettings settings, int skip, int? take)
+    [ReturnsResultCodes]
+    protected override Result<HttpPagingWindow> CreateWindow(HttpPagingSettings settings, int skip, int? take)
     {
         var offset = (Stated(settings, HttpPagingProperties.OffsetParameter)!, skip.ToString(CultureInfo.InvariantCulture));
-        return GenericResult<HttpPagingWindow>.Success(take is int limit
+        return Result<HttpPagingWindow>.Succeeded(take is int limit
             ? new HttpPagingWindow([offset, (Stated(settings, HttpPagingProperties.LimitParameter)!, limit.ToString(CultureInfo.InvariantCulture))], 0, take)
             : new HttpPagingWindow([offset], 0, take));
     }
@@ -56,13 +58,14 @@ public sealed class OffsetLimitStyle : HttpPagingStyleBase
 
         public override Uri FirstPage(Uri request) => At(request);
 
-        protected override IGenericResult<Uri?> NextPage(HttpPageOutcome outcome)
+        [ReturnsResultCodes]
+        protected override Result<Uri?> NextPage(HttpPageOutcome outcome)
         {
             if (outcome.Rows == 0)
-                return GenericResult<Uri?>.Success(null);
+                return Result<Uri?>.NoValue();
 
             _offset += outcome.Rows;
-            return GenericResult<Uri?>.Success(At(outcome.Request));
+            return Result<Uri?>.Succeeded(At(outcome.Request));
         }
 
         private Uri At(Uri request) => HttpQuery.With(

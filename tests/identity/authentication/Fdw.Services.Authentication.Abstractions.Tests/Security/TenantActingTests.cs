@@ -37,7 +37,7 @@ public sealed class TenantActingTests
         var caller = ActingIn(CallerTenant);
         var accessor = new Accessor { Current = caller };
 
-        using (TenantActing.In(accessor, NewTenant, Owner, "a test", NullLogger.Instance))
+        using (TenantActing.In(accessor, NewTenant, Owner, "a test", NullLogger<TenantActingTests>.Instance))
         {
             accessor.Current.ShouldBeOfType<TenantRunAuthenticationContext>();
             accessor.Current!.ActiveTenantId.ShouldBe(NewTenant);
@@ -54,7 +54,7 @@ public sealed class TenantActingTests
         var caller = ActingIn(NewTenant);
         var accessor = new Accessor { Current = caller };
 
-        using (TenantActing.In(accessor, NewTenant, Owner, "a test", NullLogger.Instance))
+        using (TenantActing.In(accessor, NewTenant, Owner, "a test", NullLogger<TenantActingTests>.Instance))
         {
             accessor.Current.ShouldBeSameAs(caller);
         }
@@ -69,7 +69,7 @@ public sealed class TenantActingTests
     {
         var accessor = new Accessor();
 
-        using (TenantActing.In(accessor, NewTenant, Owner, "a test", NullLogger.Instance))
+        using (TenantActing.In(accessor, NewTenant, Owner, "a test", NullLogger<TenantActingTests>.Instance))
         {
             accessor.Current!.ActiveTenantId.ShouldBe(NewTenant);
         }

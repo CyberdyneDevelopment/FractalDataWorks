@@ -101,7 +101,9 @@ public interface IRoslynWorkspace : IWorkspace<Solution>
     /// <see cref="ApplyChanges(System.Threading.CancellationToken)"/> is the explicit commit step that writes those
     /// changes to disk — keeping the preview-then-commit workflow Roslyn uses.
     /// </remarks>
-    Task<IGenericResult<IReadOnlyList<string>>> ApplyChanges(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IReadOnlyList<string>>> ApplyChanges(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Persists pending changes, optionally deleting files whose documents were removed.
@@ -112,7 +114,9 @@ public interface IRoslynWorkspace : IWorkspace<Solution>
     /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The paths written and deleted.</returns>
-    Task<IGenericResult<IReadOnlyList<string>>> ApplyChanges(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IReadOnlyList<string>>> ApplyChanges(
         bool deleteRemovedFiles,
         CancellationToken cancellationToken = default);
 
@@ -152,7 +156,10 @@ public interface IRoslynWorkspace : IWorkspace<Solution>
     /// If the project has dependencies on other excluded projects, those
     /// dependencies will also be loaded automatically.
     /// </remarks>
-    Task<IGenericResult<ProjectInfo>> LoadProject(
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(70000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Task<Result<ProjectInfo>> LoadProject(
         string projectName,
         CancellationToken cancellationToken = default);
 
@@ -172,7 +179,9 @@ public interface IRoslynWorkspace : IWorkspace<Solution>
     /// A project cannot be unloaded if other loaded projects depend on it.
     /// Use <see cref="GetAllProjects"/> to check project dependencies.
     /// </remarks>
-    IGenericResult<ProjectInfo> UnloadProject(string projectName, bool force = false);
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<ProjectInfo> UnloadProject(string projectName, bool force = false);
 
     /// <summary>
     /// Checks if a specific project has pending changes.

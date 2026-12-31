@@ -103,8 +103,8 @@ public sealed class UserPermissionsTests
         var inA = await For(TenantId).Get(User1IdStr, TenantId, orgId: null, TestContext.Current.CancellationToken);
         var inB = await For(tenantB).Get(User1IdStr, tenantB, orgId: null, TestContext.Current.CancellationToken);
 
-        var a = inA.Value.ShouldNotBeNull();
-        var b = inB.Value.ShouldNotBeNull();
+        var a = inA.ShouldHaveSucceeded().ShouldNotBeNull();
+        var b = inB.ShouldHaveSucceeded().ShouldNotBeNull();
         a.Permissions.ShouldNotContain("admin:delete");
         b.Permissions.ShouldNotContain("admin:delete");
         a.Permissions.ShouldContain("viewer:read1");
@@ -124,7 +124,7 @@ public sealed class UserPermissionsTests
             var orgMock = new Mock<IOrgAccessProvider>();
             orgMock
                 .Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success(orgGrants));
+                .ReturnsAsync(Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded(orgGrants));
             orgAccessProvider = orgMock.Object;
         }
 
@@ -172,11 +172,11 @@ public sealed class UserPermissionsTests
         var result = await sut.Get(User1IdStr, TenantId, OrgId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Permissions.ShouldContain("global:admin");   // global tier
-        result.Value.Permissions.ShouldContain("tenant:read");    // tenant tier
-        result.Value.Permissions.ShouldContain("org:read");       // org tier
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Permissions.ShouldContain("global:admin");   // global tier
+        resultValue.Permissions.ShouldContain("tenant:read");    // tenant tier
+        resultValue.Permissions.ShouldContain("org:read");       // org tier
     }
 
     [Fact]
@@ -194,9 +194,9 @@ public sealed class UserPermissionsTests
         var result = await sut.Get("00000000-0000-0000-0000-000000000001", globalTenantId, orgId: null, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Permissions.ShouldBeEmpty();
-        result.Value.RoleNames.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Permissions.ShouldBeEmpty();
+        resultValue.RoleNames.ShouldBeEmpty();
     }
 
     [Fact]
@@ -211,8 +211,8 @@ public sealed class UserPermissionsTests
         var result = await sut.Get("00000000-0000-0000-0000-000000000001", tenantId: null, orgId: null, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Permissions.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Permissions.ShouldBeEmpty();
     }
 
     [Fact]
@@ -233,10 +233,10 @@ public sealed class UserPermissionsTests
         var inB = await sut.Get(userId, tenantB, orgId: null, TestContext.Current.CancellationToken);
 
         // Assert
-        inA.Value!.RoleNames.ShouldBe(["Admin"]);
-        inA.Value.Permissions.ShouldContain("admin:delete");
-        inB.Value!.RoleNames.ShouldBe(["Viewer"]);
-        inB.Value.Permissions.ShouldNotContain("admin:delete");
+        inA.ShouldHaveSucceeded()!.RoleNames.ShouldBe(["Admin"]);
+        inA.ShouldHaveSucceeded().Permissions.ShouldContain("admin:delete");
+        inB.ShouldHaveSucceeded()!.RoleNames.ShouldBe(["Viewer"]);
+        inB.ShouldHaveSucceeded().Permissions.ShouldNotContain("admin:delete");
     }
 
     [Fact]
@@ -250,11 +250,11 @@ public sealed class UserPermissionsTests
         var result = await sut.Get("00000000-0000-0000-0000-000000000002", TenantId, orgId: null, TestContext.Current.CancellationToken);
 
         // Assert — global+tenant tiers present, no org permission
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Permissions.ShouldContain("global:admin");
-        result.Value.Permissions.ShouldContain("tenant:read");
-        result.Value.Permissions.ShouldNotContain("org:read");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Permissions.ShouldContain("global:admin");
+        resultValue.Permissions.ShouldContain("tenant:read");
+        resultValue.Permissions.ShouldNotContain("org:read");
     }
 
     // ----- Adversarial tests (FDW-532) -----
@@ -279,24 +279,24 @@ public sealed class UserPermissionsTests
         var result = await sut.Get("00000000-0000-0000-0000-000000000003", TenantId, orgId: null, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
 
         // Viewer MUST have their own permissions
-        result.Value.Permissions.ShouldContain("viewer:read1");
-        result.Value.Permissions.ShouldContain("viewer:read2");
+        resultValue.Permissions.ShouldContain("viewer:read1");
+        resultValue.Permissions.ShouldContain("viewer:read2");
 
         // Viewer MUST NOT have admin-only permissions (this was the escalation bug)
-        result.Value.Permissions.ShouldNotContain("admin:delete",
+        resultValue.Permissions.ShouldNotContain("admin:delete",
             "Viewer must not receive admin:delete — this was the FDW-532 privilege escalation");
-        result.Value.Permissions.ShouldNotContain("global:admin",
+        resultValue.Permissions.ShouldNotContain("global:admin",
             "Viewer must not receive global:admin — they are not assigned the GlobalAdmin role");
-        result.Value.Permissions.ShouldNotContain("tenant:read",
+        resultValue.Permissions.ShouldNotContain("tenant:read",
             "Viewer must not receive tenant:read — they are not assigned the TenantUser role");
 
         // Critical count assertion: 2 viewer perms only, not the full 5-perm catalog
-        result.Value.Permissions.Count.ShouldBe(2,
-            $"Viewer with 1 role (2 perms) must resolve to exactly 2 permissions, not {result.Value.Permissions.Count} (which would indicate catalog bleed)");
+        resultValue.Permissions.Count.ShouldBe(2,
+            $"Viewer with 1 role (2 perms) must resolve to exactly 2 permissions, not {resultValue.Permissions.Count} (which would indicate catalog bleed)");
     }
 
     [Fact]
@@ -318,21 +318,21 @@ public sealed class UserPermissionsTests
         var result = await sut.Get("00000000-0000-0000-0000-000000000004", TenantId, orgId: null, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Permissions.ShouldContain("admin:delete");
-        result.Value.Permissions.ShouldContain("global:admin");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Permissions.ShouldContain("admin:delete");
+        resultValue.Permissions.ShouldContain("global:admin");
 
         // Admin MUST NOT have viewer-only permissions
-        result.Value.Permissions.ShouldNotContain("viewer:read1",
+        resultValue.Permissions.ShouldNotContain("viewer:read1",
             "Admin must not receive viewer:read1 — they are not assigned the Viewer role");
-        result.Value.Permissions.ShouldNotContain("viewer:read2",
+        resultValue.Permissions.ShouldNotContain("viewer:read2",
             "Admin must not receive viewer:read2 — they are not assigned the Viewer role");
-        result.Value.Permissions.ShouldNotContain("tenant:read",
+        resultValue.Permissions.ShouldNotContain("tenant:read",
             "Admin must not receive tenant:read — they are not assigned the TenantUser role");
 
-        result.Value.Permissions.Count.ShouldBe(2,
-            $"Admin with 1 role (2 perms) must resolve to exactly 2 permissions, not {result.Value.Permissions.Count}");
+        resultValue.Permissions.Count.ShouldBe(2,
+            $"Admin with 1 role (2 perms) must resolve to exactly 2 permissions, not {resultValue.Permissions.Count}");
     }
 
     [Fact]
@@ -348,9 +348,9 @@ public sealed class UserPermissionsTests
         var result = await sut.Get("00000000-0000-0000-0000-000000000005", TenantId, orgId: null, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue("Zero assignments is a valid state — empty result, not failure");
-        result.Value.ShouldNotBeNull();
-        result.Value.Permissions.Count.ShouldBe(0,
+        result.HasSucceeded(out var resultValue).ShouldBeTrue("Zero assignments is a valid state — empty result, not failure");
+        resultValue.ShouldNotBeNull();
+        resultValue.Permissions.Count.ShouldBe(0,
             "User with no role assignments must get zero permissions, not the full catalog");
     }
 
@@ -393,20 +393,20 @@ public sealed class UserPermissionsTests
         var sut = BuildWithAssignments([viewerAssignment], orgGrants: []);
         var result = await sut.Get("00000000-0000-0000-0000-000000000007", TenantId, orgId: null, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
 
         // Viewer count must be far below total catalog — not 88 real perms all assigned to everyone
-        result.Value.Permissions.Count.ShouldBeLessThan(totalCatalogPermissions,
-            $"Viewer perm count ({result.Value.Permissions.Count}) must be less than total catalog ({totalCatalogPermissions})");
+        resultValue.Permissions.Count.ShouldBeLessThan(totalCatalogPermissions,
+            $"Viewer perm count ({resultValue.Permissions.Count}) must be less than total catalog ({totalCatalogPermissions})");
 
         // No admin-only perms
-        result.Value.Permissions.ShouldNotContain("admin:delete");
-        result.Value.Permissions.ShouldNotContain("global:admin");
+        resultValue.Permissions.ShouldNotContain("admin:delete");
+        resultValue.Permissions.ShouldNotContain("global:admin");
 
         // Explicitly verify the "escalation gap": before the fix a viewer would get ALL perms
         var unexpectedPermsIfBugExists = new[] { "admin:delete", "global:admin", "tenant:read" };
-        var leakedPerms = unexpectedPermsIfBugExists.Where(p => result.Value.Permissions.Contains(p)).ToList();
+        var leakedPerms = unexpectedPermsIfBugExists.Where(p => resultValue.Permissions.Contains(p)).ToList();
         leakedPerms.ShouldBeEmpty(
             $"FDW-532 regression: viewer received elevated permissions: [{string.Join(", ", leakedPerms)}]");
     }
@@ -427,15 +427,15 @@ public sealed class UserPermissionsTests
 
         var result = await sut.Get("00000000-0000-0000-0000-000000000008", TenantId, orgId: null, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Permissions.ShouldContain("viewer:read1");
-        result.Value.Permissions.ShouldContain("viewer:read2");
-        result.Value.Permissions.ShouldContain("admin:delete");
-        result.Value.Permissions.ShouldContain("global:admin");
-        result.Value.Permissions.ShouldNotContain("tenant:read",
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Permissions.ShouldContain("viewer:read1");
+        resultValue.Permissions.ShouldContain("viewer:read2");
+        resultValue.Permissions.ShouldContain("admin:delete");
+        resultValue.Permissions.ShouldContain("global:admin");
+        resultValue.Permissions.ShouldNotContain("tenant:read",
             "User is not assigned TenantUser role — tenant:read must not appear");
-        result.Value.Permissions.Count.ShouldBe(4);
+        resultValue.Permissions.Count.ShouldBe(4);
     }
 
     [Fact]
@@ -456,11 +456,11 @@ public sealed class UserPermissionsTests
         // Act: resolve for a DIFFERENT tenant (not the one the role is scoped to)
         var result = await sut.Get("00000000-0000-0000-0000-000000000009", otherTenantId, orgId: null, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
         // The user's assignment targets TenantId but we're resolving for otherTenantId.
         // Assignment-tier filter: TenantId != otherTenantId → role excluded from assignedRoleIds.
-        result.Value.Permissions.Count.ShouldBe(0,
+        resultValue.Permissions.Count.ShouldBe(0,
             "User has a tenant-scoped assignment for a different tenant — zero perms for this tenant context");
     }
 
@@ -484,11 +484,11 @@ public sealed class UserPermissionsTests
             "00000000-0000-0000-0000-00000000000b", TenantId, orgId: null, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Permissions.ShouldBeEmpty(
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Permissions.ShouldBeEmpty(
             "An assignment with ExpiresAt in the past must not contribute any permissions");
-        result.Value.RoleNames.ShouldBeEmpty();
+        resultValue.RoleNames.ShouldBeEmpty();
     }
 
     [Fact]
@@ -511,10 +511,10 @@ public sealed class UserPermissionsTests
             "00000000-0000-0000-0000-00000000000c", TenantId, orgId: null, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Permissions.ShouldContain("viewer:read1");
-        result.Value.Permissions.ShouldContain("viewer:read2");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Permissions.ShouldContain("viewer:read1");
+        resultValue.Permissions.ShouldContain("viewer:read2");
     }
 
     [Fact]
@@ -537,9 +537,9 @@ public sealed class UserPermissionsTests
         var result = await sut.Get(userId, TenantId, orgId: null, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ValidUntil.ShouldBe(soon,
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ValidUntil.ShouldBe(soon,
             "The result stops being true when the first counted assignment expires, and only a counted one");
     }
 
@@ -558,9 +558,9 @@ public sealed class UserPermissionsTests
         var result = await sut.Get(userId, TenantId, orgId: null, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.ValidUntil.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.ValidUntil.ShouldBeNull();
     }
 
     // ----- Mock helpers -----

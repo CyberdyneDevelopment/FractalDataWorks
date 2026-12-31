@@ -19,8 +19,8 @@ public sealed class ConfigurationInstanceSummaryResponse
     /// <summary>Gets or sets the category.</summary>
     public required string Category { get; set; }
 
-    /// <summary>Gets or sets when the instance was created.</summary>
-    public DateTime CreatedAt { get; set; }
+    /// <summary>Gets or sets when the instance was created, or null when no creation time is stored.</summary>
+    public DateTime? CreatedAt { get; set; }
 
     /// <summary>Gets or sets when the instance was last modified.</summary>
     public DateTime? ModifiedAt { get; set; }

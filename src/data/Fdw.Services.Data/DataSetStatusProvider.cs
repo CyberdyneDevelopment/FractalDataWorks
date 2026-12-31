@@ -59,54 +59,56 @@ public sealed class DataSetStatusProvider : IDataSetStatuses
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IDataSetStatusView>> Read(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataSetStatusView>> Read(CancellationToken cancellationToken = default)
     {
         var window = await _settings.Read<int>(SettingDefinitions.DataSetStatusWindowHours, _tenant.TenantId, null, cancellationToken).ConfigureAwait(false);
-        if (window.IsFailure || window.Value is not { } windowRead)
+        if (!window.HasSucceeded(out var windowValue) || windowValue is not { } windowRead)
         {
-            return window.ToNewResult<IDataSetStatusView>();
+            return window.PassUp<IDataSetStatusView>();
         }
 
         if (!windowRead.TryGetValue(out var hours) || hours <= 0)
         {
-            return GenericResult<IDataSetStatusView>.Failure(
-                DataSetsResultCodes.ByName("DataSetStatusWindowNotStated"), _logger, ResultDetails.Create("setting", SettingDefinitions.DataSetStatusWindowHours));
+            return Failure.From(DataSetsResultCodes.ByName("DataSetStatusWindowNotStated"), _logger, ResultDetails.Create("setting", SettingDefinitions.DataSetStatusWindowHours));
         }
 
         var runs = await _writerRuns.ByDataSet(cancellationToken).ConfigureAwait(false);
-        return runs.IsFailure || runs.Value is null
-            ? runs.ToNewResult<IDataSetStatusView>()
-            : GenericResult<IDataSetStatusView>.Success(new DataSetStatusView(runs.Value, TimeSpan.FromHours(hours), _time.GetUtcNow(), _dataSets, _logger));
+        return !runs.HasSucceeded(out var runsValue) || runsValue is null
+            ? runs.PassUp<IDataSetStatusView>()
+            : Result<IDataSetStatusView>.Succeeded(new DataSetStatusView(runsValue, TimeSpan.FromHours(hours), _time.GetUtcNow(), _dataSets, _logger));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<DataSetStatusCount>>> Counts(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<DataSetStatusCount>>> Counts(CancellationToken cancellationToken = default)
     {
         var view = await Read(cancellationToken).ConfigureAwait(false);
-        if (view.IsFailure || view.Value is null)
-            return view.ToNewResult<IReadOnlyList<DataSetStatusCount>>();
+        if (!view.HasSucceeded(out var viewValue) || viewValue is null)
+            return view.PassUp<IReadOnlyList<DataSetStatusCount>>();
 
         var dataSets = await _dataSets.Get(ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
-        if (dataSets.IsFailure || dataSets.Value is null)
-            return dataSets.ToNewResult<IReadOnlyList<DataSetStatusCount>>();
+        if (!dataSets.HasSucceeded(out var dataSetsValue) || dataSetsValue is null)
+            return dataSets.PassUp<IReadOnlyList<DataSetStatusCount>>();
 
         var statuses = DataSetStatuses.All()
             .OrderByDescending(status => status.Rank)
             .ThenBy(status => status.Name, StringComparer.Ordinal)
             .ToList();
         var counts = statuses.ToDictionary(status => status.Name, _ => 0, StringComparer.Ordinal);
-        foreach (var dataSet in dataSets.Value)
+        foreach (var dataSet in dataSetsValue)
         {
-            var status = await view.Value.StatusOfNested(dataSet, cancellationToken).ConfigureAwait(false);
-            if (status.IsFailure)
-                return status.ToNewResult<IReadOnlyList<DataSetStatusCount>>();
+            var status = await viewValue.StatusOfNested(dataSet, cancellationToken).ConfigureAwait(false);
+            if (!status.HasSucceeded(out var statusValue))
+                return status.PassUp<IReadOnlyList<DataSetStatusCount>>();
 
-            if (status.Value is { } counted)
+            if (statusValue is { } counted)
                 counts[counted.Name]++;
         }
 
         // A status the kind states (FDW-5296) is listed only when a data set has it: a host with no such data set returns the rows it always did.
-        return GenericResult<IReadOnlyList<DataSetStatusCount>>.Success(
-            [.. statuses.Where(status => !status.IsStatedByKind || counts[status.Name] > 0).Select(status => new DataSetStatusCount(status, counts[status.Name]))]);
+        return Result<IReadOnlyList<DataSetStatusCount>>.Succeeded([.. statuses.Where(status => !status.IsStatedByKind || counts[status.Name] > 0).Select(status => new DataSetStatusCount(status, counts[status.Name]))]);
     }
 }

@@ -35,7 +35,7 @@ public sealed class MsSqlReturnedColumnsTests
         IField[] fields = [Field("RowId", isIdentity: true).Object, Field("Name").Object, Field("Email").Object];
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("Customers");
         container.Setup(c => c.Path).Returns(new DatabasePath("", "dbo", "Customers"));
@@ -69,8 +69,8 @@ public sealed class MsSqlReturnedColumnsTests
     {
         var result = await new MsSqlInsertTranslator().Translate(InsertOf("RowId", "Email"), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("OUTPUT inserted.[RowId], inserted.[Email] VALUES");
         sql.ShouldNotContain("@@ROWCOUNT");
     }
@@ -80,9 +80,9 @@ public sealed class MsSqlReturnedColumnsTests
     {
         var result = await new MsSqlInsertTranslator().Translate(InsertOf(), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldNotContain("OUTPUT");
-        result.Value.CommandText.ShouldContain("SELECT @@ROWCOUNT;");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldNotContain("OUTPUT");
+        resultValue.CommandText.ShouldContain("SELECT @@ROWCOUNT;");
     }
 
     [Fact]
@@ -97,19 +97,19 @@ public sealed class MsSqlReturnedColumnsTests
     [Fact]
     public async Task AnUpdateThatNamesColumnsReturnsThemFromOutputBeforeWhere()
     {
-        var result = await new MsSqlUpdateTranslator().Translate(UpdateOf("RowId", "Name"), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await new MsSqlUpdateTranslator().Translate(UpdateOf("RowId", "Name"), Container().Object, NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("OUTPUT inserted.[RowId], inserted.[Name] WHERE");
     }
 
     [Fact]
     public async Task AnUpdateThatNamesNoColumnsHasNoOutput()
     {
-        var result = await new MsSqlUpdateTranslator().Translate(UpdateOf(), Container().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await new MsSqlUpdateTranslator().Translate(UpdateOf(), Container().Object, NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldNotContain("OUTPUT");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldNotContain("OUTPUT");
     }
 }

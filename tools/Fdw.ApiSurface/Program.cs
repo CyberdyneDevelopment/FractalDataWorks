@@ -10,7 +10,7 @@ namespace Fdw.ApiSurface;
 
 /// <summary>
 /// Writes the public surface of a package (or one assembly) as the sorted records apisurface.py compares:
-/// <c>Fdw.ApiSurface --package X.nupkg --out surface.txt</c> or <c>Fdw.ApiSurface --assembly X.dll --tfm net10.0 --out surface.txt</c>.
+/// <c>Fdw.ApiSurface --package X.nupkg --out surface.txt</c> or <c>Fdw.ApiSurface --assembly X.dll --tfm net11.0 --out surface.txt</c>.
 /// With <c>--identity</c> it writes the assembly names and versions of the package's runtime assemblies instead (see AssemblyIdentity).
 /// </summary>
 internal static class Program

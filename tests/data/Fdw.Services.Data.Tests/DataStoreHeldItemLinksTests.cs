@@ -112,9 +112,9 @@ public sealed class DataStoreHeldItemLinksTests
             var gateway = new Mock<IConfigurationGateway>();
             gateway.SetupGet(g => g.DataStores).Returns([]);
             gateway.Setup(g => g.BeginTransaction("ConfigurationDb", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IDataGatewayTransaction>.Success(transaction.Object));
-            var begun = await ConfigurationWriteScope.Begin(gateway.Object, "ConfigurationDb", NullLogger.Instance, TestContext.Current.CancellationToken);
-            return begun.Value.ShouldNotBeNull();
+                .ReturnsAsync(Result<IDataGatewayTransaction>.Succeeded(transaction.Object));
+            var begun = await ConfigurationWriteScope.Begin(gateway.Object, "ConfigurationDb", NullLogger<Fixture>.Instance, TestContext.Current.CancellationToken);
+            return begun.ShouldHaveSucceeded().ShouldNotBeNull();
         }
     }
 
@@ -125,25 +125,31 @@ public sealed class DataStoreHeldItemLinksTests
 
         public Func<bool> Refuses { get; set; } = () => false;
 
-        public Task<IGenericResult> Place(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult.Success());
+        public Task<Result> Place(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result.Succeeded());
 
-        public Task<IGenericResult> Unplace(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        public Task<Result> Unplace(PlacementRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         {
             Unplaced.Add(request);
-            return Task.FromResult(Refuses() && Unplaced.Count == 1 ? GenericResult.Failure(new GenericMessage("the placement refused")) : GenericResult.Success());
+            return Task.FromResult(Refuses() && Unplaced.Count == 1 ? Failure.From(new GenericMessage("the placement refused")) : Result.Succeeded());
         }
 
-        public Task<IGenericResult> Reown(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult.Success());
+        public Task<Result<bool>> JudgeDefaultPlace(PlacementRequest request, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<bool>.Succeeded(true));
 
-        public Task<IGenericResult<Guid>> ResolvePlace(PlacementRequest request, string place, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<Guid>.Success(Guid.Empty));
+        public Task<Result> Reown(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result.Succeeded());
 
-        public Task<IGenericResult> PlaceIn(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult.Success());
+        public Task<Result> Disown(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result.Succeeded());
 
-        public Task<IGenericResult<Fdw.Data.Abstractions.IFilterNode>> InWorkspace(IReadOnlyList<string> kinds, string workspace, CancellationToken cancellationToken = default)
+        public Task<Result<Guid>> ResolvePlace(PlacementRequest request, string place, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<Guid>.Succeeded(Guid.Empty));
+
+        public Task<Result> PlaceIn(PlacementRequest request, Guid workspaceId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result.Succeeded());
+
+        public Task<Result<Fdw.Data.Abstractions.IFilterNode>> InWorkspace(IReadOnlyList<string> kinds, string workspace, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
     }
 }

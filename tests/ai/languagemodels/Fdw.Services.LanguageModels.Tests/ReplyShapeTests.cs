@@ -19,7 +19,7 @@ public sealed class ReplyShapeTests
 
         var result = await model.Reply(TestRequests.Text("Medium"), TestContext.Current.CancellationToken);
 
-        result.Value.ShouldNotBeNull().FinishReason.Name.ShouldBe(finishReason);
+        result.ShouldHaveSucceeded().ShouldNotBeNull().FinishReason.Name.ShouldBe(finishReason);
     }
 
     [Fact]
@@ -30,7 +30,7 @@ public sealed class ReplyShapeTests
 
         var result = await model.Reply(TestRequests.Text("Medium"), TestContext.Current.CancellationToken);
 
-        var usage = result.Value.ShouldNotBeNull().Usage;
+        var usage = result.ShouldHaveSucceeded().ShouldNotBeNull().Usage;
         usage.InputTokens.ShouldBe(1200);
         usage.OutputTokens.ShouldBe(340);
     }
@@ -59,7 +59,7 @@ public sealed class ReplyShapeTests
 
         var result = await model.Reply(TestRequests.Text("Medium"), TestContext.Current.CancellationToken);
 
-        var cited = result.Value.ShouldNotBeNull().Sources.ShouldHaveSingleItem();
+        var cited = result.ShouldHaveSucceeded().ShouldNotBeNull().Sources.ShouldHaveSingleItem();
         cited.Title.ShouldBe("The title");
         cited.Address.ShouldBe("https://example.invalid/page");
         cited.CitedText.ShouldBe("the cited text");

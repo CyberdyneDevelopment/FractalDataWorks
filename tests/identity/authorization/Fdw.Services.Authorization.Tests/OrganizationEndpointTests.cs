@@ -34,23 +34,23 @@ public sealed class OrganizationEndpointTests
     private static readonly Guid Finance = new("44444444-0000-0000-0000-000000000001");
     private static readonly Guid Jo = new("22222222-0000-0000-0000-000000000001");
 
-    private sealed class CreateRole(IOrganizationRoles roles, IAdministrativeAudit audit) : CreateOrganizationRoleEndpointBase(NullLogger.Instance, roles, audit)
+    private sealed class CreateRole(IOrganizationRoles roles, IAdministrativeAudit audit) : CreateOrganizationRoleEndpointBase(NullLogger<CreateOrganizationRoleEndpointBase>.Instance, roles, audit)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
-    private sealed class DeleteRole(IOrganizationRoles roles, IAdministrativeAudit audit) : DeleteOrganizationRoleEndpointBase(NullLogger.Instance, roles, audit)
+    private sealed class DeleteRole(IOrganizationRoles roles, IAdministrativeAudit audit) : DeleteOrganizationRoleEndpointBase(NullLogger<DeleteOrganizationRoleEndpointBase>.Instance, roles, audit)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class GiveRole(IOrganizationMembers members, IUserConfigurationProvider users, IAdministrativeAudit audit)
-        : GiveOrganizationMemberRoleEndpointBase(NullLogger.Instance, members, users, audit)
+        : GiveOrganizationMemberRoleEndpointBase(NullLogger<GiveOrganizationMemberRoleEndpointBase>.Instance, members, users, audit)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
-    private sealed class RemoveMember(IOrganizationMembers members, IAdministrativeAudit audit) : RemoveOrganizationMemberEndpointBase(NullLogger.Instance, members, audit)
+    private sealed class RemoveMember(IOrganizationMembers members, IAdministrativeAudit audit) : RemoveOrganizationMemberEndpointBase(NullLogger<RemoveOrganizationMemberEndpointBase>.Instance, members, audit)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
@@ -61,7 +61,7 @@ public sealed class OrganizationEndpointTests
             ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Guid.NewGuid().ToString())], "test"));
             var revocations = new Mock<ITokenRevocationStore>();
             revocations.Setup(r => r.RevokeAll(It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
             ctx.AddTestServices(services => services.AddSingleton(revocations.Object));
         };
 
@@ -70,7 +70,7 @@ public sealed class OrganizationEndpointTests
         var audit = new Mock<IAdministrativeAudit>();
         audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>()))
             .Callback((AdministrativeChangeEntry entry, CancellationToken _) => recorded?.Add(entry))
-            .ReturnsAsync(succeeds ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the audit store is down")));
+            .ReturnsAsync(succeeds ? Result.Succeeded() : Failure.From(new GenericMessage("the audit store is down")));
         return audit;
     }
 
@@ -78,8 +78,8 @@ public sealed class OrganizationEndpointTests
     {
         var users = new Mock<IUserConfigurationProvider>();
         users.Setup(u => u.Get(Jo, It.IsAny<CancellationToken>())).ReturnsAsync(exists
-            ? GenericResult<IUserImplementationConfiguration>.Success(Mock.Of<IUserImplementationConfiguration>())
-            : GenericResult<IUserImplementationConfiguration>.Failure(MissingRow()));
+            ? Result<IUserImplementationConfiguration>.Succeeded(Mock.Of<IUserImplementationConfiguration>())
+            : Failure.From(MissingRow()));
         return users;
     }
 
@@ -90,7 +90,7 @@ public sealed class OrganizationEndpointTests
         var recorded = new List<AdministrativeChangeEntry>();
         var roles = new Mock<IOrganizationRoles>();
         roles.Setup(r => r.Define(Finance, "Clerk", "Uploads", It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationRoleView>.Success(new OrganizationRoleView("Clerk", "Uploads", false, ["datasets:write"])));
+            .ReturnsAsync(Result<OrganizationRoleView>.Succeeded(new OrganizationRoleView("Clerk", "Uploads", false, ["datasets:write"])));
         var endpoint = Factory.Create<CreateRole>(Caller(), roles.Object, Audit(recorded).Object);
 
         await endpoint.HandleAsync(new OrganizationRoleRequest { OrganizationId = Finance, RoleName = "Clerk", Description = "Uploads", Permissions = ["datasets:write"] }, CancellationToken.None);
@@ -110,7 +110,7 @@ public sealed class OrganizationEndpointTests
         var recorded = new List<AdministrativeChangeEntry>();
         var roles = new Mock<IOrganizationRoles>();
         roles.Setup(r => r.Define(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationRoleView>.Failure(new GenericMessage("the caller does not hold datasets:delete")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the caller does not hold datasets:delete")));
         var endpoint = Factory.Create<CreateRole>(Caller(), roles.Object, Audit(recorded).Object);
 
         await endpoint.HandleAsync(new OrganizationRoleRequest { OrganizationId = Finance, RoleName = "Clerk", Permissions = ["datasets:delete"] }, CancellationToken.None);
@@ -125,7 +125,7 @@ public sealed class OrganizationEndpointTests
     {
         var roles = new Mock<IOrganizationRoles>();
         roles.Setup(r => r.Define(Finance, "Clerk", null, It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationRoleView>.Success(new OrganizationRoleView("Clerk", null, false, ["datasets:write"])));
+            .ReturnsAsync(Result<OrganizationRoleView>.Succeeded(new OrganizationRoleView("Clerk", null, false, ["datasets:write"])));
         var endpoint = Factory.Create<CreateRole>(Caller(), roles.Object, Audit(succeeds: false).Object);
 
         await endpoint.HandleAsync(new OrganizationRoleRequest { OrganizationId = Finance, RoleName = "Clerk", Permissions = ["datasets:write"] }, CancellationToken.None);
@@ -140,8 +140,8 @@ public sealed class OrganizationEndpointTests
         var recorded = new List<AdministrativeChangeEntry>();
         var roles = new Mock<IOrganizationRoles>();
         roles.Setup(r => r.Get(Finance, "Clerk", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationRoleView>.Success(new OrganizationRoleView("Clerk", "Uploads", false, ["datasets:write"])));
-        roles.Setup(r => r.Delete(Finance, "Clerk", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result<OrganizationRoleView>.Succeeded(new OrganizationRoleView("Clerk", "Uploads", false, ["datasets:write"])));
+        roles.Setup(r => r.Delete(Finance, "Clerk", It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var endpoint = Factory.Create<DeleteRole>(Caller(), roles.Object, Audit(recorded).Object);
 
         await endpoint.HandleAsync(new OrganizationRoleKeyRequest { OrganizationId = Finance, RoleName = "Clerk" }, CancellationToken.None);
@@ -174,7 +174,7 @@ public sealed class OrganizationEndpointTests
         var recorded = new List<AdministrativeChangeEntry>();
         var members = new Mock<IOrganizationMembers>();
         members.Setup(m => m.Give(Finance, Jo, "Clerk", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<OrganizationMemberChange>.Success(new OrganizationMemberChange(previous, "Clerk")));
+            .ReturnsAsync(Result<OrganizationMemberChange>.Succeeded(new OrganizationMemberChange(previous, "Clerk")));
         var endpoint = Factory.Create<GiveRole>(Caller(), members.Object, Users(true).Object, Audit(recorded).Object);
 
         await endpoint.HandleAsync(new OrganizationMemberRequest { OrganizationId = Finance, UserId = Jo, RoleName = "Clerk" }, CancellationToken.None);
@@ -193,7 +193,7 @@ public sealed class OrganizationEndpointTests
     {
         var recorded = new List<AdministrativeChangeEntry>();
         var members = new Mock<IOrganizationMembers>();
-        members.Setup(m => m.Remove(Finance, Jo, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success("Clerk"));
+        members.Setup(m => m.Remove(Finance, Jo, It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded("Clerk"));
         var endpoint = Factory.Create<RemoveMember>(Caller(), members.Object, Audit(recorded).Object);
 
         await endpoint.HandleAsync(new OrganizationMemberKeyRequest { OrganizationId = Finance, UserId = Jo }, CancellationToken.None);
@@ -202,5 +202,25 @@ public sealed class OrganizationEndpointTests
         var entry = recorded.ShouldHaveSingleItem();
         entry.ChangeKind.ShouldBe("OrganizationMemberRemoved");
         entry.OldValue.ShouldBe("Clerk");
+    }
+
+    // FDW-7895: the role was given, so its audit runs to the end whatever the caller's token says, and the change is answered as done.
+    [Fact]
+    public async Task APersonGivenARoleWhoseAuditTheCallerCancelsIsStillRecordedAndAnswered200()
+    {
+        var members = new Mock<IOrganizationMembers>();
+        members.Setup(m => m.Give(Finance, Jo, "Clerk", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<OrganizationMemberChange>.Succeeded(new OrganizationMemberChange(null, "Clerk")));
+        var audit = new Mock<IAdministrativeAudit>(MockBehavior.Strict);
+        audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.Is<CancellationToken>(t => t.CanBeCanceled)))
+            .ReturnsAsync(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult());
+        audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.Is<CancellationToken>(t => !t.CanBeCanceled))).ReturnsAsync(Result.Succeeded());
+        var endpoint = Factory.Create<GiveRole>(Caller(), members.Object, Users(true).Object, audit.Object);
+        using var caller = new CancellationTokenSource();
+
+        await endpoint.HandleAsync(new OrganizationMemberRequest { OrganizationId = Finance, UserId = Jo, RoleName = "Clerk" }, caller.Token);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(200);
+        audit.Verify(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.Is<CancellationToken>(t => !t.CanBeCanceled)), Times.Once);
     }
 }

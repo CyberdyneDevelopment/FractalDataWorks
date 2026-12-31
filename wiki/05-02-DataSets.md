@@ -125,7 +125,7 @@ Best for: Dynamic/tenant-specific configuration.
 
 #### DataSetConfiguration Class
 
-The concrete `DataSetConfiguration` class lives in the `Fdw.Data.DataSets` package (net10.0) and applies the `[ManagedConfiguration]` pattern. The aggregate is exposed via the concrete class — there is no `IDataSetConfiguration` interface in the abstractions package.
+The concrete `DataSetConfiguration` class lives in the `Fdw.Data.DataSets` package (net11.0) and applies the `[ManagedConfiguration]` pattern. The aggregate is exposed via the concrete class — there is no `IDataSetConfiguration` interface in the abstractions package.
 
 From [`DataSetConfiguration.cs`](../src/datasets/Fdw.Data.DataSets/DataSetConfiguration.cs):
 
@@ -178,13 +178,13 @@ From [`IDataSetProvider.cs`](../src/data/Fdw.Services.Data.Abstractions/IDataSet
 void RegisterDataSet(string name, IDataSetConfiguration configuration);
 ```
 
-**Note:** The provider uses `IDataSetConfiguration` to allow netstandard2.0 projects to interact with DataSets without a hard dependency on the net10.0 concrete implementation.
+**Note:** The provider uses `IDataSetConfiguration` to allow netstandard2.0 projects to interact with DataSets without a hard dependency on the net11.0 concrete implementation.
 
 Example registration:
 
 ```csharp
 // Infrastructure/Bootstrap/DataSetBootstrap.cs
-public IGenericResult RegisterProgrammaticDataSets()
+public Result RegisterProgrammaticDataSets()
 {
     var config = new DataSetConfiguration
     {
@@ -210,7 +210,7 @@ public IGenericResult RegisterProgrammaticDataSets()
     };
 
     _dataSetProvider.RegisterDataSet("CustomerMetrics_Bootstrap", config);
-    return GenericResult.Success();
+    return Result.Succeeded();
 }
 ```
 
@@ -346,8 +346,8 @@ var mapper = DataSetSourceMapperTypes.ByName("XPath");
 if (mapper == DataSetSourceMapperTypes.NotFound)
 {
     // handle unknown mapper type — do not throw
-    DataSetLog.UnknownMapperType(_logger, mapperTypeName);
-    return GenericResult.Failure(...);
+    DataSetLog<SourceMappingReader>.UnknownMapperType(_logger, mapperTypeName);
+    return Failure.From(...);
 }
 ```
 

@@ -46,14 +46,14 @@ internal static class WorkspaceTemplateDoubles
     {
         var provider = new Mock<IWorkspaceTemplateConfigurationProvider>(MockBehavior.Strict);
         provider.Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IWorkspaceTemplateImplementationConfiguration>>.Success([.. templates]));
+            .ReturnsAsync(Result<IReadOnlyList<IWorkspaceTemplateImplementationConfiguration>>.Succeeded([.. templates]));
         provider.Setup(p => p.Create(
                 It.IsAny<IWorkspaceTemplateImplementationConfiguration>(), "WorkspaceTemplate", WorkspaceTemplateConfigurationProvider.ImplementationName, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         provider.Setup(p => p.Update(
                 It.IsAny<IWorkspaceTemplateImplementationConfiguration>(), "WorkspaceTemplate", WorkspaceTemplateConfigurationProvider.ImplementationName, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
-        provider.Setup(p => p.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
+        provider.Setup(p => p.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         return provider;
     }
 
@@ -62,7 +62,7 @@ internal static class WorkspaceTemplateDoubles
     {
         var settings = new Mock<IInheritedSettings>(MockBehavior.Strict);
         settings.Setup(s => s.InForce(It.IsAny<SettingScope>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<EffectiveSetting>>.Success(
+            .ReturnsAsync(Result<IReadOnlyList<EffectiveSetting>>.Succeeded(
                 allowed is null ? [] : [new EffectiveSetting(SettingDefinitions.WorkspaceItemTypeLimit, "String", null, allowed, "Tenant", null)]));
         return settings.Object;
     }

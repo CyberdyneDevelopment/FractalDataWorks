@@ -9,7 +9,7 @@ Feature: A role change whose sign-ins cannot be ended says what is stored
   Scenario: A revoke whose sign-ins cannot be ended says it is stored and to send it again
     Given sign-ins cannot be ended
     When the role "Analyst" is revoked from "dana"
-    Then the role answer is 500 with code "TOKENMANAGER-91207"
+    Then the role answer is 502 with code "TOKENMANAGER-71009"
     And the role answer says "Role 'Analyst' was removed from the user and is stored, but the user's sign-ins could not be ended, so those keep the role until they expire. Send the same request again to end them."
     And "dana" no longer holds the role
     And the role change "RoleRevoked" is recorded
@@ -41,7 +41,7 @@ Feature: A role change whose sign-ins cannot be ended says what is stored
     Given "sam", who holds no role
     And sign-ins cannot be ended
     When the role "Analyst" is revoked from "sam"
-    Then the role answer is 500 with code "TOKENMANAGER-91207"
+    Then the role answer is 502 with code "TOKENMANAGER-71009"
     And the role answer says "The user does not hold role 'Analyst', but the user's sign-ins could not be ended. Send the same request again to end them."
 
   Scenario: A revoke that cannot be recorded says it is stored
@@ -55,13 +55,13 @@ Feature: A role change whose sign-ins cannot be ended says what is stored
     Given sign-ins cannot be ended
     And role changes cannot be recorded
     When the role "Analyst" is revoked from "dana"
-    Then the role answer is 500 with code "TOKENMANAGER-91207"
+    Then the role answer is 502 with code "TOKENMANAGER-71009"
     And the role answer says "Role 'Analyst' was removed from the user and is stored, but the user's sign-ins could not be ended and the change could not be recorded. Send the same request again to end the sign-ins; it does not record the change."
 
   Scenario: Permissions replaced whose sign-ins cannot be ended say they are stored and to send it again
     Given sign-ins cannot be ended
     When the permissions of "Analyst" are replaced
-    Then the role answer is 500 with code "TOKENMANAGER-91207"
+    Then the role answer is 502 with code "TOKENMANAGER-71009"
     And the role answer says "The permissions of role 'Analyst' were replaced and are stored, but the sign-ins of some who hold it could not be ended, so those keep the old permissions until they expire. Send the same request again to end them."
     And the role change "RolePermissionsSet" is recorded
 
@@ -85,7 +85,7 @@ Feature: A role change whose sign-ins cannot be ended says what is stored
     Given sign-ins cannot be ended
     And role changes cannot be recorded
     When the permissions of "Analyst" are replaced
-    Then the role answer is 500 with code "TOKENMANAGER-91207"
+    Then the role answer is 502 with code "TOKENMANAGER-71009"
     And the role answer says "The permissions of role 'Analyst' were replaced and are stored, but the sign-ins of some who hold it could not be ended and the change could not be recorded. Send the same request again."
 
   Scenario: A tenant's administrator who deletes a role shared by every tenant is refused before anyone is signed out
@@ -132,7 +132,7 @@ Feature: A role change whose sign-ins cannot be ended says what is stored
   Scenario: A role is not deleted while its holders' sign-ins cannot be ended
     Given sign-ins cannot be ended
     When the role "Analyst" is deleted
-    Then the role answer is 500 with code "TOKENMANAGER-91207"
+    Then the role answer is 502 with code "TOKENMANAGER-71009"
     And the role answer says "Role 'Analyst' was not deleted, because the sign-ins of some who hold it could not be ended. Send the same request again."
     And the role "Analyst" still exists
     And no role change is recorded
@@ -150,7 +150,7 @@ Feature: A role change whose sign-ins cannot be ended says what is stored
   Scenario: Sign-ins made during a delete that cannot be ended are said to stay
     Given sign-ins cannot be ended once the role is deleted
     When the role "Analyst" is deleted
-    Then the role answer is 500 with code "TOKENMANAGER-91207"
+    Then the role answer is 502 with code "TOKENMANAGER-71009"
     And the role answer says "Role 'Analyst' was deleted, but the sign-ins some holders made while it was being deleted could not be ended; those keep the role's permissions until they expire. Sending the request again cannot end them, because the role no longer exists."
     And the role "Analyst" no longer exists
     And the role change "RoleDeleted" is recorded
@@ -166,5 +166,5 @@ Feature: A role change whose sign-ins cannot be ended says what is stored
     Given sign-ins cannot be ended once the role is deleted
     And role changes cannot be recorded
     When the role "Analyst" is deleted
-    Then the role answer is 500 with code "TOKENMANAGER-91207"
+    Then the role answer is 502 with code "TOKENMANAGER-71009"
     And the role answer says "Role 'Analyst' was deleted, but the sign-ins some holders made while it was being deleted could not be ended and the change could not be recorded. Those sign-ins keep the role's permissions until they expire, and sending the request again does neither, because the role no longer exists."

@@ -83,6 +83,8 @@ public abstract class PolicyTypeBase<TPolicy, TFactory, TConfiguration>
         => ActsOn.Any(subject => subject.AttachesAt.Any(attached => string.Equals(attached.Name, kind.Name, StringComparison.Ordinal)));
 
     /// <inheritdoc/>
-    public virtual Task<IGenericResult> Check(IPolicyImplementationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult.Success());
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> Check(IPolicyImplementationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result.Succeeded());
 }

@@ -52,12 +52,12 @@ public abstract class ListAnswerRequestsEndpointBase : EndpointWithoutRequest<Li
     public override async Task HandleAsync(CancellationToken ct)
     {
         var listed = await _requests.List(ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is null)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is null)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(listed, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync([.. listed.Value.Select(request => AnswerRequestResponses.From(request))], ct).ConfigureAwait(false);
+        await Send.OkAsync([.. listedValue.Select(request => AnswerRequestResponses.From(request))], ct).ConfigureAwait(false);
     }
 }

@@ -32,10 +32,10 @@ public sealed class RetentionCatalogTests
 
         var choices = await catalog.Choices(Finance, TestContext.Current.CancellationToken);
 
-        choices.IsSuccess.ShouldBeTrue();
-        choices.Value!.StartFields.ShouldBe(["SignedDate"]);
-        choices.Value.EndActions.ShouldBe(["Delete", "Archive"]);
-        choices.Value.DocumentTypes.ShouldBe(["Contract"]);
+        choices.HasSucceeded(out var choicesValue).ShouldBeTrue();
+        choicesValue!.StartFields.ShouldBe(["SignedDate"]);
+        choicesValue.EndActions.ShouldBe(["Delete", "Archive"]);
+        choicesValue.DocumentTypes.ShouldBe(["Contract"]);
     }
 
     [Fact]
@@ -62,15 +62,14 @@ public sealed class RetentionCatalogTests
         var documents = RetentionTestScope.Documents();
         var signed = new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero);
         documents.Setup(d => d.List(Tenant, Finance, "Contract", It.IsAny<CancellationToken>())).ReturnsAsync(
-            GenericResult<IReadOnlyList<RetainedDocument>>.Success(
-                [new RetainedDocument("Contract/a.pdf", "Contract", new Dictionary<string, DateTimeOffset> { ["SignedDate"] = signed })]));
+            Result<IReadOnlyList<RetainedDocument>>.Succeeded([new RetainedDocument("Contract/a.pdf", "Contract", new Dictionary<string, DateTimeOffset> { ["SignedDate"] = signed })]));
         var catalog = Create(documents);
 
         var listed = await catalog.Documents(Finance, "Contract", TestContext.Current.CancellationToken);
 
-        listed.IsSuccess.ShouldBeTrue();
-        listed.Value![0].DocumentId.ShouldBe("Contract/a.pdf");
-        listed.Value[0].Dates["SignedDate"].ShouldBe(signed);
+        listed.HasSucceeded(out var listedValue).ShouldBeTrue();
+        listedValue![0].DocumentId.ShouldBe("Contract/a.pdf");
+        listedValue[0].Dates["SignedDate"].ShouldBe(signed);
     }
 
     [Theory]

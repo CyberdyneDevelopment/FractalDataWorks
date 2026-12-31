@@ -10,6 +10,7 @@ using Fdw.Conventions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.OData.Logging;
 using Fdw.Data.OData.Results;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -55,7 +56,8 @@ public sealed class ODataQueryTranslator : ODataCommandTranslatorBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the HttpRequestMessage.</returns>
     [ConventionOverride(MaxCyclomaticComplexity = 35)]  // Why 35: was 25; one log call per failure path took it to 28.
-    public override Task<IGenericResult<HttpRequestMessage>> Translate(
+    [ReturnsResultCodes(20000, 91002, 21005, 62040, 91010)]
+    public override Task<Result<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
@@ -65,20 +67,19 @@ public sealed class ODataQueryTranslator : ODataCommandTranslatorBase
         {
             if (container == null)
             {
-                return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                    GenericResult<HttpRequestMessage>.Failure(
-                        ODataResultCodes.ByName("ContainerNull"), logger));
+                return Task.FromResult<Result<HttpRequestMessage>>(
+                    Failure.From(ODataResultCodes.ByName("ContainerNull"), logger));
             }
 
-            ODataQueryTranslatorLog.Translating(logger, container.Name);
+            ODataQueryTranslatorLog<ODataQueryTranslator>.Translating(logger.ForOwner<ODataQueryTranslator>(), container.Name);
 
             // A claim (FDW-9487) needs a query that holds the rows it reads until its unit ends, which this kind does not have: refused, never read plainly.
-            var claim = QueryClaims.Refused(command, container.Name, "OData", logger);
-            if (claim.IsFailure)
-                return Task.FromResult(claim.ToNewResult<HttpRequestMessage>());
+            var claim = QueryClaims.Refused(command, container.Name, "OData", logger.ForOwner<ODataQueryTranslator>());
+            if (claim.IsFailure || claim.IsCancelled)
+                return Task.FromResult(claim.PassUp<HttpRequestMessage>());
 
-            if (command is IQueryCommand read && RefusedOtherResource(read.Filter, read.Joins, container.Name, logger) is { } refused)
-                return Task.FromResult<IGenericResult<HttpRequestMessage>>(refused);
+            if (command is IQueryCommand read && RefusedOtherResource(read.Filter, read.Joins, container.Name, logger) is { IsSuccess: false } refused)
+                return Task.FromResult(refused.PassUp<HttpRequestMessage>());
 
             // Get QueryCommand-specific properties via metadata
             var filter = command.Metadata?.TryGetValue("Filter", out var filterObj) == true
@@ -107,13 +108,13 @@ public sealed class ODataQueryTranslator : ODataCommandTranslatorBase
             }
 
             // Add $select parameter
-            if (projection?.PropertyNames?.Any() == true)
+            if (projection?.PropertyNames?.Count > 0)
             {
                 queryParams["$select"] = BuildODataSelect(projection);
             }
 
             // Add $orderby parameter
-            if (ordering?.OrderedFields?.Any() == true)
+            if (ordering?.OrderedFields?.Count > 0)
             {
                 queryParams["$orderby"] = BuildODataOrderBy(ordering);
             }
@@ -125,7 +126,7 @@ public sealed class ODataQueryTranslator : ODataCommandTranslatorBase
             }
 
             // Build relative path from container name (e.g., "/api/Customers")
-            var relativePath = container.Name.StartsWith('/')
+            var relativePath = container.Name.AsSpan().StartsWith('/')
                 ? container.Name
                 : $"/{container.Name}";
 
@@ -139,20 +140,18 @@ public sealed class ODataQueryTranslator : ODataCommandTranslatorBase
             // Get HTTP GET request
             var request = new HttpRequestMessage(HttpMethod.Get, relativePath + queryString);
 
-            ODataQueryTranslatorLog.Translated(
-                logger, container.Name, relativePath + queryString);
+            ODataQueryTranslatorLog<ODataQueryTranslator>.Translated(
+                logger.ForOwner<ODataQueryTranslator>(), container.Name, relativePath + queryString);
 
-            return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                GenericResult<HttpRequestMessage>.Success(request));
+            return Task.FromResult<Result<HttpRequestMessage>>(
+                Result<HttpRequestMessage>.Succeeded(request));
         }
         catch (Exception ex)
         {
-            ODataQueryTranslatorLog.QueryTranslationFailed(
-                logger, ex, container.Name, ex.Message);
-            return Task.FromResult<IGenericResult<HttpRequestMessage>>(
-                GenericResult<HttpRequestMessage>.Failure(
-                    ODataResultCodes.ByName("QueryTranslationFailed"), logger,
-                    ResultDetails.Create().With("ErrorMessage", ex.Message)));
+            ODataQueryTranslatorLog<ODataQueryTranslator>.QueryTranslationFailed(
+                logger.ForOwner<ODataQueryTranslator>(), ex, container.Name, ex.Message);
+            return Task.FromResult<Result<HttpRequestMessage>>(
+                Failure.From(ODataResultCodes.ByName("QueryTranslationFailed"), logger, ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }
 }

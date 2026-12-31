@@ -6,7 +6,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.RowSources.Abstractions.Logging;
 using Fdw.Messages;
 using Microsoft.Extensions.Logging.Abstractions;
-using RecordParser.Builders.Writer;
+using Fdw.Results;
 
 namespace Fdw.Data.RowSources.FixedWidth.Abstractions;
 
@@ -16,8 +16,7 @@ namespace Fdw.Data.RowSources.FixedWidth.Abstractions;
 /// takes the same (startIndex, length, padding, paddingChar) tuple.
 /// </summary>
 /// <remarks>
-/// <see cref="Padding"/> is RecordParser's own <see cref="RecordParser.Builders.Writer.Padding"/>
-/// enum — the format options are exactly the underlying library's options, not a wrapper.
+/// <see cref="Padding"/> is one of <see cref="FixedWidthPaddings"/>.
 /// </remarks>
 public sealed class FixedWidthField
 {
@@ -37,10 +36,10 @@ public sealed class FixedWidthField
     public int Length { get; set; }
 
     /// <summary>
-    /// Gets or sets the padding alignment for this field (RecordParser's <see cref="Padding"/> enum).
-    /// Default is <see cref="Padding.Right"/> (value left-aligned, padded on the right).
+    /// Gets or sets the side this field is padded on, one of <see cref="FixedWidthPaddings"/>.
+    /// Default is <see cref="FixedWidthPaddings.Right"/> (value left-aligned, padded on the right).
     /// </summary>
-    public Padding Padding { get; set; } = Padding.Right;
+    public IFixedWidthPadding Padding { get; set; } = FixedWidthPaddings.Right;
 
     /// <summary>
     /// Gets or sets the character used to pad the field to its width. Default is space.
@@ -76,16 +75,17 @@ public sealed class FixedWidthField
     /// <param name="container">The container.</param>
     /// <param name="format">The format, for the message.</param>
     /// <returns>The reason, or null when every field has both.</returns>
+    [ReturnsResultCodeRange(61000, 61001)]
     public static IGenericMessage? Refusal(IStorageContainer container, string format)
     {
         var declared = container.Schema?.Fields ?? [];
         if (declared.Count == 0)
-            return RowSourceLog.FieldsNotDeclared(NullLogger.Instance, container.Name, format, "field with a StartIndex and a Length");
+            return RowSourceLog<FixedWidthField>.FieldsNotDeclared(NullLogger<FixedWidthField>.Instance, container.Name, format, "field with a StartIndex and a Length");
 
         var without = declared.Where(field => !Has(field, "StartIndex") || !Has(field, "Length")).Select(field => field.Name).ToList();
         return without.Count == 0
             ? null
-            : RowSourceLog.FieldsWithoutLayout(NullLogger.Instance, container.Name, format, string.Join(", ", without));
+            : RowSourceLog<FixedWidthField>.FieldsWithoutLayout(NullLogger<FixedWidthField>.Instance, container.Name, format, string.Join(", ", without));
     }
 
     private static bool Has(IField field, string key) =>

@@ -29,11 +29,10 @@ internal sealed class StoreInBuild(
     /// <summary>Tells whether two containers, of the same or of different stores of one connection, are one table: one name under one physical path.</summary>
     /// <param name="first">A container.</param>
     /// <param name="second">Another container.</param>
-    /// <returns><see langword="true"/> when both have the same name and their paths state the same physical path, or neither states one and the paths share a name.</returns>
+    /// <returns><see langword="true"/> when both have the same name and their paths state the same physical path.</returns>
     public static bool SameTable(BuiltContainer first, BuiltContainer second)
         => string.Equals(first.Config.Name, second.Config.Name, StringComparison.Ordinal)
-            && string.Equals(first.Path.PathValue, second.Path.PathValue, StringComparison.Ordinal)
-            && (first.Path.PathValue.Length > 0 || string.Equals(first.Path.Name, second.Path.Name, StringComparison.Ordinal));
+            && string.Equals(first.Path.PathValue, second.Path.PathValue, StringComparison.Ordinal);
 
     /// <summary>Gets where this store holds a referenced container.</summary>
     /// <param name="match">The referenced container, in this store or in another.</param>

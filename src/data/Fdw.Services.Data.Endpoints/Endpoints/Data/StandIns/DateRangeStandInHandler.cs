@@ -26,7 +26,8 @@ public sealed class DateRangeStandInHandler : StandInHandlerBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger) =>
+    [ReturnsResultCodes(20008)]
+    public override Result Validate(string dataSetName, string fieldName, SetDataSetFieldStandInRequest request, ILogger logger) =>
         Require(dataSetName, fieldName, "fromDate/toDate", request.FromDate is not null && request.ToDate is not null, logger);
 
     /// <inheritdoc />
@@ -39,7 +40,9 @@ public sealed class DateRangeStandInHandler : StandInHandlerBase
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<Dictionary<string, object?>>> Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<Dictionary<string, object?>>> Write(
         IDataGateway gateway, string dataStoreName, string pathName,
         DataSetFieldStandInConfiguration standIn, SetDataSetFieldStandInRequest request, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -55,9 +58,9 @@ public sealed class DateRangeStandInHandler : StandInHandlerBase
         var saved = await gateway.Execute<ConfigurationWriteResult>(
             new ConfigurationSaveCommand<DateRangeStandInConfiguration>(row, replacesCurrent: true),
             new DataStoreTarget(dataStoreName, pathName, "DateRangeStandIn"), cancellationToken).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<Dictionary<string, object?>>()
-            : GenericResult<Dictionary<string, object?>>.Success(new Dictionary<string, object?>(StringComparer.Ordinal)
+        return !saved.HasSucceeded(out _)
+            ? saved.PassUp<Dictionary<string, object?>>()
+            : Result<Dictionary<string, object?>>.Succeeded(new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["fromDate"] = row.FromDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 ["toDate"] = row.ToDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),

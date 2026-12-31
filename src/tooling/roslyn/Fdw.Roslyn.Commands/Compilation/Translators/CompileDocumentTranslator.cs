@@ -32,27 +32,25 @@ public sealed class CompileDocumentTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<CompileDocumentData>>> Translate(
+    [ReturnsResultCodes(31001, 91004, 91009)]
+    public override async Task<Result<QueryResult<CompileDocumentData>>> Translate(
         CompileDocumentCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        CompileDocumentTranslatorLog.Compiling(Logger, command.FilePath);
+        CompileDocumentTranslatorLog<RoslynCommandTranslatorBase>.Compiling(Logger, command.FilePath);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<QueryResult<CompileDocumentData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<QueryResult<CompileDocumentData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var project = document.Project;
@@ -60,8 +58,7 @@ public sealed class CompileDocumentTranslator
 
         if (compilation is null)
         {
-            return GenericResult<QueryResult<CompileDocumentData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetCompilation"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetCompilation"), Logger);
         }
 
         var diagnostics = compilation.GetDiagnostics(cancellationToken);
@@ -102,8 +99,8 @@ public sealed class CompileDocumentTranslator
 
         var result = new QueryResult<CompileDocumentData>(summary, data);
 
-        CompileDocumentTranslatorLog.Compiled(Logger, command.FilePath, errors.Count, warnings.Count);
+        CompileDocumentTranslatorLog<RoslynCommandTranslatorBase>.Compiled(Logger, command.FilePath, errors.Count, warnings.Count);
 
-        return GenericResult<QueryResult<CompileDocumentData>>.Success(result);
+        return Result<QueryResult<CompileDocumentData>>.Succeeded(result);
     }
 }

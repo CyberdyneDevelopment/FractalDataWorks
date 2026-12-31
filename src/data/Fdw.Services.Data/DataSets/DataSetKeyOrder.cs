@@ -38,22 +38,21 @@ internal static class DataSetKeyOrder
     /// may hand one to two pages and another to none. The key fields identify a row, so ending on them gives every row one place. A data
     /// set that declares no key field keeps the caller's order as it is; it is not refused for stating one.
     /// </remarks>
-    public static IGenericResult<IOrderingExpression?> For(IDataSetImplementationConfiguration dataSet, IDataCommand command, ILogger logger)
+    [ReturnsResultCodes(20004)]
+    public static Result<IOrderingExpression?> For(IDataSetImplementationConfiguration dataSet, IDataCommand command, ILogger logger)
     {
         var requested = command as IQueryCommand;
         if (requested?.Paging is null)
-            return GenericResult<IOrderingExpression?>.Success(requested?.Ordering);
+            return (requested?.Ordering) is { } found ? Result<IOrderingExpression?>.Succeeded(found) : Result<IOrderingExpression?>.NoValue();
 
         var keys = KeyOrder(dataSet);
         if (requested.Ordering is { OrderedFields.Count: > 0 } stated)
-            return GenericResult<IOrderingExpression?>.Success(EndingOnKeys(stated, keys));
+            return Result<IOrderingExpression?>.Succeeded(EndingOnKeys(stated, keys));
 
         return keys.Count == 0
-            ? GenericResult<IOrderingExpression?>.Failure(
-                DataServiceResultCodes.ByName("DataSetNotPageable"), logger,
-                ResultDetails.Create("dataSet", dataSet.Name,
+            ? Failure.From(DataServiceResultCodes.ByName("DataSetNotPageable"), logger, ResultDetails.Create("dataSet", dataSet.Name,
                     "reason", "it is read a page at a time in the order of its key fields and declares none; mark the fields that identify a row as keys"))
-            : GenericResult<IOrderingExpression?>.Success(new OrderingExpression { OrderedFields = keys });
+            : Result<IOrderingExpression?>.Succeeded(new OrderingExpression { OrderedFields = keys });
     }
 
     // The stated order, then the key fields it leaves out; the stated order itself when it names them all.

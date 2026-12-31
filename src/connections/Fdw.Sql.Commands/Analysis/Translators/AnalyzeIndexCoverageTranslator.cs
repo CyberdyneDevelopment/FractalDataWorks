@@ -16,11 +16,12 @@ public sealed class AnalyzeIndexCoverageTranslator : SqlCommandTranslatorBase<An
 {
     public AnalyzeIndexCoverageTranslator() : base("AnalyzeIndexCoverage", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(AnalyzeIndexCoverageCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(AnalyzeIndexCoverageCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<AnalyzeIndexCoverageTranslator>.Instance;
-        AnalyzeIndexCoverageTranslatorLog.Translating(logger, nameof(AnalyzeIndexCoverageCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(AnalyzeIndexCoverageTranslatorLog.NotYetImplemented(logger, nameof(AnalyzeIndexCoverageCommand))));
+        AnalyzeIndexCoverageTranslatorLog<AnalyzeIndexCoverageTranslator>.Translating(logger, nameof(AnalyzeIndexCoverageCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(AnalyzeIndexCoverageTranslatorLog<AnalyzeIndexCoverageTranslator>.NotYetImplemented(logger, nameof(AnalyzeIndexCoverageCommand))));
     }
 }

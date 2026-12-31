@@ -54,7 +54,7 @@ internal sealed class DataSetSourcesARunReachesScenario
     /// <summary>Gets the run contract a started child is handed to (FDW-8530): what it was handed, if the start was admitted.</summary>
     public Mock<IPipelineRuns> Runs { get; } = new();
 
-    public IGenericResult? Answer { get; set; }
+    public Result? Answer { get; set; }
 
     /// <summary>Gets the data sets the scenario states, by name, so a later step can add to one (FDW-8269).</summary>
     public Dictionary<string, IDataSetImplementationConfiguration> DataSetsByName { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -90,7 +90,7 @@ internal sealed class DataSetSourcesARunReachesScenario
     {
         DataSetsByName[dataSet.Name] = dataSet;
         DataSets.Setup(p => p.Get(dataSet.Name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(dataSet));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(dataSet));
     }
 
     /// <summary>Starts a run of the pipeline "Landing" that reaches what <paramref name="reach"/> states, acting with one role, and keeps the answer.</summary>
@@ -98,7 +98,7 @@ internal sealed class DataSetSourcesARunReachesScenario
     /// <returns>A task that completes when the start has answered.</returns>
     public async Task Start(PipelineReach reach)
     {
-        Answer = await Authority().Authorize(Caller(), reach, [Role], NullLogger.Instance, TestContext.Current.CancellationToken);
+        Answer = await Authority().Authorize(Caller(), reach, [Role], NullLogger<PipelineRunAuthority>.Instance, TestContext.Current.CancellationToken);
     }
 
     /// <summary>
@@ -120,15 +120,15 @@ internal sealed class DataSetSourcesARunReachesScenario
         var pipelines = new Mock<IPipelineConfigurationProvider>();
         pipelines
             .Setup(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(graph));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(graph));
         pipelines
             .Setup(p => p.Get(It.IsAny<Guid>(), ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(graph));
-        Runs.Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Guid.CreateVersion7()));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(graph));
+        Runs.Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Guid.CreateVersion7()));
         var starter = new PipelineRunStarter(
             Runs.Object, pipelines.Object, NullLogger<PipelineRunStarter>.Instance, judgment: new PipelineRunStartJudgment(Authority()));
 
-        Answer = await starter.Start(
+        Answer = (await starter.Start(
             new PipelineRunStart
             {
                 ParentExecutionId = Guid.CreateVersion7(),
@@ -140,7 +140,7 @@ internal sealed class DataSetSourcesARunReachesScenario
                 Parameters = [],
                 AwaitCompletion = false
             },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken)).WithoutValue();
     }
 
     private PipelineRunAuthority Authority() => new(
@@ -152,7 +152,7 @@ internal sealed class DataSetSourcesARunReachesScenario
         var writes = new Mock<IDataStoreRunWrites>();
         writes.Setup(w => w.Admit(
                 It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<DataStoreRunTarget>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return writes;
     }
 
@@ -168,7 +168,7 @@ internal sealed class DataSetSourcesARunReachesScenario
     private static Mock<IDataSetNestingCheck> NestingThatPasses()
     {
         var nesting = new Mock<IDataSetNestingCheck>();
-        nesting.Setup(n => n.Check(It.IsAny<string>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        nesting.Setup(n => n.Check(It.IsAny<string>(), It.IsAny<System.Threading.CancellationToken>())).ReturnsAsync(Result.Succeeded());
         return nesting;
     }
 }

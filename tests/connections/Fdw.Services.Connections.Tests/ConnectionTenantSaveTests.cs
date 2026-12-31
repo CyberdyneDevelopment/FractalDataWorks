@@ -29,7 +29,7 @@ public sealed class ConnectionTenantSaveTests : TenantSaveTestsBase<IConnectionI
         TenantRows<ConnectionDomainConfiguration> rows)
     {
         var writer = new Mock<IDescriptionWriter>();
-        writer.SetReturnsDefault(Task.FromResult(GenericResult.Success()));
+        writer.SetReturnsDefault(Task.FromResult(Result.Succeeded()));
         return new ConnectionConfigurationProvider(
             NullLogger<ConnectionConfigurationProvider>.Instance, rows.Gateways, TenantRows<ConnectionDomainConfiguration>.Store, TenantRows<ConnectionDomainConfiguration>.Schema,
             "Connection", new Lazy<IConfigurationPlacement>(() => new UnavailablePlacement()), writer.Object, Mock.Of<IDescriptionQueries>(), new UnavailableAppLinks(),

@@ -29,7 +29,7 @@ public sealed class UserTenantResolverLandingTests
         var memberships = new Mock<IUserTenantsHeld>();
         IReadOnlyList<HeldTenant> rows = held;
         memberships.Setup(p => p.Get(Person, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<HeldTenant>>.Success(rows));
+            .ReturnsAsync(Result<IReadOnlyList<HeldTenant>>.Succeeded(rows));
         return new UserTenantResolver(memberships.Object, new AuthenticationContextAccessor());
     }
 
@@ -40,8 +40,8 @@ public sealed class UserTenantResolverLandingTests
         var landing = await ResolverOver(new HeldTenant(Globex, false, Finance), new HeldTenant(Acme, true, Finance))
             .LandingFor(Person, TestContext.Current.CancellationToken);
 
-        landing.IsSuccess.ShouldBeTrue(landing.CurrentMessage);
-        landing.Value.ShouldBe(new Landing(Acme, Finance));
+        landing.HasSucceeded(out var landingValue).ShouldBeTrue(landing.CurrentMessage);
+        landingValue.ShouldBe(new Landing(Acme, Finance));
     }
 
     [Fact]
@@ -51,8 +51,8 @@ public sealed class UserTenantResolverLandingTests
         var landing = await ResolverOver(new HeldTenant(Acme, true, null))
             .LandingFor(Person, TestContext.Current.CancellationToken);
 
-        landing.IsSuccess.ShouldBeTrue(landing.CurrentMessage);
-        landing.Value.ShouldBe(new Landing(Acme, null));
+        landing.HasSucceeded(out var landingValue).ShouldBeTrue(landing.CurrentMessage);
+        landingValue.ShouldBe(new Landing(Acme, null));
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class UserTenantResolverLandingTests
         var landing = await ResolverOver(new HeldTenant(Acme, true, null), new HeldTenant(Globex, false, Finance))
             .LandingFor(Person, TestContext.Current.CancellationToken);
 
-        landing.Value.ShouldBe(new Landing(Acme, null));
+        landing.ShouldHaveSucceeded().ShouldBe(new Landing(Acme, null));
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public sealed class UserTenantResolverLandingTests
         var tenant = await ResolverOver(new HeldTenant(Acme, true, Finance))
             .TenantFor(Person, TestContext.Current.CancellationToken);
 
-        tenant.IsSuccess.ShouldBeTrue(tenant.CurrentMessage);
-        tenant.Value.ShouldBe(Acme);
+        tenant.HasSucceeded(out var tenantValue).ShouldBeTrue(tenant.CurrentMessage);
+        tenantValue.ShouldBe(Acme);
     }
 }

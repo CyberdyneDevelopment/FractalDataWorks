@@ -66,7 +66,7 @@ public sealed class DataSetSchemaServiceTests
         var result = await service.GetSchema(dataSetId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     // ------------------------------------------------------------------
@@ -95,8 +95,8 @@ public sealed class DataSetSchemaServiceTests
         // the service projects a definition out of each one -- there is no caller-supplied list for
         // it to hand back. The projection is the thing under test, DataSetId included: it is stamped
         // from the id asked for, and nothing on the child row carries it.
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(new[]
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(new[]
         {
             new DataSetFieldDefinition
             {
@@ -134,7 +134,7 @@ public sealed class DataSetSchemaServiceTests
         var result = await service.GetSchema(dataSetId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("gateway exploded");
         result.CurrentMessage.ShouldContain(dataSetId.ToString());
@@ -156,7 +156,7 @@ public sealed class DataSetSchemaServiceTests
         var result = await service.GetSchema(dataSetId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("built without a message");
     }
@@ -233,6 +233,7 @@ public sealed class DataSetSchemaServiceTests
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("write conflict");
         result.CurrentMessage.ShouldContain(dataSetId.ToString());
+        result.Messages[0].Message.ShouldBe("write conflict");
     }
 
     [Fact]
@@ -323,6 +324,7 @@ public sealed class DataSetSchemaServiceTests
         result.IsSuccess.ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain(physicalId.ToString());
+        result.Messages[0].Message.ShouldBe("physical load failed");
         store.Reads.ShouldContain(physicalId);
         store.Reads.ShouldNotContain(abstractId);
     }

@@ -36,33 +36,40 @@ public abstract class GetGraphEndpointBase : CrudGetEndpointBase<PipelineNameReq
     protected override string GetResourceIdentifier(PipelineNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<GraphPayload?>> FindByIdentifier(PipelineNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<GraphPayload?>> FindByIdentifier(PipelineNameRequest request, CancellationToken ct)
     {
         var found = await GraphRead.Find(_provider, request.Name, Logger, ct).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { IsEnabled: false } payload)
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { IsEnabled: false } payload)
         {
             return found;
         }
 
         // Why read again: the payload does not carry the marker the judge wrote when the failure rule disabled the pipeline (FDW-3864). A pipeline a person disabled has none.
         var configuration = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        if (configuration.IsFailure || configuration.Value is not GraphPipelineConfiguration { DisabledByFailureRuleAt: { } disabledAt, DisabledByFailureRuleRunId: { } runId })
+        if (!configuration.HasSucceeded(out var configurationValue))
+        {
+            return configuration.PassUp<GraphPayload?>();
+        }
+
+        if (configurationValue is not GraphPipelineConfiguration { DisabledByFailureRuleAt: { } disabledAt, DisabledByFailureRuleRunId: { } runId })
         {
             return found;
         }
 
         var evidence = await Resolve<IPipelineDisableRecord>().Read(runId, ct).ConfigureAwait(false);
-        if (evidence.IsFailure || evidence.Value is null)
+        if (!evidence.HasSucceeded(out var evidenceValue) || evidenceValue is null)
         {
-            return evidence.ToNewResult<GraphPayload?>();
+            return evidence.PassUp<GraphPayload?>();
         }
 
         payload.DisabledByFailureRule = new GraphDisabledByFailureRule
         {
             DisabledAt = disabledAt,
-            ThresholdRuns = evidence.Value.ConsecutiveFailures,
-            Reason = evidence.Value.Reason,
-            Failures = [.. evidence.Value.Failures.Select(failure => new GraphRuleFailure { ExecutionId = failure.ExecutionId, At = failure.At, Category = failure.Category, Code = failure.Code })],
+            ThresholdRuns = evidenceValue.ConsecutiveFailures,
+            Reason = evidenceValue.Reason,
+            Failures = [.. evidenceValue.Failures.Select(failure => new GraphRuleFailure { ExecutionId = failure.ExecutionId, At = failure.At, Category = failure.Category, Code = failure.Code })],
         };
         return found;
     }

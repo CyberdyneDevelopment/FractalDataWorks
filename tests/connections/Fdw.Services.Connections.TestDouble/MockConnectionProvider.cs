@@ -25,7 +25,7 @@ public sealed class MockConnectionProvider
     public MockConnectionProvider(IMockConnectionFactory factory) => _factory = factory;
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IGenericConnection>> Create(
+    public override Task<Result<IGenericConnection>> Create(
         IConnectionImplementationConfiguration configuration,
         CancellationToken cancellationToken = default)
         => Task.FromResult(_factory.Create(configuration));

@@ -24,36 +24,39 @@ namespace Fdw.Services.Workspaces.Endpoints;
 internal static class LineageScriptEnds
 {
     /// <summary>Lists the containers a SQL step's script reads and writes.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="pipelineId">The pipeline the step is in.</param>
     /// <param name="script">The SQL step.</param>
     /// <param name="store">The data store it runs on, read with its paths and containers.</param>
     /// <param name="logger">The logger a script that draws nothing is written to.</param>
     /// <returns>Each container once for each way it is used; none when the script cannot be read.</returns>
-    public static List<(PipelineContainerRef Container, bool Reads)> Of(
-        Guid pipelineId, GraphScript script, IDataStoreImplementationConfiguration store, ILogger logger)
+    public static List<(PipelineContainerRef Container, bool Reads)> Of<TOwner>(
+        Guid pipelineId, GraphScript script, IDataStoreImplementationConfiguration store, ILogger<TOwner> logger)
         => Of(pipelineId, script, store, [], logger);
 
     /// <summary>Lists the containers a SQL step's script reads and writes, each under the data store of the step's connection that holds it (FDW-9967).</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="pipelineId">The pipeline the step is in.</param>
     /// <param name="script">The SQL step.</param>
     /// <param name="store">The data store it runs on, read with its paths and containers.</param>
     /// <param name="connectionStores">The other data stores of its connection, read with their paths and containers.</param>
     /// <param name="logger">The logger a script that draws nothing is written to.</param>
     /// <returns>Each container once for each way it is used; none when the script cannot be read.</returns>
-    public static List<(PipelineContainerRef Container, bool Reads)> Of(
-        Guid pipelineId, GraphScript script, IDataStoreImplementationConfiguration store, IReadOnlyList<IDataStoreImplementationConfiguration> connectionStores, ILogger logger)
+    public static List<(PipelineContainerRef Container, bool Reads)> Of<TOwner>(
+        Guid pipelineId, GraphScript script, IDataStoreImplementationConfiguration store, IReadOnlyList<IDataStoreImplementationConfiguration> connectionStores, ILogger<TOwner> logger)
     {
-        var reading = GraphScriptReading.Read(script, store, NullLogger.Instance);
-        if (reading.IsFailure || reading.Value is null)
+        var reading = GraphScriptReading.Read(script, store, NullLogger<TOwner>.Instance);
+        if (!reading.HasSucceeded(out var readingValue) || readingValue is null)
         {
-            GraphScriptLog.ScriptNotDrawn(logger, pipelineId.ToString("D", CultureInfo.InvariantCulture), script.Component, reading.NoValueReason().Message);
+            // Ended here (FDW-10710): a stored script that cannot be read draws no line, and the rest of the lineage is drawn.
+            reading.PassUp().LogAndEnd(reason => GraphScriptLog<TOwner>.ScriptNotDrawn(logger, pipelineId.ToString("D", CultureInfo.InvariantCulture), script.Component, reason.Message));
             return [];
         }
 
         return
         [
-            .. reading.Value.Reads.Select(name => (new PipelineContainerRef(StoreOf(script, store, connectionStores, name), name.Path, name.Name), true)),
-            .. reading.Value.Writes.Select(name => (new PipelineContainerRef(StoreOf(script, store, connectionStores, name), name.Path, name.Name), false)),
+            .. readingValue.Reads.Select(name => (new PipelineContainerRef(StoreOf(script, store, connectionStores, name), name.Path, name.Name), true)),
+            .. readingValue.Writes.Select(name => (new PipelineContainerRef(StoreOf(script, store, connectionStores, name), name.Path, name.Name), false)),
         ];
     }
 

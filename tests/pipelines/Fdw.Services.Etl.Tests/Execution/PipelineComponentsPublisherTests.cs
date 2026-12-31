@@ -38,15 +38,15 @@ public sealed class PipelineComponentsPublisherTests
         public long Rows { get; set; }
     }
 
-    private static IGenericResult<IPipelineImplementationConfiguration> Owned(Guid? orgId)
+    private static Result<IPipelineImplementationConfiguration> Owned(Guid? orgId)
     {
         var configuration = new Mock<IPipelineImplementationConfiguration>();
         configuration.SetupGet(c => c.OrganizationId).Returns(orgId);
-        return GenericResult<IPipelineImplementationConfiguration>.Success(configuration.Object);
+        return Result<IPipelineImplementationConfiguration>.Succeeded(configuration.Object);
     }
 
     private static (PipelineComponentsPublisher Publisher, Mock<IPipelineStatusBroadcaster> Broadcaster) Publisher(
-        PipelineRunScheduler scheduler, RunningFlows flows, IGenericResult<IPipelineImplementationConfiguration>? owner = null, System.Threading.CancellationToken? expectedToken = null)
+        PipelineRunScheduler scheduler, RunningFlows flows, Result<IPipelineImplementationConfiguration>? owner = null, System.Threading.CancellationToken? expectedToken = null)
     {
         var pipelines = new Mock<IPipelineConfigurationProvider>();
 
@@ -144,7 +144,7 @@ public sealed class PipelineComponentsPublisherTests
         using var graph = live.Open([new("src", 0, true)], () => []);
         graph.ComponentStarted("src");
         var (publisher, broadcaster) = Publisher(
-            scheduler, flows, GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage("the pipeline could not be read")));
+            scheduler, flows, Failure.From(new GenericMessage("the pipeline could not be read")));
         var sent = new Dictionary<Guid, string>();
 
         await publisher.PublishOnce(sent, cancellationToken: TestContext.Current.CancellationToken);

@@ -17,7 +17,7 @@ namespace Fdw.Services.Workspaces.Promotions;
 public sealed class PromotionJudgement
 {
     private readonly IWorkspaceResourceMovers _movers;
-    private IGenericResult<IReadOnlyList<PreparedPromotionItem>>? _prepared;
+    private Result<IReadOnlyList<PreparedPromotionItem>>? _prepared;
 
     /// <summary>Initializes a new instance of the <see cref="PromotionJudgement"/> class.</summary>
     /// <param name="source">The workspace the items leave, as read.</param>
@@ -65,25 +65,36 @@ public sealed class PromotionJudgement
     /// <summary>Reads each item that is of a promotable kind and that the source owns, through its kind's mover.</summary>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The prepared items; a failure when a kind has no mover, or when a mover cannot read what it needs, passed up as it is.</returns>
-    public async Task<IGenericResult<IReadOnlyList<PreparedPromotionItem>>> Prepared(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<PreparedPromotionItem>>> Prepared(CancellationToken cancellationToken = default)
     {
-        if (_prepared is not null)
-            return _prepared;
+        if (_prepared is { } done)
+            return done;
 
         List<PreparedPromotionItem> prepared = [];
         foreach (var item in Items.Where(item => item.Kind.CanBePromoted && OwnsRow(item) is not null))
         {
             var mover = _movers.Find(item.Kind);
-            if (mover.IsFailure || mover.Value is not { } found)
-                return _prepared = mover.ToNewResult<IReadOnlyList<PreparedPromotionItem>>();
+            if (!mover.HasSucceeded(out var moverValue) || moverValue is not { } found)
+                return Remember(mover.PassUp<IReadOnlyList<PreparedPromotionItem>>());
 
             var move = await found.Prepare(new PromotionMoveRequest(Source, Target, item.Id), cancellationToken).ConfigureAwait(false);
-            if (move.IsFailure || move.Value is not { } ready)
-                return _prepared = move.ToNewResult<IReadOnlyList<PreparedPromotionItem>>();
+            if (!move.HasSucceeded(out var moveValue) || moveValue is not { } ready)
+                return Remember(move.PassUp<IReadOnlyList<PreparedPromotionItem>>());
 
             prepared.Add(new PreparedPromotionItem(item, ready));
         }
 
-        return _prepared = GenericResult<IReadOnlyList<PreparedPromotionItem>>.Success(prepared);
+        return Remember(Result<IReadOnlyList<PreparedPromotionItem>>.Succeeded(prepared));
+    }
+
+    // Keeps the answer, so a second read of the prepared items answers the same without reading again.
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(answer))]
+    private Result<IReadOnlyList<PreparedPromotionItem>> Remember(Result<IReadOnlyList<PreparedPromotionItem>> answer)
+    {
+        _prepared = answer;
+        return answer;
     }
 }

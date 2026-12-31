@@ -29,7 +29,7 @@ public sealed class DataStoreVisibilityTests
         var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations
             .Setup(o => o.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IOrganizationImplementationConfiguration>>.Success(
+            .ReturnsAsync(Result<IReadOnlyList<IOrganizationImplementationConfiguration>>.Succeeded(
                 [Organization(Billing, Tenant), Organization(Elsewhere, Guid.CreateVersion7())]));
         return organizations;
     }
@@ -47,7 +47,7 @@ public sealed class DataStoreVisibilityTests
         var stores = new Mock<IDataStoreConfigurationProvider>();
         stores
             .Setup(s => s.VisibilityGroupOf(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Guid?>.Success(Group));
+            .ReturnsAsync(Result<Guid?>.Succeeded(Group));
         return stores;
     }
 
@@ -56,18 +56,19 @@ public sealed class DataStoreVisibilityTests
     {
         var stores = Stores();
 
-        var group = await DataStoreVisibility.GroupFor(stores.Object, Organizations().Object, "LogDb", Tenant, [], NullLogger.Instance, CancellationToken.None);
+        var group = await DataStoreVisibility.GroupFor(stores.Object, Organizations().Object, "LogDb", Tenant, [], NullLogger<DataStoreVisibilityTests>.Instance, CancellationToken.None);
 
-        group.Value.ShouldBeNull();
+        group.IsNone.ShouldBeTrue(group.CurrentMessage);
         stores.Verify(s => s.VisibilityGroupOf(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task TheStoresOwnOrganizationsBecomeItsGroup()
     {
-        var group = await DataStoreVisibility.GroupFor(Stores().Object, Organizations().Object, "LogDb", Tenant, [Billing], NullLogger.Instance, CancellationToken.None);
+        var group = await DataStoreVisibility.GroupFor(Stores().Object, Organizations().Object, "LogDb", Tenant, [Billing], NullLogger<DataStoreVisibilityTests>.Instance, CancellationToken.None);
 
-        group.Value.ShouldBe(Group);
+        group.HasSucceeded(out var made).ShouldBeTrue(group.CurrentMessage);
+        made.ShouldBe(Group);
     }
 
     [Fact]
@@ -75,7 +76,7 @@ public sealed class DataStoreVisibilityTests
     {
         var stores = Stores();
 
-        var group = await DataStoreVisibility.GroupFor(stores.Object, Organizations().Object, "LogDb", Tenant, [Billing, Elsewhere], NullLogger.Instance, CancellationToken.None);
+        var group = await DataStoreVisibility.GroupFor(stores.Object, Organizations().Object, "LogDb", Tenant, [Billing, Elsewhere], NullLogger<DataStoreVisibilityTests>.Instance, CancellationToken.None);
 
         group.IsFailure.ShouldBeTrue();
         stores.Verify(s => s.VisibilityGroupOf(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -84,7 +85,7 @@ public sealed class DataStoreVisibilityTests
     [Fact]
     public async Task AnOrganizationThatIsNotThereIsRefused()
     {
-        var group = await DataStoreVisibility.GroupFor(Stores().Object, Organizations().Object, "LogDb", Tenant, [Guid.CreateVersion7()], NullLogger.Instance, CancellationToken.None);
+        var group = await DataStoreVisibility.GroupFor(Stores().Object, Organizations().Object, "LogDb", Tenant, [Guid.CreateVersion7()], NullLogger<DataStoreVisibilityTests>.Instance, CancellationToken.None);
 
         group.IsFailure.ShouldBeTrue();
     }
@@ -92,7 +93,7 @@ public sealed class DataStoreVisibilityTests
     [Fact]
     public async Task NoTenantInForceHasNoOrganizations()
     {
-        var group = await DataStoreVisibility.GroupFor(Stores().Object, Organizations().Object, "LogDb", null, [Billing], NullLogger.Instance, CancellationToken.None);
+        var group = await DataStoreVisibility.GroupFor(Stores().Object, Organizations().Object, "LogDb", null, [Billing], NullLogger<DataStoreVisibilityTests>.Instance, CancellationToken.None);
 
         group.IsFailure.ShouldBeTrue();
     }

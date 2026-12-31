@@ -49,64 +49,58 @@ public sealed class RoleGrants : IRoleGrants
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyCollection<string>>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyCollection<string>>> Get(
         IReadOnlyList<string> roleNames,
         CancellationToken cancellationToken = default)
     {
         if (roleNames is null || roleNames.Count == 0)
-            return GenericResult<IReadOnlyCollection<string>>.Failure(
-                AuthorizationLog.RoleExpansionNamesRequired(_logger));
+            return Failure.From(AuthorizationLog<RoleGrants>.RoleExpansionNamesRequired(_logger));
 
         using var systemScope = new SystemAuthenticationContextScope(_authContextAccessor);
 
         // Each read states WithoutFilledMembers (FDW-7341): the grants are expanded to permission names, no description is shown, and nothing read is saved.
-        var allRoles = await _roleProvider.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (!allRoles.IsSuccess)
-            return allRoles.ToNewResult<IReadOnlyCollection<string>>();
-        if (allRoles.Value is null)
-            return GenericResult<IReadOnlyCollection<string>>.Failure(
-                AuthorizationLog.RoleProviderQueryFailed(_logger));
+        // No rows is a None, refused: the grants cannot be expanded, as when 1.x read a null (FDW-8934). A failure or a cancel is passed up whole.
+        var allRoles = (await _roleProvider.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false))
+            .WhenAbsent(() => Failure.From(AuthorizationLog<RoleGrants>.RoleProviderQueryFailed(_logger)));
+        if (!allRoles.HasSucceeded(out var allRolesValue) || allRolesValue is null)
+            return allRoles.PassUp<IReadOnlyCollection<string>>();
 
-        var allPermissions = await _permissionProvider.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (!allPermissions.IsSuccess)
-            return allPermissions.ToNewResult<IReadOnlyCollection<string>>();
-        if (allPermissions.Value is null)
-            return GenericResult<IReadOnlyCollection<string>>.Failure(
-                AuthorizationLog.PermissionProviderQueryFailed(_logger));
+        var allPermissions = (await _permissionProvider.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false))
+            .WhenAbsent(() => Failure.From(AuthorizationLog<RoleGrants>.PermissionProviderQueryFailed(_logger)));
+        if (!allPermissions.HasSucceeded(out var allPermissionsValue) || allPermissionsValue is null)
+            return allPermissions.PassUp<IReadOnlyCollection<string>>();
 
-        var allRolePermissions = await _rolePermissionProvider.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (!allRolePermissions.IsSuccess)
-            return allRolePermissions.ToNewResult<IReadOnlyCollection<string>>();
-        if (allRolePermissions.Value is null)
-            return GenericResult<IReadOnlyCollection<string>>.Failure(
-                AuthorizationLog.RolePermissionProviderQueryFailed(_logger));
+        var allRolePermissions = (await _rolePermissionProvider.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false))
+            .WhenAbsent(() => Failure.From(AuthorizationLog<RoleGrants>.RolePermissionProviderQueryFailed(_logger)));
+        if (!allRolePermissions.HasSucceeded(out var allRolePermissionsValue) || allRolePermissionsValue is null)
+            return allRolePermissions.PassUp<IReadOnlyCollection<string>>();
 
         var permissions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var roleName in roleNames)
         {
-            var role = allRoles.Value.FirstOrDefault(
+            var role = allRolesValue.FirstOrDefault(
                 r => string.Equals(r.Name, roleName, StringComparison.OrdinalIgnoreCase));
 
             if (role is null)
-                return GenericResult<IReadOnlyCollection<string>>.Failure(
-                    AuthorizationLog.RoleNameUnknown(_logger, roleName));
+                return Failure.From(AuthorizationLog<RoleGrants>.RoleNameUnknown(_logger, roleName));
 
-            foreach (var rolePermission in RoleOwnedGrants.Of(role, allRolePermissions.Value, _logger))
+            foreach (var rolePermission in RoleOwnedGrants.Of(role, allRolePermissionsValue, _logger))
             {
-                var permission = allPermissions.Value.FirstOrDefault(p => p.Id == rolePermission.PermissionId);
+                var permission = allPermissionsValue.FirstOrDefault(p => p.Id == rolePermission.PermissionId);
                 if (permission is null)
-                    return GenericResult<IReadOnlyCollection<string>>.Failure(
-                        AuthorizationLog.RolePermissionUnresolved(
+                    return Failure.From(AuthorizationLog<RoleGrants>.RolePermissionUnresolved(
                             _logger, role.Name, rolePermission.PermissionId.ToString()));
 
                 permissions.Add(permission.Name);
             }
         }
 
-        AuthorizationLog.RolePermissionsExpanded(
+        AuthorizationLog<RoleGrants>.RolePermissionsExpanded(
             _logger, roleNames.Count, permissions.Count, string.Join(", ", roleNames));
 
-        return GenericResult<IReadOnlyCollection<string>>.Success(permissions);
+        return Result<IReadOnlyCollection<string>>.Succeeded(permissions);
     }
 }

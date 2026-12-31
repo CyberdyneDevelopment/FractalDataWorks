@@ -18,7 +18,7 @@ public abstract class SearchLineageEndpointBase : LineageEndpointBase<LineageSea
 {
     /// <summary>Initializes a new instance of the <see cref="SearchLineageEndpointBase"/> class.</summary>
     protected SearchLineageEndpointBase(
-        ILogger logger,
+        ILogger<SearchLineageEndpointBase> logger,
         IDataSetConfigurationProvider dataSets,
         IDataStoreConfigurationProvider dataStores,
         PipelineServiceConfigurationProvider pipelines,
@@ -43,27 +43,36 @@ public abstract class SearchLineageEndpointBase : LineageEndpointBase<LineageSea
     public override async Task HandleAsync(LineageSearchRequest req, CancellationToken ct)
     {
         var found = await Find(req, ct).ConfigureAwait(false);
-        if (found.IsFailure || req.Paged != true)
+        if (!found.HasSucceeded(out var foundValue))
         {
-            await Reply(found.IsFailure ? found.ToNewResult<List<LineageSearchHitDto>>() : Hits(found.Value!), ct).ConfigureAwait(false);
+            await Reply(found.PassUp<List<LineageSearchHitDto>>(), ct).ConfigureAwait(false);
             return;
         }
 
-        await Send.ResultAsync(TypedResults.Json(LineageResponses.PagedHits(found.Value!))).ConfigureAwait(false);
+        if (req.Paged != true)
+        {
+            await Reply(Hits(foundValue!), ct).ConfigureAwait(false);
+            return;
+        }
+
+        await Send.ResultAsync(TypedResults.Json(LineageResponses.PagedHits(foundValue!))).ConfigureAwait(false);
     }
 
-    private static IGenericResult<List<LineageSearchHitDto>> Hits(LineageSearchPage page)
-        => GenericResult<List<LineageSearchHitDto>>.Success(LineageResponses.Hits(page.Items));
+    [ReturnsResultCodes]
+    private static Result<List<LineageSearchHitDto>> Hits(LineageSearchPage page)
+        => Result<List<LineageSearchHitDto>>.Succeeded(LineageResponses.Hits(page.Items));
 
-    private async Task<IGenericResult<LineageSearchPage>> Find(LineageSearchRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<LineageSearchPage>> Find(LineageSearchRequest request, CancellationToken ct)
     {
         var query = LineageRequests.Search(request, Resolve<WorkspaceLimits>(), LineageLogger);
-        if (query.IsFailure) return query.ToNewResult<LineageSearchPage>();
+        if (!query.HasSucceeded(out var queryValue)) return query.PassUp<LineageSearchPage>();
 
-        var page = await Reader.Search(request.Workspace, query.Value!, ct).ConfigureAwait(false);
-        if (page.IsFailure) return page;
+        var page = await Reader.Search(request.Workspace, queryValue!, ct).ConfigureAwait(false);
+        if (!page.HasSucceeded(out var pageValue)) return page;
 
-        WorkspaceLineageLog.SearchAnswered(LineageLogger, query.Value!.Text, page.Value!.Items.Count);
+        WorkspaceLineageLog<LineageEndpointBase<LineageSearchRequest, List<LineageSearchHitDto>>>.SearchAnswered(LineageLogger, queryValue!.Text, pageValue!.Items.Count);
         return page;
     }
 }

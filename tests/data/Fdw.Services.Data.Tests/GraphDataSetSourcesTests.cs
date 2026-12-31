@@ -19,14 +19,14 @@ public sealed class GraphDataSetSourcesTests
         var provider = new Mock<IDataSetConfigurationProvider>();
         provider
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.NoValue());
         return provider;
     }
 
     private static void Serve(Mock<IDataSetConfigurationProvider> provider, string name, int level, IDataSetImplementationConfiguration answer) =>
         provider
             .Setup(p => p.Get(name, level, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(answer));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(answer));
 
     private static GraphDataSetSources Over(Mock<IDataSetConfigurationProvider> provider) =>
         new(provider.Object, new Mock<IDataStoreConfigurationProvider>().Object);
@@ -63,8 +63,8 @@ public sealed class GraphDataSetSourcesTests
 
         var facts = await Over(provider).DataSets(["Mid"], TestContext.Current.CancellationToken);
 
-        facts.IsSuccess.ShouldBeTrue(facts.CurrentMessage);
-        facts.Value!["Mid"].Reads.ShouldBe(["Base", "Rates"]);
+        facts.HasSucceeded(out var factsValue).ShouldBeTrue(facts.CurrentMessage);
+        factsValue!["Mid"].Reads.ShouldBe(["Base", "Rates"]);
         provider.Verify(p => p.Get("Mid", ConfigurationLevels.WholeAggregate, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -82,9 +82,9 @@ public sealed class GraphDataSetSourcesTests
 
         var facts = await Over(provider).DataSets(["ByDivision", "Both"], TestContext.Current.CancellationToken);
 
-        facts.IsSuccess.ShouldBeTrue(facts.CurrentMessage);
-        facts.Value!["ByDivision"].Reads.ShouldBe(["Mid"]);
-        facts.Value["Both"].Reads.OrderBy(name => name, StringComparer.Ordinal).ShouldBe(["Customers", "Orders"]);
+        facts.HasSucceeded(out var factsValue).ShouldBeTrue(facts.CurrentMessage);
+        factsValue!["ByDivision"].Reads.ShouldBe(["Mid"]);
+        factsValue["Both"].Reads.OrderBy(name => name, StringComparer.Ordinal).ShouldBe(["Customers", "Orders"]);
         provider.Verify(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -95,8 +95,8 @@ public sealed class GraphDataSetSourcesTests
     {
         var facts = await Over(Provider()).DataSets(["Gone"], TestContext.Current.CancellationToken);
 
-        facts.IsSuccess.ShouldBeTrue(facts.CurrentMessage);
-        facts.Value!["Gone"].Exists.ShouldBeFalse();
-        facts.Value["Gone"].Reads.ShouldBeEmpty();
+        facts.HasSucceeded(out var factsValue).ShouldBeTrue(facts.CurrentMessage);
+        factsValue!["Gone"].Exists.ShouldBeFalse();
+        factsValue["Gone"].Reads.ShouldBeEmpty();
     }
 }

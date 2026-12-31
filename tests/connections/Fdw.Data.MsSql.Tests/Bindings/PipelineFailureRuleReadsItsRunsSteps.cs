@@ -28,7 +28,7 @@ internal sealed class PipelineFailureRuleReadsItsRunsSteps(IUnitTestRuntimeProvi
     private readonly List<Guid> _otherRuns = [];
     private PipelineRunHostRig? _host;
     private IReadOnlyList<PipelineRunOutcome> _outcomes = [];
-    private IGenericResult<PipelineDisableEvidence>? _evidence;
+    private Result<PipelineDisableEvidence>? _evidence;
 
     private static PipelineRunDatabaseFixture Database => _database.ShouldNotBeNull();
 
@@ -62,7 +62,7 @@ internal sealed class PipelineFailureRuleReadsItsRunsSteps(IUnitTestRuntimeProvi
     public Task ARunOfAnotherTenantFailed(string code) => Fail(_otherTenant, _otherRuns, WithCode(code));
 
     [Given("a run that failed with no code")]
-    public Task ARunFailedWithNoCode() => Fail(_tenant, _runs, GenericResult<IEtlPipelineExecutionResult>.Failure(new GenericMessage("The work failed.")));
+    public Task ARunFailedWithNoCode() => Fail(_tenant, _runs, Failure.From(new GenericMessage("The work failed.")));
 
     [Given("the failure rule disabled the pipeline for {string} after the runs")]
     public async Task TheRuleDisabledThePipeline(string reason)
@@ -108,7 +108,7 @@ internal sealed class PipelineFailureRuleReadsItsRunsSteps(IUnitTestRuntimeProvi
     {
         var evidence = _evidence.ShouldNotBeNull();
         evidence.IsSuccess.ShouldBeTrue(evidence.CurrentMessage);
-        var record = evidence.Value.ShouldNotBeNull();
+        var record = evidence.ShouldHaveSucceeded().ShouldNotBeNull();
         (record.ConsecutiveFailures, record.Reason).ShouldBe((failures, reason));
         record.Failures.ShouldBe(_outcomes);
     }
@@ -116,27 +116,27 @@ internal sealed class PipelineFailureRuleReadsItsRunsSteps(IUnitTestRuntimeProvi
     [Then("there is no record of a disable")]
     public void ThereIsNoRecord() => _evidence.ShouldNotBeNull().IsFailure.ShouldBeTrue();
 
-    private IGenericResult<IEtlPipelineExecutionResult> WithCode(string code) => ConnectionFailures.RaisedBy<IEtlPipelineExecutionResult>(
-        GenericResult<IEtlPipelineExecutionResult>.Failure(new GenericMessage(MessageSeverity.Error, "The work failed.", code)), _connection);
+    private Result<IEtlPipelineExecutionResult> WithCode(string code) => ConnectionFailures.RaisedBy<IEtlPipelineExecutionResult>(
+        Failure.From(new GenericMessage(MessageSeverity.Error, "The work failed.", code)), _connection);
 
     private async Task<IReadOnlyList<PipelineRunOutcome>> RunsOf(Guid tenant)
     {
         Host.ActAsSystemOf(tenant);
         var page = await Host.History().Page(tenant, "nightly-load", 0, 1000, TestContext.Current.CancellationToken);
         page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        return page.Value.ShouldNotBeNull();
+        return page.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
-    private async Task Fail(Guid tenant, List<Guid> runs, IGenericResult<IEtlPipelineExecutionResult> failure)
+    private async Task Fail(Guid tenant, List<Guid> runs, Result<IEtlPipelineExecutionResult> failure)
     {
         _host ??= await PipelineRunHostRig.Create(Database, Guid.NewGuid());
         var fireTime = DateTimeOffset.UtcNow.AddMinutes(-1);
         var accepted = await Host.Accept(new PipelineFireKey(tenant, $"{Guid.NewGuid():D}:{fireTime:O}", fireTime));
-        accepted.IsSuccess.ShouldBeTrue(accepted.CurrentMessage);
+        var run = accepted.ShouldHaveSucceeded().Run;
         var work = new PipelineRunWork();
         work.FailWith(failure);
-        var run = Host.Run(accepted.Value.Run, tenant, work);
-        await Host.InTime(run, run.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken));
-        runs.Add(accepted.Value.Run);
+        var running = Host.Run(run, tenant, work);
+        await Host.InTime(running, running.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken));
+        runs.Add(run);
     }
 }

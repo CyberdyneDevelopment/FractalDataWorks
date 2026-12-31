@@ -27,7 +27,8 @@ public static class DataSetLeftoverRules
     /// <param name="kind">The kind the data set is saved as: Simple, Compound or Federated.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or <c>PartsLeftBehind</c> listing every part left behind and how each is removed.</returns>
-    public static IGenericResult Validate(
+    [ReturnsResultCodes(20042)]
+    public static Result Validate(
         IReadOnlyCollection<DataSetSourceConfiguration> stored, IDataSetImplementationConfiguration dataSet, string kind, ILogger logger)
     {
         var removed = stored
@@ -44,10 +45,8 @@ public static class DataSetLeftoverRules
         ];
 
         return left.Count == 0
-            ? GenericResult.Success()
-            : GenericResult.Failure(
-                DataSetsResultCodes.ByName("PartsLeftBehind"), logger,
-                ResultDetails.Create("name", dataSet.Name, "implementation", kind, "found", string.Join("; ", left)));
+            ? Result.Succeeded()
+            : Failure.From(DataSetsResultCodes.ByName("PartsLeftBehind"), logger, ResultDetails.Create("name", dataSet.Name, "implementation", kind, "found", string.Join("; ", left)));
     }
 
     // A data set of one source has no joins; a joined one keeps none that gives a source it no longer has.

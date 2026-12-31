@@ -30,22 +30,21 @@ public sealed class RemoveProjectReferenceTranslator : RoslynCommandTranslatorBa
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<MutationResult<RemoveProjectReferenceResult>>> Translate(
+    [ReturnsResultCodeRange(31015, 31016)]
+    public override Task<Result<MutationResult<RemoveProjectReferenceResult>>> Translate(
         RemoveProjectReferenceCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        RemoveProjectReferenceTranslatorLog.Removing(Logger, command.ProjectName, command.ReferenceName);
+        RemoveProjectReferenceTranslatorLog<RoslynCommandTranslatorBase>.Removing(Logger, command.ProjectName, command.ReferenceName);
 
         var project = solution.Projects.FirstOrDefault(p =>
             string.Equals(p.Name, command.ProjectName, StringComparison.OrdinalIgnoreCase));
 
         if (project is null)
         {
-            return Task.FromResult<IGenericResult<MutationResult<RemoveProjectReferenceResult>>>(
-                GenericResult<MutationResult<RemoveProjectReferenceResult>>.Failure(
-                RoslynResultCodes.ByName("ProjectNotFound"),
-                Logger,
+            return Task.FromResult<Result<MutationResult<RemoveProjectReferenceResult>>>(
+                Failure.From(RoslynResultCodes.ByName("ProjectNotFound"), Logger,
                 ResultDetails.Create().With("ProjectName", command.ProjectName)));
         }
 
@@ -54,10 +53,8 @@ public sealed class RemoveProjectReferenceTranslator : RoslynCommandTranslatorBa
 
         if (referenceProject is null)
         {
-            return Task.FromResult<IGenericResult<MutationResult<RemoveProjectReferenceResult>>>(
-                GenericResult<MutationResult<RemoveProjectReferenceResult>>.Failure(
-                RoslynResultCodes.ByName("ReferenceProjectNotFound"),
-                Logger,
+            return Task.FromResult<Result<MutationResult<RemoveProjectReferenceResult>>>(
+                Failure.From(RoslynResultCodes.ByName("ReferenceProjectNotFound"), Logger,
                 ResultDetails.Create().With("ReferenceName", command.ReferenceName)));
         }
 
@@ -67,7 +64,7 @@ public sealed class RemoveProjectReferenceTranslator : RoslynCommandTranslatorBa
 
         if (existingReference is null)
         {
-            RemoveProjectReferenceTranslatorLog.NotFound(Logger, command.ProjectName, command.ReferenceName);
+            RemoveProjectReferenceTranslatorLog<RoslynCommandTranslatorBase>.NotFound(Logger, command.ProjectName, command.ReferenceName);
 
             var notFoundResult = new RemoveProjectReferenceResult(
                 projectName: command.ProjectName,
@@ -80,7 +77,7 @@ public sealed class RemoveProjectReferenceTranslator : RoslynCommandTranslatorBa
                 solution,
                 notFoundResult);
 
-            return Task.FromResult(GenericResult<MutationResult<RemoveProjectReferenceResult>>.Success(notFoundMutationResult));
+            return Task.FromResult(Result<MutationResult<RemoveProjectReferenceResult>>.Succeeded(notFoundMutationResult));
         }
 
         // Remove the reference
@@ -96,8 +93,8 @@ public sealed class RemoveProjectReferenceTranslator : RoslynCommandTranslatorBa
             newSolution,
             result);
 
-        RemoveProjectReferenceTranslatorLog.Removed(Logger, command.ProjectName, command.ReferenceName);
+        RemoveProjectReferenceTranslatorLog<RoslynCommandTranslatorBase>.Removed(Logger, command.ProjectName, command.ReferenceName);
 
-        return Task.FromResult(GenericResult<MutationResult<RemoveProjectReferenceResult>>.Success(mutationResult));
+        return Task.FromResult(Result<MutationResult<RemoveProjectReferenceResult>>.Succeeded(mutationResult));
     }
 }

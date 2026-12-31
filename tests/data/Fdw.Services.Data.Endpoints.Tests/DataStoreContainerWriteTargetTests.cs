@@ -13,7 +13,7 @@ namespace Fdw.Services.Data.Endpoints.Tests;
 public sealed class DataStoreContainerWriteTargetTests
 {
     private static bool Refused(string? endpoint = null, string? method = null, string? contentType = null)
-        => DataStoreContainerWriteTarget.Refusal("BreweryOut", endpoint, method, contentType, NullLogger.Instance) is not null;
+        => !DataStoreContainerWriteTarget.Refusal("BreweryOut", endpoint, method, contentType, NullLogger.Instance).IsSuccess;
 
     [Fact]
     public void NothingStatedIsNeverRefused() => Refused().ShouldBeFalse();

@@ -33,19 +33,19 @@ public sealed class SetConnectionOrganizationEndpointTests
     private Probe Endpoint(bool there = true)
     {
         _connections.Setup(c => c.Get("Warehouse", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(there ? _warehouse : null!));
+            .ReturnsAsync((there ? Result<IConnectionImplementationConfiguration>.Succeeded(_warehouse) : Result<IConnectionImplementationConfiguration>.NoValue()));
         _connections.Setup(c => c.Update(It.IsAny<IConnectionImplementationConfiguration>(), "Connection", MockConnectionType.OptionName, "Warehouse", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var tenants = new Mock<IConnectionTenants>();
-        tenants.Setup(t => t.TenantOf(_warehouse.Id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Tenant));
+        tenants.Setup(t => t.TenantOf(_warehouse.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Tenant));
         var authority = new Mock<IScopeAuthority>();
-        authority.Setup(a => a.May(It.IsAny<string>(), It.IsAny<ThingScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        authority.Setup(a => a.May(It.IsAny<string>(), It.IsAny<ThingScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var scope = new Mock<IOrganizationScope>();
-        scope.Setup(s => s.TenantOf(It.IsAny<string>(), Finance, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Tenant));
+        scope.Setup(s => s.TenantOf(It.IsAny<string>(), Finance, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Tenant));
         var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations.Setup(o => o.Get(Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == Finance && o.IsActive)));
+            .ReturnsAsync(Result<IOrganizationImplementationConfiguration>.Succeeded(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == Finance && o.IsActive)));
         var roles = new Mock<ISystemRoleConfiguration>();
         roles.Setup(r => r.IsPlatformAdmin(It.IsAny<ClaimsPrincipal>())).Returns(false);
 

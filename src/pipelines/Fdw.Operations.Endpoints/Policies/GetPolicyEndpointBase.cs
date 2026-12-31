@@ -41,6 +41,8 @@ public abstract class GetPolicyEndpointBase : CrudGetEndpointBase<PolicyIdReques
     protected override string GetResourceIdentifier(PolicyIdRequest request) => request.Id.ToString("D");
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<PolicyPayload?>> FindByIdentifier(PolicyIdRequest request, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<PolicyPayload?>> FindByIdentifier(PolicyIdRequest request, CancellationToken ct) =>
         PolicyReads.Find(_policies, request.Id, Logger, ct);
 }

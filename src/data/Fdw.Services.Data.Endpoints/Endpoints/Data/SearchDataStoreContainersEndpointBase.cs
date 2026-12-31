@@ -78,43 +78,43 @@ public abstract class SearchDataStoreContainersEndpointBase : CrudPageEndpointBa
     protected virtual bool PathInRoute => false;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ConfigurationPage<DataStoreContainerListItem>>> LoadPage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<DataStoreContainerListItem>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
         var storeName = HttpContext.Request.RouteValues.TryGetValue("Name", out var named) ? named?.ToString() : null;
         if (string.IsNullOrWhiteSpace(storeName))
-            return GenericResult<ConfigurationPage<DataStoreContainerListItem>>.Failure(
-                EndpointLogger.PaginationValueInvalid(Logger, "Name", string.Empty, "the name of a data store"));
+            return Failure.From(EndpointLogger<CrudPageEndpointBase<DataStoreContainerListItem, DataStoreContainerListItem>>.PaginationValueInvalid(Logger, "Name", string.Empty, "the name of a data store"));
 
         var pathId = PathFilter();
-        if (pathId.IsFailure)
-            return pathId.ToNewResult<ConfigurationPage<DataStoreContainerListItem>>();
+        if (!pathId.HasSucceeded(out var pathIdValue))
+            return pathId.PassUp<ConfigurationPage<DataStoreContainerListItem>>();
 
         // The store is read without what its descriptions fill, so no text of a container the page does not show is read.
         var store = await _dataStoreProvider.Get(storeName, ContainerLevels, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
-        if (store.IsFailure)
-            return store.ToNewResult<ConfigurationPage<DataStoreContainerListItem>>();
-        if (store.Value is not { } read)
-            return GenericResult<ConfigurationPage<DataStoreContainerListItem>>.Failure(DataStoreItemOwnershipLog.StoreNotFound(Logger, storeName));
+        if (!store.HasSucceeded(out var storeValue))
+            return store.PassUp<ConfigurationPage<DataStoreContainerListItem>>();
+        if (storeValue is not { } read)
+            return Failure.From(DataStoreItemOwnershipLog<CrudPageEndpointBase<DataStoreContainerListItem, DataStoreContainerListItem>>.StoreNotFound(Logger, storeName));
 
-        if (pathId.Value is { } wanted && read.Paths.All(path => path.Id != wanted))
-            return GenericResult<ConfigurationPage<DataStoreContainerListItem>>.Failure(
-                DataStoreEndpointLog.PathNotFoundInDataStore(Logger, wanted.ToString(), storeName));
+        if (pathIdValue is { } wanted && read.Paths.All(path => path.Id != wanted))
+            return Failure.From(DataStoreEndpointLog<CrudPageEndpointBase<DataStoreContainerListItem, DataStoreContainerListItem>>.PathNotFoundInDataStore(Logger, wanted.ToString(), storeName));
 
-        var selected = await Found(Kept(read.Paths, pathId.Value), ct).ConfigureAwait(false);
-        if (selected.IsFailure || selected.Value is not { } found)
-            return selected.ToNewResult<ConfigurationPage<DataStoreContainerListItem>>();
+        var selected = await Found(Kept(read.Paths, pathIdValue), ct).ConfigureAwait(false);
+        if (!selected.HasSucceeded(out var selectedValue) || selectedValue is not { } found)
+            return selected.PassUp<ConfigurationPage<DataStoreContainerListItem>>();
 
         var page = found.Skip(paging.Skip).Take(paging.Take).ToList();
         var described = await Describe(page, ct).ConfigureAwait(false);
-        if (described.IsFailure)
-            return described.ToNewResult<ConfigurationPage<DataStoreContainerListItem>>();
+        if (!described.IsSuccess)
+            return described.PassUp<ConfigurationPage<DataStoreContainerListItem>>();
 
         var shown = await Show(read.Id, storeName, page, ct).ConfigureAwait(false);
-        if (shown.IsFailure)
-            return shown.ToNewResult<ConfigurationPage<DataStoreContainerListItem>>();
+        if (!shown.IsSuccess)
+            return shown.PassUp<ConfigurationPage<DataStoreContainerListItem>>();
 
-        return GenericResult<ConfigurationPage<DataStoreContainerListItem>>.Success(new ConfigurationPage<DataStoreContainerListItem>(
+        return Result<ConfigurationPage<DataStoreContainerListItem>>.Succeeded(new ConfigurationPage<DataStoreContainerListItem>(
             paging.Skip,
             paging.Take,
             found.Count > paging.Skip + paging.Take,
@@ -123,33 +123,38 @@ public abstract class SearchDataStoreContainersEndpointBase : CrudPageEndpointBa
     }
 
     // The page's owners and what the caller may do about each, asked for the whole page at once.
-    private Task<IGenericResult> Show(Guid storeId, string storeName, List<DataStoreContainerListItem> page, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result> Show(Guid storeId, string storeName, List<DataStoreContainerListItem> page, CancellationToken ct) =>
         DataStoreItemOwnerReads.Show(
             Resolve<IDataStoreItemOwnership>(),
             [.. page.Select(item => DataStoreItemOwnerReads.Container(storeId, storeName, item.PathId, item.PathName, item.Id, item.Name, item))],
             ct);
 
     // The containers the search keeps: those it finds by container name, path name or kind, and those a description finds. All of them when there is no text.
-    private async Task<IGenericResult<List<DataStoreContainerListItem>>> Found(List<DataStoreContainerListItem> kept, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<List<DataStoreContainerListItem>>> Found(List<DataStoreContainerListItem> kept, CancellationToken ct)
     {
         if (Search.Search is not { } search)
-            return GenericResult<List<DataStoreContainerListItem>>.Success(kept);
+            return Result<List<DataStoreContainerListItem>>.Succeeded(kept);
 
         var described = await _containers.Described([.. kept.Select(item => item.Id)], search, ct).ConfigureAwait(false);
-        if (described.IsFailure || described.Value is not { } ids)
-            return described.ToNewResult<List<DataStoreContainerListItem>>();
+        if (!described.HasSucceeded(out var describedValue) || describedValue is not { } ids)
+            return described.PassUp<List<DataStoreContainerListItem>>();
 
         var byDescription = ids.ToHashSet();
-        return GenericResult<List<DataStoreContainerListItem>>.Success(
-            [.. kept.Where(item => Search.Selects(item.Name, item.PathName, item.ContainerType) || byDescription.Contains(item.Id))]);
+        return Result<List<DataStoreContainerListItem>>.Succeeded([.. kept.Where(item => Search.Selects(item.Name, item.PathName, item.ContainerType) || byDescription.Contains(item.Id))]);
     }
 
     // Gives each container of the page its description, read once for the page.
-    private async Task<IGenericResult> Describe(List<DataStoreContainerListItem> page, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Describe(List<DataStoreContainerListItem> page, CancellationToken ct)
     {
         var texts = await _containers.Descriptions([.. page.Select(item => item.Id)], ct).ConfigureAwait(false);
-        if (texts.IsFailure || texts.Value is not { } read)
-            return texts;
+        if (!texts.HasSucceeded(out var textsValue) || textsValue is not { } read)
+            return texts.PassUp();
 
         foreach (var item in page)
         {
@@ -157,7 +162,7 @@ public abstract class SearchDataStoreContainersEndpointBase : CrudPageEndpointBa
                 item.Description = text;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The containers of the paths the request keeps, in path-name then container-name order: of the path it names and of the kind it names.
@@ -191,11 +196,14 @@ public abstract class SearchDataStoreContainersEndpointBase : CrudPageEndpointBa
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<DataStoreContainerListItem>> ToSummary(DataStoreContainerListItem item, CancellationToken ct)
-        => Task.FromResult(GenericResult<DataStoreContainerListItem>.Success(item));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<DataStoreContainerListItem>> ToSummary(DataStoreContainerListItem item, CancellationToken ct)
+        => Task.FromResult(Result<DataStoreContainerListItem>.Succeeded(item));
 
     // The path the request keeps, from the route or the query; nothing when the request keeps them all.
-    private IGenericResult<Guid?> PathFilter()
+    [ReturnsResultCodes(21003)]
+    private Result<Guid?> PathFilter()
     {
         string? text;
         if (PathInRoute)
@@ -205,11 +213,11 @@ public abstract class SearchDataStoreContainersEndpointBase : CrudPageEndpointBa
 
         if (string.IsNullOrWhiteSpace(text))
             return PathInRoute
-                ? GenericResult<Guid?>.Failure(EndpointLogger.PaginationValueInvalid(Logger, "PathId", string.Empty, "the identifier of a path"))
-                : GenericResult<Guid?>.Success(null);
+                ? Failure.From(EndpointLogger<CrudPageEndpointBase<DataStoreContainerListItem, DataStoreContainerListItem>>.PaginationValueInvalid(Logger, "PathId", string.Empty, "the identifier of a path"))
+                : Result<Guid?>.NoValue();
 
         return Guid.TryParse(text, out var id)
-            ? GenericResult<Guid?>.Success(id)
-            : GenericResult<Guid?>.Failure(EndpointLogger.PaginationValueInvalid(Logger, PathInRoute ? "PathId" : "pathId", text, "the identifier of a path"));
+            ? Result<Guid?>.Succeeded(id)
+            : Failure.From(EndpointLogger<CrudPageEndpointBase<DataStoreContainerListItem, DataStoreContainerListItem>>.PaginationValueInvalid(Logger, PathInRoute ? "PathId" : "pathId", text, "the identifier of a path"));
     }
 }

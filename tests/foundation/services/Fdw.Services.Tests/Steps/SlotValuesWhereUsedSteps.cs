@@ -35,7 +35,7 @@ internal sealed class SlotValuesWhereUsedSteps : IDisposable
     private readonly SlotTestConfiguration _stored = new() { Id = Guid.NewGuid(), Name = RowName, Implementation = "Recording" };
     private bool _fills = true;
     private SlotTestConfiguration? _built;
-    private IGenericResult<IGenericService>? _result;
+    private Result<IGenericService>? _result;
 
     public SlotValuesWhereUsedSteps()
     {
@@ -83,12 +83,12 @@ internal sealed class SlotValuesWhereUsedSteps : IDisposable
     public async Task Build()
     {
         var rows = new Mock<IDomainConfigurationProvider<SlotTestConfiguration>>();
-        rows.Setup(r => r.Get(RowName, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<SlotTestConfiguration>.Success(_stored));
+        rows.Setup(r => r.Get(RowName, It.IsAny<CancellationToken>())).ReturnsAsync(Result<SlotTestConfiguration>.Succeeded(_stored));
 
         var implementation = new Mock<IImplementationServiceProvider<IGenericService, SlotTestConfiguration>>();
         implementation.Setup(i => i.Create(It.IsAny<SlotTestConfiguration>(), It.IsAny<CancellationToken>()))
             .Callback<SlotTestConfiguration, CancellationToken>((configuration, _) => _built = configuration)
-            .ReturnsAsync(GenericResult<IGenericService>.Success(new Mock<IGenericService>().Object));
+            .ReturnsAsync(Result<IGenericService>.Succeeded(new Mock<IGenericService>().Object));
 
         var domain = new SlotTestServiceProvider(_fills ? new SlotValues() : null);
         domain.Register(rows.Object).IsSuccess.ShouldBeTrue();
@@ -138,5 +138,5 @@ internal sealed class SlotValuesWhereUsedSteps : IDisposable
         return _built.ShouldNotBeNull();
     }
 
-    private IGenericResult<IGenericService> Result() => _result ?? throw new InvalidOperationException("The scenario reads the result before it built.");
+    private Result<IGenericService> Result() => _result ?? throw new InvalidOperationException("The scenario reads the result before it built.");
 }

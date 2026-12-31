@@ -14,7 +14,7 @@ namespace Fdw.Calculations.Endpoints;
 public abstract class ListVisualizationTypesEndpointBase : EndpointWithoutRequest<VisualizationTypeListResponse>
 {
     /// <summary>Initializes a new instance of the <see cref="ListVisualizationTypesEndpointBase"/> class.</summary>
-    protected ListVisualizationTypesEndpointBase(ILogger logger)
+    protected ListVisualizationTypesEndpointBase(ILogger<ListVisualizationTypesEndpointBase> logger)
     {
         EndpointLogger = logger;
     }
@@ -22,7 +22,7 @@ public abstract class ListVisualizationTypesEndpointBase : EndpointWithoutReques
     /// <summary>
     /// Gets the logger instance. Resolved during HandleAsync.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListVisualizationTypesEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -45,7 +45,7 @@ public abstract class ListVisualizationTypesEndpointBase : EndpointWithoutReques
     public override Task HandleAsync(CancellationToken ct)
     {
         
-        CalculationEndpointLog.ListingCalculationTypes(EndpointLogger);
+        CalculationEndpointLog<ListVisualizationTypesEndpointBase>.ListingCalculationTypes(EndpointLogger);
 
         var types = VisualizationTypes.All()
             .Where(t => !string.Equals(t.Name, "NotFound", StringComparison.Ordinal))

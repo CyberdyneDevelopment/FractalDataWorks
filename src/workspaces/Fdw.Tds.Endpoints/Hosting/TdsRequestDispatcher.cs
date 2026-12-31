@@ -41,10 +41,10 @@ public sealed class TdsRequestDispatcher
     {
         [TdsPacketTypes.SqlBatch] = static (m, c, t) => Batch(m, c, t),
         [TdsPacketTypes.Rpc] = static (m, c, t) => Rpc(m, c, t),
-        [TdsPacketTypes.TransactionManager] = static (m, c, _) => TransactionManager(m, c),
+        [TdsPacketTypes.TransactionManager] = static (m, c, t) => TransactionManager(m, c, t),
     };
 
-    private static readonly Dictionary<ushort, Func<SqlExecutionContext, IGenericResult>> TransactionRequests = new()
+    private static readonly Dictionary<ushort, Func<SqlExecutionContext, Result>> TransactionRequests = new()
     {
         [TransactionManagerRequest.BeginTransaction] = static c => Transactions(c, begin: true, committed: false),
         [TransactionManagerRequest.CommitTransaction] = static c => Transactions(c, begin: false, committed: true),
@@ -53,13 +53,13 @@ public sealed class TdsRequestDispatcher
 
     private readonly TdsEndpointOptions _options;
     private readonly IServiceScopeFactory _scopes;
-    private readonly ILogger _logger;
+    private readonly ILogger<TdsListener> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="TdsRequestDispatcher"/> class.</summary>
     /// <param name="options">The endpoint's options.</param>
     /// <param name="scopes">Creates each request's DI scope.</param>
     /// <param name="logger">The logger.</param>
-    public TdsRequestDispatcher(TdsEndpointOptions options, IServiceScopeFactory scopes, ILogger logger)
+    public TdsRequestDispatcher(TdsEndpointOptions options, IServiceScopeFactory scopes, ILogger<TdsListener> logger)
     {
         _options = options;
         _scopes = scopes;
@@ -73,7 +73,8 @@ public sealed class TdsRequestDispatcher
     /// <param name="request">The request's token, which the client's attention cancels.</param>
     /// <param name="connection">The connection's token, which writes honour.</param>
     /// <returns>Whether the response acknowledged an attention; a failure ends the connection.</returns>
-    public async Task<IGenericResult<bool>> Answer(
+    [ReturnsResultCodes(50002, 70000, 91010, 90002)]
+    public async Task<Result<bool>> Answer(
         TdsMessage message, TdsSession session, TdsMessageWriter writer, CancellationToken request, CancellationToken connection)
     {
         var response = new TdsResponse(writer, FlushThreshold, connection);
@@ -90,27 +91,36 @@ public sealed class TdsRequestDispatcher
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested && !connection.IsCancellationRequested)
         {
-            TdsEndpointLog.AttentionReceived(_logger, session.SessionId);
+            TdsEndpointLog<TdsListener>.AttentionReceived(_logger, session.SessionId);
             TdsTokenWriter.Done(response.Payload, TdsTokenTypes.Done, TdsDoneStatus.Attention, 0, 0);
-            return Sent(await response.Complete().ConfigureAwait(false), acknowledged: true);
+            return Sent(await response.Complete(response.ConnectionToken).ConfigureAwait(false), acknowledged: true);
         }
     }
 
-    private async Task<IGenericResult<bool>> AnswerAs(
+    [ReturnsResultCodes(50002, 70000, 91010, 90002)]
+    private async Task<Result<bool>> AnswerAs(
         TdsMessage message, TdsSession session, IServiceProvider services, TdsResponse response, CancellationToken request)
     {
         var caller = await services.GetRequiredService<ISessionAuthenticator>()
             .Authenticate(session.SessionToken, session.SessionServiceName, AuthenticationType, request).ConfigureAwait(false);
-        if (caller.IsFailure)
-            return await EndSession(session, response).ConfigureAwait(false);
+        // A cancelled check of the session is the client's attention, acknowledged as one: the session is not ended for it (FDW-7830).
+        if (caller.IsCancelled)
+        {
+            TdsEndpointLog<TdsListener>.AttentionReceived(_logger, session.SessionId);
+            TdsTokenWriter.Done(response.Payload, TdsTokenTypes.Done, TdsDoneStatus.Attention, 0, 0);
+            return Sent(await response.Complete(response.ConnectionToken).ConfigureAwait(false), acknowledged: true);
+        }
+
+        if (!caller.HasSucceeded(out var callerValue))
+            return await EndSession(session, caller.PassUp(), response, response.ConnectionToken).ConfigureAwait(false);
 
         var accessor = services.GetRequiredService<IAuthenticationContextAccessor>();
-        accessor.Current = new ClaimsPrincipalAuthenticationContext(caller.Value!.Principal);
+        accessor.Current = new ClaimsPrincipalAuthenticationContext(callerValue!.Principal);
         try
         {
             var context = new SqlExecutionContext(session, _options.Identity, services.GetRequiredService<TdsEndpointBase>(), response, _logger);
             await Dispatch(message, context, request).ConfigureAwait(false);
-            return Sent(await response.Complete().ConfigureAwait(false), acknowledged: false);
+            return Sent(await response.Complete(response.ConnectionToken).ConfigureAwait(false), acknowledged: context.AttentionAcknowledged);
         }
         finally
         {
@@ -118,64 +128,67 @@ public sealed class TdsRequestDispatcher
         }
     }
 
-    private static IGenericResult<bool> Sent(IGenericResult sent, bool acknowledged)
-        => sent.IsFailure ? sent.ToNewResult<bool>() : GenericResult<bool>.Success(acknowledged);
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(sent))]
+    private static Result<bool> Sent(Result sent, bool acknowledged)
+        => !sent.IsSuccess ? sent.PassUp<bool>() : Result<bool>.Succeeded(acknowledged);
 
     private static Task Dispatch(TdsMessage message, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         if (Requests.TryGetValue(message.PacketType, out var answer))
             return answer(message, context, cancellationToken);
 
-        Fail(context, SqlRefusal.Refuse(SqlServerErrors.NotSupported($"TDS packet type 0x{message.PacketType:X2}", 1), context.Logger), TdsTokenTypes.Done);
+        TdsRequestEnd.Fail(context, SqlRefusal.Refuse(SqlServerErrors.NotSupported($"TDS packet type 0x{message.PacketType:X2}", 1), context.Logger), TdsTokenTypes.Done);
         return Task.CompletedTask;
     }
 
     private static async Task Batch(TdsMessage message, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         var batch = SqlBatchRequest.Parse(message.Payload, context.Logger);
-        if (batch.IsFailure)
+        if (!batch.HasSucceeded(out var batchValue))
         {
-            Fail(context, batch, TdsTokenTypes.Done);
+            TdsRequestEnd.End(context, batch.PassUp(), TdsTokenTypes.Done);
             return;
         }
 
-        TdsEndpointLog.RequestReceived(context.Logger, context.Session.SessionId, "SQL batch");
-        var ran = await SqlBatchRunner.Run(batch.Value!.Text, context, cancellationToken).ConfigureAwait(false);
-        End(context, ran, TdsTokenTypes.Done);
+        TdsEndpointLog<TdsListener>.RequestReceived(context.Logger, context.Session.SessionId, "SQL batch");
+        var ran = await SqlBatchRunner.Run(batchValue!.Text, context, cancellationToken).ConfigureAwait(false);
+        TdsRequestEnd.End(context, ran, TdsTokenTypes.Done);
     }
 
     private static async Task Rpc(TdsMessage message, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         var rpc = RpcRequest.Parse(message.Payload, context.Logger);
-        if (rpc.IsFailure)
+        if (!rpc.HasSucceeded(out var rpcValue))
         {
-            Fail(context, rpc, TdsTokenTypes.DoneProcedure);
+            TdsRequestEnd.End(context, rpc.PassUp(), TdsTokenTypes.DoneProcedure);
             return;
         }
 
-        TdsEndpointLog.RequestReceived(context.Logger, context.Session.SessionId, rpc.Value!.ProcedureName);
-        if (!SqlProcedures.TryFind(rpc.Value.ProcedureName, out var procedure))
+        TdsEndpointLog<TdsListener>.RequestReceived(context.Logger, context.Session.SessionId, rpcValue!.ProcedureName);
+        if (!SqlProcedures.TryFind(rpcValue.ProcedureName, out var procedure))
         {
-            Fail(context, SqlRefusal.Refuse(SqlServerErrors.ProcedureNotFound(rpc.Value.ProcedureName, 1), context.Logger), TdsTokenTypes.DoneProcedure);
+            TdsRequestEnd.Fail(context, SqlRefusal.Refuse(SqlServerErrors.ProcedureNotFound(rpcValue.ProcedureName, 1), context.Logger), TdsTokenTypes.DoneProcedure);
             return;
         }
 
-        var arguments = rpc.Value.Parameters.Select((p, i) => new SqlProcedureArgument(i, p.Name, p.Value, p.IsOutput)).ToList();
+        var arguments = rpcValue.Parameters.Select((p, i) => new SqlProcedureArgument(i, p.Name, p.Value, p.IsOutput)).ToList();
         context.InProcedure = true;
         var result = await procedure.Execute(new SqlProcedureCall(context, procedure.SqlName, arguments, 1), cancellationToken).ConfigureAwait(false);
-        if (result.IsFailure)
+        if (!result.HasSucceeded(out var resultValue))
         {
-            End(context, result, TdsTokenTypes.DoneProcedure);
+            TdsRequestEnd.End(context, result.PassUp(), TdsTokenTypes.DoneProcedure);
             return;
         }
 
         TdsTokenWriter.ReturnStatus(context.Response.Payload, 0);
-        End(context, ReturnValues(context, result.Value!), TdsTokenTypes.DoneProcedure);
+        TdsRequestEnd.End(context, ReturnValues(context, resultValue!), TdsTokenTypes.DoneProcedure);
     }
 
     // OUTPUT arguments travel back as RETURNVALUE tokens, after the procedure's status and before its DONEPROC,
     // in the order SQL Server sends them.
-    private static IGenericResult ReturnValues(SqlExecutionContext context, SqlProcedureResult result)
+    [ReturnsResultCodes(20001)]
+    private static Result ReturnValues(SqlExecutionContext context, SqlProcedureResult result)
     {
         var payload = context.Response.Payload;
         foreach (var output in result.Outputs)
@@ -188,31 +201,32 @@ public sealed class TdsRequestDispatcher
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private static Task TransactionManager(TdsMessage message, SqlExecutionContext context)
+    private static Task TransactionManager(TdsMessage message, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         var request = TransactionManagerRequest.Parse(message.Payload, context.Logger);
-        if (request.IsFailure)
+        if (!request.HasSucceeded(out var requestValue))
         {
-            Fail(context, request, TdsTokenTypes.Done);
+            TdsRequestEnd.End(context, request.PassUp(), TdsTokenTypes.Done);
             return Task.CompletedTask;
         }
 
-        var handled = TransactionRequests.TryGetValue(request.Value!.RequestType, out var handle)
+        var handled = TransactionRequests.TryGetValue(requestValue!.RequestType, out var handle)
             ? handle(context)
-            : SqlRefusal.Refuse(SqlServerErrors.NotSupported($"transaction manager request {request.Value.RequestType}", 1), context.Logger);
-        End(context, handled, TdsTokenTypes.Done);
+            : SqlRefusal.Refuse(SqlServerErrors.NotSupported($"transaction manager request {requestValue.RequestType}", 1), context.Logger);
+        TdsRequestEnd.End(context, handled, TdsTokenTypes.Done);
         return Task.CompletedTask;
     }
 
-    private static IGenericResult Transactions(SqlExecutionContext context, bool begin, bool committed)
+    [ReturnsResultCodes(20001)]
+    private static Result Transactions(SqlExecutionContext context, bool begin, bool committed)
     {
         if (begin)
         {
             TransactionTokens.Begin(context);
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         if (context.Session.TransactionCount == 0)
@@ -223,37 +237,19 @@ public sealed class TdsRequestDispatcher
         }
 
         TransactionTokens.End(context, committed);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private static void End(SqlExecutionContext context, IGenericResult outcome, byte doneToken)
+    // The session behind the connection expired or was revoked, or could not be checked: the client is told to sign in again, the log says why, and the connection ends.
+    [ReturnsResultCodes(50002, 70000, 91010, 90002)]
+    private async Task<Result<bool>> EndSession(TdsSession session, Result refusal, TdsResponse response, CancellationToken cancellationToken)
     {
-        if (outcome.IsFailure)
-        {
-            Fail(context, outcome, doneToken);
-            return;
-        }
-
-        TdsTokenWriter.Done(context.Response.Payload, doneToken, TransactionBit(context), 0, 0);
-    }
-
-    private static void Fail(SqlExecutionContext context, IGenericResult failure, byte doneToken)
-    {
-        TdsErrors.Write(context, failure, 1);
-        TdsTokenWriter.Done(context.Response.Payload, doneToken, (ushort)(TdsDoneStatus.Error | TransactionBit(context)), 0, 0);
-    }
-
-    private static ushort TransactionBit(SqlExecutionContext context)
-        => context.Session.TransactionCount > 0 ? TdsDoneStatus.InTransaction : TdsDoneStatus.Final;
-
-    // The session behind the connection expired or was revoked: the client is told, and the connection ends.
-    private async Task<IGenericResult<bool>> EndSession(TdsSession session, TdsResponse response)
-    {
-        var ended = TdsEndpointLog.SessionEnded(_logger, session.SessionId);
+        var ended = TdsEndpointLog<TdsListener>.SessionEnded(_logger, session.SessionId, refusal.CurrentMessage ?? string.Empty);
         TdsTokenWriter.Message(response.Payload, new SqlServerMessage(18456, 2, 14,
             "The session behind this connection is no longer valid. Sign in again.", 1), _options.Identity.ServerName);
         TdsTokenWriter.Done(response.Payload, TdsTokenTypes.Done, TdsDoneStatus.Error, 0, 0);
-        await response.Complete().ConfigureAwait(false);
-        return GenericResult<bool>.Failure(ended);
+        // An end the client was not sent passes up the transport failure, as every other answer's does (FDW-8872).
+        var completed = await response.Complete(cancellationToken).ConfigureAwait(false);
+        return !completed.IsSuccess ? completed.PassUp<bool>() : Failure.From(ended);
     }
 }

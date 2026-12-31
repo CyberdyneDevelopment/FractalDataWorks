@@ -18,6 +18,7 @@ public sealed class MoveNarrowingCommandHandler : NarrowingCommandHandlerBase<Mo
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<IDocumentCommand> Rewrite(MoveCommand command, DocumentScope folder) =>
+    [ReturnsResultCodes(20450, 91010)]
+    protected override Result<IDocumentCommand> Rewrite(MoveCommand command, DocumentScope folder) =>
         NarrowedPaths.BelowBoth(folder, command.Source, command.Destination, (source, destination) => new MoveCommand(source, destination, command.CreateOnly));
 }

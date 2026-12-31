@@ -13,6 +13,7 @@ namespace Fdw.Operations.Abstractions.Dispatch;
 public sealed class NullOperationDispatcher : IOperationDispatcher
 {
     /// <inheritdoc />
-    public Task<IGenericResult> Dispatch(IExecutionItem execution, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult>(GenericResult.Success());
+    [ReturnsResultCodes]
+    public Task<Result> Dispatch(IExecutionItem execution, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Result.Succeeded());
 }

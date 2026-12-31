@@ -78,6 +78,12 @@ internal static class ConvertedRowsBodies
 
     internal static object TextField(string name) => new { name, dataType = "String", isNullable = true, isFilterable = true, isKey = false };
 
+    // The keys of a body's fields: one for each field marked as key.
+    internal static object[] Keys(object[] fields) =>
+        [.. fields.Select(field => JsonSerializer.SerializeToElement(field))
+            .Where(field => field.GetProperty("isKey").GetBoolean())
+            .Select(field => (object)new { keyName = field.GetProperty("name").GetString(), keyType = "Surrogate" })];
+
     internal static object[] LeftFields() => [IdField("LId"), IntField("LK1"), TextField("LK2"), TextField("LV")];
 
     internal static object[] RightFields() => [IntField("RId"), IntField("RK1"), TextField("RK2"), TextField("RV")];

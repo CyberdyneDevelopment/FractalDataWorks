@@ -45,7 +45,7 @@ public sealed partial class DescriptionServiceTests
         _saved.Select(part => part.Ordinal).ShouldBe([1, 2, 3]);
         _saved.ShouldAllBe(part => part.ThingName == "Orders" && part.ThingId == Thing && part.Language == "en-US" && part.DescriptionType == "DataSet");
         DescriptionParts.Join(_saved.Select(part => (part.Ordinal, part.Text))).ShouldBe(Long);
-        _descriptions.Verify(d => d.InUnit(It.IsAny<Func<ConfigurationWriteScope, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()), Times.Once);
+        _descriptions.Verify(d => d.InUnit(It.IsAny<Func<ConfigurationWriteScope, Task<Result>>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed partial class DescriptionServiceTests
         _descriptions
             .Setup(d => d.Save<IDescriptionImplementationConfiguration>(
                 It.Is<IDescriptionImplementationConfiguration>(part => part.Ordinal == 2), Domain, Domain, It.IsAny<string>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(DescriptionsLog.PartLengthInvalid(NullLogger.Instance, 0)));
+            .ReturnsAsync(Failure.From(DescriptionsLog<DescriptionServiceTests>.PartLengthInvalid(NullLogger<DescriptionServiceTests>.Instance, 0)));
 
         var saved = await service.Save(new DescriptionKey("DataSet", "Text", Thing, "en-US"), "Orders", null, Long, TestContext.Current.CancellationToken);
 
@@ -155,9 +155,9 @@ public sealed partial class DescriptionServiceTests
         var read = await ((IDescriptionReader)Service()).ReadMany("DataSet", DescriptionTextSubType.OptionName, [a, b, c], TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value![a].Text.ShouldBe("a one a two");
-        read.Value[b].Text.ShouldBe("b only");
-        read.Value[c].Text.ShouldBe("c one c two c three");
+        read.ShouldHaveSucceeded()![a].Text.ShouldBe("a one a two");
+        read.ShouldHaveSucceeded()![b].Text.ShouldBe("b only");
+        read.ShouldHaveSucceeded()![c].Text.ShouldBe("c one c two c three");
         asked.Count.ShouldBe(2);
     }
 
@@ -188,7 +188,7 @@ public sealed partial class DescriptionServiceTests
         var found = await ((IDescriptionReader)Service()).Find("DataSetField", DescriptionTextSubType.OptionName, "total", TestContext.Current.CancellationToken);
 
         found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        found.Value!.Order().ShouldBe(new[] { other, Thing }.Order());
+        found.ShouldHaveSucceeded()!.Order().ShouldBe(new[] { other, Thing }.Order());
         asked.Count.ShouldBe(1);
     }
 

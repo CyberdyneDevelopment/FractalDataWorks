@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using Fdw.Commands.Data;
+using Fdw.Data.Abstractions;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
@@ -35,6 +37,7 @@ internal sealed class ExecutionTrackingRoundTripSteps
         ["ExecutionStateMoved"] = 49639,
         ["ExecutionEventNumberTaken"] = 49640,
         ["ExecutionEventNumbersSpent"] = 49641,
+        ["ExecutionRecordsWrittenAgain"] = 49642,
     };
 
     private readonly TrackingRoundTripStore _store = new();
@@ -43,7 +46,7 @@ internal sealed class ExecutionTrackingRoundTripSteps
     private int _attempts;
     private HeldExecutionItem? _heldJob;
     private HeldExecutionItem? _heldStage;
-    private IGenericResult? _answer;
+    private Result? _answer;
 
     // The stages a table of records names, by name; "load" is the held stage once it is created.
     private readonly Dictionary<string, Guid> _stages = new(StringComparer.Ordinal);
@@ -65,8 +68,8 @@ internal sealed class ExecutionTrackingRoundTripSteps
     {
         _store.Recount();
         var held = await Tracker().Hold(_job!.Id, TestContext.Current.CancellationToken);
-        _answer = held;
-        _heldJob = Assert.IsType<HeldExecutionItem>(held.Value);
+        _answer = held.WithoutValue();
+        _heldJob = Assert.IsType<HeldExecutionItem>(held.ShouldHaveSucceeded());
     }
 
     [Given("a stage {string} is created Running under the held job")]
@@ -85,6 +88,33 @@ internal sealed class ExecutionTrackingRoundTripSteps
     [Given("another writer gets ahead of the next {int} event insert(s)")]
     public void AnotherWriterGetsAhead(int inserts) => _store.RivalInserts = inserts;
 
+    [Given("the store ends the next {int} event insert(s) as a deadlock victim")]
+    public void TheStoreEndsInsertsAsVictims(int inserts) => _store.VictimInserts = inserts;
+
+    [Given("the store refuses the next commit as a deadlock victim")]
+    public void TheStoreRefusesACommit() => _store.VictimCommits = 1;
+
+    [When("a run {string} is written with an own row of its caller")]
+    public async Task ARunIsWrittenWithAnOwnRow(string name)
+    {
+        _store.Recount();
+        var id = Guid.CreateVersion7();
+        _stages[name] = id;
+        var write = ExecutionItemWrite.Starting(new ExecutionItemStart(id, ExecutionItemTypes.Job, name, ExecutionStateTypes.Scheduled) { TenantId = TenantA, SubjectId = Guid.CreateVersion7() }, null);
+        _answer = (await Tracker().Write(
+            write,
+            async (unit, token) => (await unit.Execute<int>(
+                new InsertCommand<TrackingRoundTripStore.OwnRow>(new TrackingRoundTripStore.OwnRow(id)), new DataStoreTarget("OpsDb", "ops", "OwnRow"), token)).WithoutValue(),
+            TestContext.Current.CancellationToken)).WithoutValue();
+    }
+
+    [Then("the store keeps {int} own row(s), for the run {string}")]
+    public void TheStoreKeepsOwnRows(int rows, string name)
+    {
+        Assert.Equal(rows, _store.OwnRows.Count);
+        Assert.All(_store.OwnRows, row => Assert.Equal(_stages[name], row.ItemId));
+    }
+
     [When("the held stage is closed {string} with the code {string}")]
     public Task TheHeldStageIsClosed(string state, string code) => Close(state, code, DateTimeOffset.UtcNow);
 
@@ -98,16 +128,16 @@ internal sealed class ExecutionTrackingRoundTripSteps
     public async Task EventsAreRecordedOnTheStage(int count)
     {
         var recorded = await Record(_heldStage!, count);
-        _answer = recorded;
-        _heldStage = recorded.IsSuccess ? recorded.Value : _heldStage;
+        _answer = recorded.WithoutValue();
+        _heldStage = recorded.HasSucceeded(out var recordedValue) ? recordedValue : _heldStage;
     }
 
     [When("{int} events are recorded on the held job")]
     public async Task EventsAreRecordedOnTheJob(int count)
     {
         var recorded = await Record(_heldJob!, count);
-        _answer = recorded;
-        _heldJob = recorded.IsSuccess ? recorded.Value : _heldJob;
+        _answer = recorded.WithoutValue();
+        _heldJob = recorded.HasSucceeded(out var recordedValue) ? recordedValue : _heldJob;
     }
 
     [Given("another writer moves the job to {string} right after the tracker reads it")]
@@ -131,7 +161,7 @@ internal sealed class ExecutionTrackingRoundTripSteps
     public async Task TheSystemRecordsAnEventByItsId(string type)
     {
         _store.Recount();
-        _answer = await Tracker().RecordEvent(_job!.Id, type, "noted", null, "Ops", TestContext.Current.CancellationToken);
+        _answer = (await Tracker().RecordEvent(_job!.Id, type, "noted", null, "Ops", TestContext.Current.CancellationToken)).WithoutValue();
     }
 
     [When("the system creates a workflow {string} of tenant A by type and name")]
@@ -139,9 +169,9 @@ internal sealed class ExecutionTrackingRoundTripSteps
     {
         _store.Recount();
         var created = await Tracker().CreateItem(ExecutionItemTypes.Workflow, name, TenantA, null, null, cancellationToken: TestContext.Current.CancellationToken);
-        _answer = created;
-        if (created.IsSuccess)
-            _stages[name] = created.Value!.Id;
+        _answer = created.WithoutValue();
+        if (created.HasSucceeded(out var workflow))
+            _stages[name] = workflow!.Id;
     }
 
     [When("these records are written in one batch:")]
@@ -166,7 +196,7 @@ internal sealed class ExecutionTrackingRoundTripSteps
             writes.Add(write with { Events = Entries(int.Parse(row["events"], CultureInfo.InvariantCulture)), End = EndOf(row["ends"]) });
         }
 
-        _answer = await Tracker().Write(writes, TestContext.Current.CancellationToken);
+        _answer = (await Tracker().Write(writes, TestContext.Current.CancellationToken)).WithoutValue();
     }
 
     [When("these records are written one at a time:")]
@@ -178,14 +208,14 @@ internal sealed class ExecutionTrackingRoundTripSteps
         {
             var stage = row["stage"];
             if (row["record"] == "starts")
-                held[stage] = Assert.IsType<HeldExecutionItem>((await Tracker().CreateItem(StartOf(stage), held[row["under"]], TestContext.Current.CancellationToken)).Value);
+                held[stage] = Assert.IsType<HeldExecutionItem>((await Tracker().CreateItem(StartOf(stage), held[row["under"]], TestContext.Current.CancellationToken)).ShouldHaveSucceeded());
 
             if (int.Parse(row["events"], CultureInfo.InvariantCulture) is var count and > 0)
-                held[stage] = Assert.IsType<HeldExecutionItem>((await Tracker().RecordEvents(held[stage], Entries(count), TestContext.Current.CancellationToken)).Value);
+                held[stage] = Assert.IsType<HeldExecutionItem>((await Tracker().RecordEvents(held[stage], Entries(count), TestContext.Current.CancellationToken)).ShouldHaveSucceeded());
 
             var end = EndOf(row["ends"])!;
             held[stage] = Assert.IsType<HeldExecutionItem>(
-                (await Tracker().Close(held[stage], end.FinalState, end.CompletedAt, end.ResultCode, end.ResultMessage, TestContext.Current.CancellationToken)).Value);
+                (await Tracker().Close(held[stage], end.FinalState, end.CompletedAt, end.ResultCode, end.ResultMessage, TestContext.Current.CancellationToken)).ShouldHaveSucceeded());
         }
     }
 
@@ -239,13 +269,13 @@ internal sealed class ExecutionTrackingRoundTripSteps
     public void TheLastInsertHeldEvents(int count) => Assert.Equal(count, _store.EventInserts[^1].Count);
 
     [Then("the tracker answers a success")]
-    public void TheAnswerIsASuccess() => Assert.True(_answer!.IsSuccess, _answer.CurrentMessage);
+    public void TheAnswerIsASuccess() => Assert.True(Assert.IsType<Result>(_answer).IsSuccess, Assert.IsType<Result>(_answer).CurrentMessage);
 
     [Then("the tracker refuses it with the code {string}")]
     public void TheAnswerIsAFailure(string code)
     {
-        Assert.True(_answer!.IsFailure);
-        Assert.Contains(_answer.Messages, message => string.Equals(message.Code, code, StringComparison.Ordinal));
+        Assert.True(Assert.IsType<Result>(_answer).IsFailure);
+        Assert.Contains(Assert.IsType<Result>(_answer).Messages, message => string.Equals(message.Code, code, StringComparison.Ordinal));
     }
 
     [Then(@"^the tracker made (\d+) reads?, began (\d+) transactions?, made (\d+) writes? and committed (\d+) times?$")]
@@ -344,9 +374,9 @@ internal sealed class ExecutionTrackingRoundTripSteps
     public static void TheOptionResolves(string key, int value)
     {
         Assert.Equal(DefaultOperationsServiceType.ExecutionEventAttempts, key);
-        var resolved = DeclaredSetting.Count(OperationsServiceTypes.ByName("Default"), key, NullLogger.Instance);
+        var resolved = DeclaredSetting.Count(OperationsServiceTypes.ByName("Default"), key, NullLogger<ExecutionTrackingRoundTripSteps>.Instance);
         Assert.True(resolved.IsSuccess);
-        Assert.Equal(value, resolved.Value);
+        Assert.Equal(value, resolved.ShouldHaveSucceeded());
     }
 
     private static IReadOnlyList<ExecutionEventEntry> Entries(int count)
@@ -373,21 +403,21 @@ internal sealed class ExecutionTrackingRoundTripSteps
     {
         _store.Recount();
         var closed = await Tracker().Close(_heldStage!, ExecutionStateTypes.ByName(state), completedAt, code, "the step ended", TestContext.Current.CancellationToken);
-        _answer = closed;
-        _heldStage = closed.IsSuccess ? closed.Value : _heldStage;
+        _answer = closed.WithoutValue();
+        _heldStage = closed.HasSucceeded(out var closedValue) ? closedValue : _heldStage;
     }
 
     private async Task Create(Guid id, string name, IExecutionStateType state)
     {
         _store.Recount();
         var created = await Tracker().CreateItem(new ExecutionItemStart(id, ExecutionItemTypes.Stage, name, state) { Actor = "Flow" }, _heldJob, TestContext.Current.CancellationToken);
-        _answer = created;
-        _heldStage = created.IsSuccess ? created.Value : null;
+        _answer = created.WithoutValue();
+        _heldStage = created.HasSucceeded(out var createdValue) ? createdValue : null;
         if (_heldStage is not null)
             _stages[name] = id;
     }
 
-    private Task<IGenericResult<HeldExecutionItem>> Record(HeldExecutionItem item, int count)
+    private Task<Result<HeldExecutionItem>> Record(HeldExecutionItem item, int count)
     {
         _store.Recount();
         return Tracker().RecordEvents(

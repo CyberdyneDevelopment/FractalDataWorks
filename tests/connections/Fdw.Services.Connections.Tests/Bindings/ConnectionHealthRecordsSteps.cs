@@ -49,7 +49,7 @@ internal sealed class ConnectionHealthRecordsSteps : IDisposable
     {
         await using var scope = Host.CreateAsyncScope();
         var read = await scope.ServiceProvider.GetRequiredService<IConnectionHealthService>().GetHistory(Connection, 20, TestContext.Current.CancellationToken);
-        var check = Assert.Single(Assert.IsAssignableFrom<System.Collections.Generic.IReadOnlyList<ConnectionHealthCheckRecord>>(read.Value));
+        var check = Assert.Single(Assert.IsAssignableFrom<System.Collections.Generic.IReadOnlyList<ConnectionHealthCheckRecord>>(read.ShouldHaveSucceeded()));
         Assert.Equal(name, check.ConnectionName);
         Assert.True(check.IsHealthy);
     }

@@ -23,8 +23,8 @@ public sealed class ConfigurationInstanceDetailResponse
     /// <summary>Gets or sets the configuration values.</summary>
     public IDictionary<string, object?> Values { get; set; } = new Dictionary<string, object?>(StringComparer.Ordinal);
 
-    /// <summary>Gets or sets when the instance was created.</summary>
-    public DateTime CreatedAt { get; set; }
+    /// <summary>Gets or sets when the instance was created, or null when no creation time is stored.</summary>
+    public DateTime? CreatedAt { get; set; }
 
     /// <summary>Gets or sets when the instance was last modified.</summary>
     public DateTime? ModifiedAt { get; set; }

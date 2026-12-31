@@ -13,8 +13,8 @@ namespace Fdw.Services.RateLimiting.Tests;
 /// </summary>
 public sealed class RateLimitAllowancesTests
 {
-    private static Task<Fdw.Results.IGenericResult<RateLimitAllowance>> ReadAuthenticated(FakeEffectiveSettings settings, Guid? company = null)
-        => RateLimitAllowances.Read(settings, RateLimitPolicies.Authenticated, company, NullLogger.Instance, TestContext.Current.CancellationToken);
+    private static Task<Fdw.Results.Result<RateLimitAllowance>> ReadAuthenticated(FakeEffectiveSettings settings, Guid? company = null)
+        => RateLimitAllowances.Read(settings, RateLimitPolicies.Authenticated, company, NullLogger<RateLimitAllowancesTests>.Instance, TestContext.Current.CancellationToken);
 
     private static string NameOf(string policy, RateLimitAllowanceField field)
         => RateLimitAllowanceFields.SettingName(policy, field);
@@ -28,18 +28,18 @@ public sealed class RateLimitAllowancesTests
 
         foreach (var tier in TodaysRateLimitSettings.Tiers)
         {
-            var result = await RateLimitAllowances.Read(settings, RateLimitPolicies.ByName(tier.Policy), null, NullLogger.Instance, TestContext.Current.CancellationToken);
+            var result = await RateLimitAllowances.Read(settings, RateLimitPolicies.ByName(tier.Policy), null, NullLogger<RateLimitAllowancesTests>.Instance, TestContext.Current.CancellationToken);
 
-            result.IsSuccess.ShouldBeTrue(tier.Policy);
-            result.Value!.RequestsPerWindow.ShouldBe(tier.Requests);
-            result.Value.Window.ShouldBe(TimeSpan.FromSeconds(tier.Seconds));
-            result.Value.AllowBurst.ShouldBe(tier.Burst);
-            result.Value.BurstLimit.ShouldBe(tier.BurstLimit);
-            result.Value.Algorithm.Name.ShouldBe(tier.Algorithm);
-            result.Value.SegmentsPerWindow.ShouldBe(tier.Segments);
-            result.Value.QueueExceededRequests.ShouldBeFalse();
-            result.Value.QueueLimit.ShouldBe(0);
-            result.Value.Partitioning.Name.ShouldBe(tier.Partitioning);
+            result.HasSucceeded(out var resultValue).ShouldBeTrue(tier.Policy);
+            resultValue!.RequestsPerWindow.ShouldBe(tier.Requests);
+            resultValue.Window.ShouldBe(TimeSpan.FromSeconds(tier.Seconds));
+            resultValue.AllowBurst.ShouldBe(tier.Burst);
+            resultValue.BurstLimit.ShouldBe(tier.BurstLimit);
+            resultValue.Algorithm.Name.ShouldBe(tier.Algorithm);
+            resultValue.SegmentsPerWindow.ShouldBe(tier.Segments);
+            resultValue.QueueExceededRequests.ShouldBeFalse();
+            resultValue.QueueLimit.ShouldBe(0);
+            resultValue.Partitioning.Name.ShouldBe(tier.Partitioning);
         }
     }
 
@@ -49,11 +49,21 @@ public sealed class RateLimitAllowancesTests
     public async Task ASettingChangedIsWhatTheNextReadReturns()
     {
         var settings = TodaysRateLimitSettings.All();
-        (await ReadAuthenticated(settings)).Value!.RequestsPerWindow.ShouldBe(500);
+        (await ReadAuthenticated(settings)).ShouldHaveSucceeded()!.RequestsPerWindow.ShouldBe(500);
 
         TodaysRateLimitSettings.Set(settings, "Authenticated", RateLimitAllowanceFields.RequestsPerWindow, "2500");
 
-        (await ReadAuthenticated(settings)).Value!.RequestsPerWindow.ShouldBe(2500);
+        (await ReadAuthenticated(settings)).ShouldHaveSucceeded()!.RequestsPerWindow.ShouldBe(2500);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "CoreFramework")]
+    public async Task ACancelledReadOfASettingIsACancelAndNotAFailure()
+    {
+        var result = await ReadAuthenticated(TodaysRateLimitSettings.All().Cancel(NameOf("Authenticated", RateLimitAllowanceFields.RequestsPerWindow)));
+
+        result.IsCancelled.ShouldBeTrue();
     }
 
     [Fact]
@@ -167,8 +177,8 @@ public sealed class RateLimitAllowancesTests
     {
         var settings = TodaysRateLimitSettings.All().SetForCompany(CompanyA, Requests, "2500");
 
-        (await ReadAuthenticated(settings, CompanyA)).Value!.RequestsPerWindow.ShouldBe(2500);
-        (await ReadAuthenticated(settings, CompanyB)).Value!.RequestsPerWindow.ShouldBe(500);
+        (await ReadAuthenticated(settings, CompanyA)).ShouldHaveSucceeded()!.RequestsPerWindow.ShouldBe(2500);
+        (await ReadAuthenticated(settings, CompanyB)).ShouldHaveSucceeded()!.RequestsPerWindow.ShouldBe(500);
     }
 
     [Fact]
@@ -178,7 +188,7 @@ public sealed class RateLimitAllowancesTests
     {
         var settings = TodaysRateLimitSettings.All().SetForCompany(CompanyA, Requests, "2500");
 
-        (await ReadAuthenticated(settings, null)).Value!.RequestsPerWindow.ShouldBe(500);
+        (await ReadAuthenticated(settings, null)).ShouldHaveSucceeded()!.RequestsPerWindow.ShouldBe(500);
     }
 
     [Fact]
@@ -187,11 +197,11 @@ public sealed class RateLimitAllowancesTests
     public async Task ClearingACompanysNumberReturnsItToTheServers()
     {
         var settings = TodaysRateLimitSettings.All().SetForCompany(CompanyA, Requests, "2500");
-        (await ReadAuthenticated(settings, CompanyA)).Value!.RequestsPerWindow.ShouldBe(2500);
+        (await ReadAuthenticated(settings, CompanyA)).ShouldHaveSucceeded()!.RequestsPerWindow.ShouldBe(2500);
 
         settings.ClearForCompany(CompanyA, Requests);
 
-        (await ReadAuthenticated(settings, CompanyA)).Value!.RequestsPerWindow.ShouldBe(500);
+        (await ReadAuthenticated(settings, CompanyA)).ShouldHaveSucceeded()!.RequestsPerWindow.ShouldBe(500);
     }
 
     [Fact]
@@ -201,7 +211,7 @@ public sealed class RateLimitAllowancesTests
     {
         var settings = TodaysRateLimitSettings.All().SetForCompany(CompanyA, Requests, "2500");
 
-        var allowance = (await ReadAuthenticated(settings, CompanyA)).Value!;
+        var allowance = (await ReadAuthenticated(settings, CompanyA)).ShouldHaveSucceeded()!;
 
         allowance.RequestsPerWindow.ShouldBe(2500);
         allowance.BurstLimit.ShouldBe(750);
@@ -216,7 +226,7 @@ public sealed class RateLimitAllowancesTests
     {
         var settings = TodaysRateLimitSettings.All().SetForCompany(CompanyA, Requests, "2500").Lock(Requests);
 
-        (await ReadAuthenticated(settings, CompanyA)).Value!.RequestsPerWindow.ShouldBe(500);
+        (await ReadAuthenticated(settings, CompanyA)).ShouldHaveSucceeded()!.RequestsPerWindow.ShouldBe(500);
     }
 
     [Fact]

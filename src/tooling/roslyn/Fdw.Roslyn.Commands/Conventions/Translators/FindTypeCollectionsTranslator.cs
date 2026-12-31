@@ -31,12 +31,13 @@ public sealed class FindTypeCollectionsTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<TypeCollectionsData>>> Translate(
+    [ReturnsResultCodes]
+    public override async Task<Result<QueryResult<TypeCollectionsData>>> Translate(
         FindTypeCollectionsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FindTypeCollectionsTranslatorLog.Scanning(Logger);
+        FindTypeCollectionsTranslatorLog<RoslynCommandTranslatorBase>.Scanning(Logger);
 
         var typeCollections = new List<TypeCollectionInfo>();
 
@@ -90,8 +91,8 @@ public sealed class FindTypeCollectionsTranslator
             $"Found {typeCollections.Count} TypeCollections",
             data);
 
-        FindTypeCollectionsTranslatorLog.Found(Logger, typeCollections.Count);
+        FindTypeCollectionsTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, typeCollections.Count);
 
-        return GenericResult<QueryResult<TypeCollectionsData>>.Success(result);
+        return Result<QueryResult<TypeCollectionsData>>.Succeeded(result);
     }
 }

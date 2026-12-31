@@ -26,7 +26,7 @@ public sealed class GraphDataSetGraphEndpointsTests
         {
         }
 
-        public Task<IGenericResult<List<GraphComponentTypePayload>>> Load(CancellationToken ct) => LoadItems(ct);
+        public Task<Result<List<GraphComponentTypePayload>>> Load(CancellationToken ct) => LoadItems(ct);
     }
 
     private sealed class GraphEndpoint : GetGraphDataSetGraphEndpointBase
@@ -37,14 +37,14 @@ public sealed class GraphDataSetGraphEndpointsTests
         {
         }
 
-        public Task<IGenericResult<GraphDataSetGraphPayload?>> Find(string name, CancellationToken ct) => FindByIdentifier(new DataSetNameRequest { Name = name }, ct);
+        public Task<Result<GraphDataSetGraphPayload?>> Find(string name, CancellationToken ct) => FindByIdentifier(new DataSetNameRequest { Name = name }, ct);
     }
 
     private static Mock<IDataSetConfigurationProvider> Providing(IDataSetImplementationConfiguration? found)
     {
         var provider = new Mock<IDataSetConfigurationProvider>();
         provider.Setup(p => p.Get("GasPrices", It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(found!));
+            .ReturnsAsync((found is null ? Result<IDataSetImplementationConfiguration>.NoValue() : Result<IDataSetImplementationConfiguration>.Succeeded(found)));
         return provider;
     }
 
@@ -53,7 +53,7 @@ public sealed class GraphDataSetGraphEndpointsTests
     {
         var answer = await new ComponentTypesEndpoint().Load(TestContext.Current.CancellationToken);
 
-        var listed = answer.Value.ShouldNotBeNull().Select(type => type.Name).ToList();
+        var listed = answer.ShouldHaveSucceeded().ShouldNotBeNull().Select(type => type.Name).ToList();
         var refused = GraphRefusedComponentKinds.All().SelectMany(kind => kind.ComponentTypeNames).ToList();
         refused.ShouldNotBeEmpty();
         listed.ShouldNotContain(name => refused.Contains(name, System.StringComparer.OrdinalIgnoreCase));
@@ -65,7 +65,7 @@ public sealed class GraphDataSetGraphEndpointsTests
     {
         var answer = await new ComponentTypesEndpoint().Load(TestContext.Current.CancellationToken);
 
-        var listed = answer.Value.ShouldNotBeNull().Select(type => type.Name).ToList();
+        var listed = answer.ShouldHaveSucceeded().ShouldNotBeNull().Select(type => type.Name).ToList();
         listed.ShouldContain("DataSetSource");
         listed.ShouldContain("MergeJoin");
     }
@@ -75,8 +75,8 @@ public sealed class GraphDataSetGraphEndpointsTests
     {
         var answer = await new GraphEndpoint(Providing(null).Object).Find("GasPrices", TestContext.Current.CancellationToken);
 
-        answer.IsSuccess.ShouldBeTrue();
-        answer.Value.ShouldBeNull();
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue();
+        answerValue.ShouldBeNull();
     }
 
     [Fact]

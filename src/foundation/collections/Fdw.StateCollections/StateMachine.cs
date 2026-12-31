@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -39,16 +40,16 @@ public sealed class StateMachine<TState> : IStateMachine<TState>
         target is not null && _current.CanProgressTo.Any(s => s.Equals(target));
 
     /// <inheritdoc />
-    public async Task<IGenericResult> ProgressTo(TState target, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> ProgressTo(TState target, CancellationToken cancellationToken = default)
     {
         if (target is null) throw new ArgumentNullException(nameof(target));
 
         if (!CanProgressTo(target))
         {
-            return GenericResult.Failure(
-                StateMachineResultCodes.ByName("InvalidTransition"),
-                _logger,
-                ResultDetails.Create().With("Current", _current.Name).With("Target", target.Name));
+            return Failure.From(StateMachineResultCodes.ByName("InvalidTransition"),
+                _logger, ResultDetails.Create().With("Current", _current.Name).With("Target", target.Name));
         }
 
         var exit = await _current.OnExit(_context, cancellationToken).ConfigureAwait(false);
@@ -62,18 +63,21 @@ public sealed class StateMachine<TState> : IStateMachine<TState>
 
         var from = _current;
         _current = target;
-        StateMachineLog.Transitioned(_logger, from.Name, target.Name, _context.CorrelationId.ToString());
+        StateMachineLog<StateMachine<TState>>.Transitioned(_logger, from.Name, target.Name, _context.CorrelationId.ToString());
 
         var transition = new StateTransition<TState>(from, target, _context.CorrelationId, DateTimeOffset.UtcNow);
+        var notHandled = new List<Result>();
         foreach (var handler in _context.TransitionHandlers)
         {
             var handled = await handler.Handle(transition, cancellationToken).ConfigureAwait(false);
             if (!handled.IsSuccess)
             {
-                StateMachineLog.HandlerFailed(_logger, handler.GetType().Name, handled.CurrentMessage);
+                StateMachineLog<StateMachine<TState>>.HandlerFailed(_logger, handler.GetType().Name, handled.CurrentMessage);
+                notHandled.Add(handled);
             }
         }
 
-        return GenericResult.Success();
+        // The transition is committed, so it succeeded; the messages of each handler that did not succeed travel with it.
+        return Result.Succeeded([.. notHandled.SelectMany(handled => handled.Messages)]);
     }
 }

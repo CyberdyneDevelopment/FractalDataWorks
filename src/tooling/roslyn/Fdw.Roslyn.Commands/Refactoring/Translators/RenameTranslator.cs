@@ -32,27 +32,25 @@ public sealed class RenameTranslator : RoslynCommandTranslatorBase<RenameCommand
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(31001, 31012, 91003, 91009)]
+    public override async Task<Result<MutationResult>> Translate(
         RenameCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        RenameTranslatorLog.Renaming(Logger, command.FilePath, command.Line, command.Column, command.NewName);
+        RenameTranslatorLog<RoslynCommandTranslatorBase>.Renaming(Logger, command.FilePath, command.Line, command.Column, command.NewName);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
-                ResultDetails.Create().With("FilePath", command.FilePath));
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger, ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -61,8 +59,7 @@ public sealed class RenameTranslator : RoslynCommandTranslatorBase<RenameCommand
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -71,8 +68,7 @@ public sealed class RenameTranslator : RoslynCommandTranslatorBase<RenameCommand
 
         if (symbol is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoSymbolFoundAtPosition"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("NoSymbolFoundAtPosition"), Logger);
         }
 
         var oldName = symbol.Name;
@@ -133,10 +129,9 @@ public sealed class RenameTranslator : RoslynCommandTranslatorBase<RenameCommand
                 NamespaceLayout.RelativePosition(document.Project, document.FilePath))
         };
 
-        RenameTranslatorLog.Renamed(Logger, oldName, command.NewName, changeCount, changedFiles.Count);
+        RenameTranslatorLog<RoslynCommandTranslatorBase>.Renamed(Logger, oldName, command.NewName, changeCount, changedFiles.Count);
 
-        return GenericResult<MutationResult>.Success(
-            new MutationResult(
+        return Result<MutationResult>.Succeeded(new MutationResult(
                 $"Renamed '{oldName}' to '{command.NewName}' with {changeCount} changes across {changedFiles.Count} files",
                 newSolution,
                 changedFiles,

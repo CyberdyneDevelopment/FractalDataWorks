@@ -28,63 +28,75 @@ public sealed class EvaluationLinks : IEvaluationLinks
     private readonly IEvaluationConfigurationProvider _evaluations;
     private readonly ICitedConfigurations _cited;
     private readonly string _dataStoreName;
-    private readonly ILogger _logger;
+    private readonly IReadOnlyList<IEvaluationSubjectChangeRight> _rights;
+    private readonly ILogger<EvaluationLinks> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="EvaluationLinks"/> class.</summary>
     /// <param name="gateways">Supplies the gateway onto the configuration store, for the link tables.</param>
     /// <param name="evaluations">Reads an evaluation by name or Id.</param>
     /// <param name="cited">Says whether the subject an evaluation is put on exists, by the domain its kind of subject cites.</param>
     /// <param name="dataStoreName">The configuration data store.</param>
+    /// <param name="rights">Judge who may change a subject's evaluations.</param>
     /// <param name="logger">The logger.</param>
-    public EvaluationLinks(IConfigurationGatewayProvider gateways, IEvaluationConfigurationProvider evaluations, ICitedConfigurations cited, string dataStoreName, ILogger<EvaluationLinks>? logger = null)
+    public EvaluationLinks(IConfigurationGatewayProvider gateways, IEvaluationConfigurationProvider evaluations, ICitedConfigurations cited, string dataStoreName,
+        IEnumerable<IEvaluationSubjectChangeRight> rights, ILogger<EvaluationLinks>? logger = null)
     {
         _gateways = gateways;
         _evaluations = evaluations;
         _cited = cited;
         _dataStoreName = dataStoreName;
+        _rights = [.. rights];
         _logger = logger ?? NullLogger<EvaluationLinks>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Attach(string subjectKind, Guid subjectId, string evaluationName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Attach(string subjectKind, Guid subjectId, string evaluationName, CancellationToken cancellationToken = default)
     {
         var target = await Resolve(subjectKind, evaluationName, cancellationToken).ConfigureAwait(false);
-        if (target.IsFailure || target.Value is not { } found)
+        if (!target.HasSucceeded(out var targetValue) || targetValue is not { } found)
         {
-            return target;
+            return target.PassUp();
         }
 
         // What the type's own configuration needs of the subjects judged at the kind, past where it attaches (FDW-9501): an HCL-LCL needs its fact reported there.
         var attachable = EvaluationTypes.ByName(found.Evaluation.Implementation).CheckAttach(found.Evaluation, found.Kind, _logger);
-        if (attachable.IsFailure)
+        if (!attachable.IsSuccess)
         {
             return attachable;
         }
 
         // The subject's key is a citation, not a foreign key, for a domain whose row's Id is unique among current rows only (FDW-6221).
         var cited = await _cited.StateOf(found.Kind.Cites, subjectId, cancellationToken).ConfigureAwait(false);
-        if (cited.IsFailure)
+        if (!cited.HasSucceeded(out var citedValue))
         {
-            return cited;
+            return cited.PassUp();
         }
 
-        if (cited.Value == CitedStates.Absent)
+        if (citedValue == CitedStates.Absent)
         {
             return EvaluationRuleFailures.SubjectNotFound(evaluationName, subjectKind, subjectId, _logger);
         }
 
-        if (cited.Value == CitedStates.Retired)
+        if (citedValue == CitedStates.Retired)
         {
             return EvaluationRuleFailures.SubjectRetired(evaluationName, subjectKind, subjectId, _logger);
         }
 
-        var current = await Links(found.Kind, found.Gateway, subjectId, cancellationToken).ConfigureAwait(false);
-        if (current.IsFailure || current.Value is null)
+        var permitted = await MayChange(found.Kind, subjectId, cancellationToken).ConfigureAwait(false);
+        if (!permitted.IsSuccess)
         {
-            return current;
+            return permitted;
         }
 
-        if (current.Value.Any(link => link.EvaluationId == found.Evaluation.Id))
+        var current = await Links(found.Kind, found.Gateway, subjectId, cancellationToken).ConfigureAwait(false);
+        if (!current.HasSucceeded(out var currentValue) || currentValue is null)
+        {
+            return current.PassUp();
+        }
+
+        if (currentValue.Any(link => link.EvaluationId == found.Evaluation.Id))
         {
             return EvaluationRuleFailures.LinkExists(evaluationName, subjectKind, subjectId, _logger);
         }
@@ -92,30 +104,38 @@ public sealed class EvaluationLinks : IEvaluationLinks
         var link = new EvaluationLinkConfiguration { Id = Guid.CreateVersion7(), SubjectId = subjectId, EvaluationId = found.Evaluation.Id, CreateDate = DateTimeOffset.UtcNow };
         var inserted = await found.Gateway.Execute<ConfigurationWriteResult>(
             new ConfigurationSaveCommand<EvaluationLinkConfiguration>(link, replacesCurrent: false), Target(found.Kind), cancellationToken).ConfigureAwait(false);
-        if (inserted.IsSuccess)
+        if (inserted.HasSucceeded(out _))
         {
-            EvaluationLog.EvaluationAttached(_logger, evaluationName, subjectKind, subjectId);
+            EvaluationLog<EvaluationLinks>.EvaluationAttached(_logger, evaluationName, subjectKind, subjectId);
         }
 
-        return inserted;
+        return inserted.WithoutValue();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Detach(string subjectKind, Guid subjectId, string evaluationName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Detach(string subjectKind, Guid subjectId, string evaluationName, CancellationToken cancellationToken = default)
     {
         var target = await Resolve(subjectKind, evaluationName, cancellationToken).ConfigureAwait(false);
-        if (target.IsFailure || target.Value is not { } found)
+        if (!target.HasSucceeded(out var targetValue) || targetValue is not { } found)
         {
-            return target;
+            return target.PassUp();
+        }
+
+        var permitted = await MayChange(found.Kind, subjectId, cancellationToken).ConfigureAwait(false);
+        if (!permitted.IsSuccess)
+        {
+            return permitted;
         }
 
         var current = await Links(found.Kind, found.Gateway, subjectId, cancellationToken).ConfigureAwait(false);
-        if (current.IsFailure || current.Value is null)
+        if (!current.HasSucceeded(out var currentValue) || currentValue is null)
         {
-            return current;
+            return current.PassUp();
         }
 
-        var held = current.Value.FirstOrDefault(link => link.EvaluationId == found.Evaluation.Id);
+        var held = currentValue.FirstOrDefault(link => link.EvaluationId == found.Evaluation.Id);
         if (held is null)
         {
             return EvaluationRuleFailures.LinkAbsent(evaluationName, subjectKind, subjectId, _logger);
@@ -123,72 +143,78 @@ public sealed class EvaluationLinks : IEvaluationLinks
 
         var retired = await found.Gateway.Execute<ConfigurationWriteResult>(
             new ConfigurationRetireCommand((KeyTypeBase)KeyTypes.ByName("Logical"), [held.Id], markDeleted: true), Target(found.Kind), cancellationToken).ConfigureAwait(false);
-        if (retired.IsSuccess)
+        if (retired.HasSucceeded(out _))
         {
-            EvaluationLog.EvaluationDetached(_logger, evaluationName, subjectKind, subjectId);
+            EvaluationLog<EvaluationLinks>.EvaluationDetached(_logger, evaluationName, subjectKind, subjectId);
         }
 
-        return retired;
+        return retired.WithoutValue();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<IEvaluationImplementationConfiguration>>> EvaluationsOf(string subjectKind, Guid subjectId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<IEvaluationImplementationConfiguration>>> EvaluationsOf(string subjectKind, Guid subjectId, CancellationToken cancellationToken = default)
     {
         var kind = EvaluationSubjectKinds.ByName(subjectKind);
         if (ReferenceEquals(kind, EvaluationSubjectKinds.NotFound))
         {
-            return EvaluationRuleFailures.KindUnknown(subjectKind, _logger).ToNewResult<IReadOnlyList<IEvaluationImplementationConfiguration>>();
+            return EvaluationRuleFailures.KindUnknown(subjectKind, _logger).PassUp<IReadOnlyList<IEvaluationImplementationConfiguration>>();
         }
 
         var gateway = _gateways.Get(_dataStoreName);
-        if (gateway.IsFailure || gateway.Value is not { } connection)
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } connection)
         {
-            return gateway.ToNewResult<IReadOnlyList<IEvaluationImplementationConfiguration>>();
+            return gateway.PassUp<IReadOnlyList<IEvaluationImplementationConfiguration>>();
         }
 
         var links = await Links(kind, connection, subjectId, cancellationToken).ConfigureAwait(false);
-        if (links.IsFailure || links.Value is null)
+        if (!links.HasSucceeded(out var linksValue) || linksValue is null)
         {
-            return links.ToNewResult<IReadOnlyList<IEvaluationImplementationConfiguration>>();
+            return links.PassUp<IReadOnlyList<IEvaluationImplementationConfiguration>>();
         }
 
         var found = new List<IEvaluationImplementationConfiguration>();
-        foreach (var link in links.Value)
+        foreach (var link in linksValue)
         {
             var stored = await _evaluations.Get(link.EvaluationId, cancellationToken).ConfigureAwait(false);
-            if (stored.IsFailure || stored.Value is null)
+            if (!stored.HasSucceeded(out var storedValue) || storedValue is null)
             {
-                return stored.IsFailure ? stored.ToNewResult<IReadOnlyList<IEvaluationImplementationConfiguration>>() : EvaluationRuleFailures.NotFound(link.EvaluationId.ToString("D"), _logger).ToNewResult<IReadOnlyList<IEvaluationImplementationConfiguration>>();
+                return !stored.IsNone ? stored.PassUp<IReadOnlyList<IEvaluationImplementationConfiguration>>() : EvaluationRuleFailures.NotFound(link.EvaluationId.ToString("D"), _logger).PassUp<IReadOnlyList<IEvaluationImplementationConfiguration>>();
             }
 
-            found.Add(stored.Value);
+            found.Add(storedValue);
         }
 
-        return GenericResult<IReadOnlyList<IEvaluationImplementationConfiguration>>.Success(found);
+        return Result<IReadOnlyList<IEvaluationImplementationConfiguration>>.Succeeded(found);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<Guid>>> SubjectsOf(string subjectKind, Guid evaluationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<Guid>>> SubjectsOf(string subjectKind, Guid evaluationId, CancellationToken cancellationToken = default)
     {
         var links = await LinksOf(subjectKind, evaluationId, cancellationToken).ConfigureAwait(false);
-        return links.IsSuccess
-            ? GenericResult<IReadOnlyList<Guid>>.Success([.. (links.Value ?? []).Select(link => link.SubjectId)])
-            : links.ToNewResult<IReadOnlyList<Guid>>();
+        return links.HasSucceeded(out var linksValue) && linksValue is not null
+            ? Result<IReadOnlyList<Guid>>.Succeeded([.. linksValue.Select(link => link.SubjectId)])
+            : links.PassUp<IReadOnlyList<Guid>>();
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<EvaluationSubjectLink>>> LinksOf(string subjectKind, Guid evaluationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<EvaluationSubjectLink>>> LinksOf(string subjectKind, Guid evaluationId, CancellationToken cancellationToken = default)
     {
         var kind = EvaluationSubjectKinds.ByName(subjectKind);
         if (ReferenceEquals(kind, EvaluationSubjectKinds.NotFound))
         {
-            return EvaluationRuleFailures.KindUnknown(subjectKind, _logger).ToNewResult<IReadOnlyList<EvaluationSubjectLink>>();
+            return EvaluationRuleFailures.KindUnknown(subjectKind, _logger).PassUp<IReadOnlyList<EvaluationSubjectLink>>();
         }
 
         var gateway = _gateways.Get(_dataStoreName);
-        if (gateway.IsFailure || gateway.Value is not { } connection)
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } connection)
         {
-            return gateway.ToNewResult<IReadOnlyList<EvaluationSubjectLink>>();
+            return gateway.PassUp<IReadOnlyList<EvaluationSubjectLink>>();
         }
 
         var command = new QueryCommandBuilder<EvaluationLinkConfiguration>(_dataStoreName, kind.PathName, kind.ContainerName)
@@ -197,57 +223,75 @@ public sealed class EvaluationLinks : IEvaluationLinks
             .Where("IsDeleted", false)
             .Build().Command;
         var rows = await connection.Execute<IEnumerable<EvaluationLinkConfiguration>>(command, Target(kind), cancellationToken).ConfigureAwait(false);
-        return rows.IsSuccess
-            ? GenericResult<IReadOnlyList<EvaluationSubjectLink>>.Success([.. (rows.Value ?? []).Select(link => new EvaluationSubjectLink(link.SubjectId, link.TenantId))])
-            : rows.ToNewResult<IReadOnlyList<EvaluationSubjectLink>>();
+        return rows.HasSucceeded(out var rowsValue) && rowsValue is not null
+            ? Result<IReadOnlyList<EvaluationSubjectLink>>.Succeeded([.. rowsValue.Select(link => new EvaluationSubjectLink(link.SubjectId, link.TenantId))])
+            : rows.PassUp<IReadOnlyList<EvaluationSubjectLink>>();
+    }
+
+    // A kind that takes a right and has no judge registered is refused, never let through.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> MayChange(IEvaluationSubjectKind kind, Guid subjectId, CancellationToken cancellationToken)
+    {
+        if (!kind.ChangeTakesARight)
+        {
+            return Result.Succeeded();
+        }
+
+        return _rights.FirstOrDefault(right => right.Judges(kind)) is { } judge
+            ? await judge.MayChange(kind, subjectId, cancellationToken).ConfigureAwait(false)
+            : Failure.From(EvaluationSubjectRightLog<EvaluationLinks>.RightUnavailable(_logger, kind.Name, subjectId));
     }
 
     private static DataStoreTarget Target(IEvaluationSubjectKind kind, string dataStoreName) => new(dataStoreName, kind.PathName, kind.ContainerName);
 
     private DataStoreTarget Target(IEvaluationSubjectKind kind) => Target(kind, _dataStoreName);
 
-    private async Task<IGenericResult<EvaluationLinkTarget>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<EvaluationLinkTarget>> Resolve(
         string subjectKind, string evaluationName, CancellationToken cancellationToken)
     {
         var kind = EvaluationSubjectKinds.ByName(subjectKind);
         if (ReferenceEquals(kind, EvaluationSubjectKinds.NotFound))
         {
-            return EvaluationRuleFailures.KindUnknown(subjectKind, _logger).ToNewResult<EvaluationLinkTarget>();
+            return EvaluationRuleFailures.KindUnknown(subjectKind, _logger).PassUp<EvaluationLinkTarget>();
         }
 
         var stored = await _evaluations.Get(evaluationName, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (stored.IsFailure || stored.Value is not { } evaluation)
+        if (!stored.HasSucceeded(out var storedValue) || storedValue is not { } evaluation)
         {
-            return stored.IsFailure
-                ? stored.ToNewResult<EvaluationLinkTarget>()
-                : EvaluationRuleFailures.NotFound(evaluationName, _logger).ToNewResult<EvaluationLinkTarget>();
+            return !stored.IsNone
+                ? stored.PassUp<EvaluationLinkTarget>()
+                : EvaluationRuleFailures.NotFound(evaluationName, _logger).PassUp<EvaluationLinkTarget>();
         }
 
         // A type says where it attaches through the subjects it judges (FDW-9546).
         var type = EvaluationTypes.ByName(evaluation.Implementation);
         if (ReferenceEquals(type, EvaluationTypes.NotFound))
         {
-            return EvaluationRuleFailures.TypeUnknown(evaluationName, evaluation.Implementation, _logger).ToNewResult<EvaluationLinkTarget>();
+            return EvaluationRuleFailures.TypeUnknown(evaluationName, evaluation.Implementation, _logger).PassUp<EvaluationLinkTarget>();
         }
 
         if (!type.CanAttachAt(kind))
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 OperationsResultCodes.ByName("EvaluationSubjectNotJudged"),
                 _logger,
                 ResultDetails.Create().With("Evaluation", evaluationName).With("EvaluationType", type.Name).With("SubjectKind", kind.Name)
                     .With("Judges", string.Join(", ", type.Judges.Select(subject => subject.Name)))
-                    .With("AttachesAt", string.Join(", ", EvaluationSubjectKinds.All().Where(type.CanAttachAt).Select(attachable => attachable.Name))))
-                .ToNewResult<EvaluationLinkTarget>();
+                    .With("AttachesAt", string.Join(", ", EvaluationSubjectKinds.All().Where(type.CanAttachAt).Select(attachable => attachable.Name))));
         }
 
         var gateway = _gateways.Get(_dataStoreName);
-        return gateway.IsFailure || gateway.Value is not { } connection
-            ? gateway.ToNewResult<EvaluationLinkTarget>()
-            : GenericResult<EvaluationLinkTarget>.Success(new EvaluationLinkTarget(kind, connection, evaluation));
+        return !gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } connection
+            ? gateway.PassUp<EvaluationLinkTarget>()
+            : Result<EvaluationLinkTarget>.Succeeded(new EvaluationLinkTarget(kind, connection, evaluation));
     }
 
-    private async Task<IGenericResult<IReadOnlyList<EvaluationLinkConfiguration>>> Links(IEvaluationSubjectKind kind, IConfigurationGateway gateway, Guid subjectId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<EvaluationLinkConfiguration>>> Links(IEvaluationSubjectKind kind, IConfigurationGateway gateway, Guid subjectId, CancellationToken cancellationToken)
     {
         var command = new QueryCommandBuilder<EvaluationLinkConfiguration>(_dataStoreName, kind.PathName, kind.ContainerName)
             .Where("SubjectId", subjectId)
@@ -255,8 +299,8 @@ public sealed class EvaluationLinks : IEvaluationLinks
             .Where("IsDeleted", false)
             .Build().Command;
         var rows = await gateway.Execute<IEnumerable<EvaluationLinkConfiguration>>(command, Target(kind), cancellationToken).ConfigureAwait(false);
-        return rows.IsSuccess
-            ? GenericResult<IReadOnlyList<EvaluationLinkConfiguration>>.Success([.. rows.Value ?? []])
-            : rows.ToNewResult<IReadOnlyList<EvaluationLinkConfiguration>>();
+        return rows.HasSucceeded(out var rowsValue) && rowsValue is not null
+            ? Result<IReadOnlyList<EvaluationLinkConfiguration>>.Succeeded([.. rowsValue])
+            : rows.PassUp<IReadOnlyList<EvaluationLinkConfiguration>>();
     }
 }

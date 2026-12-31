@@ -27,21 +27,22 @@ public static class HostIdentityGate
     /// Success; <c>HostIdentityReservedToPlatform</c> when the connection acts as the host and the caller is not a
     /// platform administrator; or the type's <c>HostIdentityUndetermined</c> failure when it cannot answer.
     /// </returns>
-    public static IGenericResult Admit(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result Admit(
         IConnectionType connectionType,
         IConnectionImplementationConfiguration connection,
         bool callerIsPlatformAdmin,
         ILogger logger)
     {
         var actsAsHost = connectionType.UsesHostIdentity(connection, logger);
-        if (actsAsHost.IsFailure)
-            return actsAsHost;
+        if (!actsAsHost.HasSucceeded(out var actsAsHostValue))
+            return actsAsHost.PassUp();
 
-        if (!actsAsHost.Value || callerIsPlatformAdmin)
-            return GenericResult.Success();
+        if (!actsAsHostValue || callerIsPlatformAdmin)
+            return Result.Succeeded();
 
-        return GenericResult.Failure(
-            ConnectionsResultCodes.ByName("HostIdentityReservedToPlatform"), logger,
-            ResultDetails.Create("name", connection.Name, "connectionType", connectionType.Name));
+        return Failure.From(ConnectionsResultCodes.ByName("HostIdentityReservedToPlatform"), logger, ResultDetails.Create("name", connection.Name, "connectionType", connectionType.Name));
     }
 }

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFramework>$(FdwAbstractionsTargetFramework)</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Description>Test results (FDW-9685): the outcomes a scenario's run comes to, the groups test points are counted in, the result formats' seam, a run's reading with each scenario placed, and IScenarioResultStore, the seam a run's results are kept through.</Description>

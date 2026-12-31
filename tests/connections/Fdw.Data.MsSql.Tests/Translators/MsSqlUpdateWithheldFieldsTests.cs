@@ -52,7 +52,7 @@ public sealed class MsSqlUpdateWithheldFieldsTests
         ];
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("ExecutionItem");
         container.Setup(c => c.Path).Returns(new DatabasePath("", "ops", "ExecutionItem"));
@@ -75,12 +75,12 @@ public sealed class MsSqlUpdateWithheldFieldsTests
         var item = new ExecutionItemRead();
         var command = new UpdateCommand<ExecutionItemRead>(item) { Filter = ById(item.Id), Sets = ["State"] };
 
-        var result = await _sut.Translate(command, ExecutionItem(), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, ExecutionItem(), NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldContain("[State] = @set_State");
-        result.Value.CommandText.ShouldNotContain("[TenantId]");
-        result.Value.CommandText.ShouldNotContain("[ResultMessage]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldContain("[State] = @set_State");
+        resultValue.CommandText.ShouldNotContain("[TenantId]");
+        resultValue.CommandText.ShouldNotContain("[ResultMessage]");
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class MsSqlUpdateWithheldFieldsTests
         var item = new ExecutionItemRead();
         var command = new UpdateCommand<ExecutionItemRead>(item) { Filter = ById(item.Id) };
 
-        var result = await _sut.Translate(command, ExecutionItem(), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var result = await _sut.Translate(command, ExecutionItem(), NullLogger<MsSqlUpdateTranslator>.Instance, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
         result.Messages[^1].Code.ShouldBe("UPDATESCOPE-20101");

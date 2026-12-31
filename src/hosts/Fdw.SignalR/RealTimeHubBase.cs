@@ -46,7 +46,7 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     /// <summary>
     /// Gets the logger used for hub lifecycle and subscription events.
     /// </summary>
-    protected ILogger Logger { get; }
+    protected ILogger<RealTimeHubBase<TClient>> Logger { get; }
 
     /// <summary>
     /// Gets the short, stable hub name used in log messages (e.g. <c>"PipelineStatus"</c>).
@@ -68,8 +68,8 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     /// <inheritdoc/>
     public override async Task OnConnectedAsync()
     {
-        SignalRLog.ClientConnected(Logger, Context.ConnectionId, HubName);
-        await OnJoin().ConfigureAwait(false);
+        SignalRLog<RealTimeHubBase<TClient>>.ClientConnected(Logger, Context.ConnectionId, HubName);
+        await OnJoin(Context.ConnectionAborted).ConfigureAwait(false);
         await base.OnConnectedAsync().ConfigureAwait(false);
     }
 
@@ -78,11 +78,11 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     {
         if (exception is not null)
         {
-            SignalRLog.ClientDisconnectedWithError(Logger, Context.ConnectionId, HubName, exception.Message);
+            SignalRLog<RealTimeHubBase<TClient>>.ClientDisconnectedWithError(Logger, Context.ConnectionId, HubName, exception.Message);
         }
         else
         {
-            SignalRLog.ClientDisconnected(Logger, Context.ConnectionId, HubName);
+            SignalRLog<RealTimeHubBase<TClient>>.ClientDisconnected(Logger, Context.ConnectionId, HubName);
         }
 
         return base.OnDisconnectedAsync(exception);
@@ -98,25 +98,25 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     /// <remarks>
     /// This is the single, uniform client-facing subscribe verb shared by every FDW hub. An empty
     /// or whitespace key is rejected (logged, not joined) rather than silently joining a malformed
-    /// group. Authorization of <paramref name="scopeKey"/> against the caller's tenant/org is a
-    /// declared extension point (<see cref="CanJoin"/>).
+    /// group. A key that is neither the caller's own person or organization scope nor one the hub
+    /// names in <see cref="CanJoin"/> or <see cref="AuthorizeJoin"/> is refused.
     /// </remarks>
     public async Task Subscribe(string scopeKey)
     {
         if (string.IsNullOrWhiteSpace(scopeKey))
         {
-            SignalRLog.SubscriptionRejectedEmptyScope(Logger, Context.ConnectionId, HubName);
+            SignalRLog<RealTimeHubBase<TClient>>.SubscriptionRejectedEmptyScope(Logger, Context.ConnectionId, HubName);
             return;
         }
 
         if (!await AuthorizeJoin(scopeKey, Context.ConnectionAborted).ConfigureAwait(false))
         {
-            SignalRLog.SubscriptionRejectedNotAuthorized(Logger, Context.ConnectionId, HubName, scopeKey);
+            SignalRLog<RealTimeHubBase<TClient>>.SubscriptionRejectedNotAuthorized(Logger, Context.ConnectionId, HubName, scopeKey);
             return;
         }
 
         await Groups.AddToGroupAsync(Context.ConnectionId, scopeKey, Context.ConnectionAborted).ConfigureAwait(false);
-        SignalRLog.ClientJoinedGroup(Logger, Context.ConnectionId, scopeKey);
+        SignalRLog<RealTimeHubBase<TClient>>.ClientJoinedGroup(Logger, Context.ConnectionId, scopeKey);
     }
 
     /// <summary>
@@ -128,12 +128,12 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     {
         if (string.IsNullOrWhiteSpace(scopeKey))
         {
-            SignalRLog.SubscriptionRejectedEmptyScope(Logger, Context.ConnectionId, HubName);
+            SignalRLog<RealTimeHubBase<TClient>>.SubscriptionRejectedEmptyScope(Logger, Context.ConnectionId, HubName);
             return;
         }
 
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, scopeKey, Context.ConnectionAborted).ConfigureAwait(false);
-        SignalRLog.ClientLeftGroup(Logger, Context.ConnectionId, scopeKey);
+        SignalRLog<RealTimeHubBase<TClient>>.ClientLeftGroup(Logger, Context.ConnectionId, scopeKey);
     }
 
     /// <summary>
@@ -145,7 +145,7 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     /// to opt into automatic membership (for example a per-user group derived from the authenticated
     /// principal). Use <see cref="JoinScope"/> to perform the join with consistent logging.
     /// </remarks>
-    protected virtual Task OnJoin() => Task.CompletedTask;
+    protected virtual Task OnJoin(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     /// <summary>
     /// Override to authorize a <see cref="Subscribe"/> request against the caller's identity/tenant.
@@ -160,8 +160,9 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     /// another person's or organization's scope and receive what is published there (FDW-2792).
     /// </para>
     /// <para>
-    /// Any other key is a resource scope such as <c>execution:{id}</c>; whether a caller may watch that resource is a rule only the hub knows, so the
-    /// default allows it and a hub that has the rule overrides this method.
+    /// Any other key is refused. Whether a caller may watch a resource such as <c>execution:{id}</c>, or a group such as <c>all-calculations</c>, is a
+    /// rule only the hub knows, so a hub names each scope it lets a client ask for: it overrides this method and answers its own scopes, and this
+    /// default for the rest. A hub that puts a connection into a group itself uses <see cref="JoinScope"/>, which does not ask.
     /// </para>
     /// </remarks>
     protected virtual bool CanJoin(string scopeKey)
@@ -178,7 +179,7 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
                 && scopeKey.StartsWith(string.Concat(HubScopes.OrgPrefix, org, ":"), StringComparison.OrdinalIgnoreCase);
         }
 
-        return true;
+        return false;
     }
 
     /// <summary>
@@ -189,8 +190,8 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     /// <returns><see langword="true"/> if the connection may join the group.</returns>
     /// <remarks>
     /// <see cref="Subscribe"/> asks this method. The default answers <see cref="CanJoin"/>, so a hub whose rule needs no lookup overrides
-    /// <see cref="CanJoin"/> and nothing else. A hub that must ask a store whose a resource is (FDW-2804) overrides this method, calls
-    /// <see cref="CanJoin"/> first so the person and organization rule still applies, and refuses when the owner cannot be found.
+    /// <see cref="CanJoin"/> and nothing else. A hub that must ask a store whose a resource is (FDW-2804) overrides this method, answers the scopes of
+    /// that resource from the store, refuses when the owner cannot be found, and answers <see cref="CanJoin"/> for every other key.
     /// </remarks>
     protected virtual Task<bool> AuthorizeJoin(string scopeKey, CancellationToken cancellationToken)
         => Task.FromResult(CanJoin(scopeKey));
@@ -199,11 +200,12 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     /// Joins the calling connection to <paramref name="scopeKey"/> with consistent logging.
     /// </summary>
     /// <param name="scopeKey">The group key to join.</param>
+    /// <param name="cancellationToken">A token that cancels the work.</param>
     /// <returns>A task representing the join operation.</returns>
-    protected async Task JoinScope(string scopeKey)
+    protected async Task JoinScope(string scopeKey, CancellationToken cancellationToken = default)
     {
-        await Groups.AddToGroupAsync(Context.ConnectionId, scopeKey, Context.ConnectionAborted).ConfigureAwait(false);
-        SignalRLog.ClientJoinedGroup(Logger, Context.ConnectionId, scopeKey);
+        await Groups.AddToGroupAsync(Context.ConnectionId, scopeKey, cancellationToken).ConfigureAwait(false);
+        SignalRLog<RealTimeHubBase<TClient>>.ClientJoinedGroup(Logger, Context.ConnectionId, scopeKey);
     }
 
     /// <summary>
@@ -213,20 +215,20 @@ public abstract class RealTimeHubBase<TClient> : Hub<TClient>
     /// <returns>A task representing the join operation.</returns>
     /// <remarks>
     /// When the connection has no authenticated identity the join is skipped and
-    /// <see cref="SignalRLog.HubIdentityMissing"/> is logged — the hub never substitutes a
+    /// <see cref="SignalRLog{T}.HubIdentityMissing"/> is logged — the hub never substitutes a
     /// placeholder identity (no <c>?? "anonymous"</c>). This is the shared user-scope convention for
     /// hubs that auto-join a per-user group.
     /// </remarks>
-    protected Task JoinAuthenticatedUserScope()
+    protected Task JoinAuthenticatedUserScope(CancellationToken cancellationToken = default)
     {
         var userId = AuthenticatedUserId;
         if (string.IsNullOrEmpty(userId))
         {
-            SignalRLog.HubIdentityMissing(Logger, Context.ConnectionId, HubName);
+            SignalRLog<RealTimeHubBase<TClient>>.HubIdentityMissing(Logger, Context.ConnectionId, HubName);
             return Task.CompletedTask;
         }
 
-        return JoinScope(HubScopes.User(userId));
+        return JoinScope(HubScopes.User(userId), cancellationToken);
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using Fdw.Messages;
+using Fdw.Results;
 using Io.Cucumber.Messages.Types;
 
 namespace Fdw.Testing.DataTests.Abstractions;
@@ -55,6 +56,18 @@ public sealed class DataTestPickleStep
     /// <returns>The bound step.</returns>
     public static DataTestPickleStep Bound(PickleStep pickleStep, string word, long line, IDataTestKeyword keyword, IDataTestStep step)
         => new(pickleStep, word, line, keyword, step, reason: null);
+
+    /// <summary>A step a keyword was asked to read: bound when it did, Undefined with its reason when it did not.</summary>
+    /// <param name="pickleStep">The Cucumber pickle step.</param>
+    /// <param name="word">The word the line begins with.</param>
+    /// <param name="line">The line of the feature text.</param>
+    /// <param name="keyword">The keyword that was asked.</param>
+    /// <param name="parsed">The keyword's answer.</param>
+    /// <returns>The step.</returns>
+    public static DataTestPickleStep Read(PickleStep pickleStep, string word, long line, IDataTestKeyword keyword, Result<IDataTestStep> parsed)
+        => parsed.HasSucceeded(out var step) && step is not null
+            ? Bound(pickleStep, word, line, keyword, step)
+            : Undefined(pickleStep, word, line, keyword, parsed.NoValueReason());
 
     /// <summary>A step no keyword reads, or whose keyword's grammar refuses it.</summary>
     /// <param name="pickleStep">The Cucumber pickle step.</param>

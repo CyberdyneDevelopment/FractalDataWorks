@@ -59,6 +59,7 @@ public sealed class DatabaseSignInLog : ISignInLog
 
     /// <inheritdoc />
     /// <remarks>Written as the system, in the scope the host's writer opened for it; the caller is the one read when the sign-in was made (FDW-9639).</remarks>
+    [ReturnsResultCodes(71007)]
     public async Task Record(SignInEntry entry, CancellationToken cancellationToken = default)
     {
         using var systemScope = new SystemAuthenticationContextScope(_authContextAccessor);
@@ -85,27 +86,33 @@ public sealed class DatabaseSignInLog : ISignInLog
             });
 
         var written = await _gateways.Execute<int>(AuthenticationStepTypes.StateConnection, call, cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure)
+        if (!written.IsSuccess)
         {
-            SignInRecordLog.Failed(_logger, userId.ToString("D"), written.CurrentMessage);
+            // The person is signed in already; only the record of it is missing.
+            written.LogAndEnd(reason => SignInRecordLog<DatabaseSignInLog>.Failed(_logger, userId.ToString("D"), reason.Message));
             return;
         }
 
-        SignInRecordLog.Recorded(_logger, userId.ToString("D"), flowName, at.ToString("O"), caller.IpAddress is not null, caller.UserAgent is not null);
+        SignInRecordLog<DatabaseSignInLog>.Recorded(_logger, userId.ToString("D"), flowName, at.ToString("O"), caller.IpAddress is not null, caller.UserAgent is not null);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, DateTimeOffset>>> LastSignIns(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, DateTimeOffset>>> LastSignIns(
         IReadOnlyList<Guid> userIds, CancellationToken cancellationToken = default)
     {
         if (userIds.Count == 0)
-            return GenericResult<IReadOnlyDictionary<Guid, DateTimeOffset>>.Success(new Dictionary<Guid, DateTimeOffset>());
+            return Result<IReadOnlyDictionary<Guid, DateTimeOffset>>.Succeeded(new Dictionary<Guid, DateTimeOffset>());
 
         using var systemScope = new SystemAuthenticationContextScope(_authContextAccessor);
 
         var gateway = _gateways.Get(AuthenticationStepTypes.StateConnection);
-        if (gateway.IsFailure)
-            return GenericResult.Caused(gateway, SignInRecordLog.ReadFailed(_logger, userIds.Count, gateway.CurrentMessage)).ToNewResult<IReadOnlyDictionary<Guid, DateTimeOffset>>();
+        if (gateway.IsCancelled)
+            return gateway.PassUp<IReadOnlyDictionary<Guid, DateTimeOffset>>();
+
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.Caused(SignInRecordLog<DatabaseSignInLog>.ReadFailed(_logger, userIds.Count, gateway.CurrentMessage)).PassUp<IReadOnlyDictionary<Guid, DateTimeOffset>>();
 
         var call = Query.From<UserLastSignInEntity>(AuthenticationStepTypes.StateConnection, PathName, LastSignInContainer)
             .Where(row => row.UserId).In(userIds)
@@ -114,23 +121,31 @@ public sealed class DatabaseSignInLog : ISignInLog
         // Why not from the result cache: a cached read is dropped by a write to its own container, and a sign-in writes
         // auth.UserSignIn, not this view, so a cached answer would never be dropped and would show a sign-in that is no longer the
         // latest. The log changes on every sign-in and nothing a cache holds is worth more than being current.
-        var read = await gateway.Value!.Execute<IEnumerable<UserLastSignInEntity>>(call.Command, call.Target, false, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return GenericResult.Caused(read, SignInRecordLog.ReadFailed(_logger, userIds.Count, read.CurrentMessage)).ToNewResult<IReadOnlyDictionary<Guid, DateTimeOffset>>();
+        var read = await gatewayValue!.Execute<IEnumerable<UserLastSignInEntity>>(call.Command, call.Target, false, cancellationToken).ConfigureAwait(false);
+        if (read.IsCancelled)
+            return read.PassUp<IReadOnlyDictionary<Guid, DateTimeOffset>>();
 
-        return GenericResult<IReadOnlyDictionary<Guid, DateTimeOffset>>.Success(
-            read.Value!.ToDictionary(row => row.UserId, row => row.LastSignInAt));
+        if (!read.HasSucceeded(out var readValue))
+            return read.Caused(SignInRecordLog<DatabaseSignInLog>.ReadFailed(_logger, userIds.Count, read.CurrentMessage)).PassUp<IReadOnlyDictionary<Guid, DateTimeOffset>>();
+
+        return Result<IReadOnlyDictionary<Guid, DateTimeOffset>>.Succeeded(
+            readValue!.ToDictionary(row => row.UserId, row => row.LastSignInAt));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<SignInRecord>>> SignIns(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<SignInRecord>>> SignIns(
         Guid userId, int skip, int take, CancellationToken cancellationToken = default)
     {
         using var systemScope = new SystemAuthenticationContextScope(_authContextAccessor);
 
         var gateway = _gateways.Get(AuthenticationStepTypes.StateConnection);
-        if (gateway.IsFailure)
-            return GenericResult.Caused(gateway, SignInRecordLog.ListFailed(_logger, userId.ToString("D"), gateway.CurrentMessage)).ToNewResult<IReadOnlyList<SignInRecord>>();
+        if (gateway.IsCancelled)
+            return gateway.PassUp<IReadOnlyList<SignInRecord>>();
+
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.Caused(SignInRecordLog<DatabaseSignInLog>.ListFailed(_logger, userId.ToString("D"), gateway.CurrentMessage)).PassUp<IReadOnlyList<SignInRecord>>();
 
         var call = Query.From<UserSignInEntity>(AuthenticationStepTypes.StateConnection, PathName, SignInContainer)
             .Where(row => row.UserId).Equal(userId)
@@ -140,12 +155,15 @@ public sealed class DatabaseSignInLog : ISignInLog
 
         // Why not from the result cache: the same reason as the last sign-ins. A sign-in writes this container and a cached page would
         // go on showing the list as it was before it.
-        var read = await gateway.Value!.Execute<IEnumerable<UserSignInEntity>>(call.Command, call.Target, false, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return GenericResult.Caused(read, SignInRecordLog.ListFailed(_logger, userId.ToString("D"), read.CurrentMessage)).ToNewResult<IReadOnlyList<SignInRecord>>();
+        var read = await gatewayValue!.Execute<IEnumerable<UserSignInEntity>>(call.Command, call.Target, false, cancellationToken).ConfigureAwait(false);
+        if (read.IsCancelled)
+            return read.PassUp<IReadOnlyList<SignInRecord>>();
 
-        return GenericResult<IReadOnlyList<SignInRecord>>.Success(
-            read.Value!
+        if (!read.HasSucceeded(out var readValue))
+            return read.Caused(SignInRecordLog<DatabaseSignInLog>.ListFailed(_logger, userId.ToString("D"), read.CurrentMessage)).PassUp<IReadOnlyList<SignInRecord>>();
+
+        return Result<IReadOnlyList<SignInRecord>>.Succeeded(
+            readValue!
                 .Select(row => new SignInRecord
                 {
                     SignedInAt = row.SignedInAt,

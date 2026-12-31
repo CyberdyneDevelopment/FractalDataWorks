@@ -60,9 +60,9 @@ public sealed class DataOptionRowsTests
 
         var page = await fixture.Service.List(new DataOptionRowsQuery { Target = Target(), Column = "City", Skip = 4, Take = 2 }, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        page.Value!.Items.Count.ShouldBe(2);
-        page.Value.HasMore.ShouldBeTrue();
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        pageValue!.Items.Count.ShouldBe(2);
+        pageValue.HasMore.ShouldBeTrue();
         fixture.Targets.Single().ShouldBe(OptionsTable);
         var query = fixture.Sent.Single().ShouldBeOfType<QueryCommand<Dictionary<string, object?>>>();
         query.Paging!.Skip.ShouldBe(4);
@@ -80,7 +80,7 @@ public sealed class DataOptionRowsTests
 
         var added = await fixture.Service.Add(Addition(Row("City", "Bern"), Row("city", "Bergen", option: "Exclude")), TestContext.Current.CancellationToken);
 
-        added.IsSuccess.ShouldBeTrue(added.CurrentMessage);
+        added.HasSucceeded(out var addedValue).ShouldBeTrue(added.CurrentMessage);
         var insert = fixture.Sent.OfType<InsertCommand<Dictionary<string, object?>>>().ShouldHaveSingleItem();
         var rows = insert.Data.ToList();
         rows.Count.ShouldBe(2);
@@ -88,7 +88,7 @@ public sealed class DataOptionRowsTests
         rows.ShouldAllBe(r => (string)r["DataStore"]! == Store && (string)r["Container"]! == Container && (string)r["OptionType"]! == "SelectList");
         rows.Select(r => (string)r["Column"]!).ShouldBe(["City", "City"]);
         rows.Select(r => (string)r["Option"]!).ShouldBe(["Include", "Exclude"]);
-        added.Value!.Select(r => r.Id).ShouldBe(rows.Select(r => (Guid)r["Id"]!));
+        addedValue!.Select(r => r.Id).ShouldBe(rows.Select(r => (Guid)r["Id"]!));
     }
 
     [Fact]
@@ -167,6 +167,65 @@ public sealed class DataOptionRowsTests
         Equalities(fixture.Sent.OfType<QueryCommand<Dictionary<string, object?>>>().Single().Filter).ShouldBe([("DataStore", Store), ("Container", Container)]);
     }
 
+    // FDW-7071: a cancel a refusal check receives reaches the caller as a cancel (Status.IsFailure false, code 10010), never as a refusal, and nothing is written.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AnAddWhoseStoredPairsReadIsCancelledAnswersCancelledAndNothingIsWritten()
+    {
+        var fixture = new Fixture(reads: [null]);
+
+        var added = await fixture.Service.Add(Addition(Row("City", "Bern")), TestContext.Current.CancellationToken);
+
+        ShouldBeCancelled(added.WithoutValue());
+        added.Messages.Select(m => m.Code).ShouldNotContain("DATA-41670");
+        fixture.Sent.OfType<InsertCommand<Dictionary<string, object?>>>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AnAddWhoseContainerFieldsReadIsCancelledAnswersCancelledAndNothingIsSent()
+    {
+        var fixture = new Fixture(containerCancelled: true);
+
+        var added = await fixture.Service.Add(Addition(Row("City", "Bern")), TestContext.Current.CancellationToken);
+
+        ShouldBeCancelled(added.WithoutValue());
+        added.Messages.Select(m => m.Code).ShouldNotContain("DATA-31670");
+        fixture.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AChangeOfValueWhoseStoredPairsReadIsCancelledAnswersCancelledAndNothingIsUpdated()
+    {
+        var stored = Stored("City", "Bern");
+        var fixture = new Fixture(reads: [[stored], null]);
+
+        var changed = await fixture.Service.Change(new DataOptionRowChange { Key = Key((Guid)stored["Id"]!), Value = "Bergen" }, TestContext.Current.CancellationToken);
+
+        ShouldBeCancelled(changed.WithoutValue());
+        fixture.Sent.OfType<UpdateCommand<Dictionary<string, object?>>>().ShouldBeEmpty();
+    }
+
+    // A refusal keeps its own codes: a change to a value another row of the column has is the stored pair's refusal.
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AChangeToAPairAlreadyStoredIsRefusedWithItsCodeAndNothingIsUpdated()
+    {
+        var stored = Stored("City", "Bern");
+        var fixture = new Fixture(reads: [[stored], [Stored("City", "Bergen")]]);
+
+        var changed = await fixture.Service.Change(new DataOptionRowChange { Key = Key((Guid)stored["Id"]!), Value = "Bergen" }, TestContext.Current.CancellationToken);
+
+        Refused(changed, "DATA-41670");
+        changed.Messages.Select(m => m.Code).ShouldNotContain("DATA-21676");
+        fixture.Sent.OfType<UpdateCommand<Dictionary<string, object?>>>().ShouldBeEmpty();
+    }
+
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Api")]
@@ -177,9 +236,9 @@ public sealed class DataOptionRowsTests
 
         var changed = await fixture.Service.Change(new DataOptionRowChange { Key = Key((Guid)stored["Id"]!), Option = "Exclude" }, TestContext.Current.CancellationToken);
 
-        changed.IsSuccess.ShouldBeTrue(changed.CurrentMessage);
-        changed.Value!.Option.ShouldBe("Exclude");
-        changed.Value.Value.ShouldBe("Bern");
+        changed.HasSucceeded(out var changedValue).ShouldBeTrue(changed.CurrentMessage);
+        changedValue!.Option.ShouldBe("Exclude");
+        changedValue.Value.ShouldBe("Bern");
         var update = fixture.Sent.OfType<UpdateCommand<Dictionary<string, object?>>>().ShouldHaveSingleItem();
         update.Data.Keys.ShouldBe(["Option"]);
         update.Data["Option"].ShouldBe("Exclude");
@@ -235,8 +294,8 @@ public sealed class DataOptionRowsTests
 
         var removed = await fixture.Service.Remove(new DataOptionRowsRemoval { Target = Target(), Ids = [(Guid)first["Id"]!, (Guid)second["Id"]!] }, TestContext.Current.CancellationToken);
 
-        removed.IsSuccess.ShouldBeTrue(removed.CurrentMessage);
-        removed.Value.ShouldBe(2);
+        removed.HasSucceeded(out var removedValue).ShouldBeTrue(removed.CurrentMessage);
+        removedValue.ShouldBe(2);
         var delete = fixture.Sent.OfType<DeleteCommand>().ShouldHaveSingleItem();
         delete.AllRows.ShouldBeFalse();
         Equalities(delete.Filter).ShouldBe([("DataStore", Store), ("Container", Container)]);
@@ -254,7 +313,13 @@ public sealed class DataOptionRowsTests
         fixture.Sent.ShouldBeEmpty();
     }
 
-    private static void Refused<T>(IGenericResult<T> result, string code)
+    private static void ShouldBeCancelled(Result result)
+    {
+        result.IsFailure.ShouldBeFalse(result.CurrentMessage);
+        result.ResultCode().ShouldBe(CancelledResult.ResultCode);
+    }
+
+    private static void Refused<T>(Result<T> result, string code)
     {
         result.IsFailure.ShouldBeTrue();
         result.Messages.Select(m => m.Code).ShouldContain(code);
@@ -303,13 +368,10 @@ public sealed class DataOptionRowsTests
         }
 
 
-        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
-
-        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
-            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
-                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
-                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Of(value))
+                : Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Nothing));
 
         public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
         {
@@ -326,15 +388,17 @@ public sealed class DataOptionRowsTests
 
     private sealed class Fixture
     {
-        private readonly Queue<IReadOnlyList<Dictionary<string, object?>>> _reads;
+        // A null read is one the gateway answers as cancelled.
+        private readonly Queue<IReadOnlyList<Dictionary<string, object?>>?> _reads;
         private readonly Queue<int> _writes;
 
         public Fixture(
-            IReadOnlyList<IReadOnlyList<Dictionary<string, object?>>>? reads = null,
+            IReadOnlyList<IReadOnlyList<Dictionary<string, object?>>?>? reads = null,
             IReadOnlyList<int>? writes = null,
-            IReadOnlyDictionary<string, string>? settings = null)
+            IReadOnlyDictionary<string, string>? settings = null,
+            bool containerCancelled = false)
         {
-            _reads = new Queue<IReadOnlyList<Dictionary<string, object?>>>(reads ?? []);
+            _reads = new Queue<IReadOnlyList<Dictionary<string, object?>>?>(reads ?? []);
             _writes = new Queue<int>(writes ?? []);
 
             var field = new Mock<IField>(MockBehavior.Strict);
@@ -344,15 +408,19 @@ public sealed class DataOptionRowsTests
             var container = new Mock<IDataContainer>(MockBehavior.Strict);
             container.Setup(c => c.Schema).Returns(schema.Object);
             var stores = new Mock<IDataStoreProvider>(MockBehavior.Strict);
-            stores.Setup(s => s.Get(Store, Path, Container, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataContainer>.Success(container.Object));
+            stores.Setup(s => s.Get(Store, Path, Container, It.IsAny<CancellationToken>())).ReturnsAsync(containerCancelled
+                ? Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IDataContainer>()
+                : Result<IDataContainer>.Succeeded(container.Object));
 
             var gateway = new Mock<IDataGateway>(MockBehavior.Strict);
             gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
                 .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, target, _) => Record(command, target))
-                .ReturnsAsync(() => GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(_reads.Dequeue()));
+                .ReturnsAsync(() => _reads.Dequeue() is { } read
+                    ? Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(read)
+                    : Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IEnumerable<Dictionary<string, object?>>>());
             gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
                 .Callback<IDataCommand, DataStoreTarget, CancellationToken>((command, target, _) => Record(command, target))
-                .ReturnsAsync(() => GenericResult<int>.Success(_writes.Count > 0 ? _writes.Dequeue() : ((InsertCommand<Dictionary<string, object?>>)Sent[^1]).Data.Count()));
+                .ReturnsAsync(() => Result<int>.Succeeded(_writes.Count > 0 ? _writes.Dequeue() : ((InsertCommand<Dictionary<string, object?>>)Sent[^1]).Data.Count()));
             var gateways = new Mock<IDataGatewayProvider>(MockBehavior.Strict);
             gateways.Setup(p => p.ByName(DataGatewayNames.Main)).Returns(gateway.Object);
 

@@ -23,7 +23,7 @@ public sealed class RunEvaluationFlowExecutor : IFlowExecutor
     private readonly IReadOnlyDictionary<string, Guid> _componentIds;
     private readonly IEvaluations<ComponentRun> _evaluations;
     private readonly TimeSpan _drainLimit;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.GraphPipeline> _logger;
     private readonly TimeProvider _clock;
     private readonly RunEvaluationFindings? _findings;
 
@@ -39,7 +39,7 @@ public sealed class RunEvaluationFlowExecutor : IFlowExecutor
     /// <param name="logger">The logger.</param>
     /// <param name="findings">Collects what the judging came to, for an <c>Evaluate</c> (FDW-7477); none for a run that only executes.</param>
     public RunEvaluationFlowExecutor(
-        IFlowExecutor inner, string pipelineName, Guid tenantId, Guid? runId, IReadOnlyDictionary<string, Guid> componentIds, IEvaluations<ComponentRun> evaluations, TimeSpan drainLimit, TimeProvider clock, ILogger logger,
+        IFlowExecutor inner, string pipelineName, Guid tenantId, Guid? runId, IReadOnlyDictionary<string, Guid> componentIds, IEvaluations<ComponentRun> evaluations, TimeSpan drainLimit, TimeProvider clock, ILogger<Graphs.GraphPipeline> logger,
         RunEvaluationFindings? findings = null)
     {
         _findings = findings;
@@ -56,12 +56,14 @@ public sealed class RunEvaluationFlowExecutor : IFlowExecutor
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<FlowRunReport>> Run(FlowGraph graph, FlowRunOptions options, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<FlowRunReport>> Run(FlowGraph graph, FlowRunOptions options, CancellationToken cancellationToken = default)
     {
         var outcome = await Execute(graph, options, cancellationToken).ConfigureAwait(false);
-        return outcome.Result.IsFailure || outcome.Report is not { } report
-            ? outcome.Result.ToNewResult<FlowRunReport>()
-            : GenericResult<FlowRunReport>.Success(report);
+        return !outcome.Result.IsSuccess || outcome.Report is not { } report
+            ? outcome.Result.PassUp<FlowRunReport>()
+            : Result<FlowRunReport>.Succeeded(report);
     }
 
     /// <inheritdoc/>

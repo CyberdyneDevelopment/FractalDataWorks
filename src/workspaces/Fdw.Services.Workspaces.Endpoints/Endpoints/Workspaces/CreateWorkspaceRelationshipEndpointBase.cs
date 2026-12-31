@@ -62,54 +62,56 @@ public abstract class CreateWorkspaceRelationshipEndpointBase
     protected override string GetResourceName(CreateWorkspaceRelationshipRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<bool>> CheckExists(CreateWorkspaceRelationshipRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<bool>> CheckExists(CreateWorkspaceRelationshipRequest request, CancellationToken ct)
         // Two data sets may be related more than one way (a lookup join and a rollup join are both
         // real), so there is nothing here to collide with.
-        => Task.FromResult(GenericResult<bool>.Success(false));
+        => Task.FromResult(Result<bool>.Succeeded(false));
 
     /// <summary>Confirms a data set id names a real data set.</summary>
-    protected virtual async Task<IGenericResult> ValidateDataSet(string field, Guid dataSetId, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual async Task<Result> ValidateDataSet(string field, Guid dataSetId, CancellationToken ct)
     {
         var found = await _dataSets.Get(dataSetId, ct).ConfigureAwait(false);
-        if (found.IsFailure) return found;
-        return found.Value is null
-            ? GenericResult.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceChildNotFound"), Logger,
-                ResultDetails.Create("name", field, "kind", "data set", "id", dataSetId.ToString()))
-            : GenericResult.Success();
+        if (!found.HasSucceeded(out var foundValue)) return found.PassUp();
+        return foundValue is null
+            ? Failure.From(WorkspacesResultCodes.ByName("WorkspaceChildNotFound"), Logger, ResultDetails.Create("name", field, "kind", "data set", "id", dataSetId.ToString()))
+            : Result.Succeeded();
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<WorkspaceMapEdgeDto>> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<WorkspaceMapEdgeDto>> Create(
         CreateWorkspaceRelationshipRequest request, CancellationToken ct)
     {
         if (ReferenceEquals(WorkspaceRelationshipCardinalities.ByName(request.Cardinality), WorkspaceRelationshipCardinalities.NotFound))
         {
-            return GenericResult<WorkspaceMapEdgeDto>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), Logger,
-                ResultDetails.Create("name", request.Name, "field", "cardinality", "value", request.Cardinality ?? string.Empty));
+            return Failure.From(WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), Logger, ResultDetails.Create("name", request.Name, "field", "cardinality", "value", request.Cardinality ?? string.Empty));
         }
 
         var workspace = await _workspaces.Get(request.Name, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<WorkspaceMapEdgeDto>();
-        if (workspace.Value is null) return WorkspaceAccessRefusals.Absent<WorkspaceMapEdgeDto>(request.Name, Logger);
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace.PassUp<WorkspaceMapEdgeDto>();
+        if (workspaceValue is null) return WorkspaceAccessRefusals.Absent<WorkspaceMapEdgeDto>(request.Name, Logger);
 
-        var permitted = await _access.MayWrite(workspace.Value, ct).ConfigureAwait(false);
-        if (permitted.IsFailure) return permitted.ToNewResult<WorkspaceMapEdgeDto>();
+        var permitted = await _access.MayWrite(workspaceValue, ct).ConfigureAwait(false);
+        if (!permitted.IsSuccess) return permitted.PassUp<WorkspaceMapEdgeDto>();
 
         var left = await ValidateDataSet("leftDataSetId", request.LeftDataSetId, ct).ConfigureAwait(false);
-        if (left.IsFailure) return left.ToNewResult<WorkspaceMapEdgeDto>();
+        if (!left.IsSuccess) return left.PassUp<WorkspaceMapEdgeDto>();
 
         var right = await ValidateDataSet("rightDataSetId", request.RightDataSetId, ct).ConfigureAwait(false);
-        if (right.IsFailure) return right.ToNewResult<WorkspaceMapEdgeDto>();
+        if (!right.IsSuccess) return right.PassUp<WorkspaceMapEdgeDto>();
 
         var leftField = await WorkspaceFieldOwnershipValidator.Validate(
             _dataSets, Logger, request.Name, "left", request.LeftDataSetId, request.LeftFieldId, ct).ConfigureAwait(false);
-        if (leftField.IsFailure) return leftField.ToNewResult<WorkspaceMapEdgeDto>();
+        if (!leftField.IsSuccess) return leftField.PassUp<WorkspaceMapEdgeDto>();
 
         var rightField = await WorkspaceFieldOwnershipValidator.Validate(
             _dataSets, Logger, request.Name, "right", request.RightDataSetId, request.RightFieldId, ct).ConfigureAwait(false);
-        if (rightField.IsFailure) return rightField.ToNewResult<WorkspaceMapEdgeDto>();
+        if (!rightField.IsSuccess) return rightField.PassUp<WorkspaceMapEdgeDto>();
 
         var identity = new NewWorkspaceRelationship(Guid.CreateVersion7());
         var relationship = new WorkspaceRelationshipConfiguration
@@ -132,12 +134,12 @@ public abstract class CreateWorkspaceRelationshipEndpointBase
 
         // The relationship is a child of the workspace aggregate: saving the workspace writes it under the
         // workspace's current row, and the version it replaces keeps the children it had.
-        workspace.Value.Relationships.Add(relationship);
+        workspaceValue.Relationships.Add(relationship);
         var saved = await _workspaces.Update(
-            workspace.Value, workspace.Value.Domain, workspace.Value.Implementation, workspace.Value.Name, ct).ConfigureAwait(false);
-        if (saved.IsFailure) return saved.ToNewResult<WorkspaceMapEdgeDto>();
+            workspaceValue, workspaceValue.Domain, workspaceValue.Implementation, workspaceValue.Name, ct).ConfigureAwait(false);
+        if (!saved.IsSuccess) return saved.PassUp<WorkspaceMapEdgeDto>();
 
-        return GenericResult<WorkspaceMapEdgeDto>.Success(new WorkspaceMapEdgeDto
+        return Result<WorkspaceMapEdgeDto>.Succeeded(new WorkspaceMapEdgeDto
         {
             Id = relationship.Id.ToString(),
             Source = relationship.LeftDataSetId.ToString(),

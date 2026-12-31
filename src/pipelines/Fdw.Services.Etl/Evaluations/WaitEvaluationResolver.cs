@@ -12,23 +12,25 @@ namespace Fdw.Services.Etl.Evaluations;
 public static class WaitEvaluationResolver
 {
     /// <summary>Chooses the owner.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="server">What the server states; it has no level above it, so it does not inherit.</param>
     /// <param name="pipeline">What the run's pipeline states.</param>
     /// <param name="schedule">What the run's schedule states, or <see langword="null"/> for a run no schedule started.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The level of the owner chosen; a failure when the server inherits.</returns>
-    public static IGenericResult<WaitEvaluationLayer> Owner(WaitEvaluationLayer server, WaitEvaluationLayer pipeline, WaitEvaluationLayer? schedule, ILogger logger)
+    [ReturnsResultCodes(22142)]
+    public static Result<WaitEvaluationLayer> Owner<TOwner>(WaitEvaluationLayer server, WaitEvaluationLayer pipeline, WaitEvaluationLayer? schedule, ILogger<TOwner> logger)
     {
         if (server.Mode.InheritsFromParent)
         {
-            return GenericResult<WaitEvaluationLayer>.Failure(WaitEvaluationLog.ServerInherits(logger, server.Mode.Name));
+            return Failure.From(WaitEvaluationLog<TOwner>.ServerInherits(logger, server.Mode.Name));
         }
 
         if (schedule is not null && !schedule.Mode.InheritsFromParent)
         {
-            return GenericResult<WaitEvaluationLayer>.Success(schedule);
+            return Result<WaitEvaluationLayer>.Succeeded(schedule);
         }
 
-        return GenericResult<WaitEvaluationLayer>.Success(pipeline.Mode.InheritsFromParent ? server : pipeline);
+        return Result<WaitEvaluationLayer>.Succeeded(pipeline.Mode.InheritsFromParent ? server : pipeline);
     }
 }

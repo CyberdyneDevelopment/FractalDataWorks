@@ -34,6 +34,8 @@ namespace Fdw.Services.Authentication.Abstractions;
 /// reference-servicetypes consumers first, which has not been done.
 /// </para>
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IOutboundCredentialService : IDisposable
 {
     /// <summary>
@@ -50,7 +52,7 @@ public interface IOutboundCredentialService : IDisposable
     /// Failure with a structured message if the client identity is invalid or the
     /// token endpoint is unreachable. Never returns <c>null</c> on success.
     /// </returns>
-    Task<IGenericResult<OutboundCredential>> Acquire(
+    Task<Result<OutboundCredential>> Acquire(
         OutboundCredentialRequest request,
         CancellationToken cancellationToken = default);
 }

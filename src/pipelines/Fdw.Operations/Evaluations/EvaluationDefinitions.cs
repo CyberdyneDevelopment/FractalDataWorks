@@ -26,46 +26,48 @@ public static class EvaluationDefinitions
     /// <param name="stored">The evaluation as the configuration provider returned it.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The rules in the order they are judged; a failure naming the first rule that cannot be judged.</returns>
-    public static IGenericResult<IReadOnlyList<EvaluationRule>> Rules(
+    [ReturnsResultCodes(20005, 91010)]
+    public static Result<IReadOnlyList<EvaluationRule>> Rules(
         string typeName, IReadOnlyList<EvaluationField> fields, IEvaluationImplementationConfiguration stored, ILogger logger)
     {
         var rules = new List<EvaluationRule>();
         foreach (var rule in stored.Rules.OrderBy(rule => rule.Ordinal))
         {
             var read = Rule(typeName, fields, stored.Name, rule, logger);
-            if (read.IsFailure || read.Value is null)
+            if (!read.HasSucceeded(out var readValue) || readValue is null)
             {
-                return read.ToNewResult<IReadOnlyList<EvaluationRule>>();
+                return read.PassUp<IReadOnlyList<EvaluationRule>>();
             }
 
-            rules.Add(read.Value);
+            rules.Add(readValue);
         }
 
-        return GenericResult<IReadOnlyList<EvaluationRule>>.Success(rules);
+        return Result<IReadOnlyList<EvaluationRule>>.Succeeded(rules);
     }
 
-    private static IGenericResult<EvaluationRule> Rule(string typeName, IReadOnlyList<EvaluationField> fields, string evaluation, EvaluationRuleConfiguration stored, ILogger logger)
+    [ReturnsResultCodes(20005, 91010)]
+    private static Result<EvaluationRule> Rule(string typeName, IReadOnlyList<EvaluationField> fields, string evaluation, EvaluationRuleConfiguration stored, ILogger logger)
     {
         var criteria = EvaluationCriteriaReader.From(evaluation, stored, logger);
-        if (criteria.IsFailure || criteria.Value is null)
+        if (!criteria.HasSucceeded(out var criteriaValue) || criteriaValue is null)
         {
-            return criteria.ToNewResult<EvaluationRule>();
+            return criteria.PassUp<EvaluationRule>();
         }
 
         var known = fields.Select(field => field.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (EvaluationCriteria.FieldsNamed(criteria.Value).FirstOrDefault(name => !known.Contains(name)) is { } unknown)
+        if (EvaluationCriteria.FieldsNamed(criteriaValue).FirstOrDefault(name => !known.Contains(name)) is { } unknown)
         {
             return Invalid(evaluation, stored.Ordinal, $"it reads '{unknown}', which the type '{typeName}' does not report", logger);
         }
 
-        if (Unaccepted(fields, criteria.Value) is { } refused)
+        if (Unaccepted(fields, criteriaValue) is { } refused)
         {
             return Invalid(evaluation, stored.Ordinal, refused, logger);
         }
 
         return stored.PolicyId == Guid.Empty
             ? Invalid(evaluation, stored.Ordinal, "it refers to no policy", logger)
-            : GenericResult<EvaluationRule>.Success(new EvaluationRule(criteria.Value, stored.PolicyId));
+            : Result<EvaluationRule>.Succeeded(new EvaluationRule(criteriaValue, stored.PolicyId));
     }
 
     // A condition whose operator its field does not accept is refused, naming both. The fields themselves were checked just before.
@@ -83,6 +85,7 @@ public static class EvaluationDefinitions
         return null;
     }
 
-    private static IGenericResult<EvaluationRule> Invalid(string evaluation, int rule, string reason, ILogger logger) =>
-        EvaluationRuleFailures.RuleInvalid(evaluation, rule, reason, logger).ToNewResult<EvaluationRule>();
+    [ReturnsResultCodes(20005, 91010)]
+    private static Result<EvaluationRule> Invalid(string evaluation, int rule, string reason, ILogger logger) =>
+        EvaluationRuleFailures.RuleInvalid(evaluation, rule, reason, logger).PassUp<EvaluationRule>();
 }

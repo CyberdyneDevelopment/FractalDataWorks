@@ -19,11 +19,11 @@ namespace Fdw.Services.Users.Endpoints;
 public abstract class ListApiKeysEndpointBase : Endpoint<UserScopedRequest, List<ApiKeyState>>
 {
     private readonly IUserConfigurationProvider _userProvider;
-    private readonly ILogger _logger;
+    private readonly ILogger<ListApiKeysEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ListApiKeysEndpointBase"/> class.</summary>
     protected ListApiKeysEndpointBase(
-        ILogger logger,
+        ILogger<ListApiKeysEndpointBase> logger,
         IUserConfigurationProvider userProvider)
     {
         _logger = logger;
@@ -60,34 +60,34 @@ public abstract class ListApiKeysEndpointBase : Endpoint<UserScopedRequest, List
         var userResult = await UserRouteTarget
             .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
 
-        if (userResult.IsFailure)
+        if (!userResult.HasSucceeded(out var userResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(userResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (userResult.Value is null)
+        if (userResultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.ListApiKeysUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<ListApiKeysEndpointBase>.ListApiKeysUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var user = userResult.Value;
+        var user = userResultValue;
 
         if (!AccountAuthority.ManagesKeys(User, user, Resolve<ISystemRoleConfiguration>()))
         {
-            UserEndpointLog.ApiKeyOperationNotPermitted(_logger, req.IdOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.ListApiKeysForbidden(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<ListApiKeysEndpointBase>.ApiKeyOperationNotPermitted(_logger, req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<ListApiKeysEndpointBase>.ListApiKeysForbidden(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var keys = await ApiKeyIssuance.List(HttpContext.RequestServices, user.Id, _logger, ct).ConfigureAwait(false);
-        if (!keys.IsSuccess || keys.Value is null)
+        if (!keys.HasSucceeded(out var keysValue) || keysValue is null)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(keys, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(keys.Value, ct).ConfigureAwait(false);
+        await Send.OkAsync(keysValue, ct).ConfigureAwait(false);
     }
 }

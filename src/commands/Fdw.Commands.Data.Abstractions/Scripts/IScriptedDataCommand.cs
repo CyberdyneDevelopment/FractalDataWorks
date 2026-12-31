@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Fdw.Abstractions;
 using Fdw.Messages;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data.Abstractions;
 
@@ -9,6 +10,9 @@ namespace Fdw.Commands.Data.Abstractions;
 /// (FDW-1435). It is not a <see cref="IDataCommand"/>: every connection answers a data command, and only a store that takes
 /// a script, a SQL database, answers this one.
 /// </summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IScriptedDataCommand : IGenericCommand
 {
     /// <summary>Gets the text to run, in the language of the store (SQL for a SQL database).</summary>
@@ -19,6 +23,9 @@ public interface IScriptedDataCommand : IGenericCommand
 
     /// <summary>Lists what is wrong with the command itself, before any store is reached.</summary>
     /// <returns>The first problem, as a message, or null when the command is sound.</returns>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
     IGenericMessage? FirstProblem();
 }
 

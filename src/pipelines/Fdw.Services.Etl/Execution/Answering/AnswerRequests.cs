@@ -1,3 +1,5 @@
+using Fdw.Services.Etl.Content;
+using Fdw.Services.Pipelines.Abstractions.Content;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -48,6 +50,7 @@ public sealed class AnswerRequests : IAnswerRequests
     private const string ShownContainerName = "PipelineAnswerRequestShown";
     private const string ArgumentContainerName = "PipelineAnswerRequestArgument";
     private const string RoleContainerName = "PipelineAnswerRequestRole";
+    private const string ContentContainerName = "PipelineAnswerRequestContent";
     private const string TriggerSourcePrefix = "Answer:";
 
     private readonly IDataGatewayProvider _gateways;
@@ -55,9 +58,10 @@ public sealed class AnswerRequests : IAnswerRequests
     private readonly IPipelineRuns _runs;
     private readonly IPipelineStepClaims _claims;
     private readonly RunTenantReach _reach;
+    private readonly IPipelineClosures _closures;
     private readonly TimeProvider _time;
     private readonly IHostPipelineRuns _pipelineRuns;
-    private readonly ILogger _logger;
+    private readonly ILogger<AnswerRequests> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="AnswerRequests"/> class.</summary>
     /// <param name="gateways">Gives the data gateway the operational store is reached through.</param>
@@ -67,10 +71,12 @@ public sealed class AnswerRequests : IAnswerRequests
     /// <param name="time">The clock a request's end is judged against.</param>
     /// <param name="pipelineRuns">The host's pipeline runs, which name the operational store.</param>
     /// <param name="reach">Checks the caller's tenant before a read or a write.</param>
+    /// <param name="closures">Reads what a continuation holds now, to compare with what the question was asked with.</param>
     /// <param name="logger">The logger.</param>
     public AnswerRequests(
         IDataGatewayProvider gateways, IAuthenticationContextAccessor authentication, IPipelineRuns runs, IPipelineStepClaims claims, TimeProvider time, IHostPipelineRuns pipelineRuns,
-        RunTenantReach reach, ILogger<AnswerRequests>? logger = null)
+        RunTenantReach reach, IPipelineClosures closures,
+        ILogger<AnswerRequests>? logger = null)
     {
         _gateways = gateways;
         _authentication = authentication;
@@ -79,6 +85,7 @@ public sealed class AnswerRequests : IAnswerRequests
         _time = time;
         _pipelineRuns = pipelineRuns;
         _reach = reach;
+        _closures = closures;
         _logger = logger ?? NullLogger<AnswerRequests>.Instance;
     }
 
@@ -97,187 +104,226 @@ public sealed class AnswerRequests : IAnswerRequests
     private IDataGateway Gateway => _gateways.ByName(DataGatewayNames.HostServices);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AnswerRequestKept>> Ask(AnswerRequestAsk ask, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AnswerRequestKept>> Ask(AnswerRequestAsk ask, CancellationToken cancellationToken = default)
     {
         if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
-            return GenericResult<AnswerRequestKept>.Failure(AnswerRequestLog.OperationalStoreNotNamed(_logger, "Ask"));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.OperationalStoreNotNamed(_logger, "Ask"));
 
-        if (Problem(ask) is { } problem)
-            return problem.ToNewResult<AnswerRequestKept>();
+        if (Problem(ask) is { IsSuccess: false } problem)
+            return problem.PassUp<AnswerRequestKept>();
 
         var reached = await _reach.ToChange(ask.TenantId, "the keeping of an answer request", cancellationToken).ConfigureAwait(false);
-        if (reached.IsFailure)
-            return reached.ToNewResult<AnswerRequestKept>();
+        if (!reached.IsSuccess)
+            return reached.PassUp<AnswerRequestKept>();
 
         var row = RowOf(ask, _time.GetUtcNow());
         var inserted = await Gateway.Execute<int>(Insert.Into<EtlPipelineAnswerRequestRecord>(RequestContainerName).DataStore(store).Path(PathName).Value(row), cancellationToken).ConfigureAwait(false);
+        if (inserted.IsCancelled)
+            return inserted.PassUp<AnswerRequestKept>();
+
+        var isNew = true;
         if (inserted.IsFailure)
         {
             // Why the refusal is read back and not read from its text: the unique key on the asking step is what refuses a second request, so the row that is there says whether this step asked before.
-            var earlier = await ReadByStep(store, ask, inserted.CurrentMessage, cancellationToken).ConfigureAwait(false);
-            if (earlier.IsFailure || earlier.Value is not { } existing)
-                return earlier.ToNewResult<AnswerRequestKept>();
+            var earlier = await ReadByStep(store, ask, inserted.PassUp(), cancellationToken).ConfigureAwait(false);
+            if (!earlier.HasSucceeded(out var earlierValue) || earlierValue is not { } existing)
+                return earlier.PassUp<AnswerRequestKept>();
 
             row = existing;
+            isNew = false;
         }
 
         if (string.Equals(row.StateName, Keeping, StringComparison.Ordinal))
         {
             var kept = await KeepParts(store, ask, row, cancellationToken).ConfigureAwait(false);
-            if (kept.IsFailure)
-                return kept.ToNewResult<AnswerRequestKept>();
+            if (!kept.IsSuccess)
+                return kept.PassUp<AnswerRequestKept>();
 
             row.StateName = Open;
         }
 
         var request = await Present(store, row, cancellationToken).ConfigureAwait(false);
-        if (request.IsFailure || request.Value is not { } read)
-            return request.ToNewResult<AnswerRequestKept>();
+        if (!request.HasSucceeded(out var requestValue) || requestValue is not { } read)
+            return request.PassUp<AnswerRequestKept>();
 
-        _ = inserted.IsSuccess
-            ? AnswerRequestLog.Kept(_logger, row.Id, row.PersonId, ask.ComponentName, ask.ExecutionId, row.ExpiresAt)
-            : AnswerRequestLog.AlreadyKept(_logger, ask.ComponentName, ask.ExecutionId, row.Id);
-        return GenericResult<AnswerRequestKept>.Success(new AnswerRequestKept(read, inserted.IsSuccess));
+        _ = isNew
+            ? AnswerRequestLog<AnswerRequests>.Kept(_logger, row.Id, row.PersonId, ask.ComponentName, ask.ExecutionId, row.ExpiresAt)
+            : AnswerRequestLog<AnswerRequests>.AlreadyKept(_logger, ask.ComponentName, ask.ExecutionId, row.Id);
+        return Result<AnswerRequestKept>.Succeeded(new AnswerRequestKept(read, isNew));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Announced(Guid tenantId, Guid requestId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Announced(Guid tenantId, Guid requestId, CancellationToken cancellationToken = default)
     {
         if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
-            return GenericResult.Failure(AnswerRequestLog.OperationalStoreNotNamed(_logger, "Announced"));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.OperationalStoreNotNamed(_logger, "Announced"));
 
         var reached = await _reach.ToChange(tenantId, "the announcement of an answer request", cancellationToken).ConfigureAwait(false);
-        if (reached.IsFailure)
+        if (!reached.IsSuccess)
             return reached;
 
         var written = await Gateway.Execute<int>(
             Update.In<EtlPipelineAnswerRequestAnnounced>(RequestContainerName).DataStore(store).Path(PathName).Where("Id", requestId).Where("TenantId", tenantId)
                 .Value(new EtlPipelineAnswerRequestAnnounced { AnnouncedAt = _time.GetUtcNow() }),
             cancellationToken).ConfigureAwait(false);
-        return written.IsSuccess && written.Value > 0
-            ? GenericResult.Success()
-            : GenericResult.Failure(AnswerRequestLog.NotAnnouncedRecorded(_logger, requestId, written.IsSuccess ? "no request has that id in the tenant" : written.CurrentMessage));
+        if (written.IsCancelled)
+            return written.WithoutValue();
+
+        if (!written.HasSucceeded(out var writtenValue))
+            return written.Caused(AnswerRequestLog<AnswerRequests>.NotAnnouncedRecorded(_logger, requestId, written.CurrentMessage)).PassUp();
+
+        return writtenValue > 0
+            ? Result.Succeeded()
+            : Failure.From(AnswerRequestLog<AnswerRequests>.NotAnnouncedRecorded(_logger, requestId, "no request has that id in the tenant"));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AnswerRequestAnswered>> Answer(Guid requestId, string answer, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AnswerRequestAnswered>> Answer(Guid requestId, string answer, CancellationToken cancellationToken = default)
     {
         var caller = CallerOf("Answer");
-        if (caller.IsFailure || caller.Value is not { } who)
-            return caller.ToNewResult<AnswerRequestAnswered>();
+        if (!caller.HasSucceeded(out var callerValue) || callerValue is not { } who)
+            return caller.PassUp<AnswerRequestAnswered>();
 
         if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
-            return GenericResult<AnswerRequestAnswered>.Failure(AnswerRequestLog.OperationalStoreNotNamed(_logger, "Answer"));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.OperationalStoreNotNamed(_logger, "Answer"));
 
         if (string.IsNullOrWhiteSpace(answer))
-            return GenericResult<AnswerRequestAnswered>.Failure(AnswerRequestLog.AnswerEmpty(_logger, requestId));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.AnswerEmpty(_logger, requestId));
 
         var now = _time.GetUtcNow();
         var due = await ExpireDue(store, who, now, cancellationToken).ConfigureAwait(false);
-        if (due.IsFailure)
-            return due.ToNewResult<AnswerRequestAnswered>();
+        if (!due.IsSuccess)
+            return due.PassUp<AnswerRequestAnswered>();
 
         var found = await ReadOwn(store, who, requestId, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } row)
-            return found.ToNewResult<AnswerRequestAnswered>();
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } row)
+            return found.PassUp<AnswerRequestAnswered>();
+
+        // Why before the answer is taken (FDW-11040): a request whose continuation changed stays unanswered, with the reason.
+        if (AnswerRequestStates.ByName(row.StateName).AcceptsAnAnswer)
+        {
+            var same = await ContinuationAsAsked(store, row, cancellationToken).ConfigureAwait(false);
+            if (!same.IsSuccess)
+                return same.PassUp<AnswerRequestAnswered>();
+        }
 
         var taken = await TakeTheAnswer(store, who, row, answer, now, cancellationToken).ConfigureAwait(false);
-        if (taken.IsFailure || taken.Value is not { } answered)
-            return taken.ToNewResult<AnswerRequestAnswered>();
+        if (!taken.HasSucceeded(out var takenValue) || takenValue is not { } answered)
+            return taken.PassUp<AnswerRequestAnswered>();
 
         return await StartContinuation(store, answered, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<AnswerRequest>>> List(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<AnswerRequest>>> List(CancellationToken cancellationToken = default)
     {
         var caller = CallerOf("List");
-        if (caller.IsFailure || caller.Value is not { } who)
-            return caller.ToNewResult<IReadOnlyList<AnswerRequest>>();
+        if (!caller.HasSucceeded(out var callerValue) || callerValue is not { } who)
+            return caller.PassUp<IReadOnlyList<AnswerRequest>>();
 
         if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
-            return GenericResult<IReadOnlyList<AnswerRequest>>.Failure(AnswerRequestLog.OperationalStoreNotNamed(_logger, "List"));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.OperationalStoreNotNamed(_logger, "List"));
 
         var due = await ExpireDue(store, who, _time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
-        if (due.IsFailure)
-            return due.ToNewResult<IReadOnlyList<AnswerRequest>>();
+        if (!due.IsSuccess)
+            return due.PassUp<IReadOnlyList<AnswerRequest>>();
 
         var rows = await Gateway.Execute<IEnumerable<EtlPipelineAnswerRequestRecord>>(
             Query.From<EtlPipelineAnswerRequestRecord>(store, PathName, RequestContainerName)
                 .Where("TenantId", who.Tenant).Where("PersonId", who.Person).Where("StateName", Open).Build(),
             cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure || rows.Value is null)
-            return GenericResult<IReadOnlyList<AnswerRequest>>.Failure(AnswerRequestLog.NotRead(_logger, "the open requests", rows.CurrentMessage));
+        if (rows.IsCancelled)
+            return rows.PassUp<IReadOnlyList<AnswerRequest>>();
+
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
+            return rows.Caused(AnswerRequestLog<AnswerRequests>.NotRead(_logger, "the open requests", rows.CurrentMessage)).PassUp<IReadOnlyList<AnswerRequest>>();
 
         List<AnswerRequest> requests = [];
-        foreach (var row in rows.Value.OrderBy(row => row.AskedAt))
+        foreach (var row in rowsValue.OrderBy(row => row.AskedAt))
         {
             var presented = await Present(store, row, cancellationToken).ConfigureAwait(false);
-            if (presented.IsFailure || presented.Value is not { } request)
-                return presented.ToNewResult<IReadOnlyList<AnswerRequest>>();
+            if (!presented.HasSucceeded(out var presentedValue) || presentedValue is not { } request)
+                return presented.PassUp<IReadOnlyList<AnswerRequest>>();
 
             requests.Add(request);
         }
 
-        return GenericResult<IReadOnlyList<AnswerRequest>>.Success(requests);
+        return Result<IReadOnlyList<AnswerRequest>>.Succeeded(requests);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AnswerRequest>> Read(Guid requestId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AnswerRequest>> Read(Guid requestId, CancellationToken cancellationToken = default)
     {
         var caller = CallerOf("Read");
-        if (caller.IsFailure || caller.Value is not { } who)
-            return caller.ToNewResult<AnswerRequest>();
+        if (!caller.HasSucceeded(out var callerValue) || callerValue is not { } who)
+            return caller.PassUp<AnswerRequest>();
 
         if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
-            return GenericResult<AnswerRequest>.Failure(AnswerRequestLog.OperationalStoreNotNamed(_logger, "Read"));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.OperationalStoreNotNamed(_logger, "Read"));
 
         var due = await ExpireDue(store, who, _time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
-        if (due.IsFailure)
-            return due.ToNewResult<AnswerRequest>();
+        if (!due.IsSuccess)
+            return due.PassUp<AnswerRequest>();
 
         var found = await ReadOwn(store, who, requestId, cancellationToken).ConfigureAwait(false);
-        return found.IsFailure || found.Value is not { } row
-            ? found.ToNewResult<AnswerRequest>()
+        return !found.HasSucceeded(out var foundValue) || foundValue is not { } row
+            ? found.PassUp<AnswerRequest>()
             : await Present(store, row, cancellationToken).ConfigureAwait(false);
     }
 
-    // What an ask must state to be kept: the first thing wrong, as a failure with a message of its own, or null when nothing is. The checks are failure results themselves, so they chain.
-    private IGenericResult? Problem(AnswerRequestAsk ask)
+    // What an ask must state to be kept: the first thing wrong, as a failure with a message of its own, or a success when nothing is.
+    [ReturnsResultCodes(21440)]
+    [ReturnsResultCodeRange(21434, 21436)]
+    [ReturnsResultCodeRange(21455, 21458)]
+    private Result Problem(AnswerRequestAsk ask)
     {
         if (ReferenceEquals(AnswerRequestKinds.ByName(ask.KindName), AnswerRequestKinds.NotFound))
-            return GenericResult.Failure(AnswerRequestLog.KindUnknown(_logger, ask.ComponentName, ask.KindName));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.KindUnknown(_logger, ask.ComponentName, ask.KindName));
 
         if (ask.ExpiresAfterSeconds <= 0)
-            return GenericResult.Failure(AnswerRequestLog.ExpiryNotPositive(_logger, ask.ComponentName, ask.PolicyName));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.ExpiryNotPositive(_logger, ask.ComponentName, ask.PolicyName));
 
         if (string.IsNullOrWhiteSpace(ask.ComponentName) || string.IsNullOrWhiteSpace(ask.PolicyName) || string.IsNullOrWhiteSpace(ask.CallName) || string.IsNullOrWhiteSpace(ask.AnswerParameterName))
-            return GenericResult.Failure(AnswerRequestLog.AskNamesMissing(_logger, ask.ExecutionId));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.AskNamesMissing(_logger, ask.ExecutionId));
 
-        return ShownProblem(ask) ?? ArgumentProblem(ask);
+        var shown = ShownProblem(ask);
+        return !shown.IsSuccess ? shown : ArgumentProblem(ask);
     }
 
-    private IGenericResult? ShownProblem(AnswerRequestAsk ask)
+    [ReturnsResultCodes(21457)]
+    [ReturnsResultCodeRange(21434, 21435)]
+    private Result ShownProblem(AnswerRequestAsk ask)
     {
         if (!ask.Shown.Any(shown => string.Equals(shown.Key, AnswerRequestShown.Title, StringComparison.Ordinal)))
-            return GenericResult.Failure(AnswerRequestLog.NoTitleShown(_logger, ask.ComponentName));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.NoTitleShown(_logger, ask.ComponentName));
 
         var options = ask.Shown.Count(shown => string.Equals(shown.Key, AnswerRequestShown.Option, StringComparison.Ordinal));
         var mustBeAnOption = AnswerRequestKinds.ByName(ask.KindName).AnswerMustBeAnOption;
         if (mustBeAnOption && options == 0)
-            return GenericResult.Failure(AnswerRequestLog.ChoiceNeedsOptions(_logger, ask.ComponentName));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.ChoiceNeedsOptions(_logger, ask.ComponentName));
 
-        return !mustBeAnOption && options > 0 ? GenericResult.Failure(AnswerRequestLog.QuestionTakesNoOptions(_logger, ask.ComponentName)) : null;
+        return !mustBeAnOption && options > 0 ? Failure.From(AnswerRequestLog<AnswerRequests>.QuestionTakesNoOptions(_logger, ask.ComponentName)) : Result.Succeeded();
     }
 
-    private IGenericResult? ArgumentProblem(AnswerRequestAsk ask)
+    [ReturnsResultCodes(21436, 21458)]
+    private Result ArgumentProblem(AnswerRequestAsk ask)
     {
         if (ask.Arguments.Any(argument => string.Equals(argument.Key, ask.AnswerParameterName, StringComparison.OrdinalIgnoreCase)))
-            return GenericResult.Failure(AnswerRequestLog.ArgumentNamedLikeTheAnswer(_logger, ask.ComponentName, ask.AnswerParameterName));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.ArgumentNamedLikeTheAnswer(_logger, ask.ComponentName, ask.AnswerParameterName));
 
         return ask.Arguments.Select(argument => argument.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count() == ask.Arguments.Count
-            ? null
-            : GenericResult.Failure(AnswerRequestLog.ArgumentsRepeated(_logger, ask.ComponentName));
+            ? Result.Succeeded()
+            : Failure.From(AnswerRequestLog<AnswerRequests>.ArgumentsRepeated(_logger, ask.ComponentName));
     }
 
     private static EtlPipelineAnswerRequestRecord RowOf(AnswerRequestAsk ask, DateTimeOffset now) => new()
@@ -299,131 +345,173 @@ public sealed class AnswerRequests : IAnswerRequests
         ExpiresAt = now.AddSeconds(ask.ExpiresAfterSeconds)
     };
 
-    private async Task<IGenericResult<EtlPipelineAnswerRequestRecord>> ReadByStep(string store, AnswerRequestAsk ask, string? insertRefusal, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<EtlPipelineAnswerRequestRecord>> ReadByStep(string store, AnswerRequestAsk ask, Result insertRefusal, CancellationToken cancellationToken)
     {
         var read = await Gateway.Execute<IEnumerable<EtlPipelineAnswerRequestRecord>>(
             Query.From<EtlPipelineAnswerRequestRecord>(store, PathName, RequestContainerName)
                 .Where("TenantId", ask.TenantId).Where("ClaimRootId", ask.ClaimRootId).Where("ComponentName", ask.ComponentName).Where("Iteration", ask.Iteration).Build(),
             cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
-            return GenericResult<EtlPipelineAnswerRequestRecord>.Failure(AnswerRequestLog.NotKept(_logger, ask.ComponentName, read.CurrentMessage));
+        if (read.IsCancelled)
+            return read.PassUp<EtlPipelineAnswerRequestRecord>();
 
-        return read.Value.FirstOrDefault() is { } found
-            ? GenericResult<EtlPipelineAnswerRequestRecord>.Success(found)
-            : GenericResult<EtlPipelineAnswerRequestRecord>.Failure(AnswerRequestLog.NotKept(_logger, ask.ComponentName, insertRefusal));
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
+            return read.Caused(AnswerRequestLog<AnswerRequests>.NotKept(_logger, ask.ComponentName, read.CurrentMessage)).PassUp<EtlPipelineAnswerRequestRecord>();
+
+        return readValue.FirstOrDefault() is { } found
+            ? Result<EtlPipelineAnswerRequestRecord>.Succeeded(found)
+            : insertRefusal.Caused(AnswerRequestLog<AnswerRequests>.NotKept(_logger, ask.ComponentName, insertRefusal.CurrentMessage)).PassUp<EtlPipelineAnswerRequestRecord>();
     }
 
     // The parts are written again from the ask each time a request is found still being kept, so a host that went down between the row and its parts leaves nothing half written that anyone could read or answer;
     // the request opens only when every part is there.
-    private async Task<IGenericResult> KeepParts(string store, AnswerRequestAsk ask, EtlPipelineAnswerRequestRecord row, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> KeepParts(string store, AnswerRequestAsk ask, EtlPipelineAnswerRequestRecord row, CancellationToken cancellationToken)
     {
-        foreach (var container in new[] { ShownContainerName, ArgumentContainerName, RoleContainerName })
+        foreach (var container in new[] { ShownContainerName, ArgumentContainerName, RoleContainerName, ContentContainerName })
         {
             var deleted = await Gateway.Execute<int>(Delete.From(container).DataStore(store).Path(PathName).Where("RequestId", row.Id).Build(), cancellationToken).ConfigureAwait(false);
+            if (deleted.IsCancelled)
+                return deleted.WithoutValue();
+
             if (deleted.IsFailure)
-                return GenericResult.Failure(AnswerRequestLog.NotKept(_logger, ask.ComponentName, deleted.CurrentMessage));
+                return deleted.Caused(AnswerRequestLog<AnswerRequests>.NotKept(_logger, ask.ComponentName, deleted.CurrentMessage)).PassUp();
         }
 
         var shown = await InsertAll(store, ShownContainerName, ask.ComponentName, ask.Shown.Select((item, ordinal) =>
             new EtlPipelineAnswerRequestShownRecord { RequestId = row.Id, Ordinal = ordinal, Name = item.Key, ValueText = item.Value }), cancellationToken).ConfigureAwait(false);
-        var arguments = shown.IsFailure ? shown : await InsertAll(store, ArgumentContainerName, ask.ComponentName, ask.Arguments.Select(item =>
+        var arguments = !shown.IsSuccess ? shown : await InsertAll(store, ArgumentContainerName, ask.ComponentName, ask.Arguments.Select(item =>
             new EtlPipelineAnswerRequestArgumentRecord { RequestId = row.Id, Name = item.Key, ValueText = item.Value }), cancellationToken).ConfigureAwait(false);
-        var roles = arguments.IsFailure ? arguments : await InsertAll(store, RoleContainerName, ask.ComponentName, ask.RunRoles.Select(role =>
+        var roles = !arguments.IsSuccess ? arguments : await InsertAll(store, RoleContainerName, ask.ComponentName, ask.RunRoles.Select(role =>
             new EtlPipelineAnswerRequestRoleRecord { RequestId = row.Id, RoleName = role }), cancellationToken).ConfigureAwait(false);
-        if (roles.IsFailure)
-            return roles;
+        var content = !roles.IsSuccess || ask.Content is not { } asked ? roles : await InsertAll(store, ContentContainerName, ask.ComponentName, asked.Select(entry =>
+            new EtlPipelineAnswerRequestContentRecord { RequestId = row.Id, ContributorKind = entry.Kind, ContributorId = entry.Id, Fingerprint = entry.Fingerprint }),
+            cancellationToken).ConfigureAwait(false);
+        if (!content.IsSuccess)
+            return content;
 
         var opened = await Gateway.Execute<int>(
             Update.In<EtlPipelineAnswerRequestStateChange>(RequestContainerName).DataStore(store).Path(PathName)
                 .Where("Id", row.Id).Where("TenantId", row.TenantId).Where("StateName", Keeping)
                 .Value(new EtlPipelineAnswerRequestStateChange { StateName = Open }),
             cancellationToken).ConfigureAwait(false);
-        return opened.IsSuccess && opened.Value > 0
-            ? GenericResult.Success()
-            : GenericResult.Failure(AnswerRequestLog.NotKept(_logger, ask.ComponentName, opened.IsSuccess ? "the request was no longer being kept" : opened.CurrentMessage));
+        if (opened.IsCancelled)
+            return opened.WithoutValue();
+
+        if (!opened.HasSucceeded(out var openedValue))
+            return opened.Caused(AnswerRequestLog<AnswerRequests>.NotKept(_logger, ask.ComponentName, opened.CurrentMessage)).PassUp();
+
+        return openedValue > 0
+            ? Result.Succeeded()
+            : Failure.From(AnswerRequestLog<AnswerRequests>.NotKept(_logger, ask.ComponentName, "the request was no longer being kept"));
     }
 
-    private async Task<IGenericResult> InsertAll<T>(string store, string container, string component, IEnumerable<T> rows, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> InsertAll<T>(string store, string container, string component, IEnumerable<T> rows, CancellationToken cancellationToken)
         where T : class
     {
         foreach (var row in rows)
         {
             var inserted = await Gateway.Execute<int>(Insert.Into<T>(container).DataStore(store).Path(PathName).Value(row), cancellationToken).ConfigureAwait(false);
+            if (inserted.IsCancelled)
+                return inserted.WithoutValue();
+
             if (inserted.IsFailure)
-                return GenericResult.Failure(AnswerRequestLog.NotKept(_logger, component, inserted.CurrentMessage));
+                return inserted.Caused(AnswerRequestLog<AnswerRequests>.NotKept(_logger, component, inserted.CurrentMessage)).PassUp();
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private IGenericResult<Caller> CallerOf(string operation)
+    [ReturnsResultCodeRange(51410, 51411)]
+    private Result<Caller> CallerOf(string operation)
     {
         if (RunPerson.Of(_authentication.Current) is not { } person)
-            return GenericResult<Caller>.Failure(AnswerRequestLog.CallerIsNoPerson(_logger, operation));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.CallerIsNoPerson(_logger, operation));
 
         return RunTenant.Of(_authentication.Current) is { } tenant
-            ? GenericResult<Caller>.Success(new Caller(person, tenant))
-            : GenericResult<Caller>.Failure(AnswerRequestLog.CallerHasNoTenant(_logger, operation));
+            ? Result<Caller>.Succeeded(new Caller(person, tenant))
+            : Failure.From(AnswerRequestLog<AnswerRequests>.CallerHasNoTenant(_logger, operation));
     }
 
     // The requests of the caller whose end has passed become Expired, so what is read is true. It is one update, judged by the end the policy gave each request when it was asked.
-    private async Task<IGenericResult> ExpireDue(string store, Caller caller, DateTimeOffset now, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> ExpireDue(string store, Caller caller, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var expired = await Gateway.Execute<int>(
             Update.In<EtlPipelineAnswerRequestStateChange>(RequestContainerName).DataStore(store).Path(PathName)
                 .Where("TenantId", caller.Tenant).Where("PersonId", caller.Person).Where("StateName", Open).Where("ExpiresAt", FilterOperators.ByName("LessThanOrEqual"), now)
                 .Value(new EtlPipelineAnswerRequestStateChange { StateName = Expired }),
             cancellationToken).ConfigureAwait(false);
-        if (expired.IsFailure)
-            return GenericResult.Failure(AnswerRequestLog.NotRead(_logger, "the requests that passed their end", expired.CurrentMessage));
+        if (expired.IsCancelled)
+            return expired.WithoutValue();
 
-        if (expired.Value > 0)
-            _ = AnswerRequestLog.ExpiredNow(_logger, expired.Value, caller.Person);
+        if (!expired.HasSucceeded(out var expiredValue))
+            return expired.Caused(AnswerRequestLog<AnswerRequests>.NotRead(_logger, "the requests that passed their end", expired.CurrentMessage)).PassUp();
 
-        return GenericResult.Success();
+        if (expiredValue > 0)
+            _ = AnswerRequestLog<AnswerRequests>.ExpiredNow(_logger, expiredValue, caller.Person);
+
+        return Result.Succeeded();
     }
 
     // One request of the caller. A request that is not in the caller's tenant, or is still being kept, is not found; one kept for another person is not theirs.
-    private async Task<IGenericResult<EtlPipelineAnswerRequestRecord>> ReadOwn(string store, Caller caller, Guid requestId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<EtlPipelineAnswerRequestRecord>> ReadOwn(string store, Caller caller, Guid requestId, CancellationToken cancellationToken)
     {
         var read = await Gateway.Execute<IEnumerable<EtlPipelineAnswerRequestRecord>>(
             Query.From<EtlPipelineAnswerRequestRecord>(store, PathName, RequestContainerName).Where("Id", requestId).Where("TenantId", caller.Tenant).Build(),
             cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
-            return GenericResult<EtlPipelineAnswerRequestRecord>.Failure(AnswerRequestLog.NotRead(_logger, "the request", read.CurrentMessage));
+        if (read.IsCancelled)
+            return read.PassUp<EtlPipelineAnswerRequestRecord>();
 
-        if (read.Value.FirstOrDefault() is not { } row)
-            return GenericResult<EtlPipelineAnswerRequestRecord>.Failure(AnswerRequestLog.NotFound(_logger, requestId));
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
+            return read.Caused(AnswerRequestLog<AnswerRequests>.NotRead(_logger, "the request", read.CurrentMessage)).PassUp<EtlPipelineAnswerRequestRecord>();
+
+        if (readValue.FirstOrDefault() is not { } row)
+            return Failure.From(AnswerRequestLog<AnswerRequests>.NotFound(_logger, requestId));
 
         if (!AnswerRequestStates.ByName(row.StateName).IsReadable)
-            return GenericResult<EtlPipelineAnswerRequestRecord>.Failure(AnswerRequestLog.NotFound(_logger, requestId));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.NotFound(_logger, requestId));
 
         return row.PersonId == caller.Person
-            ? GenericResult<EtlPipelineAnswerRequestRecord>.Success(row)
-            : GenericResult<EtlPipelineAnswerRequestRecord>.Failure(AnswerRequestLog.NotYours(_logger, requestId));
+            ? Result<EtlPipelineAnswerRequestRecord>.Succeeded(row)
+            : Failure.From(AnswerRequestLog<AnswerRequests>.NotYours(_logger, requestId));
     }
 
-    private async Task<IGenericResult<IReadOnlyList<KeyValuePair<string, string>>>> ReadShown(string store, Guid requestId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<KeyValuePair<string, string>>>> ReadShown(string store, Guid requestId, CancellationToken cancellationToken)
     {
         var read = await Gateway.Execute<IEnumerable<EtlPipelineAnswerRequestShownRecord>>(
             Query.From<EtlPipelineAnswerRequestShownRecord>(store, PathName, ShownContainerName).Where("RequestId", requestId).Build(), cancellationToken).ConfigureAwait(false);
-        return read.IsFailure || read.Value is null
-            ? GenericResult<IReadOnlyList<KeyValuePair<string, string>>>.Failure(AnswerRequestLog.NotRead(_logger, "what the person is shown", read.CurrentMessage))
-            : GenericResult<IReadOnlyList<KeyValuePair<string, string>>>.Success([.. read.Value.OrderBy(row => row.Ordinal).Select(row => new KeyValuePair<string, string>(row.Name, row.ValueText))]);
+        if (read.IsCancelled)
+            return read.PassUp<IReadOnlyList<KeyValuePair<string, string>>>();
+
+        return !read.HasSucceeded(out var readValue) || readValue is null
+            ? read.Caused(AnswerRequestLog<AnswerRequests>.NotRead(_logger, "what the person is shown", read.CurrentMessage)).PassUp<IReadOnlyList<KeyValuePair<string, string>>>()
+            : Result<IReadOnlyList<KeyValuePair<string, string>>>.Succeeded([.. readValue.OrderBy(row => row.Ordinal).Select(row => new KeyValuePair<string, string>(row.Name, row.ValueText))]);
     }
 
-    private async Task<IGenericResult<AnswerRequest>> Present(string store, EtlPipelineAnswerRequestRecord row, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<AnswerRequest>> Present(string store, EtlPipelineAnswerRequestRecord row, CancellationToken cancellationToken)
     {
         var shown = await ReadShown(store, row.Id, cancellationToken).ConfigureAwait(false);
-        if (shown.IsFailure || shown.Value is not { } items)
-            return shown.ToNewResult<AnswerRequest>();
+        if (!shown.HasSucceeded(out var shownValue) || shownValue is not { } items)
+            return shown.PassUp<AnswerRequest>();
 
         var kind = AnswerRequestKinds.ByName(row.KindName);
         var state = AnswerRequestStates.ByName(row.StateName);
         if (ReferenceEquals(kind, AnswerRequestKinds.NotFound) || ReferenceEquals(state, AnswerRequestStates.NotFound))
-            return GenericResult<AnswerRequest>.Failure(AnswerRequestLog.NotRead(_logger, "the request", $"its kind '{row.KindName}' or state '{row.StateName}' is none of the options"));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.NotRead(_logger, "the request", $"its kind '{row.KindName}' or state '{row.StateName}' is none of the options"));
 
-        return GenericResult<AnswerRequest>.Success(new AnswerRequest
+        return Result<AnswerRequest>.Succeeded(new AnswerRequest
         {
             Id = row.Id,
             TenantId = row.TenantId,
@@ -444,74 +532,121 @@ public sealed class AnswerRequests : IAnswerRequests
 
     // The answer is taken once: an Open request that has not ended takes it by the one conditional update; a request that was answered and whose start is owed takes only the same answer again (so the start can be finished);
     // any other request takes none.
-    private async Task<IGenericResult<EtlPipelineAnswerRequestRecord>> TakeTheAnswer(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<EtlPipelineAnswerRequestRecord>> TakeTheAnswer(
         string store, Caller caller, EtlPipelineAnswerRequestRecord row, string answer, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var state = AnswerRequestStates.ByName(row.StateName);
         if (state.OwesTheStart)
         {
             return string.Equals(answer, row.AnswerText, StringComparison.Ordinal)
-                ? GenericResult<EtlPipelineAnswerRequestRecord>.Success(row)
-                : GenericResult<EtlPipelineAnswerRequestRecord>.Failure(AnswerRequestLog.AnswerDiffers(_logger, row.Id));
+                ? Result<EtlPipelineAnswerRequestRecord>.Succeeded(row)
+                : Failure.From(AnswerRequestLog<AnswerRequests>.AnswerDiffers(_logger, row.Id));
         }
 
         if (!state.AcceptsAnAnswer)
         {
             return string.Equals(row.StateName, Expired, StringComparison.Ordinal)
-                ? GenericResult<EtlPipelineAnswerRequestRecord>.Failure(AnswerRequestLog.Expired(_logger, row.Id, row.ExpiresAt))
-                : GenericResult<EtlPipelineAnswerRequestRecord>.Failure(AnswerRequestLog.AlreadyAnswered(_logger, row.Id, row.StateName));
+                ? Failure.From(AnswerRequestLog<AnswerRequests>.Expired(_logger, row.Id, row.ExpiresAt))
+                : Failure.From(AnswerRequestLog<AnswerRequests>.AlreadyAnswered(_logger, row.Id, row.StateName));
         }
 
         var option = await OptionJudgment(store, row, answer, cancellationToken).ConfigureAwait(false);
-        if (option.IsFailure)
-            return option.ToNewResult<EtlPipelineAnswerRequestRecord>();
+        if (!option.IsSuccess)
+            return option.PassUp<EtlPipelineAnswerRequestRecord>();
 
         var changed = await Gateway.Execute<int>(
             Update.In<EtlPipelineAnswerRequestAnswer>(RequestContainerName).DataStore(store).Path(PathName)
                 .Where("Id", row.Id).Where("TenantId", caller.Tenant).Where("PersonId", caller.Person).Where("StateName", Open).Where("ExpiresAt", FilterOperators.ByName("GreaterThan"), now)
                 .Value(new EtlPipelineAnswerRequestAnswer { StateName = Answered, AnsweredAt = now, AnswerText = answer }),
             cancellationToken).ConfigureAwait(false);
-        if (changed.IsFailure)
-            return GenericResult<EtlPipelineAnswerRequestRecord>.Failure(AnswerRequestLog.AnswerNotRecorded(_logger, row.Id, changed.CurrentMessage));
+        if (changed.IsCancelled)
+            return changed.PassUp<EtlPipelineAnswerRequestRecord>();
 
-        if (changed.Value == 0)
+        if (!changed.HasSucceeded(out var changedValue))
+            return changed.Caused(AnswerRequestLog<AnswerRequests>.AnswerNotRecorded(_logger, row.Id, changed.CurrentMessage)).PassUp<EtlPipelineAnswerRequestRecord>();
+
+        if (changedValue == 0)
             return await WhyNotTaken(store, caller, row.Id, cancellationToken).ConfigureAwait(false);
 
-        _ = AnswerRequestLog.Answered(_logger, row.Id, caller.Person);
+        _ = AnswerRequestLog<AnswerRequests>.Answered(_logger, row.Id, caller.Person);
         row.StateName = Answered;
         row.AnsweredAt = now;
         row.AnswerText = answer;
-        return GenericResult<EtlPipelineAnswerRequestRecord>.Success(row);
+        return Result<EtlPipelineAnswerRequestRecord>.Succeeded(row);
     }
 
     // A choice takes one of its options and nothing else.
-    private async Task<IGenericResult> OptionJudgment(string store, EtlPipelineAnswerRequestRecord row, string answer, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> OptionJudgment(string store, EtlPipelineAnswerRequestRecord row, string answer, CancellationToken cancellationToken)
     {
         if (!AnswerRequestKinds.ByName(row.KindName).AnswerMustBeAnOption)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var shown = await ReadShown(store, row.Id, cancellationToken).ConfigureAwait(false);
-        if (shown.IsFailure || shown.Value is not { } items)
-            return shown;
+        if (!shown.HasSucceeded(out var shownValue) || shownValue is not { } items)
+            return shown.PassUp();
 
         return items.Any(item => string.Equals(item.Key, AnswerRequestShown.Option, StringComparison.Ordinal) && string.Equals(item.Value, answer, StringComparison.Ordinal))
-            ? GenericResult.Success()
-            : GenericResult.Failure(AnswerRequestLog.AnswerNotAnOption(_logger, row.Id));
+            ? Result.Succeeded()
+            : Failure.From(AnswerRequestLog<AnswerRequests>.AnswerNotAnOption(_logger, row.Id));
+    }
+
+    // Every pipeline and transformation the continuation holds now is one the question was asked with, unchanged.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> ContinuationAsAsked(string store, EtlPipelineAnswerRequestRecord row, CancellationToken cancellationToken)
+    {
+        var content = await ReadContent(store, row.Id, cancellationToken).ConfigureAwait(false);
+        if (!content.HasSucceeded(out var contentValue) || contentValue is not { } askedWith)
+            return content.PassUp();
+
+        if (askedWith.Count == 0)
+            return Failure.From(PipelineContentLog<AnswerRequests>.RunContentNotRecorded(_logger, row.ComponentName));
+
+        var closure = await _closures.Of(row.ContinuationPipelineId, cancellationToken).ConfigureAwait(false);
+        if (!closure.HasSucceeded(out var closureValue) || closureValue is not { } now)
+            return closure.PassUp();
+
+        var asked = new RunContentList(askedWith);
+        return now.Content.FirstOrDefault(entry => !asked.Holds(entry)) is { } changed
+            ? Failure.From(PipelineContentLog<AnswerRequests>.AnswerContinuationChanged(_logger, row.Id, changed.Kind, changed.Name))
+            : Result.Succeeded();
+    }
+
+    // The kept rows hold no name: a comparison reads kind, id and fingerprint alone.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<RunContentEntry>>> ReadContent(string store, Guid requestId, CancellationToken cancellationToken)
+    {
+        var read = await Gateway.Execute<IEnumerable<EtlPipelineAnswerRequestContentRecord>>(
+            Query.From<EtlPipelineAnswerRequestContentRecord>(store, PathName, ContentContainerName).Where("RequestId", requestId).Build(), cancellationToken).ConfigureAwait(false);
+        if (read.IsCancelled)
+            return read.PassUp<IReadOnlyList<RunContentEntry>>();
+
+        return !read.HasSucceeded(out var rows) || rows is null
+            ? read.Caused(AnswerRequestLog<AnswerRequests>.NotRead(_logger, "the content the question was asked with", read.CurrentMessage)).PassUp<IReadOnlyList<RunContentEntry>>()
+            : Result<IReadOnlyList<RunContentEntry>>.Succeeded(
+                [.. rows.Select(kept => new RunContentEntry(kept.ContributorKind, kept.ContributorId, string.Empty, kept.Fingerprint))]);
     }
 
     // The conditional update changed no row, so the request is read again to say why: another call answered first, its end passed, or nothing is known.
-    private async Task<IGenericResult<EtlPipelineAnswerRequestRecord>> WhyNotTaken(string store, Caller caller, Guid requestId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<EtlPipelineAnswerRequestRecord>> WhyNotTaken(string store, Caller caller, Guid requestId, CancellationToken cancellationToken)
     {
         var now = await ReadOwn(store, caller, requestId, cancellationToken).ConfigureAwait(false);
-        if (now.IsFailure || now.Value is not { } row)
+        if (!now.HasSucceeded(out var nowValue) || nowValue is not { } row)
             return now;
 
         if (string.Equals(row.StateName, Expired, StringComparison.Ordinal) || (AnswerRequestStates.ByName(row.StateName).AcceptsAnAnswer && row.ExpiresAt <= _time.GetUtcNow()))
-            return GenericResult<EtlPipelineAnswerRequestRecord>.Failure(AnswerRequestLog.Expired(_logger, requestId, row.ExpiresAt));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.Expired(_logger, requestId, row.ExpiresAt));
 
         return AnswerRequestStates.ByName(row.StateName).AcceptsAnAnswer
-            ? GenericResult<EtlPipelineAnswerRequestRecord>.Failure(AnswerRequestLog.AnswerNotRecorded(_logger, requestId, "no row changed although the request is open"))
-            : GenericResult<EtlPipelineAnswerRequestRecord>.Failure(AnswerRequestLog.AlreadyAnswered(_logger, requestId, row.StateName));
+            ? Failure.From(AnswerRequestLog<AnswerRequests>.AnswerNotRecorded(_logger, requestId, "no row changed although the request is open"))
+            : Failure.From(AnswerRequestLog<AnswerRequests>.AlreadyAnswered(_logger, requestId, row.StateName));
     }
 
     /// <summary>Checks whether a run was started by an answer.</summary>
@@ -521,28 +656,37 @@ public sealed class AnswerRequests : IAnswerRequests
 
     // The start: what the continuation is given is read from the request's rows, the start is claimed under the asking run's chain (only one call makes the claim), the continuation is started as the caller,
     // the request moves to Started and the claim records how it ended.
-    private async Task<IGenericResult<AnswerRequestAnswered>> StartContinuation(string store, EtlPipelineAnswerRequestRecord row, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<AnswerRequestAnswered>> StartContinuation(string store, EtlPipelineAnswerRequestRecord row, CancellationToken cancellationToken)
     {
         if (row.AnswerText is not { } answerText)
-            return GenericResult<AnswerRequestAnswered>.Failure(AnswerRequestLog.NotRead(_logger, "the answer", "the request is answered and holds no answer"));
+            return Failure.From(AnswerRequestLog<AnswerRequests>.NotRead(_logger, "the answer", "the request is answered and holds no answer"));
 
         var arguments = await ReadArguments(store, row.Id, cancellationToken).ConfigureAwait(false);
-        if (arguments.IsFailure || arguments.Value is not { } given)
-            return arguments.ToNewResult<AnswerRequestAnswered>();
+        if (!arguments.HasSucceeded(out var argumentsValue) || argumentsValue is not { } given)
+            return arguments.PassUp<AnswerRequestAnswered>();
 
         var roles = await ReadRoles(store, row.Id, cancellationToken).ConfigureAwait(false);
-        if (roles.IsFailure || roles.Value is not { } actsWith)
-            return roles.ToNewResult<AnswerRequestAnswered>();
+        if (!roles.HasSucceeded(out var rolesValue) || rolesValue is not { } actsWith)
+            return roles.PassUp<AnswerRequestAnswered>();
+
+        var content = await ReadContent(store, row.Id, cancellationToken).ConfigureAwait(false);
+        if (!content.HasSucceeded(out var contentValue) || contentValue is not { } askedWith)
+            return content.PassUp<AnswerRequestAnswered>();
 
         var claim = await _claims.Claim(row.TenantId, row.ClaimRootId, ClaimNamePrefix + row.Id.ToString("D"), 0, row.ExecutionId, cancellationToken).ConfigureAwait(false);
-        if (claim.IsFailure || claim.Value is not { } made)
-            return GenericResult<AnswerRequestAnswered>.Failure(AnswerRequestLog.StartNotClaimed(_logger, row.Id, claim.CurrentMessage));
+        if (claim.IsCancelled)
+            return claim.PassUp<AnswerRequestAnswered>();
+
+        if (!claim.HasSucceeded(out var claimValue) || claimValue is not { } made)
+            return claim.Caused(AnswerRequestLog<AnswerRequests>.StartNotClaimed(_logger, row.Id, claim.CurrentMessage)).PassUp<AnswerRequestAnswered>();
 
         if (!made.IsNew)
         {
             return string.Equals(made.Outcome, StepClaimOutcomes.Failed, StringComparison.Ordinal)
-                ? GenericResult<AnswerRequestAnswered>.Failure(AnswerRequestLog.StartFailedBefore(_logger, row.Id, made.ExecutionId))
-                : GenericResult<AnswerRequestAnswered>.Failure(AnswerRequestLog.StartOutcomeUnknown(_logger, row.Id, made.ExecutionId));
+                ? Failure.From(AnswerRequestLog<AnswerRequests>.StartFailedBefore(_logger, row.Id, made.ExecutionId))
+                : Failure.From(AnswerRequestLog<AnswerRequests>.StartOutcomeUnknown(_logger, row.Id, made.ExecutionId));
         }
 
         var started = await _runs.Start(new PipelineStart
@@ -551,36 +695,45 @@ public sealed class AnswerRequests : IAnswerRequests
             TriggerSource = TriggerSourcePrefix + row.Id.ToString("D"),
             TenantId = row.TenantId,
             RunRoles = actsWith,
+            Content = askedWith,
             Parameters = [.. given, new KeyValuePair<string, string>(row.AnswerParameterName, answerText)],
             ParentExecutionId = row.ExecutionId,
             AwaitCompletion = false
         }, cancellationToken).ConfigureAwait(false);
-        if (started.IsFailure)
+        if (!started.HasSucceeded(out var startedValue))
         {
             await RecordOutcome(row, made, StepClaimOutcomes.Failed, cancellationToken).ConfigureAwait(false);
-            return started.ToNewResult<AnswerRequestAnswered>();
+            return started.PassUp<AnswerRequestAnswered>();
         }
 
-        return await Finish(store, row, made, started.Value, cancellationToken).ConfigureAwait(false);
+        return await Finish(store, row, made, startedValue, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<AnswerRequestAnswered>> Finish(string store, EtlPipelineAnswerRequestRecord row, StepClaim claim, Guid continuationId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<AnswerRequestAnswered>> Finish(string store, EtlPipelineAnswerRequestRecord row, StepClaim claim, Guid continuationId, CancellationToken cancellationToken)
     {
         var moved = await Gateway.Execute<int>(
             Update.In<EtlPipelineAnswerRequestStart>(RequestContainerName).DataStore(store).Path(PathName).Where("Id", row.Id).Where("TenantId", row.TenantId).Where("StateName", Answered)
                 .Value(new EtlPipelineAnswerRequestStart { StateName = Started, ContinuationExecutionId = continuationId }),
             cancellationToken).ConfigureAwait(false);
         await RecordOutcome(row, claim, StepClaimOutcomes.Succeeded, cancellationToken).ConfigureAwait(false);
-        if (moved.IsFailure || moved.Value == 0)
-            return GenericResult<AnswerRequestAnswered>.Failure(AnswerRequestLog.StartNotRecorded(_logger, row.Id, continuationId, moved.IsSuccess ? "the request was no longer Answered" : moved.CurrentMessage));
+        if (moved.IsCancelled)
+            return moved.PassUp<AnswerRequestAnswered>();
 
-        _ = AnswerRequestLog.Started(_logger, row.Id, continuationId);
+        if (!moved.HasSucceeded(out var movedRows))
+            return moved.Caused(AnswerRequestLog<AnswerRequests>.StartNotRecorded(_logger, row.Id, continuationId, moved.CurrentMessage)).PassUp<AnswerRequestAnswered>();
+
+        if (movedRows == 0)
+            return Failure.From(AnswerRequestLog<AnswerRequests>.StartNotRecorded(_logger, row.Id, continuationId, "the request was no longer Answered"));
+
+        _ = AnswerRequestLog<AnswerRequests>.Started(_logger, row.Id, continuationId);
         row.StateName = Started;
         row.ContinuationExecutionId = continuationId;
         var request = await Present(store, row, cancellationToken).ConfigureAwait(false);
-        return request.IsFailure || request.Value is not { } read
-            ? request.ToNewResult<AnswerRequestAnswered>()
-            : GenericResult<AnswerRequestAnswered>.Success(new AnswerRequestAnswered(read, continuationId));
+        return !request.HasSucceeded(out var requestValue) || requestValue is not { } read
+            ? request.PassUp<AnswerRequestAnswered>()
+            : Result<AnswerRequestAnswered>.Succeeded(new AnswerRequestAnswered(read, continuationId));
     }
 
     // How the start ended is written on the claim. A claim whose outcome cannot be written is logged, not returned: the continuation already began, and the request says so.
@@ -588,24 +741,37 @@ public sealed class AnswerRequests : IAnswerRequests
     {
         var recorded = await _claims.Record(row.TenantId, claim.Id, outcome, cancellationToken).ConfigureAwait(false);
         if (recorded.IsFailure)
-            _ = AnswerRequestLog.StartNotClaimed(_logger, row.Id, recorded.CurrentMessage);
+        {
+            // The continuation has begun, and the request holds that.
+            recorded.LogAndEnd(reason => AnswerRequestLog<AnswerRequests>.StartNotClaimed(_logger, row.Id, reason.Message));
+        }
     }
 
-    private async Task<IGenericResult<IReadOnlyList<KeyValuePair<string, string>>>> ReadArguments(string store, Guid requestId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<KeyValuePair<string, string>>>> ReadArguments(string store, Guid requestId, CancellationToken cancellationToken)
     {
         var read = await Gateway.Execute<IEnumerable<EtlPipelineAnswerRequestArgumentRecord>>(
             Query.From<EtlPipelineAnswerRequestArgumentRecord>(store, PathName, ArgumentContainerName).Where("RequestId", requestId).Build(), cancellationToken).ConfigureAwait(false);
-        return read.IsFailure || read.Value is null
-            ? GenericResult<IReadOnlyList<KeyValuePair<string, string>>>.Failure(AnswerRequestLog.NotRead(_logger, "the arguments of the continuation", read.CurrentMessage))
-            : GenericResult<IReadOnlyList<KeyValuePair<string, string>>>.Success([.. read.Value.Select(row => new KeyValuePair<string, string>(row.Name, row.ValueText))]);
+        if (read.IsCancelled)
+            return read.PassUp<IReadOnlyList<KeyValuePair<string, string>>>();
+
+        return !read.HasSucceeded(out var readValue) || readValue is null
+            ? read.Caused(AnswerRequestLog<AnswerRequests>.NotRead(_logger, "the arguments of the continuation", read.CurrentMessage)).PassUp<IReadOnlyList<KeyValuePair<string, string>>>()
+            : Result<IReadOnlyList<KeyValuePair<string, string>>>.Succeeded([.. readValue.Select(row => new KeyValuePair<string, string>(row.Name, row.ValueText))]);
     }
 
-    private async Task<IGenericResult<IReadOnlyList<string>>> ReadRoles(string store, Guid requestId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<string>>> ReadRoles(string store, Guid requestId, CancellationToken cancellationToken)
     {
         var read = await Gateway.Execute<IEnumerable<EtlPipelineAnswerRequestRoleRecord>>(
             Query.From<EtlPipelineAnswerRequestRoleRecord>(store, PathName, RoleContainerName).Where("RequestId", requestId).Build(), cancellationToken).ConfigureAwait(false);
-        return read.IsFailure || read.Value is null
-            ? GenericResult<IReadOnlyList<string>>.Failure(AnswerRequestLog.NotRead(_logger, "the roles of the continuation", read.CurrentMessage))
-            : GenericResult<IReadOnlyList<string>>.Success([.. read.Value.Select(row => row.RoleName)]);
+        if (read.IsCancelled)
+            return read.PassUp<IReadOnlyList<string>>();
+
+        return !read.HasSucceeded(out var readValue) || readValue is null
+            ? read.Caused(AnswerRequestLog<AnswerRequests>.NotRead(_logger, "the roles of the continuation", read.CurrentMessage)).PassUp<IReadOnlyList<string>>()
+            : Result<IReadOnlyList<string>>.Succeeded([.. readValue.Select(row => row.RoleName)]);
     }
 }

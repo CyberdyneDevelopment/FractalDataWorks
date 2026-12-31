@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
 using Fdw.Data.RowSources.Abstractions;
 using Fdw.Data.RowSources.Abstractions.Logging;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Data.Endpoints.Logging;
 using Microsoft.Extensions.Logging;
@@ -15,11 +16,12 @@ public sealed class NotStatedFormatChoiceRefusal : FormatChoiceRefusalBase
 {
     /// <summary>Initializes a new instance of the <see cref="NotStatedFormatChoiceRefusal"/> class.</summary>
     public NotStatedFormatChoiceRefusal()
-        : base("NotStated", RowSourceLog.FormatChoiceNotStatedId)
+        : base("NotStated", RowSourceLog<NotStatedFormatChoiceRefusal>.FormatChoiceNotStatedId)
     {
     }
 
     /// <inheritdoc />
-    public override IGenericResult<RowWriterOptions> Refuse(ILogger logger, string resource, string format, string reason) =>
-        GenericResult<RowWriterOptions>.Failure(StreamRecordsEndpointLog.StreamRecordsFormatChoiceNotStated(logger, resource, format, reason));
+    [ReturnsResultCodes(20002)]
+    public override Result<RowWriterOptions> Refuse(ILogger logger, string resource, string format, string reason) =>
+        Failure.From(StreamRecordsEndpointLog<NotStatedFormatChoiceRefusal>.StreamRecordsFormatChoiceNotStated(logger.ForOwner<NotStatedFormatChoiceRefusal>(), resource, format, reason));
 }

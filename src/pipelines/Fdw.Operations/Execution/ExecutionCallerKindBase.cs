@@ -28,21 +28,29 @@ public abstract class ExecutionCallerKindBase : TypeOptionBase<ExecutionCallerKi
     public abstract bool Is(IAuthenticationContext? caller);
 
     /// <inheritdoc />
-    public virtual Task<IGenericResult<ExecutionTenantScope>> ItemsToRead(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ExecutionTenantScope>> ItemsToRead(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
         => ItemsToChange(caller, facts, cancellationToken);
 
     /// <inheritdoc />
-    public virtual Task<IGenericResult<ExecutionTenantScope>> ItemsToChange(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ExecutionTenantScope>> ItemsToChange(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
         => Rows(caller, facts, cancellationToken);
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default);
 
     /// <summary>A scope a kind states without reading anything.</summary>
     /// <param name="scope">The scope.</param>
+    /// <param name="cancellationToken">A token that cancels the work.</param>
     /// <returns>The answer.</returns>
-    protected static Task<IGenericResult<ExecutionTenantScope>> Reach(ExecutionTenantScope scope)
-        => Task.FromResult<IGenericResult<ExecutionTenantScope>>(GenericResult<ExecutionTenantScope>.Success(scope));
+    [ReturnsResultCodes]
+    protected static Task<Result<ExecutionTenantScope>> Reach(ExecutionTenantScope scope, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<ExecutionTenantScope>>(Result<ExecutionTenantScope>.Succeeded(scope));
 
     /// <summary>
     /// The reach of a caller acting in the global tenant: every tenant, with the system tenant only where
@@ -51,7 +59,9 @@ public abstract class ExecutionCallerKindBase : TypeOptionBase<ExecutionCallerKi
     /// <param name="facts">Reads the setting.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The scope, or the setting's failed read.</returns>
-    protected static Task<IGenericResult<ExecutionTenantScope>> EveryTenant(IExecutionReachFacts facts, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected static Task<Result<ExecutionTenantScope>> EveryTenant(IExecutionReachFacts facts, CancellationToken cancellationToken)
         => EveryTenant(facts, ExecutionReachSettings.GlobalCallerReachesSystemTenant, cancellationToken);
 
     /// <summary>Every tenant, with the system tenant only where <paramref name="systemTenant"/> is on.</summary>
@@ -59,12 +69,14 @@ public abstract class ExecutionCallerKindBase : TypeOptionBase<ExecutionCallerKi
     /// <param name="systemTenant">The setting that admits the system tenant.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The scope, or the setting's failed read.</returns>
-    protected static async Task<IGenericResult<ExecutionTenantScope>> EveryTenant(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected static async Task<Result<ExecutionTenantScope>> EveryTenant(
         IExecutionReachFacts facts, IExecutionReachSetting systemTenant, CancellationToken cancellationToken)
     {
         var on = await facts.IsOn(systemTenant, cancellationToken).ConfigureAwait(false);
-        return on.IsFailure
-            ? on.ToNewResult<ExecutionTenantScope>()
-            : GenericResult<ExecutionTenantScope>.Success(on.Value ? ExecutionTenantScope.Everything : ExecutionTenantScope.EveryBut(AuthConstants.SystemTenantId));
+        return !on.HasSucceeded(out var onValue)
+            ? on.PassUp<ExecutionTenantScope>()
+            : Result<ExecutionTenantScope>.Succeeded(onValue ? ExecutionTenantScope.Everything : ExecutionTenantScope.EveryBut(AuthConstants.SystemTenantId));
     }
 }

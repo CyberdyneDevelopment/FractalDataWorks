@@ -10,15 +10,15 @@ namespace Fdw.Services.Etl.Tests.Evaluations;
 /// </summary>
 internal sealed class QuietPolicies : IPolicies
 {
-    public Task<IGenericResult> Act(Guid policyId, PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default) =>
-        Task.FromResult(GenericResult.Success());
+    public Task<Result> Act(Guid policyId, PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Succeeded());
 
-    public Task<IGenericResult<Policy>> Get(Guid policyId, CancellationToken cancellationToken = default) =>
+    public Task<Result<Policy>> Get(Guid policyId, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("A test that reads a policy registers policies of its own.");
 
-    public Task<IGenericResult<IReadOnlyList<PolicyHold>>> HoldsAt(IEvaluationSubjectKind subjectKind, Guid subjectId, Guid tenantId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-        Task.FromResult(GenericResult<IReadOnlyList<PolicyHold>>.Success([]));
+    public Task<Result<IReadOnlyList<PolicyHold>>> HoldsAt(IEvaluationSubjectKind subjectKind, Guid subjectId, Guid tenantId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<IReadOnlyList<PolicyHold>>.Succeeded([]));
 
-    public Task<IGenericResult> CheckRules(IEvaluationType type, string evaluationName, IReadOnlyList<Guid> rulePolicies, CancellationToken cancellationToken = default) =>
-        Task.FromResult(GenericResult.Success());
+    public Task<Result> CheckRules(IEvaluationType type, string evaluationName, IReadOnlyList<Guid> rulePolicies, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result.Succeeded());
 }

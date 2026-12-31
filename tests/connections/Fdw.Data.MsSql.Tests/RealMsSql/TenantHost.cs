@@ -52,9 +52,9 @@ internal sealed record TenantHost(TenantConfigurationProvider Tenants, Organizat
     {
         var part = new Mock<ICreatedWith<NewOrganization>>();
         part.SetupGet(p => p.Part).Returns(name);
-        part.Setup(p => p.Check(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        part.Setup(p => p.Make(It.IsAny<NewOrganization>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        part.Setup(p => p.Remove(It.IsAny<NewOrganization>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        part.Setup(p => p.Check(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        part.Setup(p => p.Make(It.IsAny<NewOrganization>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        part.Setup(p => p.Remove(It.IsAny<NewOrganization>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         return part.Object;
     }
 

@@ -23,46 +23,50 @@ public static class AcceptedClaims
     public const string None = "none";
 
     /// <summary>Reads the column.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="declared">The entry's column.</param>
     /// <param name="serviceName">The entry, named in failures.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The accepted claim names, none for an entry that states <see cref="None"/>; a failure naming the entry and the claim otherwise.</returns>
-    public static IGenericResult<IReadOnlyList<string>> Read(string? declared, string serviceName, ILogger logger)
+    [ReturnsResultCodeRange(61129, 61131)]
+    [ReturnsResultCodes(91010)]
+    public static Result<IReadOnlyList<string>> Read<TOwner>(string? declared, string serviceName, ILogger<TOwner> logger)
     {
         if (string.IsNullOrWhiteSpace(declared))
         {
-            return GenericResult<IReadOnlyList<string>>.Failure(AuthenticationValidationLog.JwtBearerMissingAcceptedClaims(logger, serviceName));
+            return Failure.From(AuthenticationValidationLog<TOwner>.JwtBearerMissingAcceptedClaims(logger, serviceName));
         }
 
         var names = declared.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (names.Length == 1 && string.Equals(names[0], None, StringComparison.OrdinalIgnoreCase))
         {
-            return GenericResult<IReadOnlyList<string>>.Success([]);
+            return Result<IReadOnlyList<string>>.Succeeded([]);
         }
 
         foreach (var name in names)
         {
             var refusal = Refusal(name, serviceName, logger);
-            if (refusal.IsFailure)
+            if (!refusal.IsSuccess)
             {
-                return refusal.ToNewResult<IReadOnlyList<string>>();
+                return refusal.PassUp<IReadOnlyList<string>>();
             }
         }
 
-        return GenericResult<IReadOnlyList<string>>.Success(names);
+        return Result<IReadOnlyList<string>>.Succeeded(names);
     }
 
-    private static IGenericResult Refusal(string name, string serviceName, ILogger logger)
+    [ReturnsResultCodeRange(61130, 61131)]
+    private static Result Refusal<TOwner>(string name, string serviceName, ILogger<TOwner> logger)
     {
         var definition = ClaimDefinitions.ByName(name);
         if (ReferenceEquals(definition, ClaimDefinitions.NotFound))
         {
-            return GenericResult.Failure(AuthenticationValidationLog.JwtBearerAcceptedClaimUnknown(
+            return Failure.From(AuthenticationValidationLog<TOwner>.JwtBearerAcceptedClaimUnknown(
                 logger, serviceName, name, string.Join(", ", ClaimDefinitions.All().Select(known => known.Name))));
         }
 
         return definition.IsSessionBound
-            ? GenericResult.Failure(AuthenticationValidationLog.JwtBearerAcceptedClaimSessionBound(logger, serviceName, name))
-            : GenericResult.Success();
+            ? Failure.From(AuthenticationValidationLog<TOwner>.JwtBearerAcceptedClaimSessionBound(logger, serviceName, name))
+            : Result.Succeeded();
     }
 }

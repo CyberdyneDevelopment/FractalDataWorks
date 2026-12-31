@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using Fdw.Data.RowSources.FixedWidth.Abstractions;
-using RecordParser.Builders.Writer;
 
 namespace Fdw.Data.RowSources.RoundTrip.Tests;
 
@@ -13,9 +12,9 @@ public class FixedWidthRoundTripTests
 {
     private static List<FixedWidthField> Fields() =>
     [
-        new() { Name = "Id", StartIndex = 0, Length = 5, Padding = Padding.Left, PaddingChar = '0' },
-        new() { Name = "Name", StartIndex = 5, Length = 12, Padding = Padding.Right },
-        new() { Name = "City", StartIndex = 17, Length = 8, Padding = Padding.Right },
+        new() { Name = "Id", StartIndex = 0, Length = 5, Padding = FixedWidthPaddings.Left, PaddingChar = '0' },
+        new() { Name = "Name", StartIndex = 5, Length = 12, Padding = FixedWidthPaddings.Right },
+        new() { Name = "City", StartIndex = 17, Length = 8, Padding = FixedWidthPaddings.Right },
     ];
 
     private static List<Dictionary<string, object?>> SampleRows() =>

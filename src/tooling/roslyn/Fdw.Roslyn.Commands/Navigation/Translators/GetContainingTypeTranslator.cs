@@ -30,27 +30,26 @@ public sealed class GetContainingTypeTranslator : RoslynCommandTranslatorBase<Ge
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>> Translate(
+    [ReturnsResultCodes(91003, 91009)]
+    [ReturnsResultCodeRange(31001, 31002)]
+    public override async Task<Result<QueryResult<IReadOnlyList<TypeInfoResult>>>> Translate(
         GetContainingTypeCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        GetContainingTypeTranslatorLog.Finding(Logger, command.FilePath, command.Line, command.Column, command.IncludeNested);
+        GetContainingTypeTranslatorLog<RoslynCommandTranslatorBase>.Finding(Logger, command.FilePath, command.Line, command.Column, command.IncludeNested);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -59,8 +58,7 @@ public sealed class GetContainingTypeTranslator : RoslynCommandTranslatorBase<Ge
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -104,8 +102,7 @@ public sealed class GetContainingTypeTranslator : RoslynCommandTranslatorBase<Ge
 
         if (containingTypes.Count == 0)
         {
-            return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("NoContainingTypeFoundAtPosition"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("NoContainingTypeFoundAtPosition"), Logger);
         }
 
         var primaryType = containingTypes[0].Name;
@@ -113,8 +110,8 @@ public sealed class GetContainingTypeTranslator : RoslynCommandTranslatorBase<Ge
             $"Found containing type '{primaryType}'",
             containingTypes);
 
-        GetContainingTypeTranslatorLog.Found(Logger, primaryType, containingTypes.Count);
+        GetContainingTypeTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, primaryType, containingTypes.Count);
 
-        return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Success(result);
+        return Result<QueryResult<IReadOnlyList<TypeInfoResult>>>.Succeeded(result);
     }
 }

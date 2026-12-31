@@ -22,11 +22,11 @@ public sealed class ConfigurationRowReaderTagsTests
     public async Task AReaderToldTheTablesAViewReadsTagsAPageWithTheViewAndEachOfThem()
     {
         var store = new InMemoryConfigurationStore().Holds("GrantView", []);
-        var reader = new ConfigurationRowReader(store.Gateways, "Store", "authz", "GrantView", NullLogger.Instance, ["UserRole", "Role"]);
+        var reader = new ConfigurationRowReader(store.Gateways, "Store", "authz", "GrantView", NullLogger<ConfigurationRowReader>.Instance, ["UserRole", "Role"]);
 
         var page = await reader.Page(null, [], 0, 10, true, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
+        page.HasSucceeded(out _).ShouldBeTrue(page.CurrentMessage);
         TagsOf(store).ShouldBe(new[] { "authz.GrantView", "authz.UserRole", "authz.Role" });
     }
 
@@ -36,7 +36,7 @@ public sealed class ConfigurationRowReaderTagsTests
     public async Task ACountIsTaggedTheSameWayAsThePage()
     {
         var store = new InMemoryConfigurationStore().Holds("GrantView", []);
-        var reader = new ConfigurationRowReader(store.Gateways, "Store", "authz", "GrantView", NullLogger.Instance, ["UserRole"]);
+        var reader = new ConfigurationRowReader(store.Gateways, "Store", "authz", "GrantView", NullLogger<ConfigurationRowReader>.Instance, ["UserRole"]);
 
         await reader.Count(null, TestContext.Current.CancellationToken);
 
@@ -49,7 +49,7 @@ public sealed class ConfigurationRowReaderTagsTests
     public async Task AReaderToldNothingLeavesTheGatewayToTagTheReadByItsOwnContainer()
     {
         var store = new InMemoryConfigurationStore().Holds("Plain", []);
-        var reader = new ConfigurationRowReader(store.Gateways, "Store", "authz", "Plain", NullLogger.Instance);
+        var reader = new ConfigurationRowReader(store.Gateways, "Store", "authz", "Plain", NullLogger<ConfigurationRowReader>.Instance);
 
         await reader.Page(null, [], 0, 10, true, TestContext.Current.CancellationToken);
 

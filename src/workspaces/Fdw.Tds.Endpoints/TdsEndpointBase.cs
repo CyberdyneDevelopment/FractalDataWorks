@@ -25,6 +25,8 @@ namespace Fdw.Tds.Endpoints;
 /// does not exist: a failure in the NotFound category, which the client receives as error 208.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public abstract class TdsEndpointBase
 {
     /// <summary>Initializes a new instance of the <see cref="TdsEndpointBase"/> class.</summary>
@@ -40,26 +42,26 @@ public abstract class TdsEndpointBase
     /// <summary>Gets the schemas the caller may read.</summary>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The schema names.</returns>
-    public abstract Task<IGenericResult<IReadOnlyList<string>>> Schemas(CancellationToken cancellationToken = default);
+    public abstract Task<Result<IReadOnlyList<string>>> Schemas(CancellationToken cancellationToken = default);
 
     /// <summary>Gets the tables of one schema the caller may read.</summary>
     /// <param name="schema">The schema's name.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The tables, each with its columns.</returns>
-    public abstract Task<IGenericResult<IReadOnlyList<SqlTable>>> Tables(string schema, CancellationToken cancellationToken = default);
+    public abstract Task<Result<IReadOnlyList<SqlTable>>> Tables(string schema, CancellationToken cancellationToken = default);
 
     /// <summary>Gets one table the caller may read.</summary>
     /// <param name="schema">The schema's name.</param>
     /// <param name="name">The table's name.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The table, or a NotFound-category failure when there is none the caller may see.</returns>
-    public abstract Task<IGenericResult<SqlTable>> Table(string schema, string name, CancellationToken cancellationToken = default);
+    public abstract Task<Result<SqlTable>> Table(string schema, string name, CancellationToken cancellationToken = default);
 
     /// <summary>Runs a query of one table.</summary>
     /// <param name="table">A table <see cref="Table"/> or <see cref="Tables"/> answered.</param>
     /// <param name="command">The query: filter, ordering and paging over the table's own column names.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The rows, keyed by column name.</returns>
-    public abstract Task<IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> Rows(
+    public abstract Task<Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> Rows(
         SqlTable table, QueryCommand<Dictionary<string, object?>> command, CancellationToken cancellationToken = default);
 }

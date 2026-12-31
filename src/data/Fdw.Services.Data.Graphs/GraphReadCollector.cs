@@ -32,26 +32,25 @@ internal sealed class GraphReadCollector
     /// <summary>Gets the rows held so far.</summary>
     internal List<IDictionary<string, object?>> Rows { get; } = [];
 
-    /// <summary>Gets the row limit failure when a batch was refused for crossing the limit; null otherwise.</summary>
-    internal IGenericResult? Failure { get; private set; }
+    /// <summary>Gets the row limit failure when a batch was refused for crossing the limit; a success otherwise.</summary>
+    internal Result Failure { get; private set; } = Result.Succeeded();
 
     /// <summary>Takes one batch.</summary>
     /// <param name="batch">The batch.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success, or the row limit failure that stops the run.</returns>
-    internal Task<IGenericResult> Write(FlowBatch batch, CancellationToken cancellationToken)
+    [ReturnsResultCodes(21071)]
+    internal Task<Result> Write(FlowBatch batch, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (Rows.Count + batch.Count > _maxRows)
         {
-            var failure = GenericResult.Failure(
-                DataServiceResultCodes.ByName("GraphDataSetRowLimitExceeded"), _logger,
-                ResultDetails.Create("dataSet", _dataSet, "limit", _maxRows));
-            Failure = failure;
-            return Task.FromResult(failure);
+            // Why qualified: inside this class Failure is the property, not the case type.
+            Failure = global::Fdw.Results.Failure.From(DataServiceResultCodes.ByName("GraphDataSetRowLimitExceeded"), _logger, ResultDetails.Create("dataSet", _dataSet, "limit", _maxRows));
+            return Task.FromResult(Failure);
         }
 
         Rows.AddRange(batch.Rows);
-        return Task.FromResult<IGenericResult>(GenericResult.Success());
+        return Task.FromResult<Result>(Result.Succeeded());
     }
 }

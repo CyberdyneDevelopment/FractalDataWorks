@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Operations.Abstractions.Escalation;
 using Fdw.Services.Settings;
 using Fdw.Web.RestEndpoints.Pagination;
@@ -44,54 +45,54 @@ public abstract class ListEscalationAlertsEndpointBase : Endpoint<EscalationAler
     {
         if (req.State is not null && req.Open is not null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.ListEscalationAlertsStateAndOpenTogether(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<ListEscalationAlertsEndpointBase>.ListEscalationAlertsStateAndOpenTogether(Logger.ForOwner<ListEscalationAlertsEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var listed = await _alerts.List(req.State, ct).ConfigureAwait(false);
-        if (listed.IsFailure)
+        if (!listed.HasSucceeded(out var listedValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(listed, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (listed.Value is null)
+        if (listedValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.ListEscalationAlertsReturnedNothing(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<ListEscalationAlertsEndpointBase>.ListEscalationAlertsReturnedNothing(Logger.ForOwner<ListEscalationAlertsEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // Why the shared mechanism: the page the caller asked for, the default and the largest page are the settings every list endpoint reads, and a setting that is not set fails the
         // call and names it, so no page size is assumed here.
-        var paging = await PaginationQuery.Resolve(HttpContext, Logger, req.Skip.GetValueOrDefault(), req.Take, ct).ConfigureAwait(false);
-        if (paging.IsFailure)
+        var paging = await PaginationQuery.Resolve(HttpContext, Logger.ForOwner<ListEscalationAlertsEndpointBase>(), req.Skip.GetValueOrDefault(), req.Take, ct).ConfigureAwait(false);
+        if (!paging.HasSucceeded(out var pagingValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(paging, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (paging.Value is null)
+        if (pagingValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.ListEscalationAlertsPagingReturnedNothing(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<ListEscalationAlertsEndpointBase>.ListEscalationAlertsPagingReturnedNothing(Logger.ForOwner<ListEscalationAlertsEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var refresh = await RefreshSeconds(ct).ConfigureAwait(false);
-        if (refresh.IsFailure)
+        if (!refresh.HasSucceeded(out var refreshValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(refresh, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var matching = listed.Value.Where(alert => Matches(alert, req)).ToList();
+        var matching = listedValue.Where(alert => Matches(alert, req)).ToList();
         await Send.OkAsync(
             new EscalationAlertListResponse
             {
-                Items = [.. matching.Skip(paging.Value.Skip).Take(paging.Value.Take).Select(EscalationAlertResponse.Of)],
+                Items = [.. matching.Skip(pagingValue.Skip).Take(pagingValue.Take).Select(EscalationAlertResponse.Of)],
                 Total = matching.Count,
-                Skip = paging.Value.Skip,
-                Take = paging.Value.Take,
-                RefreshSeconds = refresh.Value is { } shown && shown.TryGetValue(out var refreshSeconds) ? refreshSeconds : null,
+                Skip = pagingValue.Skip,
+                Take = pagingValue.Take,
+                RefreshSeconds = refreshValue is { } shown && shown.TryGetValue(out var refreshSeconds) ? refreshSeconds : null,
             },
             ct).ConfigureAwait(false);
     }
@@ -103,11 +104,13 @@ public abstract class ListEscalationAlertsEndpointBase : Endpoint<EscalationAler
         && (req.SubjectName is null || string.Equals(alert.SubjectName, req.SubjectName, StringComparison.Ordinal));
 
     // The interval the setting gives the caller's scope; none is assumed.
-    private async Task<IGenericResult<StatedSetting<int>>> RefreshSeconds(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<StatedSetting<int>>> RefreshSeconds(CancellationToken cancellationToken)
     {
         var read = await Resolve<IEffectiveSettingsProvider>().Read<int>(SettingDefinitions.EscalationAlertsRefreshSeconds, null, null, cancellationToken).ConfigureAwait(false);
-        return read.IsSuccess && read.Value is { } stated && stated.TryGetValue(out var value) && value <= 0
-            ? GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing)
+        return read.HasSucceeded(out var readValue) && readValue is { } stated && stated.TryGetValue(out var value) && value <= 0
+            ? Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Nothing)
             : read;
     }
 }

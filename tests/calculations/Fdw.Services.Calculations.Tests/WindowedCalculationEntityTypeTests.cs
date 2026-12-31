@@ -54,8 +54,8 @@ public class WindowedCalculationEntityTypeTests
         var result = await new WindowedCalculationEntityType().Execute(
             EntityFor(windowFunction), [ScoreInput(scores)], Mock.Of<ICalculationContext>(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        using var doc = JsonDocument.Parse(result.Value!);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        using var doc = JsonDocument.Parse(resultValue!);
         return [.. doc.RootElement.GetProperty("Rows").EnumerateArray().Select(row =>
             row.GetProperty("Result").ValueKind == JsonValueKind.Null ? (decimal?)null : row.GetProperty("Result").GetDecimal())];
     }
@@ -116,8 +116,8 @@ public class WindowedCalculationEntityTypeTests
 
         var result = await type.Execute(EntityFor("Sum"), [ScoreInput(10m, 20m, 30m)], Mock.Of<ICalculationContext>(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        using var doc = JsonDocument.Parse(result.Value!);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        using var doc = JsonDocument.Parse(resultValue!);
         doc.RootElement.GetProperty("WindowFunction").GetString().ShouldBe("Sum");
         doc.RootElement.GetProperty("PartitionCount").GetInt32().ShouldBe(1);
         doc.RootElement.GetProperty("RowCount").GetInt32().ShouldBe(3);
@@ -173,8 +173,8 @@ public class WindowedCalculationEntityTypeTests
         var result = await new WindowedCalculationEntityType().Execute(
             EntityFor("Rank"), [TeamScores(rows)], ContextWith(spec), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        return JsonDocument.Parse(result.Value!).RootElement.Clone();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        return JsonDocument.Parse(resultValue!).RootElement.Clone();
     }
 
     [Fact]
@@ -261,8 +261,8 @@ public class WindowedCalculationEntityTypeTests
 
         var result = await type.Execute(EntityFor("RowNumber"), inputs, Mock.Of<ICalculationContext>(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        using var doc = JsonDocument.Parse(result.Value!);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        using var doc = JsonDocument.Parse(resultValue!);
         doc.RootElement.GetProperty("RowCount").GetInt32().ShouldBe(3);
     }
 
@@ -270,14 +270,14 @@ public class WindowedCalculationEntityTypeTests
     public async Task ExecuteFailsWithNoInputRowsWhenNoInputResolvedValueIsRowData()
     {
         var type = new WindowedCalculationEntityType();
-        var scalarInput = new ResolvedCalculationInput
+        var notRows = new ResolvedCalculationInput
         {
             InputAlias = "S",
-            Kind = CalculationInputKinds.ByName("Scalar"),
+            Kind = CalculationInputKinds.ByName("DataSet"),
             ResolvedValue = 42
         };
 
-        var result = await type.Execute(EntityFor("Rank"), [scalarInput], Mock.Of<ICalculationContext>(), TestContext.Current.CancellationToken);
+        var result = await type.Execute(EntityFor("Rank"), [notRows], Mock.Of<ICalculationContext>(), TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("CALCULATIONS-21023");

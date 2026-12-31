@@ -24,7 +24,9 @@ public static class NotificationAddressGate
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success when every address is allowed or the channel calls none; otherwise the first refusal.</returns>
-    public static async Task<IGenericResult> Admit(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Admit(
         INotificationType notificationType,
         INotificationImplementationConfiguration configuration,
         IOutboundAddressPolicy policy,
@@ -32,16 +34,19 @@ public static class NotificationAddressGate
         CancellationToken cancellationToken = default)
     {
         var called = notificationType.AddressesCalled(configuration, logger);
-        if (called.IsFailure)
-            return called;
+        if (called.IsNone)
+            return Result.Succeeded();
 
-        foreach (var address in called.Value ?? [])
+        if (!called.HasSucceeded(out var calledValue))
+            return called.PassUp();
+
+        foreach (var address in calledValue ?? [])
         {
             var allowed = await policy.Check(address, cancellationToken).ConfigureAwait(false);
-            if (allowed.IsFailure)
+            if (!allowed.IsSuccess)
                 return allowed;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

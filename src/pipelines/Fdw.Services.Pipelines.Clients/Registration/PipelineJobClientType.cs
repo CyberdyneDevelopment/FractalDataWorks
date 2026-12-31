@@ -41,7 +41,7 @@ public sealed class PipelineJobClientType : ApiClientTypeBase<IPipelineJobClient
         {
             ApiEndpointRegistration.RegisterApiHttpClientServices(builder.Services);
             builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigureOptions<HttpClientFactoryOptions>, PipelineJobHttpClientOptions>());
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         Registration((builder, loggerFactory) =>
@@ -58,7 +58,7 @@ public sealed class PipelineJobClientType : ApiClientTypeBase<IPipelineJobClient
                 sp.GetService<IPipelineJobDispatchConfigurationProvider>(),
                 sp.GetService<ILoggerFactory>()));
             builder.Services.AddScoped<IPipelineJobClient, DefaultConnectionPipelineJobClient>();
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 

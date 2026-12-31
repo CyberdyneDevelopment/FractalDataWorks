@@ -31,8 +31,8 @@ public sealed class ConnectionProviderGetAllTests
 
         var result = await provider.Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe([first, second]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe([first, second]);
     }
 
     [Fact]
@@ -54,8 +54,8 @@ public sealed class ConnectionProviderGetAllTests
 
         var result = await ((IDataConnectionProvider)provider).Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe([data]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe([data]);
     }
 
     // Each member is a configuration naming one implementation; a null service makes that member's
@@ -72,14 +72,14 @@ public sealed class ConnectionProviderGetAllTests
 
         var store = new Mock<IDomainConfigurationProvider<IConnectionImplementationConfiguration>>();
         store.Setup(s => s.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success(configurations));
+            .ReturnsAsync(Result<IReadOnlyList<IConnectionImplementationConfiguration>>.Succeeded(configurations));
 
         var implementation = new Mock<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>();
         implementation.Setup(i => i.Create(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IConnectionImplementationConfiguration configuration, CancellationToken _) =>
                 members.Single(m => string.Equals(m.Name, configuration.Name, StringComparison.Ordinal)).Service is { } service
-                    ? GenericResult<IGenericConnection>.Success(service)
-                    : GenericResult<IGenericConnection>.Failure(new Fdw.Messages.GenericMessage("cannot build")));
+                    ? Result<IGenericConnection>.Succeeded(service)
+                    : Failure.From(new Fdw.Messages.GenericMessage("cannot build")));
 
         var provider = new ConnectionProvider(new DisabledStatesDouble(), new PurposeGateDouble(), NullLogger<ConnectionProvider>.Instance);
         provider.Register(store.Object).IsSuccess.ShouldBeTrue();

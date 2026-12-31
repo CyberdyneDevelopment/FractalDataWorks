@@ -41,7 +41,7 @@ public sealed class UpdateDataSetUnsentMembersTests
     private sealed class Route(IDataSetConfigurationProvider dataSets, ICategoryConfigurationProvider categories, IDataStoreConfigurationProvider stores)
         : UpdateDataSetEndpointBase(NullLogger<UpdateDataSetEndpointBase>.Instance, dataSets, categories, stores)
     {
-        public Task<IGenericResult<DataSetDetailResponse>> Patch(UpdateDataSetRequest request) => SaveUpdatedDataSet(request, CancellationToken.None);
+        public Task<Result<DataSetDetailResponse>> Patch(UpdateDataSetRequest request) => SaveUpdatedDataSet(request, CancellationToken.None);
     }
 
     [Theory]
@@ -64,7 +64,7 @@ public sealed class UpdateDataSetUnsentMembersTests
 
         var patched = await Patch(Stored(), request);
 
-        patched.IsSuccess.ShouldBeTrue(patched.CurrentMessage);
+        patched.HasSucceeded(out _).ShouldBeTrue(patched.CurrentMessage);
         var saved = _saved.ShouldBeOfType<SimpleDataSetConfiguration>();
         var stored = Stored();
         saved.RecordTypeName.ShouldBe("SaleRecord");
@@ -112,7 +112,7 @@ public sealed class UpdateDataSetUnsentMembersTests
 
         var patched = await Patch(Stored(), request);
 
-        patched.IsSuccess.ShouldBeTrue(patched.CurrentMessage);
+        patched.HasSucceeded(out _).ShouldBeTrue(patched.CurrentMessage);
         var saved = _saved.ShouldNotBeNull();
         saved.RecordTypeName.ShouldBeEmpty();
         var caching = saved.Caching.ShouldNotBeNull();
@@ -154,7 +154,7 @@ public sealed class UpdateDataSetUnsentMembersTests
 
         var patched = await Patch(JoinedSet(), request);
 
-        patched.IsSuccess.ShouldBeTrue(patched.CurrentMessage);
+        patched.HasSucceeded(out _).ShouldBeTrue(patched.CurrentMessage);
         var saved = _saved.ShouldBeOfType<FederatedDataSetConfiguration>();
         saved.SourceCombination.ShouldBe("Join");
         saved.FederationStrategy.ShouldBe("Parallel");
@@ -198,7 +198,7 @@ public sealed class UpdateDataSetUnsentMembersTests
 
         var patched = await Patch(Stored(), request);
 
-        patched.IsSuccess.ShouldBeTrue(patched.CurrentMessage);
+        patched.HasSucceeded(out _).ShouldBeTrue(patched.CurrentMessage);
         var saved = _saved.ShouldNotBeNull();
         var field = saved.Fields.ShouldHaveSingleItem();
         field.MaxLength.ShouldBeNull();
@@ -286,7 +286,7 @@ public sealed class UpdateDataSetUnsentMembersTests
 
         var patched = await Patch(Stored(), request);
 
-        patched.IsSuccess.ShouldBeTrue(patched.CurrentMessage);
+        patched.HasSucceeded(out _).ShouldBeTrue(patched.CurrentMessage);
         var saved = _saved.ShouldNotBeNull();
         var field = saved.Fields.Single(f => f.Name == "OrderId");
         field.Description.ShouldBeNull();
@@ -338,7 +338,7 @@ public sealed class UpdateDataSetUnsentMembersTests
     {
         var patched = await Patch(Stored(), await Aggregated(throughTheClient, ordinal: 2));
 
-        patched.IsSuccess.ShouldBeTrue(patched.CurrentMessage);
+        patched.HasSucceeded(out _).ShouldBeTrue(patched.CurrentMessage);
         _saved.ShouldBeOfType<SimpleDataSetConfiguration>().Aggregates.ShouldHaveSingleItem().Ordinal.ShouldBe(2);
     }
 
@@ -367,7 +367,7 @@ public sealed class UpdateDataSetUnsentMembersTests
         foreach (var request in new[] { mapped, aggregated })
         {
             var built = DataSetConfigurationFactory.Create(
-                request, "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()), new DataSetRequestValues("Sales", NullLogger.Instance), NullLogger.Instance);
+                request, "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()), new DataSetRequestValues("Sales", NullLogger.Instance), NullLogger<UpdateDataSetUnsentMembersTests>.Instance);
 
             built.IsFailure.ShouldBeTrue();
             built.Code!.Code.ShouldBe("DATASETS-20017");
@@ -378,14 +378,17 @@ public sealed class UpdateDataSetUnsentMembersTests
     [Fact]
     public async Task AKeyAlreadyThereKeepsItsTypeWhenTheKeyListIsSent()
     {
-        var patched = await Patch(Stored(), await Sent(new UpdateDataSetPayload
+        var stored = Stored();
+        stored.Fields.Add(new DataSetFieldConfiguration { Name = "Line", TypeName = "Int32", IsKey = true, Ordinal = 4 });
+
+        var patched = await Patch(stored, await Sent(new UpdateDataSetPayload
         {
             KeyFields = [new DataSetKeyFieldPayload { KeyName = "OrderId" }, new DataSetKeyFieldPayload { KeyName = "Line", KeyType = "Surrogate" }],
         }));
 
-        patched.IsSuccess.ShouldBeTrue(patched.CurrentMessage);
+        patched.HasSucceeded(out var patchedValue).ShouldBeTrue(patched.CurrentMessage);
         _saved.ShouldNotBeNull().KeyFields.Select(key => (key.KeyName, key.KeyType)).ShouldBe([("OrderId", "Natural"), ("Line", "Surrogate")]);
-        patched.Value.ShouldNotBeNull().KeyFields.Select(key => (key.KeyName, key.KeyType))
+        patchedValue.ShouldNotBeNull().KeyFields.Select(key => (key.KeyName, key.KeyType))
             .ShouldBe([("OrderId", (string?)"Natural"), ("Line", "Surrogate")]);
     }
 
@@ -396,7 +399,7 @@ public sealed class UpdateDataSetUnsentMembersTests
     {
         var patched = await Patch(Stored(), await Keyed(throughTheClient, "OrderId", "Surrogate"));
 
-        patched.IsSuccess.ShouldBeTrue(patched.CurrentMessage);
+        patched.HasSucceeded(out _).ShouldBeTrue(patched.CurrentMessage);
         _saved.ShouldNotBeNull().KeyFields.ShouldHaveSingleItem().KeyType.ShouldBe("Surrogate");
     }
 
@@ -423,7 +426,7 @@ public sealed class UpdateDataSetUnsentMembersTests
     {
         var built = DataSetConfigurationFactory.Create(
             new CreateDataSetRequest { Name = "Sales", KeyFields = [new DataSetKeyFieldPayload { KeyName = "OrderId", KeyType = keyType }] },
-            "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()), new DataSetRequestValues("Sales", NullLogger.Instance), NullLogger.Instance);
+            "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()), new DataSetRequestValues("Sales", NullLogger.Instance), NullLogger<UpdateDataSetUnsentMembersTests>.Instance);
 
         built.IsFailure.ShouldBeTrue();
         built.Code!.Code.ShouldBe("DATASETS-20048");
@@ -436,14 +439,19 @@ public sealed class UpdateDataSetUnsentMembersTests
         {
             Name = "Sales",
             KeyFields = [new DataSetKeyFieldPayload { KeyName = "OrderId", KeyType = "Natural" }, new DataSetKeyFieldPayload { KeyName = "Line", KeyType = "Surrogate" }],
+            Fields =
+            [
+                new CreateDataSetFieldRequest { Name = "OrderId", IsKey = true, IsNullable = false, IsFilterable = true },
+                new CreateDataSetFieldRequest { Name = "Line", IsKey = true, IsNullable = false, IsFilterable = true },
+            ],
         };
 
         var built = DataSetConfigurationFactory.Create(
             Received<CreateDataSetRequest>(JsonSerializer.Serialize(payload, JsonSerializerOptions.Web)), "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()),
-            new DataSetRequestValues("Sales", NullLogger.Instance), NullLogger.Instance);
+            new DataSetRequestValues("Sales", NullLogger.Instance), NullLogger<UpdateDataSetUnsentMembersTests>.Instance);
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        built.Value!.KeyFields.Select(key => (key.KeyName, key.KeyType, key.Ordinal)).ShouldBe([("OrderId", "Natural", 0), ("Line", "Surrogate", 1)]);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        builtValue!.KeyFields.Select(key => (key.KeyName, key.KeyType, key.Ordinal)).ShouldBe([("OrderId", "Natural", 0), ("Line", "Surrogate", 1)]);
     }
 
     [Fact]
@@ -468,14 +476,14 @@ public sealed class UpdateDataSetUnsentMembersTests
         var request = Received<CreateDataSetRequest>(JsonSerializer.Serialize(payload, JsonSerializerOptions.Web));
 
         var built = DataSetConfigurationFactory.Create(
-            request, "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()), new DataSetRequestValues("Sales", NullLogger.Instance), NullLogger.Instance);
+            request, "Simple", null, DataSetOwner.OfUser(Guid.NewGuid()), new DataSetRequestValues("Sales", NullLogger.Instance), NullLogger<UpdateDataSetUnsentMembersTests>.Instance);
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        var field = built.Value!.Fields.ShouldHaveSingleItem();
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        var field = builtValue!.Fields.ShouldHaveSingleItem();
         field.ClassificationId.ShouldBe(new DataSetFieldConfiguration().ClassificationId);
         field.DatumTypeId.ShouldBe(new DataSetFieldConfiguration().DatumTypeId);
         field.TypeName.ShouldBeEmpty();
-        built.Value.Sources.ShouldHaveSingleItem().Mappings.ShouldBeEmpty();
+        builtValue.Sources.ShouldHaveSingleItem().Mappings.ShouldBeEmpty();
     }
 
     [Fact]
@@ -523,15 +531,15 @@ public sealed class UpdateDataSetUnsentMembersTests
         where TRequest : class
         => JsonSerializer.Deserialize<TRequest>(body, JsonSerializerOptions.Web).ShouldNotBeNull();
 
-    private async Task<IGenericResult<DataSetDetailResponse>> Patch(IDataSetImplementationConfiguration stored, UpdateDataSetRequest request)
+    private async Task<Result<DataSetDetailResponse>> Patch(IDataSetImplementationConfiguration stored, UpdateDataSetRequest request)
     {
         _dataSets
             .Setup(p => p.Get(stored.Name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(stored));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(stored));
         _dataSets
             .Setup(p => p.Update(It.IsAny<IDataSetImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback<IDataSetImplementationConfiguration, string, string, string, CancellationToken>((saved, _, _, _, _) => _saved = saved)
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return await new Route(_dataSets.Object, NoCategories(), Stores()).Patch(request);
     }
 
@@ -610,7 +618,7 @@ public sealed class UpdateDataSetUnsentMembersTests
         {
             var id = Guid.NewGuid();
             stores.Setup(s => s.Get(name, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(Mock.Of<IDataStoreImplementationConfiguration>(c => c.Id == id)));
+                .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(Mock.Of<IDataStoreImplementationConfiguration>(c => c.Id == id)));
         }
 
         return stores.Object;
@@ -621,8 +629,7 @@ public sealed class UpdateDataSetUnsentMembersTests
         var categories = new Mock<ICategoryConfigurationProvider>();
         categories
             .Setup(c => c.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<CategoryDomainConfiguration>>.Success(
-                new ConfigurationPage<CategoryDomainConfiguration>(query.Skip, query.Take, false, _ => NoRows())));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<CategoryDomainConfiguration>>.Succeeded(new ConfigurationPage<CategoryDomainConfiguration>(query.Skip, query.Take, false, _ => NoRows())));
         return categories.Object;
     }
 

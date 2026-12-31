@@ -31,10 +31,10 @@ internal sealed class InMemoryConfigurationStore
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget target, CancellationToken _) =>
-                GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(Answer((QueryCommand<Dictionary<string, object?>>)command, target)));
+                Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(Answer((QueryCommand<Dictionary<string, object?>>)command, target)));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(p => p.KeyChunkSize).Returns(1000);
-        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         Gateways = gateways.Object;
     }
 

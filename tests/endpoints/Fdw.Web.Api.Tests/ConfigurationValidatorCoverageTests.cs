@@ -47,7 +47,7 @@ public sealed class ConfigurationValidatorCoverageTests
     public void EveryWrittenConfigurationClassStatesAValidatorOrWhyItNeedsNone()
     {
         var undeclared = WrittenTypes()
-            .Where(type => ConfigurationValidatorResolver.Find(type, NullLogger.Instance).IsFailure)
+            .Where(type => ConfigurationValidatorResolver.Find(type, NullLogger<ConfigurationValidatorCoverageTests>.Instance).IsFailure)
             .Select(type => type.FullName)
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToList();

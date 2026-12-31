@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections;
 using Fdw.Operations.Abstractions.Escalation;
@@ -52,7 +51,7 @@ public sealed class DefaultOperationsServiceType : OperationsServiceTypeBase
 {
     /// <summary>
     /// The declared key of how many times the tracker writes a batch of an item's events before it refuses the batch, when other writers take its numbers first
-    /// (FDW-9639). A whole number of at least 1; a host changes it with <c>ServiceTypeDefaults.Override(new DefaultOperationsServiceType(), ExecutionEventAttempts, n)</c>
+    /// (FDW-9639), and how many times it writes records the store ended as a deadlock victim. A whole number of at least 1; a host changes it with <c>ServiceTypeDefaults.Override(new DefaultOperationsServiceType(), ExecutionEventAttempts, n)</c>
     /// before Register.
     /// </summary>
     /// <remarks>Why here and not in <c>SettingDefinitions</c>: it is a declared tuning of this option, read once at registration, not a server setting row.</remarks>
@@ -69,7 +68,7 @@ public sealed class DefaultOperationsServiceType : OperationsServiceTypeBase
         // Which tenant a person's manual trigger records its run in (FDW-8428): the person's own, as before the setting existed.
         [SettingDefinitions.ManualTriggerRecordsTenantOf] = "Caller",
 
-        // How many times a batch of an item's events is written when other writers take its numbers first (FDW-9639).
+        // How many times a batch of an item's events is written when other writers take its numbers first (FDW-9639), or the store ends it as a deadlock victim.
         [ExecutionEventAttempts] = 3,
     };
 
@@ -87,7 +86,7 @@ public sealed class DefaultOperationsServiceType : OperationsServiceTypeBase
             "Execution tracking, escalation and evaluations")
     {
         // What a caller reaches among execution items is read from the server settings (FDW-8429).
-        Requires<IServerSettingConfigurationProvider>(OperationsReachRegistrationLog.ServerSettingsNotRegistered);
+        Requires<IServerSettingConfigurationProvider>(OperationsReachRegistrationLog<ServiceRequirement>.ServerSettingsNotRegistered);
 
         // Each evaluation type attaches its own implementation provider (EvaluationTypes, FDW-9499).
         Initialization((host, loggerFactory) =>
@@ -95,26 +94,15 @@ public sealed class DefaultOperationsServiceType : OperationsServiceTypeBase
             // The evaluation list searches the descriptions and reads each evaluation's own in its one query (FDW-8146): a store that holds evaluations and declares no
             // descriptions is refused here, not at the first list.
             var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(OperationsServiceTypes.ConfigurationConnection, "Evaluation");
-            if (declared.IsFailure)
-            {
-                return declared.ToNewResult<IHost>();
-            }
-
-            // An operator reads at start which settings widen what callers reach, and a host that cannot honor one stops here (FDW-8429).
-            // VSTHRD002: Initialization is a synchronous phase by contract, and this runs once at start before any request exists to deadlock against.
-#pragma warning disable VSTHRD002
-            var reported = host.Services.GetRequiredService<IExecutionTenantScopes>().ReportWidenedReach(CancellationToken.None)
-                .ConfigureAwait(false).GetAwaiter().GetResult();
-#pragma warning restore VSTHRD002
-            return reported.IsFailure ? reported.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            return !declared.IsSuccess ? declared.PassUp<IHost>() : Result<IHost>.Succeeded(host);
         });
 
         Registration((builder, loggerFactory) =>
         {
             if (OperationsServiceTypes.LatestRunsChunkSize < 1)
             {
-                return GenericResult<IHostApplicationBuilder>.Failure(
-                    OperationsLog.LatestRunsChunkSizeInvalid((loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultOperationsServiceType>(), OperationsServiceTypes.LatestRunsChunkSize));
+                return Failure.From(
+                    OperationsLog<DefaultOperationsServiceType>.LatestRunsChunkSizeInvalid((loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultOperationsServiceType>(), OperationsServiceTypes.LatestRunsChunkSize));
             }
 
             // What each setting that widens a caller's reach is where no server setting row states it: the host's override, else the shipped value.
@@ -123,26 +111,26 @@ public sealed class DefaultOperationsServiceType : OperationsServiceTypeBase
             foreach (var setting in ExecutionReachSettings.All())
             {
                 var stated = DeclaredSetting.Flag(this, setting.Name, settingsLog);
-                if (stated.IsFailure)
+                if (!stated.HasSucceeded(out var statedValue))
                 {
-                    return stated.ToNewResult<IHostApplicationBuilder>();
+                    return stated.PassUp<IHostApplicationBuilder>();
                 }
 
-                reachDefaults[setting.Name] = stated.Value;
+                reachDefaults[setting.Name] = statedValue;
             }
 
             var triggerTenant = DeclaredSetting.Name(this, SettingDefinitions.ManualTriggerRecordsTenantOf, settingsLog);
-            if (triggerTenant.IsFailure)
+            if (!triggerTenant.HasSucceeded(out var triggerTenantValue))
             {
-                return triggerTenant.ToNewResult<IHostApplicationBuilder>();
+                return triggerTenant.PassUp<IHostApplicationBuilder>();
             }
 
-            reachDefaults[SettingDefinitions.ManualTriggerRecordsTenantOf] = triggerTenant.Value!;
+            reachDefaults[SettingDefinitions.ManualTriggerRecordsTenantOf] = triggerTenantValue!;
 
             var eventAttempts = DeclaredSetting.Count(this, ExecutionEventAttempts, settingsLog);
-            if (eventAttempts.IsFailure)
+            if (!eventAttempts.HasSucceeded(out var eventAttemptsValue))
             {
-                return eventAttempts.ToNewResult<IHostApplicationBuilder>();
+                return eventAttempts.PassUp<IHostApplicationBuilder>();
             }
 
             builder.Services.TryAddSingleton<ExecutionTenantScopes>(sp => new ExecutionTenantScopes(
@@ -150,6 +138,7 @@ public sealed class DefaultOperationsServiceType : OperationsServiceTypeBase
                 sp.GetService<IUserTenantsHeld>(), sp.GetService<ILogger<ExecutionTenantScopes>>()));
             builder.Services.TryAddSingleton<IExecutionTenantScopes>(sp => sp.GetRequiredService<ExecutionTenantScopes>());
             builder.Services.TryAddSingleton<IExecutionReachFacts>(sp => sp.GetRequiredService<ExecutionTenantScopes>());
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IHostedService, ExecutionReachStart>());
             builder.Services.TryAddSingleton<IManualTriggerTenants>(sp => new ManualTriggerTenants(
                 sp.GetRequiredService<IExecutionReachFacts>(), sp.GetService<ILogger<ManualTriggerTenants>>()));
 
@@ -160,11 +149,12 @@ public sealed class DefaultOperationsServiceType : OperationsServiceTypeBase
             builder.Services.TryAddSingleton<ICitedConfigurations, CitedConfigurations>();
             builder.Services.TryAddScoped<IEvaluationLinks>(sp => new EvaluationLinks(
                 sp.GetRequiredService<IConfigurationGatewayProvider>(), sp.GetRequiredService<IEvaluationConfigurationProvider>(),
-                sp.GetRequiredService<ICitedConfigurations>(), OperationsServiceTypes.ConfigurationConnection, sp.GetRequiredService<ILoggerFactory>().CreateLogger<EvaluationLinks>()));
+                sp.GetRequiredService<ICitedConfigurations>(), OperationsServiceTypes.ConfigurationConnection,
+                sp.GetServices<IEvaluationSubjectChangeRight>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger<EvaluationLinks>()));
             builder.Services.TryAddScoped<IEvaluationNotifier>(sp => new EvaluationNotifier(
                 sp.GetService<INotificationServiceProvider>(), sp.GetService<INotificationRuleConfigurationProvider>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger<EvaluationNotifier>()));
 
-            RegisterTracker(builder.Services, eventAttempts.Value);
+            RegisterTracker(builder.Services, eventAttemptsValue);
 
             builder.Services.TryAddScoped<IAdministrativeAudit>(sp => new AdministrativeAuditService(
                 sp.GetRequiredService<IDataGatewayProvider>(), sp.GetRequiredService<ILoggerFactory>(),
@@ -184,7 +174,7 @@ public sealed class DefaultOperationsServiceType : OperationsServiceTypeBase
                 sp.GetRequiredService<IEscalationService>(), sp.GetRequiredService<INotificationServiceProvider>(),
                 sp.GetRequiredService<IEffectiveSettingsProvider>(), sp.GetRequiredService<IAuthenticationContextAccessor>(),
                 sp.GetRequiredService<IExecutionTenantScopes>(), sp.GetRequiredService<ICacheChangeObserver>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILoggerFactory>().CreateLogger<EscalationAlerts>()));
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
     }

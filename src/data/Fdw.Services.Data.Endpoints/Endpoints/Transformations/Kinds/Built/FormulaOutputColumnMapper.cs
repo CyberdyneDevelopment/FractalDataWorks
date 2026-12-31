@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Calculations.Abstractions.Sets;
 using Fdw.Services.Data.Clients.Models;
@@ -23,14 +24,16 @@ public sealed class FormulaOutputColumnMapper : OutputColumnMapperBase
         OnlyTakes("a formula", column.Source, column.LiteralType, column.LiteralValue);
 
     /// <inheritdoc />
-    public override IGenericResult<OutputColumnDefinition> Make(string output, OutputColumnPayload column, int maxDepth, ILogger logger)
+    [ReturnsResultCodes(21572, 91010)]
+    [ReturnsResultCodeRange(21553, 21555)]
+    public override Result<OutputColumnDefinition> Make(string output, OutputColumnPayload column, int maxDepth, ILogger logger)
     {
         if (column.Formula is null)
         {
-            return Refused(output, column, "a Formula column states its formula", logger);
+            return Refused(output, column, "a Formula column states its formula", logger.ForOwner<FormulaOutputColumnMapper>());
         }
 
-        var node = BuiltFormulaMapper.ToNode(string.Concat(output, "/", column.Name), column.Formula, maxDepth, logger);
-        return node.IsFailure ? node.ToNewResult<OutputColumnDefinition>() : GenericResult<OutputColumnDefinition>.Success(new FormulaColumn(column.Name, node.Value!));
+        var node = BuiltFormulaMapper.ToNode(string.Concat(output, "/", column.Name), column.Formula, maxDepth, logger.ForOwner<TransformationKindContext>());
+        return !node.HasSucceeded(out var nodeValue) ? node.PassUp<OutputColumnDefinition>() : Result<OutputColumnDefinition>.Succeeded(new FormulaColumn(column.Name, nodeValue!));
     }
 }

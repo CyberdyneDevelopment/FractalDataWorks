@@ -1,7 +1,10 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.Commands.Data.Logging;
 using Fdw.Messages;
+using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data.SoftDeletes;
 
@@ -19,12 +22,13 @@ public sealed class MarkerMatchesSoftDeleteMode : SoftDeleteModeBase
     }
 
     /// <inheritdoc />
+    [ReturnsResultCodes(22084, 22095)]
     public override IGenericMessage? Problem(SoftDeleteOptions options)
     {
         if (options.AbsentFromSource is not null || options.AbsentFromStage is not null)
-            return Problem("a marker-matches soft delete takes no source set");
+            return SoftDeleteOptionsLog<MarkerMatchesSoftDeleteMode>.SourceSetNotTaken(NullLogger<MarkerMatchesSoftDeleteMode>.Instance, Name);
         return options.Marker is null || string.IsNullOrWhiteSpace(options.Marker.Column) || options.Marker.Value is null
-            ? Problem("a marker-matches soft delete names a marker column and a marker value")
+            ? SoftDeleteOptionsLog<MarkerMatchesSoftDeleteMode>.MarkerIncomplete(NullLogger<MarkerMatchesSoftDeleteMode>.Instance)
             : null;
     }
 

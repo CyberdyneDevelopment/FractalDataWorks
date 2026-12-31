@@ -65,7 +65,7 @@ public sealed class ThemeDescriptionsTests
             {
                 if (string.IsNullOrWhiteSpace(text)) stored.Remove(id); else stored[id] = text;
             })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var loaded = Record(null);
 
         var written = await Provider().Written(loaded, null!, TestContext.Current.CancellationToken);
@@ -84,7 +84,7 @@ public sealed class ThemeDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Theme", "Text", ThingId, "dark", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Provider().Written(Record(text), null!, TestContext.Current.CancellationToken);
 
@@ -98,7 +98,7 @@ public sealed class ThemeDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Theme", "Text", ThingId, "dark", "Text", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(Record("Text"), null!, TestContext.Current.CancellationToken);
 
@@ -112,7 +112,7 @@ public sealed class ThemeDescriptionsTests
     {
         _writer
             .Setup(w => w.DeleteAbout("Theme", ThingId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var removed = await Provider().RemoveReferences(ThingId, null!, TestContext.Current.CancellationToken);
 

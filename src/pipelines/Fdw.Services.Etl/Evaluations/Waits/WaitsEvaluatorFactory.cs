@@ -1,3 +1,4 @@
+using Fdw.MessageLogging;
 using Fdw.Operations.Evaluations;
 using Microsoft.Extensions.Logging;
 
@@ -14,5 +15,5 @@ public sealed class WaitsEvaluatorFactory : EvaluatorFactoryBase<WaitsEvaluator,
     }
 
     /// <inheritdoc/>
-    protected override WaitsEvaluator Build(WaitsEvaluationConfiguration configuration) => new(configuration, Logger);
+    protected override WaitsEvaluator Build(WaitsEvaluationConfiguration configuration) => new(configuration, Logger.ForOwner<WaitsEvaluator>());
 }

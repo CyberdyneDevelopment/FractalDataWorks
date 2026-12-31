@@ -41,9 +41,9 @@ public sealed class NameOrSlugReadTests
         var has = await store.Provider.Has(text, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Id.ShouldBe(North);
+        read.ShouldHaveSucceeded().ShouldNotBeNull().Id.ShouldBe(North);
         has.IsSuccess.ShouldBeTrue(has.CurrentMessage);
-        has.Value.ShouldBeTrue();
+        has.ShouldHaveSucceeded().ShouldBeTrue();
     }
 
     [Fact]
@@ -55,8 +55,7 @@ public sealed class NameOrSlugReadTests
 
         var read = await store.Provider.Get("west-region", TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBeNull();
+        read.IsNone.ShouldBeTrue(read.CurrentMessage);
     }
 
     [Fact]
@@ -82,7 +81,7 @@ public sealed class NameOrSlugReadTests
         var read = await store.Provider.Get("north", TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Id.ShouldBe(North);
+        read.ShouldHaveSucceeded().ShouldNotBeNull().Id.ShouldBe(North);
     }
 
     [Fact]
@@ -163,24 +162,24 @@ public sealed class NameOrSlugReadTests
             var gateway = new Mock<IConfigurationGateway>();
             gateway.SetupGet(g => g.DataStores).Returns([StoredChangeRefusalTests.Store(true, "TestSluggedConfig")]);
             gateway.Setup(g => g.BeginTransaction(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IDataGatewayTransaction>.Success(new RecordingTransaction(gateway.Object)));
+                .ReturnsAsync(() => Result<IDataGatewayTransaction>.Succeeded(new RecordingTransaction(gateway.Object)));
             gateway.Setup(g => g.Execute<IEnumerable<SluggedDomainRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
                 .Callback((IDataCommand command, DataStoreTarget _, CancellationToken _) => DomainReads.Add(command))
-                .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<SluggedDomainRecord>>.Success(
+                .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Result<IEnumerable<SluggedDomainRecord>>.Succeeded(
                     records.Where(record => command is not IQueryCommand { Filter.Root: { } root } || Meets(root, record)).ToList()));
             gateway.Setup(g => g.Execute<IEnumerable<TestSluggedConfig>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => GenericResult<IEnumerable<TestSluggedConfig>>.Success([new TestSluggedConfig()]));
+                .ReturnsAsync(() => Result<IEnumerable<TestSluggedConfig>>.Succeeded([new TestSluggedConfig()]));
             // The rows a whole read is composed from, as a store holds them: each domain row by its Id with its own row id, and each implementation row by the row id
             // of the domain row it hangs from. Any other read answers one row.
             gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+                .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(
                     RowsFor(command, records)));
             gateway.Setup(g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
                 .Callback((IDataCommand command, DataStoreTarget _, CancellationToken _) => Writes.Add(command))
-                .ReturnsAsync(() => GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], StoredChangeRefusalTests.Row(("RowId", 8)))));
+                .ReturnsAsync(() => Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], StoredChangeRefusalTests.Row(("RowId", 8)))));
             var gateways = new Mock<IConfigurationGatewayProvider>();
             gateways.SetupGet(g => g.KeyChunkSize).Returns(1000);
-            gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+            gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
             Provider = new SluggedDomainProvider(gateways.Object);
             var registered = Provider.Register("Default", new SluggedImplementationProvider(gateways.Object));
             registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);

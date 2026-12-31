@@ -51,21 +51,28 @@ public abstract class RemovePipelineIntendedFlowEndpointBase : CrudDeleteEndpoin
     protected override string GetResourceIdentifier(RemovePipelineIntendedFlowRequest request) => $"{request.Name}/{request.FlowId}";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(RemovePipelineIntendedFlowRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(RemovePipelineIntendedFlowRequest request, CancellationToken ct)
     {
         var graph = await IntendedFlowEdits.Read(_provider, request.Name, Logger, ct).ConfigureAwait(false);
-        return graph.IsFailure || graph.Value is not { } read
-            ? graph.ToNewResult<bool>()
-            : GenericResult<bool>.Success(read.IntendedFlows.Any(flow => flow.Id == request.FlowId));
+        if (!graph.HasSucceeded(out var graphValue) || graphValue is not { } read)
+        {
+            return graph.PassUp<bool>();
+        }
+
+        return Result<bool>.Succeeded(read.IntendedFlows.Any(flow => flow.Id == request.FlowId));
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult> Delete(RemovePipelineIntendedFlowRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Delete(RemovePipelineIntendedFlowRequest request, CancellationToken ct)
     {
         var graph = await IntendedFlowEdits.Read(_provider, request.Name, Logger, ct).ConfigureAwait(false);
-        if (graph.IsFailure || graph.Value is not { } read)
+        if (!graph.HasSucceeded(out var graphValue) || graphValue is not { } read)
         {
-            return graph;
+            return graph.PassUp();
         }
 
         read.IntendedFlows = [.. read.IntendedFlows.Where(flow => flow.Id != request.FlowId).Select((flow, position) =>
@@ -75,11 +82,11 @@ public abstract class RemovePipelineIntendedFlowEndpointBase : CrudDeleteEndpoin
         })];
 
         var saved = await IntendedFlowEdits.Save(_provider, read, _dataSets, Resolve<IDataStoreConfigurationProvider>(), HttpContext, Logger, ct).ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.HasSucceeded(out _))
         {
-            return saved;
+            return saved.PassUp();
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

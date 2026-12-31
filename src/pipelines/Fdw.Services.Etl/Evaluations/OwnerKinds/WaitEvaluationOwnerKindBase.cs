@@ -24,5 +24,7 @@ public abstract class WaitEvaluationOwnerKindBase : TypeOptionBase<WaitEvaluatio
     public abstract bool OwnerExists(string owner, IReadOnlyDictionary<string, WaitEvaluationLayer> pipelines, IReadOnlyDictionary<string, WaitEvaluationLayer> schedules);
 
     /// <inheritdoc />
-    public abstract IGenericResult<RunQueue> Queue(PipelineExecutionRequest request, Guid tenantId, IReadOnlyList<PipelineRunIdentity> waiting, DateTimeOffset at, ILogger logger);
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<RunQueue> Queue(PipelineExecutionRequest request, Guid tenantId, IReadOnlyList<PipelineRunIdentity> waiting, DateTimeOffset at, ILogger logger);
 }

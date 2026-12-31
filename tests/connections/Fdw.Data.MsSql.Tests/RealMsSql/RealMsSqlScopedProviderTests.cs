@@ -4,6 +4,8 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
+using Fdw.Services.Etl.Graphs;
+using Fdw.Services.Pipelines;
 using Shouldly;
 using Xunit;
 
@@ -131,6 +133,39 @@ public sealed class RealMsSqlScopedProviderTests(ScopedDomainsFixture fixture) :
         (await domain.Find(name)).ShouldBeNull();
     }
 
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AFailureRuleSwitchesAPipelineOffAndKeepsWhatItHolds()
+    {
+        fixture.RequireDatabase();
+        var cancel = TestContext.Current.CancellationToken;
+        var gateway = new SqlServerConfigurationGateway(await fixture.Store(), () => fixture.OpenIn(_tenant)) { ActiveTenant = _tenant };
+        var pipelines = ScopedDomains.Pipelines(gateway, ScopedDomains.Answering<IConfigurationPlacement>(), ScopedDomains.Answering<IConfigurationAppLinks>());
+        var name = $"rule-{Guid.CreateVersion7():N}";
+        var made = new GraphPipelineConfiguration { IsEnabled = true, LinkCapacity = 1, MaxParallelRuns = 1, OverflowBehavior = "Refuse" };
+        made.Parameters.Add(new PipelineParameterConfiguration { Name = "Which", ParameterType = "String" });
+        Succeeds(await pipelines.Create(made, "Pipeline", "Graph", name, cancel));
+
+        // Read as the failure rule reads it: without what other domains fill.
+        var read = await pipelines.Get(name, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancel);
+        read.HasSucceeded(out var found).ShouldBeTrue(read.CurrentMessage);
+        var graph = found.ShouldBeOfType<GraphPipelineConfiguration>();
+        var run = Guid.CreateVersion7();
+        graph.IsEnabled = false;
+        graph.DisabledByFailureRuleAt = DateTimeOffset.UtcNow;
+        graph.DisabledByFailureRuleRunId = run;
+
+        Succeeds(await pipelines.DisableByFailureRule(graph, cancel));
+
+        var again = await pipelines.Get(name, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancel);
+        again.HasSucceeded(out var stored).ShouldBeTrue(again.CurrentMessage);
+        var off = stored.ShouldBeOfType<GraphPipelineConfiguration>();
+        off.IsEnabled.ShouldBeFalse();
+        off.DisabledByFailureRuleRunId.ShouldBe(run);
+        off.Parameters.ShouldHaveSingleItem().Name.ShouldBe("Which");
+    }
+
     [Theory]
     [InlineData("DataSet")]
     [InlineData("Pipeline")]
@@ -195,7 +230,7 @@ public sealed class RealMsSqlScopedProviderTests(ScopedDomainsFixture fixture) :
         }
     }
 
-    private Task ChangesNothing(string kind, Func<Task<IGenericResult>> write) => ScopedDomains.ChangesNothing(fixture, kind, write);
+    private Task ChangesNothing(string kind, Func<Task<Result>> write) => ScopedDomains.ChangesNothing(fixture, kind, write);
 
     private async Task<Guid?> Organization(string kind, Guid id)
         => (await fixture.Rows($"SELECT OrganizationId FROM {ScopedDomains.Tables(kind).Domain} WHERE Id = @id AND IsCurrent = 1 AND IsDeleted = 0", ("@id", id))).ShouldHaveSingleItem()["OrganizationId"] as Guid?;
@@ -203,6 +238,6 @@ public sealed class RealMsSqlScopedProviderTests(ScopedDomainsFixture fixture) :
     private Task<IScopedDomain> Domain(string kind, Guid tenant)
         => ScopedDomains.Of(fixture, kind, tenant, ScopedDomains.Answering<IConfigurationPlacement>(), ScopedDomains.Answering<IConfigurationAppLinks>());
 
-    private static void Succeeds(IGenericResult result)
+    private static void Succeeds(Result result)
         => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
 }

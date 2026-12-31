@@ -22,6 +22,7 @@ public sealed class EqualValueOperator : NotificationValueOperatorBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger) =>
-        GenericResult<bool>.Success(string.Equals(actualValue, comparisonValue, StringComparison.Ordinal));
+    [ReturnsResultCodes]
+    public override Result<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger) =>
+        Result<bool>.Succeeded(string.Equals(actualValue, comparisonValue, StringComparison.Ordinal));
 }

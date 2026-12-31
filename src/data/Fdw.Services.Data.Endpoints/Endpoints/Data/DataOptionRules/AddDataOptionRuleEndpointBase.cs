@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Data.Endpoints;
 
 /// <summary>
-/// <c>POST /datastores/{Name}/paths/{PathName}/containers/{ContainerName}/option-rules</c> (datastores:write), FDW-6339. Adds a rule with its values: what it is based on, its path, how it combines, its owner and its custodian. Nothing has a default.
+/// <c>POST /datastores/{Name}/paths/{PathName}/containers/{ContainerName}/option-rules</c> (datastores:write), FDW-6339. Adds a rule with its values: the column it is about, its path and the method the path ends in, its owner and its custodian. Nothing has a default.
 /// Built by FDW-6489: it answers through the rule service.
 /// </summary>
 public abstract class AddDataOptionRuleEndpointBase : DataOptionRulePayloadEndpointBase<AddDataOptionRuleRequest>
@@ -18,7 +18,7 @@ public abstract class AddDataOptionRuleEndpointBase : DataOptionRulePayloadEndpo
     /// <param name="logger">The logger of the concrete endpoint.</param>
     /// <param name="rules">The rule service.</param>
     /// <param name="names">The names directory.</param>
-    protected AddDataOptionRuleEndpointBase(ILogger? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
+    protected AddDataOptionRuleEndpointBase(ILogger<AddDataOptionRuleEndpointBase>? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
         : base(logger, rules, names)
     {
     }
@@ -30,14 +30,16 @@ public abstract class AddDataOptionRuleEndpointBase : DataOptionRulePayloadEndpo
     protected override int SuccessStatus => 201;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataOptionRulePayload>> Run(AddDataOptionRuleRequest request, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataOptionRulePayload>> Run(AddDataOptionRuleRequest request, CancellationToken cancellationToken)
     {
         if (request.Rule is not { } body)
-            return Refused(DataOptionRulesEndpointLog.RuleBodyMissing(EndpointLogger, RouteName, "rule"));
+            return Refused(DataOptionRulesEndpointLog<DataOptionRuleContractEndpointBase<AddDataOptionRuleRequest, DataOptionRulePayload>>.RuleBodyMissing(EndpointLogger, RouteName, "rule"));
 
         var matches = DataOptionRuleMapping.Matches(EndpointLogger, body, request);
-        if (matches.IsFailure)
-            return matches.ToNewResult<DataOptionRulePayload>();
+        if (!matches.IsSuccess)
+            return matches.PassUp<DataOptionRulePayload>();
 
         return await Payload(await Rules.Add(DataOptionRuleMapping.NewRule(request, body), cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
     }
@@ -50,7 +52,7 @@ public abstract class AddDataOptionRuleEndpointBase : DataOptionRulePayloadEndpo
         Summary(s =>
         {
             s.Summary = "Add a data option rule";
-            s.Description = "Adds a rule with its values: what it is based on, its path, how it combines, its owner and its custodian. Nothing has a default.";
+            s.Description = "Adds a rule with its values: the column it is about, its path and the method the path ends in, its owner and its custodian. Nothing has a default.";
         });
         ConfigureEndpoint();
     }

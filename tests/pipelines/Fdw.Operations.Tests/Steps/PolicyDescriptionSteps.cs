@@ -31,7 +31,7 @@ internal sealed class PolicyDescriptionSteps
     private readonly Mock<IDescriptionQueries> _queries = new(MockBehavior.Strict);
     private readonly Dictionary<string, string> _stored = new(StringComparer.Ordinal);
     private readonly List<IPolicyImplementationConfiguration> _read = [];
-    private IGenericResult? _answer;
+    private Result? _answer;
     private IGenericMessage? _describeFails;
     private IGenericMessage? _fillFails;
     private string? _described;
@@ -76,7 +76,7 @@ internal sealed class PolicyDescriptionSteps
                 _describedId = id;
                 _described = described;
             })
-            .ReturnsAsync(_describeFails is { } reason ? GenericResult.Failure(reason) : GenericResult.Success());
+            .ReturnsAsync(_describeFails is { } reason ? Failure.From(reason) : Result.Succeeded());
         _answer = await Provider().Written(Record(name, text), null!, TestContext.Current.CancellationToken);
         _expected = text;
     }
@@ -114,7 +114,7 @@ internal sealed class PolicyDescriptionSteps
                         }
                     }
                 })
-            .ReturnsAsync(_fillFails is { } reason ? GenericResult.Failure(reason) : GenericResult.Success());
+            .ReturnsAsync(_fillFails is { } reason ? Failure.From(reason) : Result.Succeeded());
         _answer = await Provider().Read(_read, null, cancellationToken);
     }
 
@@ -128,7 +128,7 @@ internal sealed class PolicyDescriptionSteps
                 _removedUnder = type;
                 _removedId = id;
             })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _answer = await Provider().RemoveReferences(Ids[name], null!, TestContext.Current.CancellationToken);
         _expectedRemoved = Ids[name];
     }
@@ -163,7 +163,7 @@ internal sealed class PolicyDescriptionSteps
     [Then("it is described under {string} with that text")]
     public void ItIsDescribedUnder(string type)
     {
-        Assert.True(Assert.IsAssignableFrom<IGenericResult>(_answer).IsSuccess, _answer?.CurrentMessage);
+        Assert.True(Assert.IsAssignableFrom<Result>(_answer).IsSuccess, _answer?.CurrentMessage);
         Assert.Equal(type, _describedUnder);
         Assert.Equal(Ids["DevFailureAlerts"], _describedId);
         Assert.Equal(_expected, _described);
@@ -173,7 +173,7 @@ internal sealed class PolicyDescriptionSteps
     [Then("the read fails with {string}")]
     public void ItFailsWith(string reason)
     {
-        var answer = Assert.IsAssignableFrom<IGenericResult>(_answer);
+        var answer = Assert.IsAssignableFrom<Result>(_answer);
         Assert.True(answer.IsFailure);
         Assert.Contains(reason, answer.CurrentMessage ?? string.Empty, StringComparison.Ordinal);
     }
@@ -181,7 +181,7 @@ internal sealed class PolicyDescriptionSteps
     [Then("{string} carries {string}")]
     public void Carries(string name, string text)
     {
-        Assert.True(Assert.IsAssignableFrom<IGenericResult>(_answer).IsSuccess, _answer?.CurrentMessage);
+        Assert.True(Assert.IsAssignableFrom<Result>(_answer).IsSuccess, _answer?.CurrentMessage);
         Assert.Equal(text, _read.Single(policy => policy.Id == Ids[name]).Description);
     }
 
@@ -194,7 +194,7 @@ internal sealed class PolicyDescriptionSteps
     [Then("its descriptions under {string} are removed")]
     public void ItsDescriptionsAreRemoved(string type)
     {
-        Assert.True(Assert.IsAssignableFrom<IGenericResult>(_answer).IsSuccess, _answer?.CurrentMessage);
+        Assert.True(Assert.IsAssignableFrom<Result>(_answer).IsSuccess, _answer?.CurrentMessage);
         Assert.Equal(type, _removedUnder);
         Assert.Equal(_expectedRemoved, _removedId);
     }

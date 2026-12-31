@@ -39,8 +39,8 @@ public sealed class ConnectionHealthMonitorRequirementPerHostTests : IDisposable
         using var withMonitor = Registered(monitorRuns: true);
         using var withoutMonitor = Registered(monitorRuns: false);
 
-        IGenericResult<IHost> refused;
-        IGenericResult<IHost> initialized;
+        Result<IHost> refused;
+        Result<IHost> initialized;
         if (theHostWithTheMonitorInitializesFirst)
         {
             refused = ConnectionTypes.Initialize(withMonitor, NullLoggerFactory.Instance, Force);
@@ -66,7 +66,7 @@ public sealed class ConnectionHealthMonitorRequirementPerHostTests : IDisposable
         builder.Services.AddSingleton<ICrossTenantChangePolicy>(new PermitEverything());
         builder.Services.AddSingleton(new Mock<IDescriptionWriter>(MockBehavior.Strict).Object);
         var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);
-        queries.Setup(q => q.DeclaredBeside(It.IsAny<string>(), "Connection")).Returns(GenericResult.Success());
+        queries.Setup(q => q.DeclaredBeside(It.IsAny<string>(), "Connection")).Returns(Result.Succeeded());
         builder.Services.AddSingleton(queries.Object);
 
         ConnectionTypes.HealthMonitorRuns = monitorRuns;
@@ -77,7 +77,7 @@ public sealed class ConnectionHealthMonitorRequirementPerHostTests : IDisposable
 
     private sealed class PermitEverything : ICrossTenantChangePolicy
     {
-        public Task<IGenericResult> Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult.Success());
+        public Task<Result> Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result.Succeeded());
     }
 }

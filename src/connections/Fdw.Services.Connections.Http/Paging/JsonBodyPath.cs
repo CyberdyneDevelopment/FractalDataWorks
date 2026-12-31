@@ -16,36 +16,38 @@ namespace Fdw.Services.Connections.Http.Paging;
 public static class JsonBodyPath
 {
     /// <summary>Reads the text at <paramref name="path"/> in <paramref name="body"/>.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="connectionName">The connection read, for the message.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="page">The page's number, for the message.</param>
     /// <param name="body">The page's body.</param>
     /// <param name="path">The path.</param>
     /// <returns>The text; null when the body holds nothing, or null, there (the remote has no more); or why the body cannot be read.</returns>
-    public static IGenericResult<string?> Text(string connectionName, ILogger logger, int page, ReadOnlyMemory<byte> body, string path)
+    [ReturnsResultCodes(71012)]
+    public static Result<string?> Text<TOwner>(string connectionName, ILogger<TOwner> logger, int page, ReadOnlyMemory<byte> body, string path)
     {
         try
         {
             using var document = JsonDocument.Parse(body);
             if (Find(document.RootElement, Segments(path), 0) is not { } found)
-                return GenericResult<string?>.Success(null);
+                return Result<string?>.NoValue();
 
             var kind = PageTextKinds.ByValueKind(found.ValueKind);
             return ReferenceEquals(kind, PageTextKinds.NotFound)
-                ? GenericResult<string?>.Failure(HttpPagingLog.PageBodyUnreadable(
+                ? Failure.From(HttpPagingLog<TOwner>.PageBodyUnreadable(
                     logger, connectionName, page, path, $"it holds a {found.ValueKind}, not text"))
-                : GenericResult<string?>.Success(kind.Read(found));
+                : (kind.Read(found)) is { } found2 ? Result<string?>.Succeeded(found2) : Result<string?>.NoValue();
         }
         catch (JsonException ex)
         {
-            return GenericResult<string?>.Failure(HttpPagingLog.PageBodyUnreadable(logger, connectionName, page, path, ex.Message));
+            return Failure.From(HttpPagingLog<TOwner>.PageBodyUnreadable(logger, connectionName, page, path, ex.Message));
         }
     }
 
     private static string[] Segments(string path)
     {
         var clean = path.StartsWith("$.", StringComparison.Ordinal) ? path[2..]
-            : path.StartsWith('$') ? path[1..]
+            : path.AsSpan().StartsWith('$') ? path[1..]
             : path;
         return clean.Split('.', StringSplitOptions.RemoveEmptyEntries);
     }

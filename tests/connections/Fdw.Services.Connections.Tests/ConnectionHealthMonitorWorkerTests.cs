@@ -43,7 +43,7 @@ public sealed class ConnectionHealthMonitorWorkerTests
     /// answers when the provider reads its domain rows.
     /// </summary>
     private static (ConnectionConfigurationProvider Provider, Mock<IConfigurationGateway> Gateway) ProviderOver(
-        IGenericResult<IEnumerable<ConnectionDomainConfiguration>> rows)
+        Result<IEnumerable<ConnectionDomainConfiguration>> rows)
     {
         var gateway = new Mock<IConfigurationGateway>();
         GatewayWriteTransaction.StubOn(gateway);
@@ -55,7 +55,7 @@ public sealed class ConnectionHealthMonitorWorkerTests
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways
             .Setup(p => p.Get(It.IsAny<string>()))
-            .Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+            .Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
 
         return (
             new ConnectionConfigurationProvider(
@@ -125,24 +125,21 @@ public sealed class ConnectionHealthMonitorWorkerTests
 
     // ── Result builders ─────────────────────────────────────────────────────
 
-    private static IGenericResult<IEnumerable<ConnectionDomainConfiguration>> PathNotRegistered() =>
-        GenericResult<IEnumerable<ConnectionDomainConfiguration>>.Chain(
+    private static Result<IEnumerable<ConnectionDomainConfiguration>> PathNotRegistered() =>
+        Failure.From(new GenericMessage("Path 'conn' not found in DataStore 'ConfigurationDb'")).Chain(
             DataStoresResultCodes.DataPathNotFound,
-            GenericResult.Failure(new GenericMessage("Path 'conn' not found in DataStore 'ConfigurationDb'")),
             ResultDetails.Create("PathName", "conn", "DataStoreName", "PlatformConfiguration"));
 
-    private static IGenericResult<IEnumerable<ConnectionDomainConfiguration>> ContainerNotRegistered() =>
-        GenericResult<IEnumerable<ConnectionDomainConfiguration>>.Chain(
+    private static Result<IEnumerable<ConnectionDomainConfiguration>> ContainerNotRegistered() =>
+        Failure.From(new GenericMessage("Container 'Connection' not found in path 'conn'")).Chain(
             DataStoresResultCodes.ContainerNotFoundInPath,
-            GenericResult.Failure(new GenericMessage("Container 'Connection' not found in path 'conn'")),
             ResultDetails.Create("ContainerName", "Connection", "PathName", "conn", "DataStoreName", "PlatformConfiguration"));
 
-    private static IGenericResult<IEnumerable<ConnectionDomainConfiguration>> TransientFailure() =>
-        GenericResult<IEnumerable<ConnectionDomainConfiguration>>.Failure(
-            new GenericMessage("A network-related or instance-specific error occurred"));
+    private static Result<IEnumerable<ConnectionDomainConfiguration>> TransientFailure() =>
+        Failure.From(new GenericMessage("A network-related or instance-specific error occurred"));
 
     private static (ConnectionHealthMonitorWorker Worker, RecordingLogger Logger, Mock<IConfigurationGateway> Gateway) CreateWorker(
-        IGenericResult<IEnumerable<ConnectionDomainConfiguration>> loadResult)
+        Result<IEnumerable<ConnectionDomainConfiguration>> loadResult)
     {
         var (provider, gateway) = ProviderOver(loadResult);
         var services = new ServiceCollection();
@@ -243,7 +240,7 @@ public sealed class ConnectionHealthMonitorWorkerTests
     public async Task ExecuteWhenStoreRegistersConnectionContainerKeepsMonitoring()
     {
         var (worker, logger, _) = CreateWorker(
-            GenericResult<IEnumerable<ConnectionDomainConfiguration>>.Success([]));
+            Result<IEnumerable<ConnectionDomainConfiguration>>.Succeeded([]));
 
         await worker.StartAsync(TestContext.Current.CancellationToken);
 

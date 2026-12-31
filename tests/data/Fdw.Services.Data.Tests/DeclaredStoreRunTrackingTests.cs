@@ -48,8 +48,7 @@ public sealed class DeclaredStoreRunTrackingTests
         var tracker = Tracker();
 
         var created = await tracker.CreateItem(ExecutionItemTypes.Workflow, "Nightly", Tenant, null, null, cancellationToken: TestContext.Current.CancellationToken);
-        created.IsSuccess.ShouldBeTrue(created.CurrentMessage);
-        var noted = await tracker.RecordEvent(created.Value!.Id, "Note", "first", null, "Ops", TestContext.Current.CancellationToken);
+        var noted = await tracker.RecordEvent(created.ShouldHaveSucceeded().Id, "Note", "first", null, "Ops", TestContext.Current.CancellationToken);
 
         noted.IsSuccess.ShouldBeTrue(noted.CurrentMessage);
         _items.ShouldHaveSingleItem().Name.ShouldBe("Nightly");
@@ -65,10 +64,10 @@ public sealed class DeclaredStoreRunTrackingTests
     {
         var tracker = Tracker();
         var created = await tracker.CreateItem(ExecutionItemTypes.Workflow, "Nightly", Tenant, null, null, cancellationToken: TestContext.Current.CancellationToken);
-        created.IsSuccess.ShouldBeTrue(created.CurrentMessage);
+        var run = created.ShouldHaveSucceeded().Id;
         _rivals = 1;
 
-        var noted = await tracker.RecordEvent(created.Value!.Id, "Note", "first", null, "Ops", TestContext.Current.CancellationToken);
+        var noted = await tracker.RecordEvent(run, "Note", "first", null, "Ops", TestContext.Current.CancellationToken);
 
         noted.IsSuccess.ShouldBeTrue(noted.CurrentMessage);
         _events.Select(e => $"{e.SequenceNumber} {e.EventType}").ShouldBe(["1 Created", "2 Rival", "3 Note"]);
@@ -87,11 +86,9 @@ public sealed class DeclaredStoreRunTrackingTests
         var refused = await tracker.GetItem(other, TestContext.Current.CancellationToken);
         var listed = await tracker.ListExecutions(cancellationToken: TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.Name.ShouldBe("Nightly");
+        read.ShouldHaveSucceeded().Name.ShouldBe("Nightly");
         FailureCategory.IsMissing(refused).ShouldBeTrue(refused.CurrentMessage);
-        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
-        listed.Value!.Items.ShouldHaveSingleItem().Id.ShouldBe(own);
+        listed.ShouldHaveSucceeded().Items.ShouldHaveSingleItem().Id.ShouldBe(own);
         _storedConnections.VerifyNoOtherCalls();
     }
 
@@ -128,12 +125,12 @@ public sealed class DeclaredStoreRunTrackingTests
     private ExecutionTrackingService Tracker(bool person = false)
     {
         var caller = DeclaredStoreDoubles.Caller(system: !person);
-        var reach = GenericResult<ExecutionTenantScope>.Success(person ? ExecutionTenantScope.Only(Tenant) : ExecutionTenantScope.Everything);
+        var reach = Result<ExecutionTenantScope>.Succeeded(person ? ExecutionTenantScope.Only(Tenant) : ExecutionTenantScope.Everything);
         var stores = new Mock<IDataStoreProvider>();
         stores.Setup(p => p.GetReference(Operations, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreReference>.Success(new DataStoreReference(Operations, Guid.NewGuid(), true)));
+            .ReturnsAsync(Result<DataStoreReference>.Succeeded(new DataStoreReference(Operations, Guid.NewGuid(), true)));
         var configurationGateways = new Mock<IConfigurationGatewayProvider>();
-        configurationGateways.Setup(g => g.Get(Operations)).Returns(GenericResult<IConfigurationGateway>.Success(DeclaredStoreDoubles.ConfigurationGateway(
+        configurationGateways.Setup(g => g.Get(Operations)).Returns(Result<IConfigurationGateway>.Succeeded(DeclaredStoreDoubles.ConfigurationGateway(
             Operations,
             new DeclaredStoreDoubles.OneConnection(Connection()),
             caller,
@@ -152,14 +149,14 @@ public sealed class DeclaredStoreRunTrackingTests
         var connection = new Mock<IDataConnection>();
         connection.As<ITransactionalDataConnection>()
             .Setup(c => c.BeginTransaction(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IDataConnectionTransaction>.Success(Unit()));
+            .ReturnsAsync(() => Result<IDataConnectionTransaction>.Succeeded(Unit()));
         connection
             .Setup(c => c.Execute<IEnumerable<ExecutionItem>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, IDataContainer _, CancellationToken _) => GenericResult<IEnumerable<ExecutionItem>>.Success(
+            .ReturnsAsync((IDataCommand command, IDataContainer _, CancellationToken _) => Result<IEnumerable<ExecutionItem>>.Succeeded(
                 [.. _items.Where(item => Meets(item, ((QueryCommand<ExecutionItem>)command).Filter?.Root)).Select(Copy)]));
         connection
             .Setup(c => c.Execute<IEnumerable<ExecutionEvent>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IEnumerable<ExecutionEvent>>.Success([.. _events.OrderByDescending(e => e.SequenceNumber).Take(1)]));
+            .ReturnsAsync(() => Result<IEnumerable<ExecutionEvent>>.Succeeded([.. _events.OrderByDescending(e => e.SequenceNumber).Take(1)]));
         return connection.Object;
     }
 
@@ -174,24 +171,24 @@ public sealed class DeclaredStoreRunTrackingTests
             .ReturnsAsync(() =>
             {
                 pending.ForEach(keep => keep());
-                return GenericResult.Success();
+                return Result.Succeeded();
             });
         return unit.Object;
     }
 
-    private IGenericResult<int> Write(IDataCommand command, List<Action> pending)
+    private Result<int> Write(IDataCommand command, List<Action> pending)
     {
         if (command is InsertCommand<ExecutionItem> items)
         {
             pending.Add(() => _items.AddRange(items.Data));
-            return GenericResult<int>.Success(1);
+            return Result<int>.Succeeded(1);
         }
 
         if (command is UpdateCommand<ExecutionItem> update)
         {
             var changed = _items.Where(item => Meets(item, update.Filter?.Root)).ToList();
             pending.Add(() => changed.ForEach(item => item.State = update.Data.State));
-            return GenericResult<int>.Success(changed.Count);
+            return Result<int>.Succeeded(changed.Count);
         }
 
         var events = ((InsertCommand<ExecutionEvent>)command).Data.ToList();
@@ -202,10 +199,10 @@ public sealed class DeclaredStoreRunTrackingTests
         }
 
         if (_events.Exists(held => held.SequenceNumber == events[0].SequenceNumber))
-            return GenericResult<int>.Failure(new GenericMessage("the event's number is taken"));
+            return Failure.From(new GenericMessage("the event's number is taken"));
 
         pending.Add(() => _events.AddRange(events));
-        return GenericResult<int>.Success(events.Count);
+        return Result<int>.Succeeded(events.Count);
     }
 
     // A row is read as a copy, so a change reaches the store only through a committed update.

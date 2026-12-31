@@ -41,8 +41,8 @@ public sealed class QueryDescriptionFilterTests
     {
         var domain = Translator().ToDomainQuery(new ResourceQueryRequest { Filter = Leaf("DESCRIPTION", match, "\"ledger\"") }, 25);
 
-        domain.IsSuccess.ShouldBeTrue(domain.CurrentMessage);
-        var described = domain.Value!.Filter!.Root.ShouldBeOfType<OwnDescriptionFilter>();
+        domain.HasSucceeded(out var domainValue).ShouldBeTrue(domain.CurrentMessage);
+        var described = domainValue!.Filter!.Root.ShouldBeOfType<OwnDescriptionFilter>();
         described.Search.Text.ShouldBe("ledger");
         described.Search.Match.Name.ShouldBe(match);
     }
@@ -56,8 +56,8 @@ public sealed class QueryDescriptionFilterTests
             Filter = new QueryFilterNode { Logic = "Or", Nodes = [Leaf("name", "Equal", "\"alpha\""), Leaf("description", "Contains", "\"ledger\"")] },
         }, 25);
 
-        domain.IsSuccess.ShouldBeTrue(domain.CurrentMessage);
-        var group = domain.Value!.Filter!.Root.ShouldBeOfType<FilterGroup>();
+        domain.HasSucceeded(out var domainValue).ShouldBeTrue(domain.CurrentMessage);
+        var group = domainValue!.Filter!.Root.ShouldBeOfType<FilterGroup>();
         group.Operator.ShouldBe(LogicalOperator.Or);
         group.Nodes[0].ShouldBeOfType<FilterCondition>().PropertyName.ShouldBe("Name");
         group.Nodes[1].ShouldBeOfType<OwnDescriptionFilter>().Search.Text.ShouldBe("ledger");
@@ -85,8 +85,8 @@ public sealed class QueryDescriptionFilterTests
         var filtered = new QueryRequest { Filter = Leaf("description", "Contains", "\"ledger\"") };
         var sorted = new QueryRequest { Sort = [new QuerySort { Field = "description", Direction = "Ascending" }] };
 
-        QueryableFieldDeclarations.Refuse("things", filtered, [Name, Description], NullLogger.Instance).IsSuccess.ShouldBeTrue();
-        var refused = QueryableFieldDeclarations.Refuse("things", sorted, [Name, Description], NullLogger.Instance);
+        QueryableFieldDeclarations.Refuse("things", filtered, [Name, Description], NullLogger<QueryDescriptionFilterTests>.Instance).IsSuccess.ShouldBeTrue();
+        var refused = QueryableFieldDeclarations.Refuse("things", sorted, [Name, Description], NullLogger<QueryDescriptionFilterTests>.Instance);
         refused.IsFailure.ShouldBeTrue();
         refused.Messages[^1].Code.ShouldBe("RESTENDPOINTS-20003");
     }
@@ -97,14 +97,14 @@ public sealed class QueryDescriptionFilterTests
     {
         var request = new QueryRequest { Filter = Leaf("notes", "Contains", "\"ledger\"") };
 
-        var refused = QueryableFieldDeclarations.Refuse("things", request, [Name, Description, Notes], NullLogger.Instance);
+        var refused = QueryableFieldDeclarations.Refuse("things", request, [Name, Description, Notes], NullLogger<QueryDescriptionFilterTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.Messages[^1].Code.ShouldBe("RESTENDPOINTS-20002");
     }
 
     private static QueryTranslator Translator(Refusals? refusals = null)
-        => QueryTranslator.Create([Name, Description], "things", refusals ?? new Refusals()).Value!;
+        => QueryTranslator.Create([Name, Description], "things", refusals ?? new Refusals()).ShouldHaveSucceeded()!;
 
     private static QueryFilterNode Leaf(string field, string op, string valueJson)
     {
@@ -116,10 +116,16 @@ public sealed class QueryDescriptionFilterTests
     {
         public List<string> Reasons { get; } = [];
 
-        public IGenericResult<T> Invalid<T>(string reason)
+        public Result<T> Invalid<T>(string reason)
         {
             Reasons.Add(reason);
-            return GenericResult<T>.Failure(new GenericMessage(reason));
+            return Failure.From(new GenericMessage(reason));
+        }
+
+        public Result<T> Invalid<T>(string reason, Result cause)
+        {
+            Reasons.Add(reason);
+            return cause.Caused(new GenericMessage(reason)).PassUp<T>();
         }
     }
 }

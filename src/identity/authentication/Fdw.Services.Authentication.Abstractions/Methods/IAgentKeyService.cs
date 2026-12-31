@@ -11,6 +11,8 @@ namespace Fdw.Services.Authentication.Abstractions.Methods;
 /// access to WebMCP endpoints, bound to a specific user identity for RBAC.
 /// The raw key value is returned only at creation time and is never stored in plain text.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAgentKeyService
 {
     /// <summary>
@@ -26,7 +28,7 @@ public interface IAgentKeyService
     /// of details is missing is refused, never read as stating none.
     /// </param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult<AgentKeyCreatedResult>> CreateKey(
+    Task<Result<AgentKeyCreatedResult>> CreateKey(
         Guid userId,
         string userName,
         string label,
@@ -43,7 +45,7 @@ public interface IAgentKeyService
     /// </remarks>
     /// <param name="rawKey">The raw key presented by the caller.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult<AgentKeyValidationResult>> ValidateKey(
+    Task<Result<AgentKeyValidationResult>> ValidateKey(
         string rawKey,
         CancellationToken cancellationToken = default);
 
@@ -58,7 +60,7 @@ public interface IAgentKeyService
     /// <param name="rawKey">The raw credential presented by the caller.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>True when the credential has the agent-key format; false when it does not.</returns>
-    Task<IGenericResult<bool>> IsAgentKey(
+    Task<Result<bool>> IsAgentKey(
         string rawKey,
         CancellationToken cancellationToken = default);
 
@@ -67,7 +69,7 @@ public interface IAgentKeyService
     /// </summary>
     /// <param name="userId">The ID of the user whose keys to list.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult<IReadOnlyList<AgentKeySummary>>> ListKeys(
+    Task<Result<IReadOnlyList<AgentKeySummary>>> ListKeys(
         Guid userId,
         CancellationToken cancellationToken = default);
 
@@ -77,7 +79,7 @@ public interface IAgentKeyService
     /// <param name="userId">The ID of the user who owns the key.</param>
     /// <param name="keyId">The ID of the key to delete.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult> DeleteKey(
+    Task<Result> DeleteKey(
         Guid userId,
         Guid keyId,
         CancellationToken cancellationToken = default);

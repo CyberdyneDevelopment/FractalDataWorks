@@ -36,12 +36,18 @@ public abstract class RecordWriterTypeBase : TypeOptionBase<RecordWriterTypeBase
     public int BufferSize { get; set; }
 
     /// <inheritdoc />
-    public abstract IGenericResult<RowWriterOptions> CreateOptions(IReadOnlyList<string> columns, IReadOnlyDictionary<string, object> stated, string owner);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<RowWriterOptions> CreateOptions(IReadOnlyList<string> columns, IReadOnlyDictionary<string, object> stated, string owner);
 
     /// <inheritdoc />
     /// <remarks>The container's metadata states the choices and its fields are the columns; a format that needs more of the container
     /// (fixed-width reads each field's offset and width) overrides it.</remarks>
-    public virtual IGenericResult<RowWriterOptions> CreateOptions(IStorageContainer container)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public virtual Result<RowWriterOptions> CreateOptions(IStorageContainer container)
         => container is null
             ? throw new ArgumentNullException(nameof(container))
             : CreateOptions(ContainerRowMetadata.FieldNames(container), container.Metadata, container.Name);

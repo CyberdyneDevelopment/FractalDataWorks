@@ -42,12 +42,12 @@ internal sealed class AStandbyCopyProbesNoConnectionScenario
 
     public int Logged(int eventId) => _logger.CountOf(eventId);
 
-    public static IGenericResult<bool> Live() => GenericResult<bool>.Success(true);
+    public static Result<bool> Live() => Result<bool>.Succeeded(true);
 
-    public static IGenericResult<bool> Standby() => GenericResult<bool>.Success(false);
+    public static Result<bool> Standby() => Result<bool>.Succeeded(false);
 
-    public static IGenericResult<bool> Unknown() =>
-        GenericResult<bool>.Failure(SlotRoleLog.RoleFileUnreadable(NullLogger.Instance, "/var/lib/app-slots/test/role", "gone"));
+    public static Result<bool> Unknown() =>
+        Failure.From(SlotRoleLog<AStandbyCopyProbesNoConnectionScenario>.RoleFileUnreadable(NullLogger<AStandbyCopyProbesNoConnectionScenario>.Instance, "/var/lib/app-slots/test/role", "gone"));
 
     public void Connection(string name)
     {
@@ -60,7 +60,7 @@ internal sealed class AStandbyCopyProbesNoConnectionScenario
         _health
             .Setup(h => h.RecordHealthCheck(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<bool>(),
                 It.IsAny<int?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
     }
 
     /// <summary>Runs the monitor until its role has been asked a third time, which is after the start and the first scan have ended.</summary>
@@ -71,16 +71,16 @@ internal sealed class AStandbyCopyProbesNoConnectionScenario
         probing.As<ISupportsHealthProbe>().Setup(p => p.Probe(It.IsAny<CancellationToken>())).Returns(() =>
         {
             Interlocked.Increment(ref _probes);
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         });
         var configurations = new Mock<IConnectionConfigurationProvider>();
         configurations
             .Setup(p => p.Get(ConfigurationLevels.RecordOnly, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success(new[] { _connection.Object }));
+            .ReturnsAsync(Result<IReadOnlyList<IConnectionImplementationConfiguration>>.Succeeded(new[] { _connection.Object }));
         var connections = new Mock<IAdministeredConnectionProvider>();
         connections
             .Setup(p => p.Get(_connection.Object.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericConnection>.Success(probing.Object));
+            .ReturnsAsync(Result<IGenericConnection>.Succeeded(probing.Object));
         var services = new ServiceCollection();
         services.AddSingleton(configurations.Object);
         services.AddSingleton(connections.Object);

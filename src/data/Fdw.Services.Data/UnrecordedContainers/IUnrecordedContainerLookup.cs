@@ -7,6 +7,8 @@ using Fdw.Results;
 namespace Fdw.Services.Data;
 
 /// <summary>Looks a table that is not recorded up for a pipeline run (FDW-7988); <see cref="UnrecordedContainerLookup"/> is the one implementation.</summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 internal interface IUnrecordedContainerLookup
 {
     /// <summary>Looks a table up for a run.</summary>
@@ -17,6 +19,6 @@ internal interface IUnrecordedContainerLookup
     /// <param name="recorded">What the recorded read answered: the answer for a table the judgment refuses.</param>
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>The container, built for the run; or why it cannot be used.</returns>
-    Task<IGenericResult<IDataContainer>> Resolve(
-        Guid executionId, string dataStoreName, string pathName, string containerName, IGenericResult<IDataContainer> recorded, CancellationToken cancellationToken);
+    Task<Result<IDataContainer>> Resolve(
+        Guid executionId, string dataStoreName, string pathName, string containerName, Result<IDataContainer> recorded, CancellationToken cancellationToken);
 }

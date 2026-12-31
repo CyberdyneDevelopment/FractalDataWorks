@@ -17,27 +17,29 @@ public sealed class NoRowsMatchStepExecutor : DataTestStepExecutorBase
         : base("NoRowsMatch", typeof(DataTestNoRowsMatchStep)) { }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Execute(
         IDataTestStep step, DataTestRunContext context, CancellationToken cancellationToken = default)
     {
         var typed = (DataTestNoRowsMatchStep)step;
         var filter = await context.FilterRows(typed.DataSet, typed.Filter, cancellationToken).ConfigureAwait(false);
-        if (filter.IsFailure) return filter;
+        if (!filter.HasSucceeded(out var filterValue)) return filter.PassUp();
 
-        var opened = await context.OpenRows(typed.DataSet, filter.Value, cancellationToken).ConfigureAwait(false);
-        if (opened.IsFailure) return opened;
-        if (opened.Value is not { } source)
-            return GenericResult.Failure(DataTestRunLog.NoRecordSource(context.Logger, typed.DataSet));
+        var opened = await context.OpenRows(typed.DataSet, filterValue, cancellationToken).ConfigureAwait(false);
+        if (!opened.HasSucceeded(out var openedValue)) return opened.PassUp();
+        if (openedValue is not { } source)
+            return Failure.From(DataTestRunLog<DataTestRunContext>.NoRecordSource(context.Logger, typed.DataSet));
 
         await using (source.ConfigureAwait(false))
         {
             await foreach (var record in source.Read(cancellationToken).ConfigureAwait(false))
             {
-                if (record.IsFailure) return record;
-                return GenericResult.Failure(DataTestRunLog.RowsMatch(context.Logger, typed.DataSet, typed.Filter));
+                if (!record.HasSucceeded(out _)) return record.PassUp();
+                return Failure.From(DataTestRunLog<DataTestRunContext>.RowsMatch(context.Logger, typed.DataSet, typed.Filter));
             }
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
     }
 }

@@ -27,36 +27,36 @@ public sealed class DataSetKindDerivationTests
         Store(stores, "SalesAlias", SalesId);
         Store(stores, "Crm", CrmId);
         stores.Setup(s => s.Get("Missing", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.NoValue());
         return stores.Object;
     }
 
     private static void Store(Mock<IDataStoreConfigurationProvider> stores, string name, Guid id) =>
         stores.Setup(s => s.Get(name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(Mock.Of<IDataStoreImplementationConfiguration>(c => c.Id == id)));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(Mock.Of<IDataStoreImplementationConfiguration>(c => c.Id == id)));
 
-    private static Task<IGenericResult<string>> Derive(params (string Source, string? DataStoreName, string? SourceKind)[] sources) =>
+    private static Task<Result<string>> Derive(params (string Source, string? DataStoreName, string? SourceKind)[] sources) =>
         DataSetKindDerivation.Derive("Orders", sources, Stores(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
     [Fact]
     [Trait("Category", "DataSets.FDW6806")]
     public async Task OneSourceIsSimple()
-        => (await Derive(("A", "Sales", "DataStore"))).Value.ShouldBe("Simple");
+        => (await Derive(("A", "Sales", "DataStore"))).ShouldHaveSucceeded().ShouldBe("Simple");
 
     [Fact]
     [Trait("Category", "DataSets.FDW6806")]
     public async Task SeveralSourcesInOneStoreAreCompoundJudgedByTheStoresIdNotItsName()
-        => (await Derive(("A", "Sales", "DataStore"), ("B", "SalesAlias", "DataStore"))).Value.ShouldBe("Compound");
+        => (await Derive(("A", "Sales", "DataStore"), ("B", "SalesAlias", "DataStore"))).ShouldHaveSucceeded().ShouldBe("Compound");
 
     [Fact]
     [Trait("Category", "DataSets.FDW6806")]
     public async Task SourcesAcrossStoresAreFederated()
-        => (await Derive(("A", "Sales", "DataStore"), ("B", "Crm", "DataStore"))).Value.ShouldBe("Federated");
+        => (await Derive(("A", "Sales", "DataStore"), ("B", "Crm", "DataStore"))).ShouldHaveSucceeded().ShouldBe("Federated");
 
     [Fact]
     [Trait("Category", "DataSets.FDW6806")]
     public async Task ADataSetSourceMakesItFederated()
-        => (await Derive(("A", "Sales", "DataStore"), ("B", null, "DataSet"))).Value.ShouldBe("Federated");
+        => (await Derive(("A", "Sales", "DataStore"), ("B", null, "DataSet"))).ShouldHaveSucceeded().ShouldBe("Federated");
 
     [Fact]
     [Trait("Category", "DataSets.FDW6806")]

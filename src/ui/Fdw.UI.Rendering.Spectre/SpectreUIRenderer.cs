@@ -62,20 +62,20 @@ public sealed class SpectreUIRenderer : IUIRenderer
     {
         if (context is not SpectreRenderContext spectreContext)
         {
-            SpectreRenderingMessages.InvalidRenderContext(_logger, context.GetType().Name);
+            SpectreRenderingMessages<SpectreUIRenderer>.InvalidRenderContext(_logger, context.GetType().Name);
             return Task.FromResult(RenderResult.Failure(SpectreUIResultCodes.ByName("InvalidRenderContext").MessageTemplate));
         }
 
         try
         {
-            SpectreRenderingMessages.RenderingComponent(_logger, model.Id, model.GetType().Name);
+            SpectreRenderingMessages<SpectreUIRenderer>.RenderingComponent(_logger, model.Id, model.GetType().Name);
 
             RenderComponent(model, spectreContext);
             return Task.FromResult(RenderResult.Ok());
         }
         catch (Exception ex)
         {
-            SpectreRenderingMessages.RenderError(_logger, model.Id, ex.Message);
+            SpectreRenderingMessages<SpectreUIRenderer>.RenderError(_logger, model.Id, ex.Message);
             return Task.FromResult(RenderResult.Failure($"Render failed: {ex.Message}"));
         }
     }
@@ -88,25 +88,25 @@ public sealed class SpectreUIRenderer : IUIRenderer
     {
         if (context is not SpectreRenderContext spectreContext)
         {
-            SpectreRenderingMessages.InvalidRenderContext(_logger, context.GetType().Name);
+            SpectreRenderingMessages<SpectreUIRenderer>.InvalidRenderContext(_logger, context.GetType().Name);
             return Task.FromResult(PromptResult<T>.Failure(SpectreUIResultCodes.ByName("InvalidRenderContext").MessageTemplate));
         }
 
         try
         {
-            SpectreRenderingMessages.PromptingUser(_logger, model.Id, model.GetType().Name);
+            SpectreRenderingMessages<SpectreUIRenderer>.PromptingUser(_logger, model.Id, model.GetType().Name);
 
             var value = PromptForValue(model, spectreContext);
             return Task.FromResult(PromptResult<T>.Ok(value));
         }
-        catch (OperationCanceledException ex) when (ex.CancellationToken == cancellationToken)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            SpectreRenderingMessages.UserCancelled(_logger, model.Id);
+            SpectreRenderingMessages<SpectreUIRenderer>.UserCancelled(_logger, model.Id);
             return Task.FromResult(PromptResult<T>.Cancel());
         }
         catch (Exception ex)
         {
-            SpectreRenderingMessages.RenderError(_logger, model.Id, ex.Message);
+            SpectreRenderingMessages<SpectreUIRenderer>.RenderError(_logger, model.Id, ex.Message);
             return Task.FromResult(PromptResult<T>.Failure($"Prompt failed: {ex.Message}"));
         }
     }
@@ -119,7 +119,7 @@ public sealed class SpectreUIRenderer : IUIRenderer
     {
         if (context is not SpectreRenderContext spectreContext)
         {
-            SpectreRenderingMessages.InvalidRenderContext(_logger, context.GetType().Name);
+            SpectreRenderingMessages<SpectreUIRenderer>.InvalidRenderContext(_logger, context.GetType().Name);
             return Task.FromResult(ListPageResult.Failure(SpectreUIResultCodes.ByName("InvalidRenderContext").MessageTemplate));
         }
 
@@ -129,7 +129,7 @@ public sealed class SpectreUIRenderer : IUIRenderer
         }
         catch (Exception ex)
         {
-            SpectreRenderingMessages.RenderError(_logger, page.Id, ex.Message);
+            SpectreRenderingMessages<SpectreUIRenderer>.RenderError(_logger, page.Id, ex.Message);
             return Task.FromResult(ListPageResult.Failure($"List page render failed: {ex.Message}"));
         }
     }
@@ -142,13 +142,13 @@ public sealed class SpectreUIRenderer : IUIRenderer
     {
         if (context is not SpectreRenderContext spectreContext)
         {
-            SpectreRenderingMessages.InvalidRenderContext(_logger, context.GetType().Name);
+            SpectreRenderingMessages<SpectreUIRenderer>.InvalidRenderContext(_logger, context.GetType().Name);
             return Task.FromResult(PageResult.Failure(SpectreUIResultCodes.ByName("InvalidRenderContext").MessageTemplate));
         }
 
         try
         {
-            SpectreRenderingMessages.ThemeApplied(_logger, spectreContext.Theme.Name, spectreContext.Theme.Colors.Name);
+            SpectreRenderingMessages<SpectreUIRenderer>.ThemeApplied(_logger, spectreContext.Theme.Name, spectreContext.Theme.Colors.Name);
 
             // Render page header
             RenderPageHeader(page, spectreContext);
@@ -162,7 +162,7 @@ public sealed class SpectreUIRenderer : IUIRenderer
             // Prompt for action
             var action = PromptForPageAction(page, spectreContext);
 
-            SpectreRenderingMessages.PageRendered(_logger, page.Title, page.Sections.Count);
+            SpectreRenderingMessages<SpectreUIRenderer>.PageRendered(_logger, page.Title, page.Sections.Count);
 
             return Task.FromResult(action.Name switch
             {
@@ -174,7 +174,7 @@ public sealed class SpectreUIRenderer : IUIRenderer
         }
         catch (Exception ex)
         {
-            SpectreRenderingMessages.RenderError(_logger, page.Id, ex.Message);
+            SpectreRenderingMessages<SpectreUIRenderer>.RenderError(_logger, page.Id, ex.Message);
             return Task.FromResult(PageResult.Failure($"Page render failed: {ex.Message}"));
         }
     }
@@ -215,7 +215,7 @@ public sealed class SpectreUIRenderer : IUIRenderer
                 break;
 
             default:
-                SpectreRenderingMessages.UnsupportedComponentType(_logger, model.GetType().Name, model.Id);
+                SpectreRenderingMessages<SpectreUIRenderer>.UnsupportedComponentType(_logger, model.GetType().Name, model.Id);
                 console.MarkupLine($"[{theme.Colors.Muted}]Unsupported component type: {model.GetType().Name}[/]");
                 break;
         }
@@ -740,13 +740,13 @@ public sealed class SpectreUIRenderer : IUIRenderer
         {
             foreach (var error in validation.Messages.Where(m => string.Equals(m.Severity.Name, "Error", System.StringComparison.Ordinal)))
             {
-                SpectreRenderingMessages.ValidationFailed(_logger, page.Id, error.Message);
+                SpectreRenderingMessages<SpectreUIRenderer>.ValidationFailed(_logger, page.Id, error.Message);
                 context.Console.MarkupLine($"[{context.Theme.Colors.Error}]{context.Theme.Icons.ErrorIcon} {error.Message}[/]");
             }
             return PageResult.ValidationFailed(validation);
         }
 
-        SpectreRenderingMessages.ConfigurationSaved(_logger, page.Title);
+        SpectreRenderingMessages<SpectreUIRenderer>.ConfigurationSaved(_logger, page.Title);
         return PageResult.Save(page);
     }
 
@@ -761,7 +761,7 @@ public sealed class SpectreUIRenderer : IUIRenderer
             return PageResult.Cancel();
         }
 
-        SpectreRenderingMessages.DeletionRequested(_logger, page.Title);
+        SpectreRenderingMessages<SpectreUIRenderer>.DeletionRequested(_logger, page.Title);
         return PageResult.Delete();
     }
 }

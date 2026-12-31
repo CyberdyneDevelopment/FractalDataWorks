@@ -80,7 +80,7 @@ public sealed class ProblemAuthorizationResultHandlerTests
     public async Task HandleAsyncChallengedWithARecordedRefusalAnswersTheRefusalAndNotAMissingSignIn()
     {
         var context = BuildContext("datasets:write");
-        AuthenticationRefusals.Record(context.Items, GenericResult.Failure(new ClientMessage(
+        AuthenticationRefusals.Record(context.Items, Failure.From(new ClientMessage(
             MessageSeverity.Warning, "CSRF protection refused a PATCH", "TEST-101505", null,
             "Origin 'http://127.0.0.1:5173' is not listed in the AllowedOrigins of Session service 'ConsoleSession'. Add it to AllowedOrigins to allow PATCH requests from it.")));
         var sut = new ProblemAuthorizationResultHandler(NullLogger<ProblemAuthorizationResultHandler>.Instance);

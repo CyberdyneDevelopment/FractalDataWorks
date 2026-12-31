@@ -13,8 +13,8 @@ public sealed class DataSetNotVisibleReasonTests
     [Trait("Category", "Data")]
     public void TheReasonSaysTheDataSetMayExistUnderAnotherTenant()
     {
-        DataGatewayLogger.DataSetNotVisibleReason.ShouldContain("tenant");
-        DataGatewayLogger.DataSetNotVisibleReason.ShouldContain("does not exist");
-        DataGatewayLogger.DataSetNotVisibleReason.ShouldContain("another tenant owns it");
+        DataGatewayLogger<DataSetNotVisibleReasonTests>.DataSetNotVisibleReason.ShouldContain("tenant");
+        DataGatewayLogger<DataSetNotVisibleReasonTests>.DataSetNotVisibleReason.ShouldContain("does not exist");
+        DataGatewayLogger<DataSetNotVisibleReasonTests>.DataSetNotVisibleReason.ShouldContain("another tenant owns it");
     }
 }

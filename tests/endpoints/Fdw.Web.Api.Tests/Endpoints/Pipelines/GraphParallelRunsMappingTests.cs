@@ -27,13 +27,13 @@ public sealed class GraphParallelRunsMappingTests
     {
         var read = GraphPayloadReader.Read(Payload(), System.Guid.NewGuid(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.MaxParallelRuns.ShouldBe(3);
-        read.Value.OverflowBehavior.ShouldBe("Refuse");
-        GraphPayloadWriter.Write(read.Value).MaxParallelRuns.ShouldBe(3);
-        GraphPayloadWriter.Write(read.Value).OverflowBehavior.ShouldBe("Refuse");
-        PipelineDetailMapper.Map(read.Value).MaxParallelRuns.ShouldBe(3);
-        PipelineDetailMapper.Map(read.Value).OverflowBehavior.ShouldBe("Refuse");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.MaxParallelRuns.ShouldBe(3);
+        readValue.OverflowBehavior.ShouldBe("Refuse");
+        GraphPayloadWriter.Write(readValue).MaxParallelRuns.ShouldBe(3);
+        GraphPayloadWriter.Write(readValue).OverflowBehavior.ShouldBe("Refuse");
+        PipelineDetailMapper.Map(readValue).MaxParallelRuns.ShouldBe(3);
+        PipelineDetailMapper.Map(readValue).OverflowBehavior.ShouldBe("Refuse");
     }
 
     [Fact]

@@ -18,9 +18,9 @@ namespace Fdw.Services.Data;
 /// What the setting in force for the owner's tenant does with a write by a caller the owner's rule admits who is no member of the owner (FDW-7990).
 /// </param>
 internal sealed record DataStoreWriteFacts(
-    Func<DataStoreItemOwner, CancellationToken, Task<IGenericResult<bool>>> IsMember,
-    Func<CancellationToken, Task<IGenericResult<bool>>> HoldsOverride,
-    Func<CancellationToken, Task<IGenericResult<bool>>> HoldsStoreWrite,
-    Func<CancellationToken, Task<IGenericResult>> CrossTenant,
-    Func<DataStoreItemOwner, CancellationToken, Task<IGenericResult>> ByOwnersRule,
-    Func<CancellationToken, Task<IGenericResult<IDataStoreNonMemberWrite>>> NonMemberWrite);
+    Func<DataStoreItemOwner, CancellationToken, Task<Result<bool>>> IsMember,
+    Func<CancellationToken, Task<Result<bool>>> HoldsOverride,
+    Func<CancellationToken, Task<Result<bool>>> HoldsStoreWrite,
+    Func<CancellationToken, Task<Result>> CrossTenant,
+    Func<DataStoreItemOwner, CancellationToken, Task<Result>> ByOwnersRule,
+    Func<CancellationToken, Task<Result<IDataStoreNonMemberWrite>>> NonMemberWrite);

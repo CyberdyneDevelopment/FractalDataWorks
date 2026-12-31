@@ -25,5 +25,8 @@ public interface INotificationConditionType : ITypeOption<int, NotificationCondi
     /// <param name="context">The notification evaluation context.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>Success with true if condition is met, false otherwise.</returns>
-    IGenericResult<bool> Evaluate(NotificationContext context, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<bool> Evaluate(NotificationContext context, ILogger logger);
 }

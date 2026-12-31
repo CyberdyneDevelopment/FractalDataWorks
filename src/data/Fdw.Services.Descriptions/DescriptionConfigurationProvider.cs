@@ -40,14 +40,16 @@ public sealed class DescriptionConfigurationProvider
     private readonly string _containerName;
 
     /// <inheritdoc />
-    public async Task<IGenericResult> InUnit(Func<ConfigurationWriteScope, Task<IGenericResult>> work, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> InUnit(Func<ConfigurationWriteScope, Task<Result>> work, CancellationToken ct = default)
     {
         var unit = await BeginWriteScope(ct).ConfigureAwait(false);
-        if (unit.IsFailure) return unit;
+        if (!unit.HasSucceeded(out var unitValue)) return unit.PassUp();
 
-        await using var scope = unit.Value!;
+        await using var scope = unitValue!;
         var done = await work(scope).ConfigureAwait(false);
-        if (done.IsFailure)
+        if (!done.IsSuccess)
         {
             await scope.Rollback(ct).ConfigureAwait(false);
             return done;
@@ -57,12 +59,14 @@ public sealed class DescriptionConfigurationProvider
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<DescriptionDomainConfiguration>>> ReadCurrent(FilterExpression filter, ConfigurationWriteScope unit, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<DescriptionDomainConfiguration>>> ReadCurrent(FilterExpression filter, ConfigurationWriteScope unit, CancellationToken ct = default)
     {
         var read = await unit.Read<IEnumerable<DescriptionDomainConfiguration>>(
             new QueryCommand<DescriptionDomainConfiguration> { Filter = filter }, new DataStoreTarget(DataStoreName, PathName, _containerName), ct).ConfigureAwait(false);
-        if (read.IsFailure) return read.ToNewResult<IReadOnlyList<DescriptionDomainConfiguration>>();
+        if (!read.HasSucceeded(out var readValue) || readValue is null) return read.PassUp<IReadOnlyList<DescriptionDomainConfiguration>>();
 
-        return GenericResult<IReadOnlyList<DescriptionDomainConfiguration>>.Success([.. read.Value ?? []]);
+        return Result<IReadOnlyList<DescriptionDomainConfiguration>>.Succeeded([.. readValue]);
     }
 }

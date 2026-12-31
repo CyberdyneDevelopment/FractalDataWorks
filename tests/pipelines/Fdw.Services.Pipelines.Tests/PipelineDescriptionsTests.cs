@@ -32,7 +32,8 @@ public sealed class PipelineDescriptionsTests
     private PipelineServiceConfigurationProvider Provider()
         => new(
             NullLogger<PipelineServiceConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "pipe", "Pipeline",
-            new UnavailablePlacement(), _writer.Object, _reader.Object, new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object, [], new UnavailableAppLinks());
+            new UnavailablePlacement(), _writer.Object, _reader.Object, new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object, [], new UnavailableAppLinks(),
+            new Mock<IPipelineChangeRight>(MockBehavior.Strict).Object, new Mock<IRunContentSaveGate>(MockBehavior.Strict).Object);
 
     private sealed class Parameter(Guid id, string name, string? description) : IDescribedPipelineParameter
     {
@@ -70,12 +71,12 @@ public sealed class PipelineDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Pipeline", "Text", PipelineId, "Consolidate", "Loads every order and consolidates it", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         IReadOnlyList<OwnedDescription>? kept = null;
         _writer
             .Setup(w => w.DescribeOwned("PipelineParameter", "Text", It.Is<DescriptionOwner>(owner => owner.Id == PipelineId && owner.Name == "Consolidate"), It.IsAny<IReadOnlyList<OwnedDescription>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback<string, string, DescriptionOwner, IReadOnlyList<OwnedDescription>, ConfigurationWriteScope, CancellationToken>((_, _, _, things, _, _) => kept = things)
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var pipeline = Pipeline("Loads every order and consolidates it", new Parameter(FirstParameter, "Region", "The region to load"), new Parameter(SecondParameter, "Day", null));
 
         var written = await Provider().Written(pipeline.Object, null!, TestContext.Current.CancellationToken);
@@ -91,7 +92,7 @@ public sealed class PipelineDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Pipeline", "Text", PipelineId, "Consolidate", "Loads every order and consolidates it", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(Pipeline("Loads every order and consolidates it").Object, null!, TestContext.Current.CancellationToken);
 
@@ -114,14 +115,14 @@ public sealed class PipelineDescriptionsTests
                 {
                     foreach (var thing in found) fill(thing, "Loads every order and consolidates it");
                 })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         IReadOnlyDictionary<Guid, DescriptionEntry> held = new Dictionary<Guid, DescriptionEntry>
         {
             [FirstParameter] = new(new DescriptionKey("PipelineParameter", "Text", FirstParameter, "en-US"), "Region", new DescriptionOwner(PipelineId, "Consolidate"), "The region to load"),
         };
         _reader
             .Setup(r => r.ReadOwnedBy("PipelineParameter", "Text", It.Is<IReadOnlyCollection<Guid>>(owners => owners.Count == 1 && owners.Contains(PipelineId)), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(held));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(held));
 
         var read = await Provider().Read([pipeline], null, TestContext.Current.CancellationToken);
 
@@ -138,7 +139,7 @@ public sealed class PipelineDescriptionsTests
     {
         _reader
             .Setup(r => r.Fill("Pipeline", "Text", It.IsAny<IReadOnlyList<IPipelineImplementationConfiguration>>(), It.IsAny<Func<IPipelineImplementationConfiguration, Guid>>(), It.IsAny<Action<IPipelineImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var read = await Provider().Read([Pipeline(null).Object], null, TestContext.Current.CancellationToken);
 
@@ -152,7 +153,7 @@ public sealed class PipelineDescriptionsTests
     {
         _reader
             .Setup(r => r.Fill("Pipeline", "Text", It.IsAny<IReadOnlyList<IPipelineImplementationConfiguration>>(), It.IsAny<Func<IPipelineImplementationConfiguration, Guid>>(), It.IsAny<Action<IPipelineImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var read = await Provider().Read([Pipeline(null).Object], null, TestContext.Current.CancellationToken);
 
@@ -164,8 +165,8 @@ public sealed class PipelineDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingAPipelineRemovesItsDescriptionsAndItsParametersInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("Pipeline", PipelineId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        _writer.Setup(w => w.DeleteOwnedBy("PipelineParameter", PipelineId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("Pipeline", PipelineId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        _writer.Setup(w => w.DeleteOwnedBy("PipelineParameter", PipelineId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         (await Provider().RemoveReferences(PipelineId, null!, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 

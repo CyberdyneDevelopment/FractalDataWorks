@@ -10,6 +10,8 @@ namespace Fdw.Services.Multitenancy.Abstractions;
 /// Scoped, like the reads it makes. Memberships and organization access are read on every call and never kept: a membership removed a moment ago is a revoked one.
 /// A failure means the question could not be answered, which is not the same as answering no.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ITenantAccess
 {
     /// <summary>Answers whether a person may act in a tenant: the tenant exists and is active, and the person is a member of it, or of the global tenant.</summary>
@@ -17,7 +19,7 @@ public interface ITenantAccess
     /// <param name="userId">The person, as the Guid text of their id.</param>
     /// <param name="ct">A token to cancel the operation.</param>
     /// <returns>True when the person may act there, false when they may not, or a failure when the question could not be answered.</returns>
-    Task<IGenericResult<bool>> ValidateTenantAccess(Guid tenantId, string userId, CancellationToken ct = default);
+    Task<Result<bool>> ValidateTenantAccess(Guid tenantId, string userId, CancellationToken ct = default);
 
     /// <summary>
     /// Answers whether a person may act in a department (organization) of a tenant (FDW-1802): the department exists, belongs to that tenant, is active, and the person
@@ -28,5 +30,5 @@ public interface ITenantAccess
     /// <param name="userId">The person, as the Guid text of their id.</param>
     /// <param name="ct">A token to cancel the operation.</param>
     /// <returns>True when the person may act there, false when they may not, or a failure when the question could not be answered.</returns>
-    Task<IGenericResult<bool>> ValidateOrganizationAccess(Guid tenantId, Guid organizationId, string userId, CancellationToken ct = default);
+    Task<Result<bool>> ValidateOrganizationAccess(Guid tenantId, Guid organizationId, string userId, CancellationToken ct = default);
 }

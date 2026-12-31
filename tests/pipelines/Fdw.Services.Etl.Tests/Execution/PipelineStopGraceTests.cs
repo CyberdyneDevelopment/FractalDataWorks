@@ -15,7 +15,7 @@ public sealed class PipelineStopGraceTests
     private static IEffectiveSettingsProvider Settings(int seconds)
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineStopGraceSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(seconds)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.PipelineStopGraceSeconds, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(seconds)));
         return settings.Object;
     }
 
@@ -26,11 +26,11 @@ public sealed class PipelineStopGraceTests
     [InlineData(60)]
     public async Task APositiveNumberOfSecondsIsTheTimeAndTheShutdownTimeoutIsTwiceIt(int seconds)
     {
-        var read = await PipelineStopGrace.Read(Settings(seconds), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await PipelineStopGrace.Read(Settings(seconds), NullLogger<PipelineStopGrace>.Instance, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.Duration.ShouldBe(TimeSpan.FromSeconds(seconds));
-        read.Value.ShutdownTimeout.ShouldBe(TimeSpan.FromSeconds(seconds * 2));
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.Duration.ShouldBe(TimeSpan.FromSeconds(seconds));
+        readValue.ShutdownTimeout.ShouldBe(TimeSpan.FromSeconds(seconds * 2));
     }
 
     [Theory]
@@ -40,7 +40,7 @@ public sealed class PipelineStopGraceTests
     [InlineData(-5)]
     public async Task ANumberThatIsNotPositiveFailsNamingTheSettingAndNoTimeIsAssumed(int seconds)
     {
-        var read = await PipelineStopGrace.Read(Settings(seconds), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await PipelineStopGrace.Read(Settings(seconds), NullLogger<PipelineStopGrace>.Instance, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         read.CurrentMessage.ShouldNotBeNull().ShouldContain("PipelineStopGraceSeconds");

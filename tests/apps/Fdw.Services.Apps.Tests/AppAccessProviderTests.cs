@@ -38,28 +38,28 @@ public sealed class AppAccessProviderTests
     private AppAccessProvider Access(bool allowed, params Guid[] held)
     {
         _gateway.Setup(g => g.Execute<IEnumerable<TenantAppRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<TenantAppRow>>.Success([.. held.Select(app => new TenantAppRow { Id = Guid.CreateVersion7(), TenantId = Tenant, AppId = app })]));
+            .ReturnsAsync(Result<IEnumerable<TenantAppRow>>.Succeeded([.. held.Select(app => new TenantAppRow { Id = Guid.CreateVersion7(), TenantId = Tenant, AppId = app })]));
         _gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         _gateway.Setup(g => g.Execute<IEnumerable<OrganizationAppRemovalRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IEnumerable<OrganizationAppRemovalRow>>.Success(
+            .ReturnsAsync(() => Result<IEnumerable<OrganizationAppRemovalRow>>.Succeeded(
                 [.. _removed.Select(app => new OrganizationAppRemovalRow { Id = Guid.CreateVersion7(), TenantId = Tenant, OrganizationId = Finance, AppId = app })]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(_gateway.Object));
+        gateways.Setup(g => g.Get("PlatformConfiguration")).Returns(Result<IConfigurationGateway>.Succeeded(_gateway.Object));
 
         var apps = new Mock<IAppConfigurationProvider>();
-        apps.Setup(a => a.Get(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IAppImplementationConfiguration>>.Success([Portal, Audit]));
-        apps.Setup(a => a.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IAppImplementationConfiguration>.Success(null!));
-        apps.Setup(a => a.Get("Portal", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IAppImplementationConfiguration>.Success(Portal));
+        apps.Setup(a => a.Get(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<IAppImplementationConfiguration>>.Succeeded([Portal, Audit]));
+        apps.Setup(a => a.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<IAppImplementationConfiguration>.NoValue());
+        apps.Setup(a => a.Get("Portal", It.IsAny<CancellationToken>())).ReturnsAsync(Result<IAppImplementationConfiguration>.Succeeded(Portal));
 
         var authority = new Mock<IScopeAuthority>();
         authority.Setup(a => a.May(It.IsAny<string>(), It.IsAny<ThingScope>(), It.IsAny<CancellationToken>()))
             .Callback((string right, ThingScope scope, CancellationToken _) => _asked.Add((right, scope)))
-            .ReturnsAsync(allowed ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the caller holds no such right")));
+            .ReturnsAsync(allowed ? Result.Succeeded() : Failure.From(new GenericMessage("the caller holds no such right")));
         var organizations = new Mock<IOrganizationScope>();
         organizations.Setup(o => o.TenantOf(It.IsAny<string>(), Finance, It.IsAny<CancellationToken>()))
             .Callback((string right, Guid organization, CancellationToken _) => _asked.Add((right, new ThingScope(Tenant, organization))))
-            .ReturnsAsync(allowed ? GenericResult<Guid>.Success(Tenant) : GenericResult<Guid>.Failure(new GenericMessage("the caller holds no such right")));
+            .ReturnsAsync(allowed ? Result<Guid>.Succeeded(Tenant) : Failure.From(new GenericMessage("the caller holds no such right")));
         var caller = new Mock<IAuthenticationContextAccessor>();
         caller.Setup(c => c.Current).Returns(_person.Object);
         return new AppAccessProvider(
@@ -77,7 +77,7 @@ public sealed class AppAccessProviderTests
         var listed = await Access(true, Portal.Id).ForTenant(Tenant, TestContext.Current.CancellationToken);
 
         listed.IsSuccess.ShouldBeTrue();
-        listed.Value!.Select(app => (app.Slug, app.Enabled)).ShouldBe([("audit", false), ("data-portal", true)]);
+        listed.ShouldHaveSucceeded().Select(app => (app.Slug, app.Enabled)).ShouldBe([("audit", false), ("data-portal", true)]);
         _asked.ShouldBe([("tenants:read", new ThingScope(Tenant, null))]);
     }
 
@@ -87,8 +87,8 @@ public sealed class AppAccessProviderTests
     {
         var listed = await Access(true, Guid.CreateVersion7()).ForTenant(Tenant, TestContext.Current.CancellationToken);
 
-        listed.Value!.Count.ShouldBe(2);
-        listed.Value.ShouldAllBe(app => !app.Enabled);
+        listed.ShouldHaveSucceeded().Count.ShouldBe(2);
+        listed.ShouldHaveSucceeded().ShouldAllBe(app => !app.Enabled);
     }
 
     [Theory]
@@ -100,8 +100,8 @@ public sealed class AppAccessProviderTests
         var set = await Access(true, had ? [Portal.Id] : []).SetForTenant(Tenant, "Portal", enabled, TestContext.Current.CancellationToken);
 
         set.IsSuccess.ShouldBeTrue();
-        set.Value!.Enabled.ShouldBe(enabled);
-        set.Value.Id.ShouldBe(Portal.Id);
+        set.ShouldHaveSucceeded().Enabled.ShouldBe(enabled);
+        set.ShouldHaveSucceeded().Id.ShouldBe(Portal.Id);
         Writes(1);
         _asked.ShouldBe([("tenants:write", new ThingScope(Tenant, null))]);
     }
@@ -157,7 +157,7 @@ public sealed class AppAccessProviderTests
     {
         var listed = await Access(true, Portal.Id).ForOrganization(Finance, TestContext.Current.CancellationToken);
 
-        listed.Value!.Select(app => (app.Slug, app.Enabled)).ShouldBe([("data-portal", true)]);
+        listed.ShouldHaveSucceeded().Select(app => (app.Slug, app.Enabled)).ShouldBe([("data-portal", true)]);
         _asked.ShouldBe([("organizations:read", new ThingScope(Tenant, Finance))]);
     }
 
@@ -169,7 +169,7 @@ public sealed class AppAccessProviderTests
 
         var listed = await Access(true, Portal.Id, Audit.Id).ForOrganization(Finance, TestContext.Current.CancellationToken);
 
-        listed.Value!.Select(app => (app.Slug, app.Enabled)).ShouldBe([("audit", true), ("data-portal", false)]);
+        listed.ShouldHaveSucceeded().Select(app => (app.Slug, app.Enabled)).ShouldBe([("audit", true), ("data-portal", false)]);
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public sealed class AppAccessProviderTests
         var set = await Access(true, Portal.Id).SetForOrganization(Finance, "Portal", enabled, TestContext.Current.CancellationToken);
 
         set.IsSuccess.ShouldBeTrue();
-        set.Value!.Enabled.ShouldBe(enabled);
+        set.ShouldHaveSucceeded().Enabled.ShouldBe(enabled);
         Writes(writes);
         _asked.ShouldBe([("organizations:write", new ThingScope(Tenant, Finance))]);
     }
@@ -211,7 +211,7 @@ public sealed class AppAccessProviderTests
 
         var listed = await Access(true, Portal.Id, Audit.Id).ForCaller(TestContext.Current.CancellationToken);
 
-        listed.Value!.Select(app => app.Slug).ShouldBe(["audit"]);
+        listed.ShouldHaveSucceeded().Select(app => app.Slug).ShouldBe(["audit"]);
         _asked.ShouldBeEmpty();
     }
 
@@ -224,7 +224,7 @@ public sealed class AppAccessProviderTests
 
         var listed = await Access(true, Portal.Id, Audit.Id).ForCaller(TestContext.Current.CancellationToken);
 
-        listed.Value!.Select(app => app.Slug).ShouldBe(["audit", "data-portal"]);
+        listed.ShouldHaveSucceeded().Select(app => app.Slug).ShouldBe(["audit", "data-portal"]);
     }
 
     [Fact]
@@ -236,7 +236,7 @@ public sealed class AppAccessProviderTests
         var listed = await Access(true).ForCaller(TestContext.Current.CancellationToken);
 
         listed.IsSuccess.ShouldBeTrue();
-        listed.Value!.ShouldBeEmpty();
+        listed.ShouldHaveSucceeded().ShouldBeEmpty();
     }
 
     [Fact]

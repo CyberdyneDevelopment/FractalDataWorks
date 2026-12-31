@@ -17,6 +17,8 @@ namespace Fdw.Orchestration.Pipelines.Abstractions;
 /// Every executable operation in the system implements this interface,
 /// enabling uniform execution, validation, and result handling.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ICommand
 {
     /// <summary>
@@ -41,5 +43,5 @@ public interface ICommand
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result indicating whether the command is valid.</returns>
-    Task<IGenericResult> Validate(CancellationToken cancellationToken = default);
+    Task<Result> Validate(CancellationToken cancellationToken = default);
 }

@@ -25,11 +25,11 @@ public sealed class DomainServiceProviderReadFailureTests
         var read = new GenericMessage("two rows carry the name 'orders'");
         var store = new Mock<IDomainConfigurationProvider<TestServiceConfiguration>>();
         store.Setup(s => s.Get("orders", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestServiceConfiguration>.Failure(read));
+            .ReturnsAsync(Failure.From(read));
 
         var result = await Provider(store.Object).Get("orders", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldContain(read);
         result.Code.ShouldNotBe(ServicesResultCodes.ByName("ConfigurationNotFound"));
     }
@@ -41,11 +41,11 @@ public sealed class DomainServiceProviderReadFailureTests
         var read = new GenericMessage("the configuration store is unreachable");
         var store = new Mock<IDomainConfigurationProvider<TestServiceConfiguration>>();
         store.Setup(s => s.Get(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestServiceConfiguration>.Failure(read));
+            .ReturnsAsync(Failure.From(read));
 
         var result = await Provider(store.Object).Get(id, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldContain(read);
         result.Code.ShouldNotBe(ServicesResultCodes.ByName("ConfigurationNotFound"));
     }
@@ -55,11 +55,11 @@ public sealed class DomainServiceProviderReadFailureTests
     {
         var store = new Mock<IDomainConfigurationProvider<TestServiceConfiguration>>();
         store.Setup(s => s.Get("orders", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestServiceConfiguration>.Success(null!));
+            .ReturnsAsync(Result<TestServiceConfiguration>.NoValue());
 
         var result = await Provider(store.Object).Get("orders", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldBe(ServicesResultCodes.ByName("ConfigurationNotFound"));
     }
 

@@ -59,11 +59,13 @@ public abstract class ApiReferencePageBase : TypeOptionBase<ApiReferencePageBase
     public abstract string DocumentUrl(HttpContext context);
 
     /// <inheritdoc />
-    public virtual Task<IGenericResult<IReadOnlyList<ApiReferenceLink>>> Links(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<ApiReferenceLink>>> Links(
         ApiReferenceCaller caller, HttpContext context, CancellationToken cancellationToken = default)
     {
         IReadOnlyList<ApiReferenceLink> links = Admits(caller, context) ? [new ApiReferenceLink(Title, Route)] : [];
-        return Task.FromResult(GenericResult<IReadOnlyList<ApiReferenceLink>>.Success(links));
+        return Task.FromResult(Result<IReadOnlyList<ApiReferenceLink>>.Succeeded(links));
     }
 
     /// <summary>Decides whether a caller may open the page by the page's own policies.</summary>

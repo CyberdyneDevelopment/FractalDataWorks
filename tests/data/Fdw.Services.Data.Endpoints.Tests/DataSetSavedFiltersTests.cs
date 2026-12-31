@@ -40,7 +40,7 @@ public sealed class DataSetSavedFiltersTests
     [Trait("Category", "DataSets.FDW4997")]
     public void ADataSetWhoseFiltersCanBeKeptIsSaved()
     {
-        DataSetQueryHelper.ValidateSaved(Orders(Payload("Status", "Equal", "open", "String")), NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        DataSetQueryHelper.ValidateSaved(Orders(Payload("Status", "Equal", "open", "String")), NullLogger<DataSetSavedFiltersTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Theory]
@@ -50,7 +50,7 @@ public sealed class DataSetSavedFiltersTests
     [InlineData("Quantity", "Equal", "many", "Int32", "DATASETS-20027")]
     public void AFilterTheDataSetCannotKeepIsRefusedBeforeItIsSaved(string field, string op, string value, string dataType, string code)
     {
-        var refused = DataSetQueryHelper.ValidateSaved(Orders(Payload(field, op, value, dataType)), NullLogger.Instance);
+        var refused = DataSetQueryHelper.ValidateSaved(Orders(Payload(field, op, value, dataType)), NullLogger<DataSetSavedFiltersTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.Code!.Code.ShouldBe(code);
@@ -83,7 +83,7 @@ public sealed class DataSetSavedFiltersTests
     [InlineData("Cross")]
     public void AFederatedDataSetJoiningByATypeItPerformsIsSaved(string joinType)
     {
-        DataSetQueryHelper.ValidateSaved(CustomerOrders(joinType), NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        DataSetQueryHelper.ValidateSaved(CustomerOrders(joinType), NullLogger<DataSetSavedFiltersTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Theory]
@@ -94,7 +94,7 @@ public sealed class DataSetSavedFiltersTests
     [InlineData("", "DATASETS-20030")]
     public void AFederatedDataSetJoiningByATypeThatDoesNotJoinIsRefusedBeforeItIsSaved(string joinType, string code)
     {
-        var refused = DataSetQueryHelper.ValidateSaved(CustomerOrders(joinType), NullLogger.Instance);
+        var refused = DataSetQueryHelper.ValidateSaved(CustomerOrders(joinType), NullLogger<DataSetSavedFiltersTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.Code!.Code.ShouldBe(code);

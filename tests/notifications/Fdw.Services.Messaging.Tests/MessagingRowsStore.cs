@@ -44,13 +44,13 @@ internal sealed class MessagingRowsStore
         var gateway = new Mock<IDataGateway>(MockBehavior.Loose);
         gateway
             .Setup(g => g.Execute<IEnumerable<MessagePayload>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Locked(() => GenericResult<IEnumerable<MessagePayload>>.Success(Matching(Messages, command))));
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Locked(() => Result<IEnumerable<MessagePayload>>.Succeeded(Matching(Messages, command))));
         gateway
             .Setup(g => g.Execute<IEnumerable<AccessRequestPayload>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Locked(() => GenericResult<IEnumerable<AccessRequestPayload>>.Success(Matching(Requests, command))));
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Locked(() => Result<IEnumerable<AccessRequestPayload>>.Succeeded(Matching(Requests, command))));
         gateway
             .Setup(g => g.Execute<IEnumerable<AlertActionRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<AlertActionRow>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<AlertActionRow>>.Succeeded([]));
         gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget target, CancellationToken _) => Locked(() => Update(command, target)));
@@ -62,7 +62,7 @@ internal sealed class MessagingRowsStore
             .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => messaging.Object.Get(name, ct));
         messaging
             .Setup(m => m.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IMessagingImplementationConfiguration>.Success(
+            .ReturnsAsync(Result<IMessagingImplementationConfiguration>.Succeeded(
                 new MessagingImplementationConfiguration { Name = "Messaging", DataStoreName = "OpsDb", PathName = "msg" }));
 
         var client = new Mock<IMessageHubClient>();
@@ -163,7 +163,7 @@ internal sealed class MessagingRowsStore
         where T : class
         => [.. rows.Where(row => Matches(row, FilterOf(command)))];
 
-    private IGenericResult<int> Update(IDataCommand command, DataStoreTarget target)
+    private Result<int> Update(IDataCommand command, DataStoreTarget target)
     {
         var matched = target.Container switch
         {
@@ -182,7 +182,7 @@ internal sealed class MessagingRowsStore
             }
         }
 
-        return GenericResult<int>.Success(matched.Count);
+        return Result<int>.Succeeded(matched.Count);
     }
 
     private static IFilterExpression? FilterOf(IDataCommand command) => command.GetType().GetProperty("Filter")?.GetValue(command) as IFilterExpression;

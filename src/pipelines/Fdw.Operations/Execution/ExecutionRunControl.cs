@@ -25,19 +25,26 @@ public sealed class ExecutionRunControl : IExecutionRunControl
     }
 
     /// <inheritdoc/>
-    public IGenericResult Cancel(Guid executionId)
+    [ReturnsResultCodeRange(20000, 59999)]
+    [ReturnsResultCodeRange(70000, 119999)]
+    public Result Cancel(Guid executionId)
         => Holder(executionId) is { } holder ? holder.Cancel(executionId) : NotHeld(executionId, "stop");
 
     /// <inheritdoc/>
-    public IGenericResult Pause(Guid executionId)
+    [ReturnsResultCodeRange(20000, 59999)]
+    [ReturnsResultCodeRange(70000, 119999)]
+    public Result Pause(Guid executionId)
         => Holder(executionId) is { } holder ? holder.Pause(executionId) : NotHeld(executionId, "pause");
 
     /// <inheritdoc/>
-    public IGenericResult Resume(Guid executionId)
+    [ReturnsResultCodeRange(20000, 59999)]
+    [ReturnsResultCodeRange(70000, 119999)]
+    public Result Resume(Guid executionId)
         => Holder(executionId) is { } holder ? holder.Resume(executionId) : NotHeld(executionId, "resume");
 
     private IExecutionRunHolder? Holder(Guid executionId) => _holders.FirstOrDefault(holder => holder.Holds(executionId));
 
-    private IGenericResult NotHeld(Guid executionId, string action)
-        => GenericResult.Failure(ExecutionRunControlLog.RunNotHeld(_logger, executionId, action));
+    [ReturnsResultCodes(41090)]
+    private Result NotHeld(Guid executionId, string action)
+        => Failure.From(ExecutionRunControlLog<ExecutionRunControl>.RunNotHeld(_logger, executionId, action));
 }

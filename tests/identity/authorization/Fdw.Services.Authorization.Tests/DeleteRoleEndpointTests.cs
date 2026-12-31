@@ -33,7 +33,7 @@ public sealed class DeleteRoleEndpointTests
     private static readonly Guid TenantId = Guid.Parse("44444444-4444-4444-4444-444444444444");
 
     private sealed class DeleteRole(IRoleConfigurationProvider roles, IUserRoleConfigurationProvider userRoles, ITokenRevocationStore revocations)
-        : DeleteRoleEndpointBase(NullLogger.Instance, roles, userRoles, revocations)
+        : DeleteRoleEndpointBase(NullLogger<DeleteRoleEndpointBase>.Instance, roles, userRoles, revocations)
     {
         protected override void ConfigureEndpoint()
         {
@@ -45,9 +45,9 @@ public sealed class DeleteRoleEndpointTests
         {
             ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Guid.NewGuid().ToString())], "test"));
             var guard = new Mock<IPlatformAdministratorGuard>();
-            guard.Setup(g => g.CanDeleteRole(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            guard.Setup(g => g.CanDeleteRole(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
             var audit = new Mock<IAdministrativeAudit>();
-            audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
             // The caller acts in the tenant that owns the role, which is what a delete of a tenant's own role needs (FDW-8504).
             var accessor = new Mock<IAuthenticationContextAccessor>();
@@ -69,14 +69,14 @@ public sealed class DeleteRoleEndpointTests
         role.SetupGet(r => r.TenantId).Returns(TenantId);
         role.SetupGet(r => r.IsTenantScoped).Returns(true);
         var roles = new Mock<IRoleConfigurationProvider>();
-        roles.Setup(r => r.Get("Analyst", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IRoleImplementationConfiguration>.Success(role.Object));
+        roles.Setup(r => r.Get("Analyst", It.IsAny<CancellationToken>())).ReturnsAsync(Result<IRoleImplementationConfiguration>.Succeeded(role.Object));
         roles.Setup(r => r.Delete(RoleId, It.IsAny<CancellationToken>()))
             .Callback(() =>
             {
                 steps.Add("delete");
                 onDelete();
             })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return roles;
     }
 
@@ -94,7 +94,7 @@ public sealed class DeleteRoleEndpointTests
             .Setup(p => p.Find(It.IsAny<Func<IUserRoleImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
             .Callback(() => steps.Add("holders"))
             .ReturnsAsync((Func<IUserRoleImplementationConfiguration, bool> match, CancellationToken _) =>
-                GenericResult<IReadOnlyList<IUserRoleImplementationConfiguration>>.Success([.. held.Where(match)]));
+                Result<IReadOnlyList<IUserRoleImplementationConfiguration>>.Succeeded([.. held.Where(match)]));
 
         // The delete removes the assignments with the role, as the role provider does: read afterwards, nobody holds it.
         var roles = Roles(steps, held.Clear);
@@ -102,7 +102,7 @@ public sealed class DeleteRoleEndpointTests
         revocations
             .Setup(r => r.RevokeAll(It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .Callback((Guid _, DateTimeOffset _, CancellationToken _) => steps.Add("sessions"))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var endpoint = Factory.Create<DeleteRole>(Caller(), roles.Object, userRoles.Object, revocations.Object);
 
         await endpoint.HandleAsync(new GetRoleRequest { Name = "Analyst" }, CancellationToken.None);
@@ -129,13 +129,13 @@ public sealed class DeleteRoleEndpointTests
         userRoles
             .Setup(p => p.Find(It.IsAny<Func<IUserRoleImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Func<IUserRoleImplementationConfiguration, bool> match, CancellationToken _) =>
-                GenericResult<IReadOnlyList<IUserRoleImplementationConfiguration>>.Success([.. held.Where(match)]));
+                Result<IReadOnlyList<IUserRoleImplementationConfiguration>>.Succeeded([.. held.Where(match)]));
         var cutOffs = new List<DateTimeOffset>();
         var revocations = new Mock<ITokenRevocationStore>();
         revocations
             .Setup(r => r.RevokeAll(Holder, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .Callback((Guid _, DateTimeOffset revokedAt, CancellationToken _) => cutOffs.Add(revokedAt))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var endpoint = Factory.Create<DeleteRole>(Caller(), Roles([], held.Clear).Object, userRoles.Object, revocations.Object);
 
         var before = DateTimeOffset.UtcNow;
@@ -155,7 +155,7 @@ public sealed class DeleteRoleEndpointTests
         var userRoles = new Mock<IUserRoleConfigurationProvider>();
         userRoles
             .Setup(p => p.Find(It.IsAny<Func<IUserRoleImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IUserRoleImplementationConfiguration>>.Failure(new Fdw.Messages.GenericMessage("the assignments could not be read")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("the assignments could not be read")));
         var roles = Roles(steps, () => { });
         var endpoint = Factory.Create<DeleteRole>(Caller(), roles.Object, userRoles.Object, Mock.Of<ITokenRevocationStore>());
 
@@ -163,5 +163,46 @@ public sealed class DeleteRoleEndpointTests
 
         endpoint.HttpContext.Response.StatusCode.ShouldBeGreaterThanOrEqualTo(400);
         steps.ShouldBeEmpty();
+    }
+
+    /// <summary>
+    /// FDW-7895: the role was deleted, so its audit runs to the end whatever the caller's token says, and the delete is answered as done.
+    /// </summary>
+    [Fact]
+    public async Task ARoleDeleteWhoseAuditTheCallerCancelsIsStillRecordedAndAnswered204()
+    {
+        var audit = new Mock<IAdministrativeAudit>(MockBehavior.Strict);
+        audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.Is<CancellationToken>(t => t.CanBeCanceled)))
+            .ReturnsAsync(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult());
+        audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.Is<CancellationToken>(t => !t.CanBeCanceled))).ReturnsAsync(Result.Succeeded());
+        var guard = new Mock<IPlatformAdministratorGuard>();
+        guard.Setup(g => g.CanDeleteRole(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        var userRoles = new Mock<IUserRoleConfigurationProvider>();
+        userRoles
+            .Setup(p => p.Find(It.IsAny<Func<IUserRoleImplementationConfiguration, bool>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IReadOnlyList<IUserRoleImplementationConfiguration>>.Succeeded([]));
+        var endpoint = Factory.Create<DeleteRole>(
+            ctx =>
+            {
+                ctx.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Guid.NewGuid().ToString())], "test"));
+
+                // The caller acts in the tenant that owns the role, as Caller() states (FDW-8504).
+                var accessor = new Mock<IAuthenticationContextAccessor>();
+                accessor.SetupProperty(a => a.Current, Mock.Of<IAuthenticationContext>(c => c.ActiveTenantId == TenantId));
+                ctx.AddTestServices(s =>
+                {
+                    s.AddSingleton(guard.Object);
+                    s.AddSingleton(audit.Object);
+                    s.AddSingleton(accessor.Object);
+                    s.AddSingleton(Mock.Of<ISystemRoleConfiguration>());
+                });
+            },
+            Roles([], () => { }).Object, userRoles.Object, new Mock<ITokenRevocationStore>().Object);
+        using var caller = new CancellationTokenSource();
+
+        await endpoint.HandleAsync(new GetRoleRequest { Name = "Analyst" }, caller.Token);
+
+        endpoint.HttpContext.Response.StatusCode.ShouldBe(204);
+        audit.Verify(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.Is<CancellationToken>(t => !t.CanBeCanceled)), Times.Once);
     }
 }

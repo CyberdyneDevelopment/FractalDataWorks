@@ -26,18 +26,20 @@ public static class DataSetReadFilter
     /// The caller's filter when the data set states no condition, the data set's when the caller states none, both ANDed when both do, null
     /// when neither does; or the refusal of a stored condition that breaks a rule (<see cref="DataSetFilters"/>).
     /// </returns>
-    public static IGenericResult<IFilterExpression?> For(DataSetExecutionContext context, IDataCommand command)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<IFilterExpression?> For(DataSetExecutionContext context, IDataCommand command)
     {
         var own = DataSetFilters.Expression(context.Config, context.Logger);
-        if (own.IsFailure)
+        if (!own.HasSucceeded(out var ownValue))
             return own;
 
         var caller = (command as IQueryCommand)?.Filter is { Root: not null } stated ? stated : null;
-        if (own.Value?.Root is not { } ownRoot)
-            return GenericResult<IFilterExpression?>.Success(caller);
+        if (ownValue?.Root is not { } ownRoot)
+            return caller is null ? Result<IFilterExpression?>.NoValue() : Result<IFilterExpression?>.Succeeded(caller);
 
         return caller?.Root is { } callerRoot
-            ? GenericResult<IFilterExpression?>.Success(new FilterExpression { Root = new FilterGroup { Operator = LogicalOperator.And, Nodes = [ownRoot, callerRoot] } })
+            ? Result<IFilterExpression?>.Succeeded(new FilterExpression { Root = new FilterGroup { Operator = LogicalOperator.And, Nodes = [ownRoot, callerRoot] } })
             : own;
     }
 }

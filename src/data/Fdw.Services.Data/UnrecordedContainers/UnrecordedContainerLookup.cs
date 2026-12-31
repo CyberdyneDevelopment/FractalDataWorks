@@ -31,7 +31,7 @@ internal sealed class UnrecordedContainerLookup : IUnrecordedContainerLookup
     private readonly IConnectionConfigurationProvider _connections;
     private readonly IConnectionProvider _live;
     private readonly ConfiguredDataStoreProvider _builder;
-    private readonly ILogger _logger;
+    private readonly ILogger<UnrecordedContainerLookup> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="UnrecordedContainerLookup"/> class.</summary>
     /// <param name="judgment">Judges the table.</param>
@@ -46,94 +46,105 @@ internal sealed class UnrecordedContainerLookup : IUnrecordedContainerLookup
         IConnectionConfigurationProvider connections,
         IConnectionProvider live,
         ConfiguredDataStoreProvider builder,
-        ILogger? logger)
+        ILogger<UnrecordedContainerLookup>? logger)
     {
         _judgment = judgment;
         _stores = stores;
         _connections = connections;
         _live = live;
         _builder = builder;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<UnrecordedContainerLookup>.Instance;
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IDataContainer>> Resolve(
-        Guid executionId, string dataStoreName, string pathName, string containerName, IGenericResult<IDataContainer> recorded, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataContainer>> Resolve(
+        Guid executionId, string dataStoreName, string pathName, string containerName, Result<IDataContainer> recorded, CancellationToken cancellationToken)
     {
         var judged = await _judgment.Judge(dataStoreName, pathName, containerName, cancellationToken).ConfigureAwait(false);
-        if (judged.IsFailure || judged.Value is not { } standing)
-            return judged.ToNewResult<IDataContainer>();
+        if (!judged.HasSucceeded(out var judgedValue) || judgedValue is not { } standing)
+            return judged.PassUp<IDataContainer>();
 
         if (!standing.MayLookUp)
             return recorded;
 
         var store = await _stores.Get(dataStoreName, ConfigurationLevels.WholeAggregate, new ChildNarrowing(
             typeof(DataContainerConfiguration), nameof(DataContainerConfiguration.Name), [containerName]), ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (store.IsFailure || store.Value is not { } slice)
+        if (store.IsCancelled) return store.PassUp<IDataContainer>();
+
+        if (!store.HasSucceeded(out var storeValue) || storeValue is not { } slice)
             return Failed(store, cancellationToken);
 
         var found = await Discover(slice, pathName, containerName, standing.PathValue, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } table)
-            return found.ToNewResult<IDataContainer>();
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } table)
+            return found.PassUp<IDataContainer>();
 
         var path = slice.Paths.FirstOrDefault(candidate => string.Equals(candidate.Name, pathName, StringComparison.Ordinal));
         if (path is null)
-            return GenericResult<IDataContainer>.Failure(UnrecordedContainerLog.PathNotRead(_logger, pathName, dataStoreName, containerName));
+            return Failure.From(UnrecordedContainerLog<UnrecordedContainerLookup>.PathNotRead(_logger, pathName, dataStoreName, containerName));
 
         // The store is this read's own copy, composed for this call: the container is added to it, never to a record anyone else holds.
         path.Containers.Add(DiscoveredSchemaMerge.ContainerOf(table, containerName));
         var built = await _builder.BuildContainer(slice, pathName, containerName, cancellationToken).ConfigureAwait(false);
-        if (built.IsSuccess)
-            UnrecordedContainerLog.LookedUp(_logger, executionId, containerName, pathName, dataStoreName);
+        if (built.HasSucceeded(out _))
+            UnrecordedContainerLog<UnrecordedContainerLookup>.LookedUp(_logger, executionId, containerName, pathName, dataStoreName);
 
         return built;
     }
 
     // The table, read on the store's connection with the discovery option the connection chose.
-    private async Task<IGenericResult<IStorageContainer>> Discover(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IStorageContainer>> Discover(
         IDataStoreImplementationConfiguration store, string pathName, string containerName, string pathValue, CancellationToken cancellationToken)
     {
         var connectionId = DataStoreConnection.Of(store.Name, store.ConnectionId, store.Implementation, _logger);
-        if (connectionId.IsFailure)
-            return connectionId.ToNewResult<IStorageContainer>();
+        if (!connectionId.HasSucceeded(out var connectionIdValue))
+            return connectionId.PassUp<IStorageContainer>();
 
-        var connection = await _connections.Get(connectionId.Value, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
-        if (connection.IsFailure || connection.Value is not { } configuration)
+        var connection = await _connections.Get(connectionIdValue, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
+        if (connection.IsCancelled) return connection.PassUp<IStorageContainer>();
+
+        if (!connection.HasSucceeded(out var connectionValue) || connectionValue is not { } configuration)
         {
             cancellationToken.ThrowIfCancellationRequested();
             return ConnectionFailures.Caused<IStorageContainer>(
-                connection, UnrecordedContainerLog.ConnectionNotRead(_logger, store.Name, containerName, connection.NoValueReason().Message));
+                connection.WithoutValue(), UnrecordedContainerLog<UnrecordedContainerLookup>.ConnectionNotRead(_logger, store.Name, containerName, connection.NoValueReason().Message));
         }
 
         var chosen = DiscoveryChoice.Of(configuration, _logger);
-        if (chosen.IsFailure)
-            return chosen.ToNewResult<IStorageContainer>();
+        if (!chosen.HasSucceeded(out var chosenValue))
+            return chosen.PassUp<IStorageContainer>();
 
-        var (connectionType, option) = chosen.Value;
+        var (connectionType, option) = chosenValue;
         if (connectionType is not ISingleContainerDiscovery discovery)
-            return GenericResult<IStorageContainer>.Failure(
-                UnrecordedContainerLog.KindCannotLookUp(_logger, containerName, store.Name, configuration.Name, configuration.Implementation));
+            return Failure.From(UnrecordedContainerLog<UnrecordedContainerLookup>.KindCannotLookUp(_logger, containerName, store.Name, configuration.Name, configuration.Implementation));
 
         var live = await _live.Get(configuration.Name, cancellationToken).ConfigureAwait(false);
-        if (live.IsFailure || live.Value is not { } opened)
+        if (live.IsCancelled) return live.PassUp<IStorageContainer>();
+
+        if (!live.HasSucceeded(out var liveValue) || liveValue is not { } opened)
         {
             cancellationToken.ThrowIfCancellationRequested();
             return ConnectionFailures.Caused<IStorageContainer>(
-                live, SchemaInformationLog.ConnectionBuildFailed(_logger, configuration.Name, live.NoValueReason().Message));
+                live.WithoutValue(), SchemaInformationLog<UnrecordedContainerLookup>.ConnectionBuildFailed(_logger, configuration.Name, live.NoValueReason().Message));
         }
 
         var read = await discovery.DiscoverContainer(opened, option, pathValue, containerName, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read.ToNewResult<IStorageContainer>();
+        if (!read.HasSucceeded(out var readValue))
+            return read.PassUp<IStorageContainer>();
 
-        return read.Value is { } table
-            ? GenericResult<IStorageContainer>.Success(table)
-            : GenericResult<IStorageContainer>.Failure(UnrecordedContainerLog.NotInStore(_logger, containerName, pathName, store.Name, pathValue));
+        return readValue is { } table
+            ? Result<IStorageContainer>.Succeeded(table)
+            : Failure.From(UnrecordedContainerLog<UnrecordedContainerLookup>.NotInStore(_logger, containerName, pathName, store.Name, pathValue));
     }
 
-    private static IGenericResult<IDataContainer> Failed<T>(IGenericResult<T> read, CancellationToken cancellationToken)
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(read))]
+    private static Result<IDataContainer> Failed<T>(Result<T> read, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return read.ToNewResult<IDataContainer>();
+        return read.PassUp<IDataContainer>();
     }
 }

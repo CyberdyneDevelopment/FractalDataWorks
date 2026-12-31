@@ -12,13 +12,13 @@ internal sealed class ConnectionNameLookup
 {
     private readonly bool _mayReadConnections;
     private readonly IReadOnlyDictionary<Guid, string> _names;
-    private readonly ILogger _logger;
+    private readonly ILogger<ConnectionNames> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ConnectionNameLookup"/> class.</summary>
     /// <param name="mayReadConnections">Whether the caller passes the connections read policy.</param>
     /// <param name="names">The name of each connection the caller may see, by the connection's id.</param>
     /// <param name="logger">The logger.</param>
-    public ConnectionNameLookup(bool mayReadConnections, IReadOnlyDictionary<Guid, string> names, ILogger logger)
+    public ConnectionNameLookup(bool mayReadConnections, IReadOnlyDictionary<Guid, string> names, ILogger<ConnectionNames> logger)
     {
         _mayReadConnections = mayReadConnections;
         _names = names;
@@ -36,14 +36,14 @@ internal sealed class ConnectionNameLookup
 
         if (!_mayReadConnections)
         {
-            DataStoreEndpointLog.ConnectionNameLeftOut(_logger, connectionId, dataStoreName, "the caller may not read connections");
+            DataStoreEndpointLog<ConnectionNames>.ConnectionNameLeftOut(_logger, connectionId, dataStoreName, "the caller may not read connections");
             return null;
         }
 
         if (_names.TryGetValue(connectionId, out var name))
             return name;
 
-        DataStoreEndpointLog.ConnectionNameLeftOut(_logger, connectionId, dataStoreName, "the connection is not visible to the caller");
+        DataStoreEndpointLog<ConnectionNames>.ConnectionNameLeftOut(_logger, connectionId, dataStoreName, "the connection is not visible to the caller");
         return null;
     }
 }

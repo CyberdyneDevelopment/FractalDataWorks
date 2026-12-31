@@ -137,8 +137,9 @@ public sealed class PostgreSqlDatabasePath : PathBase, IDataPath<IStorageContain
 
     Fdw.Data.DataStores.Abstractions.IDataPath Fdw.Data.DataStores.Abstractions.IDataPath.ResolveParameters(IDictionary<string, object> parameters) => this;
 
-    IGenericResult Fdw.Data.DataStores.Abstractions.IDataPath.ValidateParameters(IDictionary<string, object> parameters, ILogger logger) =>
-        GenericResult.Success();
+    [ReturnsResultCodes]
+    Result Fdw.Data.DataStores.Abstractions.IDataPath.ValidateParameters(IDictionary<string, object> parameters, ILogger logger) =>
+        Result.Succeeded();
 
     Fdw.Data.DataStores.Abstractions.IDataPath? Fdw.Data.DataStores.Abstractions.IDataPath.GetParent() => null;
 

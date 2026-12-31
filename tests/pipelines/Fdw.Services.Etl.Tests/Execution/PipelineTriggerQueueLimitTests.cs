@@ -17,7 +17,7 @@ public sealed class PipelineTriggerQueueLimitTests
     private static Mock<IEffectiveSettingsProvider> Settings(int capacity)
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(capacity)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(capacity)));
         return settings;
     }
 
@@ -26,10 +26,10 @@ public sealed class PipelineTriggerQueueLimitTests
     [Trait("Category", "Etl")]
     public async Task TheNumberIsTheSettingAsItIsStated()
     {
-        var read = await PipelineTriggerQueueLimit.Read(Settings(250).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await PipelineTriggerQueueLimit.Read(Settings(250).Object, NullLogger<PipelineTriggerQueueLimitTests>.Instance, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value.ShouldBe(250);
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue.ShouldBe(250);
     }
 
     [Theory]
@@ -39,7 +39,7 @@ public sealed class PipelineTriggerQueueLimitTests
     [InlineData(-3)]
     public async Task ANumberThatIsNotPositiveFailsNamingTheSetting(int capacity)
     {
-        var read = await PipelineTriggerQueueLimit.Read(Settings(capacity).Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await PipelineTriggerQueueLimit.Read(Settings(capacity).Object, NullLogger<PipelineTriggerQueueLimitTests>.Instance, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         read.CurrentMessage.ShouldNotBeNull().ShouldContain("MaxQueuedPipelineTriggers");

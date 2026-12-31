@@ -25,10 +25,12 @@ public static class DescriptionWriterExtensions
     /// <param name="unit">The unit of the write of the thing.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success when the save states no text or the write succeeded; otherwise the writer's failure.</returns>
-    public static Task<IGenericResult> DescribeWhenStated(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result> DescribeWhenStated(
         this IDescriptionWriter writer, string type, string subType, Guid thingId, string thingName, string? text, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => text is null
-            ? Task.FromResult<IGenericResult>(GenericResult.Success())
+            ? Task.FromResult<Result>(Result.Succeeded())
             : writer.Describe(type, subType, thingId, thingName, text, unit, cancellationToken);
 
     /// <summary>Writes the text a save states in a language that was resolved BEFORE the unit opened (FDW-7256): null keeps what is stored, a non-blank text is saved, a blank one removes it.</summary>
@@ -46,11 +48,13 @@ public static class DescriptionWriterExtensions
     /// <param name="unit">The unit of the write of the thing.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Success when the save states no text or the write succeeded; otherwise the writer's failure.</returns>
-    public static Task<IGenericResult> DescribeInWhenStated(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result> DescribeInWhenStated(
         this IDescriptionWriter writer, string language, string type, string subType, Guid thingId, string thingName, string? text, ConfigurationWriteScope unit,
         CancellationToken cancellationToken = default)
         => text is null
-            ? Task.FromResult<IGenericResult>(GenericResult.Success())
+            ? Task.FromResult<Result>(Result.Succeeded())
             : string.IsNullOrWhiteSpace(text)
                 ? writer.Delete(new DescriptionKey(type, subType, thingId, language), unit, cancellationToken)
                 : writer.Save(new DescriptionKey(type, subType, thingId, language), thingName, null, text, unit, cancellationToken);

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Why netstandard2.0 alone: this project stands in for a package compiled against Fdw.Results' netstandard2.0 build, whose union types
+         are the shim's. Fdw.Results.Tests runs it on net11.0, where they must load as the runtime's (FDW-8210). -->
+    <TargetFrameworks>netstandard2.0</TargetFrameworks>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <!-- Why: a fixture, not a test project. It declares no tests, and `dotnet test` exits non-zero on a test project with none. -->
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <!-- Why: tests/Directory.Build.props gives every project under tests/ the test packages and their usings. They are for test projects. -->
+  <ItemGroup>
+    <PackageReference Remove="xunit.v3;xunit.runner.visualstudio;Shouldly;coverlet.collector;Microsoft.NET.Test.Sdk;Moq;JunitXml.TestLogger" />
+    <Using Remove="Xunit;Shouldly;Moq" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\foundation\results\Fdw.Results\Fdw.Results.csproj" />
+  </ItemGroup>
+
+</Project>

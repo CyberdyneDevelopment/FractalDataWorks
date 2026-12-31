@@ -39,18 +39,20 @@ public sealed class RecipientDomainPolicy : IRecipientDomainPolicy
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Check(string recipient, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Check(string recipient, CancellationToken cancellationToken = default)
     {
-        var at = recipient.LastIndexOf('@');
+        var at = recipient.AsSpan().LastIndexOf('@');
         if (at <= 0 || at == recipient.Length - 1 || recipient.AsSpan().IndexOfAny(NotInOneAddress) >= 0)
-            return GenericResult.Failure(ServicesResultCodes.ByName("RecipientAddressMalformed"), _logger);
+            return Failure.From(ServicesResultCodes.ByName("RecipientAddressMalformed"), _logger);
 
         var read = await _settings.Read<string>(SettingDefinitions.AllowedRecipientDomains, null, null, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read;
+        if (read.IsFailure || read.IsCancelled)
+            return read.WithoutValue();
 
         var domain = recipient[(at + 1)..];
-        if (read.Value is not { } stated || !stated.TryGetValue(out var list))
+        if (!read.HasSucceeded(out var statedValue) || statedValue is not { } stated || !stated.TryGetValue(out var list))
             return NotAllowed(domain);
 
         var position = 0;
@@ -64,7 +66,7 @@ public sealed class RecipientDomainPolicy : IRecipientDomainPolicy
             position++;
             if (!IsDomain(entry))
             {
-                return GenericResult.Failure(
+                return Failure.From(
                     ServicesResultCodes.ByName("RecipientDomainListMalformed"), _logger,
                     ResultDetails.Create("position", position.ToString(CultureInfo.InvariantCulture), "setting", SettingDefinitions.AllowedRecipientDomains));
             }
@@ -76,12 +78,13 @@ public sealed class RecipientDomainPolicy : IRecipientDomainPolicy
         if (!listed)
             return NotAllowed(domain);
 
-        RecipientDomainLog.Allowed(_logger, domain, SettingDefinitions.AllowedRecipientDomains);
-        return GenericResult.Success();
+        RecipientDomainLog<RecipientDomainPolicy>.Allowed(_logger, domain, SettingDefinitions.AllowedRecipientDomains);
+        return Result.Succeeded();
     }
 
-    private IGenericResult NotAllowed(string domain)
-        => GenericResult.Failure(
+    [ReturnsResultCodes(20193)]
+    private Result NotAllowed(string domain)
+        => Failure.From(
             ServicesResultCodes.ByName("RecipientDomainNotAllowed"), _logger,
             ResultDetails.Create("domain", domain, "setting", SettingDefinitions.AllowedRecipientDomains));
 

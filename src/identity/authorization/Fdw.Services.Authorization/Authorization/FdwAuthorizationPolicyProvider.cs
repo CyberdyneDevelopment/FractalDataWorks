@@ -81,7 +81,7 @@ public sealed class FdwAuthorizationPolicyProvider : IAuthorizationPolicyProvide
                 .RequireAssertion(context => _systemRoleConfiguration.IsPlatformAdmin(context.User))
                 .Build();
 
-            FrameworkAuthorizationLog.PolicyResolvedToAdminRole(_logger, policyName, adminRoleName);
+            FrameworkAuthorizationLog<FdwAuthorizationPolicyProvider>.PolicyResolvedToAdminRole(_logger, policyName, adminRoleName);
             return Task.FromResult<AuthorizationPolicy?>(policy);
         }
 
@@ -104,11 +104,11 @@ public sealed class FdwAuthorizationPolicyProvider : IAuthorizationPolicyProvide
                 ? new FdwPermissionRequirement(resource, action)
                 : new FdwPermissionRequirement(resource, action, permissions.Skip(1).ToList());
 
-            FrameworkAuthorizationLog.PolicyResolvedToPermission(_logger, policyName, resource, action);
+            FrameworkAuthorizationLog<FdwAuthorizationPolicyProvider>.PolicyResolvedToPermission(_logger, policyName, resource, action);
             return Task.FromResult<AuthorizationPolicy?>(new AuthorizationPolicyBuilder().AddRequirements(requirement).Build());
         }
 
-        FrameworkAuthorizationLog.PolicyFellThroughToDefault(_logger, policyName);
+        FrameworkAuthorizationLog<FdwAuthorizationPolicyProvider>.PolicyFellThroughToDefault(_logger, policyName);
         return _fallbackProvider.GetPolicyAsync(policyName);
     }
 

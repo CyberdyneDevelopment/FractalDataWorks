@@ -27,11 +27,11 @@ public sealed class PipelineRunsAbstractTests
         _pipeline.SetupGet(p => p.Id).Returns(Guid.NewGuid());
         _pipeline.SetupGet(p => p.Name).Returns("PlannedFlow");
         _pipelines.Setup(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(_pipeline.Object));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(_pipeline.Object));
         _queued.SetupGet(r => r.RunMode).Returns(PipelineRunModes.ByName("Queued"));
         _queued
             .Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<IPipelineImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Guid>.Success(Guid.NewGuid()));
+            .ReturnsAsync(Result<Guid>.Succeeded(Guid.NewGuid()));
     }
 
     private PipelineRuns Sut() => new(

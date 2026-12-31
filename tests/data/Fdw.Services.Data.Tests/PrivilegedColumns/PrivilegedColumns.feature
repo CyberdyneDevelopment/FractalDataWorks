@@ -1,7 +1,7 @@
 @FDW-8718
 Feature: A privileged column is returned only to a read that asks for it and is allowed to
-  A column typed Privileged (the tenant) is more than metadata. A read that asks for metadata never returns it. A read returns it only when it states
-  IncludePrivileged or projects the column by name, and the data gateway admits that read only for the system context or a caller that holds the
+  A column typed Privileged (the tenant) is more than metadata. A read that asks for metadata never returns it. A read returns it only when it returns the
+  Privileged datum type or projects the column by name, and the data gateway admits that read only for the system context or a caller that holds the
   permission the gateway's PrivilegedReadPermission names. A gateway that names none refuses the read: there is no default permission.
 
   Background:
@@ -22,6 +22,43 @@ Feature: A privileged column is returned only to a read that asks for it and is 
   Scenario: Asking for the privileged columns returns them and no metadata
     When a read asks for the privileged columns
     Then the columns the read returns are "Id, Name, TenantId"
+
+  Scenario: Returning datum types returns exactly those
+    When a read returns the datum types "Metadata"
+    Then the columns the read returns are "CreatedBy"
+
+  Scenario: Leaving a datum type out only narrows the default
+    When a read leaves out the datum types "Identifier"
+    Then the columns the read returns are "Name"
+
+  Scenario: Leaving out another datum type never returns the privileged column
+    When a read leaves out the datum types "Descriptive, Metadata"
+    Then the columns the read returns are "Id, Name"
+
+  Scenario: Returning the privileged datum type among others needs the permission
+    Given the gateway names "tenants:read-privileged" as the permission for a privileged read
+    And the caller holds "orders:read"
+    When the caller reads returning the datum types "Attribute, Privileged" through the gateway
+    Then the read is refused with code "DATA-101030"
+    And the read did not reach the connection
+
+  Scenario: Leaving a datum type out needs no permission
+    Given the gateway names "tenants:read-privileged" as the permission for a privileged read
+    And the caller holds "orders:read"
+    When the caller reads leaving out the datum types "Descriptive" through the gateway
+    Then the read reached the connection
+
+  Scenario: A read that states both lists is refused, for the system context too
+    Given the caller is the system context
+    When the caller reads returning "Attribute" and leaving out "Metadata" through the gateway
+    Then the read is refused with code "DATUMREAD-20001"
+    And the read did not reach the connection
+
+  Scenario: A read that states a datum type that is not a datum type is refused, for the system context too
+    Given the caller is the system context
+    When the caller reads returning an invented datum type through the gateway
+    Then the read is refused with code "DATUMREAD-21002"
+    And the read did not reach the connection
 
   Scenario: A caller who holds the permission reads the privileged column
     Given the gateway names "tenants:read-privileged" as the permission for a privileged read
@@ -73,6 +110,15 @@ Feature: A privileged column is returned only to a read that asks for it and is 
     And the caller holds "orders:read"
     When the caller reads filtering on "TenantId" through the gateway
     Then the read reached the connection
+
+  Scenario: An order on the privileged column needs no permission, since it selects nothing
+    Given the gateway names "tenants:read-privileged" as the permission for a privileged read
+    And the caller holds "orders:read"
+    When the caller reads ordered by "TenantId" through the gateway
+    Then the read reached the connection
+
+  Scenario: The privileged datum type is not returned by default
+    Then no shipped datum type returns the privileged column by default
 
   Scenario: A read that asks for metadata needs no permission
     Given the gateway names "tenants:read-privileged" as the permission for a privileged read

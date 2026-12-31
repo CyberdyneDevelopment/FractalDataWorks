@@ -54,7 +54,7 @@ public sealed class RealMsSqlUnitOfWorkTests(RealMsSqlFixture fixture) : IClassF
 
         var result = await new DataUnitOfWork().Run(TransactionalConnection(connection).Object, Steps(tables, strictQuantity: -1), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         (await fixture.Scalar($"SELECT COUNT(*) FROM [{fixture.Schema}].[{tables.Orders}]")).ShouldBe(0);
         (await fixture.Scalar($"SELECT COUNT(*) FROM [{fixture.Schema}].[{tables.Customer}]")).ShouldBe(0);
         (await fixture.Scalar($"SELECT COUNT(*) FROM [{fixture.Schema}].[{tables.Strict}]")).ShouldBe(0);
@@ -69,8 +69,8 @@ public sealed class RealMsSqlUnitOfWorkTests(RealMsSqlFixture fixture) : IClassF
 
         var result = await new DataUnitOfWork().Run(TransactionalConnection(connection).Object, Steps(tables, strictQuantity: 5), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(2 + 2 + 1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(2 + 2 + 1);
         (await fixture.Scalar($"SELECT COUNT(*) FROM [{fixture.Schema}].[{tables.Orders}]")).ShouldBe(2);
         (await fixture.Scalar($"SELECT COUNT(*) FROM [{fixture.Schema}].[{tables.Customer}]")).ShouldBe(2);
         (await fixture.Scalar($"SELECT COUNT(*) FROM [{fixture.Schema}].[{tables.Strict}]")).ShouldBe(1);

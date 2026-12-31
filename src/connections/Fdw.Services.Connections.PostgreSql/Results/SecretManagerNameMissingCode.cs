@@ -17,7 +17,7 @@ public sealed class SecretManagerNameMissingCode : PostgreSqlResultCodeBase
     /// </summary>
     public SecretManagerNameMissingCode()
         : base(
-            50001,
+            61004,
             "SecretManagerNameMissing",
             ResultSeverities.ByName("Error"),
             "{AuthenticationType} authentication declares a secret-bearing key but no SecretManagerName to resolve it from",

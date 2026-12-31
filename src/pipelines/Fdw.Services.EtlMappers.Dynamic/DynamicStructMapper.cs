@@ -49,7 +49,7 @@ public sealed class DynamicStructMapper : IEtlRowMapper
         var fields = container.Schema.Fields;
         _fieldCount = fields.Count;
 
-        EtlRowMapperLog.MapperInitializing(_logger, "Dynamic", _fieldCount);
+        EtlRowMapperLog<DynamicStructMapper>.MapperInitializing(_logger, "Dynamic", _fieldCount);
 
         _accessors = new CompiledFieldAccessor[_fieldCount];
 
@@ -64,13 +64,13 @@ public sealed class DynamicStructMapper : IEtlRowMapper
             }
             catch (IndexOutOfRangeException ex)
             {
-                EtlRowMapperLog.FieldOrdinalNotFound(_logger, field.Name);
+                EtlRowMapperLog<DynamicStructMapper>.FieldOrdinalNotFound(_logger, field.Name);
                 _ = ex; // Why: ex observed via log above; assigned to discard to satisfy FDW022.
                 ordinal = -1;
             }
             catch (ArgumentException ex)
             {
-                EtlRowMapperLog.FieldOrdinalNotFound(_logger, field.Name);
+                EtlRowMapperLog<DynamicStructMapper>.FieldOrdinalNotFound(_logger, field.Name);
                 _ = ex;
                 ordinal = -1;
             }
@@ -79,7 +79,7 @@ public sealed class DynamicStructMapper : IEtlRowMapper
         }
 
         sw.Stop();
-        EtlRowMapperLog.MapperCompiled(_logger, "Dynamic", sw.Elapsed.TotalMilliseconds);
+        EtlRowMapperLog<DynamicStructMapper>.MapperCompiled(_logger, "Dynamic", sw.Elapsed.TotalMilliseconds);
     }
 
     /// <inheritdoc />

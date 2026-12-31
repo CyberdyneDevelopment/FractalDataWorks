@@ -22,6 +22,7 @@ public sealed class StartsWithValueOperator : NotificationValueOperatorBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger) =>
-        GenericResult<bool>.Success(actualValue.StartsWith(comparisonValue, StringComparison.Ordinal));
+    [ReturnsResultCodes]
+    public override Result<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger) =>
+        Result<bool>.Succeeded(actualValue.StartsWith(comparisonValue, StringComparison.Ordinal));
 }

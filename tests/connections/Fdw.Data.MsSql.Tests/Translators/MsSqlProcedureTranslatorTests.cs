@@ -58,8 +58,8 @@ public sealed class MsSqlProcedureTranslatorTests
 
         var result = await _sut.Translate(call, Procedure().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var native = result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var native = resultValue.ShouldNotBeNull();
         native.CommandType.ShouldBe(CommandType.StoredProcedure);
         native.CommandText.ShouldBe("[etl].[ClaimPipelineRun]");
         native.Parameters["@Keys"].Value.ShouldBe("[{\"KeyType\":\"WriteKey\"}]");
@@ -76,7 +76,7 @@ public sealed class MsSqlProcedureTranslatorTests
 
         var result = await _sut.Translate(call, Procedure().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        var native = result.Value.ShouldNotBeNull();
+        var native = result.ShouldHaveSucceeded().ShouldNotBeNull();
         native.CommandText.ShouldBe("[etl].[ClaimPipelineRun]");
         native.CommandText.ShouldNotContain("DROP");
         native.Parameters["@Keys"].Value.ShouldBe("x'; DROP TABLE etl.PipelineRunClaim; --");
@@ -94,8 +94,8 @@ public sealed class MsSqlProcedureTranslatorTests
     {
         var result = await _sut.Translate(Call(("P", value)), Procedure().Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().Parameters["@P"].Value.ShouldBeOfType(expected);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().Parameters["@P"].Value.ShouldBeOfType(expected);
     }
 
     [Fact]

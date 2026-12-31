@@ -18,11 +18,15 @@ public interface IPlatformConnectionProvider
     /// <param name="name">The connection's name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The connection, or the failure.</returns>
-    Task<IGenericResult<IDataConnection>> Get(string name, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IDataConnection>> Get(string name, CancellationToken cancellationToken = default);
 
     /// <summary>Gets a data connection by identity.</summary>
     /// <param name="id">The connection's identity.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The connection, or the failure.</returns>
-    Task<IGenericResult<IDataConnection>> Get(Guid id, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IDataConnection>> Get(Guid id, CancellationToken cancellationToken = default);
 }

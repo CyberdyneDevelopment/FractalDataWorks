@@ -19,7 +19,7 @@ namespace Fdw.Data.Transformations;
 [TypeOption(typeof(TransformationTypes), "Divide")]
 public sealed class DivideFieldTransformer : FieldTransformationBase
 {
-    private static readonly ILogger Logger = NullLogger.Instance;
+    private static readonly ILogger<DivideFieldTransformer> Logger = NullLogger<DivideFieldTransformer>.Instance;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DivideFieldTransformer"/> class.
@@ -43,14 +43,15 @@ public sealed class DivideFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes(21105)]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         if (!context.Parameters.TryGetValue("divisor", out var divisorText)
@@ -62,10 +63,10 @@ public sealed class DivideFieldTransformer : FieldTransformationBase
 
         if (divisor == 0m)
         {
-            return Task.FromResult(GenericResult<object?>.Failure(FieldTransformerLog.DivisionByZero(Logger, "Divide")));
+            return Task.FromResult<Result<object?>>(Failure.From(FieldTransformerLog<DivideFieldTransformer>.DivisionByZero(Logger, "Divide")));
         }
 
         var value = NumericInputKinds.ToDecimal(input, "Divide");
-        return Task.FromResult(GenericResult<object?>.Success(value / divisor));
+        return Task.FromResult(Result<object?>.Succeeded(value / divisor));
     }
 }

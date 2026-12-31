@@ -111,17 +111,19 @@ internal static class SessionPrincipal
     }
 
     /// <summary>The moment the session of a session identity began.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="identity">An identity <see cref="Identity"/> returned.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The moment, or a failure when the identity is not one <see cref="Claims"/> built.</returns>
-    public static IGenericResult<DateTimeOffset> Started(ClaimsIdentity identity, ILogger logger)
+    [ReturnsResultCodes(91502)]
+    public static Result<DateTimeOffset> Started<TOwner>(ClaimsIdentity identity, ILogger<TOwner> logger)
         => DateTimeOffset.TryParseExact(identity.FindFirst(ClaimDefinitions.sessionStarted.Name)?.Value, MomentFormat,
                 CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var started)
-            ? GenericResult<DateTimeOffset>.Success(started)
-            : GenericResult<DateTimeOffset>.Failure(
-                SessionLog.SessionPrincipalUnreadable(logger, $"'{ClaimDefinitions.sessionStarted.Name}' is not a moment"));
+            ? Result<DateTimeOffset>.Succeeded(started)
+            : Failure.From(SessionLog<TOwner>.SessionPrincipalUnreadable(logger, $"'{ClaimDefinitions.sessionStarted.Name}' is not a moment"));
 
     /// <summary>Reads back what a session identity asserts, to mint a token for the same caller.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="identity">An identity <see cref="Identity"/> returned.</param>
     /// <param name="notAfter">The latest the minted token may live; the session's own end caps it further.</param>
     /// <param name="logger">The logger.</param>
@@ -130,7 +132,8 @@ internal static class SessionPrincipal
     /// Nothing the caller sends reaches this: every value comes from the claims the session row held,
     /// restored by the Session scheme, so the token asserts exactly what the session already does.
     /// </remarks>
-    public static IGenericResult<IssuanceRequest> Assertion(ClaimsIdentity identity, DateTimeOffset notAfter, ILogger logger)
+    [ReturnsResultCodes(91502)]
+    public static Result<IssuanceRequest> Assertion<TOwner>(ClaimsIdentity identity, DateTimeOffset notAfter, ILogger<TOwner> logger)
     {
         if (!Guid.TryParse(identity.FindFirst(ClaimDefinitions.sub.Name)?.Value, out var principalId))
             return Unreadable(logger, $"'{ClaimDefinitions.sub.Name}' is not a principal id");
@@ -149,7 +152,7 @@ internal static class SessionPrincipal
 
         var sessionEnds = DateTimeOffset.FromUnixTimeSeconds(ends);
 
-        return GenericResult<IssuanceRequest>.Success(new IssuanceRequest
+        return Result<IssuanceRequest>.Succeeded(new IssuanceRequest
         {
             PrincipalId = principalId,
             TenantId = tenantId,
@@ -169,6 +172,7 @@ internal static class SessionPrincipal
         });
     }
 
-    private static IGenericResult<IssuanceRequest> Unreadable(ILogger logger, string reason)
-        => GenericResult<IssuanceRequest>.Failure(SessionLog.SessionPrincipalUnreadable(logger, reason));
+    [ReturnsResultCodes(91502)]
+    private static Result<IssuanceRequest> Unreadable<TOwner>(ILogger<TOwner> logger, string reason)
+        => Failure.From(SessionLog<TOwner>.SessionPrincipalUnreadable(logger, reason));
 }

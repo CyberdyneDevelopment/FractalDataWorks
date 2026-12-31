@@ -86,11 +86,11 @@ public class WebMcpToolInvokerValidationTests
     {
         var configurations = new Mock<IWebMcpConfigurationProvider>();
         configurations.Setup(p => p.Get(WebMcpHosting.ConfigurationName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWebMcpImplementationConfiguration>.Success(new McpRow { SelfAddressSource = "ListeningAddress" }));
+            .ReturnsAsync(Result<IWebMcpImplementationConfiguration>.Succeeded(new McpRow { SelfAddressSource = "ListeningAddress" }));
         var depth = BridgeCatalog.MaxDepth;
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
         settings.Setup(s => s.Read<int>(SettingDefinitions.WebMcpToolSchemaMaxDepth, null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(depth)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(depth)));
 
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");

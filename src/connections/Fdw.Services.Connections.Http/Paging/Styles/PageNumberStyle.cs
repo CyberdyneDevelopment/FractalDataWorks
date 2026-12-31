@@ -37,48 +37,51 @@ public sealed class PageNumberStyle : HttpPagingStyleBase
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<HttpPagingPlan> CreatePlan(HttpPagingSettings settings, HttpReadWindow window)
+    [ReturnsResultCodes(21013, 21015, 61014, 91010)]
+    protected override Result<HttpPagingPlan> CreatePlan(HttpPagingSettings settings, HttpReadWindow window)
     {
         var pageSize = WholeNumber(settings, HttpPagingProperties.PageSize, 1);
-        if (pageSize.IsFailure) return pageSize.ToNewResult<HttpPagingPlan>();
+        if (!pageSize.HasSucceeded(out var pageSizeValue)) return pageSize.PassUp<HttpPagingPlan>();
         var maxPages = WholeNumber(settings, HttpPagingProperties.MaxPages, 1);
-        if (maxPages.IsFailure) return maxPages.ToNewResult<HttpPagingPlan>();
+        if (!maxPages.HasSucceeded(out var maxPagesValue)) return maxPages.PassUp<HttpPagingPlan>();
         var first = WholeNumber(settings, HttpPagingProperties.FirstPageNumber, 0);
-        if (first.IsFailure) return first.ToNewResult<HttpPagingPlan>();
-        var start = StartPage(settings, first.Value, window.Skip, pageSize.Value);
-        if (start.IsFailure) return start.ToNewResult<HttpPagingPlan>();
+        if (!first.HasSucceeded(out var firstValue)) return first.PassUp<HttpPagingPlan>();
+        var start = StartPage(settings, firstValue, window.Skip, pageSizeValue);
+        if (!start.HasSucceeded(out var startValue)) return start.PassUp<HttpPagingPlan>();
 
-        return GenericResult<HttpPagingPlan>.Success(new Numbered(
-            Name, settings, pageSize.Value, maxPages.Value, window, start.Value,
+        return Result<HttpPagingPlan>.Succeeded(new Numbered(
+            Name, settings, pageSizeValue, maxPagesValue, window, startValue,
             Stated(settings, HttpPagingProperties.PageNumberParameter)!, Stated(settings, HttpPagingProperties.PageSizeParameter)!,
-            first.Value, Stated(settings, HttpPagingProperties.TotalPagesPath)));
+            firstValue, Stated(settings, HttpPagingProperties.TotalPagesPath)));
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<HttpPagingWindow> CreateWindow(HttpPagingSettings settings, int skip, int? take)
+    [ReturnsResultCodes(21013, 21015, 61014, 91010)]
+    protected override Result<HttpPagingWindow> CreateWindow(HttpPagingSettings settings, int skip, int? take)
     {
         if (take is not int size || size < 1)
-            return GenericResult<HttpPagingWindow>.Failure(HttpPagingLog.PagingWindowNotAddressable(
+            return Failure.From(HttpPagingLog<HttpPagingSettings>.PagingWindowNotAddressable(
                 settings.Logger, settings.ConnectionName, Name, skip, "it asks for a page by its size, and the query takes no number of rows"));
 
         var first = WholeNumber(settings, HttpPagingProperties.FirstPageNumber, 0);
-        if (first.IsFailure) return first.ToNewResult<HttpPagingWindow>();
-        var start = StartPage(settings, first.Value, skip, size);
-        if (start.IsFailure) return start.ToNewResult<HttpPagingWindow>();
+        if (!first.HasSucceeded(out var firstValue)) return first.PassUp<HttpPagingWindow>();
+        var start = StartPage(settings, firstValue, skip, size);
+        if (!start.HasSucceeded(out var startValue)) return start.PassUp<HttpPagingWindow>();
 
-        return GenericResult<HttpPagingWindow>.Success(new HttpPagingWindow(
+        return Result<HttpPagingWindow>.Succeeded(new HttpPagingWindow(
             [
-                (Stated(settings, HttpPagingProperties.PageNumberParameter)!, start.Value.ToString(CultureInfo.InvariantCulture)),
+                (Stated(settings, HttpPagingProperties.PageNumberParameter)!, startValue.ToString(CultureInfo.InvariantCulture)),
                 (Stated(settings, HttpPagingProperties.PageSizeParameter)!, size.ToString(CultureInfo.InvariantCulture)),
             ],
             0,
             take));
     }
 
-    private IGenericResult<long> StartPage(HttpPagingSettings settings, int firstPage, int skip, int pageSize)
+    [ReturnsResultCodes(21015)]
+    private Result<long> StartPage(HttpPagingSettings settings, int firstPage, int skip, int pageSize)
         => skip % pageSize == 0
-            ? GenericResult<long>.Success(firstPage + ((long)skip / pageSize))
-            : GenericResult<long>.Failure(HttpPagingLog.PagingWindowNotAddressable(
+            ? Result<long>.Succeeded(firstPage + ((long)skip / pageSize))
+            : Failure.From(HttpPagingLog<HttpPagingSettings>.PagingWindowNotAddressable(
                 settings.Logger, settings.ConnectionName, Name, skip,
                 $"it is not a whole number of pages of {pageSize}, and a page number cannot start inside a page"));
 
@@ -93,34 +96,36 @@ public sealed class PageNumberStyle : HttpPagingStyleBase
 
         public override Uri FirstPage(Uri request) => At(request);
 
-        protected override IGenericResult<Uri?> NextPage(HttpPageOutcome outcome)
+        [ReturnsResultCodes(71012, 91010)]
+        protected override Result<Uri?> NextPage(HttpPageOutcome outcome)
         {
             if (outcome.Rows == 0)
-                return GenericResult<Uri?>.Success(null);
+                return Result<Uri?>.NoValue();
 
             if (totalPagesPath is not null)
             {
                 var total = TotalPages(outcome, totalPagesPath);
-                if (total.IsFailure)
-                    return total.ToNewResult<Uri?>();
+                if (!total.HasSucceeded(out var totalValue))
+                    return total.PassUp<Uri?>();
 
-                if (_page >= firstPage + total.Value - 1)
-                    return GenericResult<Uri?>.Success(null);
+                if (_page >= firstPage + totalValue - 1)
+                    return Result<Uri?>.NoValue();
             }
 
             _page++;
-            return GenericResult<Uri?>.Success(At(outcome.Request));
+            return Result<Uri?>.Succeeded(At(outcome.Request));
         }
 
-        private IGenericResult<long> TotalPages(HttpPageOutcome outcome, string path)
+        [ReturnsResultCodes(71012, 91010)]
+        private Result<long> TotalPages(HttpPageOutcome outcome, string path)
         {
             var text = JsonBodyPath.Text(ConnectionName, Logger, outcome.Page, outcome.Body, path);
-            if (text.IsFailure)
-                return text.ToNewResult<long>();
+            if (!text.HasSucceeded(out var textValue))
+                return text.PassUp<long>();
 
-            return text.Value is { } digits && long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var total)
-                ? GenericResult<long>.Success(total)
-                : GenericResult<long>.Failure(HttpPagingLog.PageBodyUnreadable(Logger, ConnectionName, outcome.Page, path, "it holds no whole number of pages"));
+            return textValue is { } digits && long.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var total)
+                ? Result<long>.Succeeded(total)
+                : Failure.From(HttpPagingLog<HttpPagingSettings>.PageBodyUnreadable(Logger, ConnectionName, outcome.Page, path, "it holds no whole number of pages"));
         }
 
         private Uri At(Uri request) => HttpQuery.With(

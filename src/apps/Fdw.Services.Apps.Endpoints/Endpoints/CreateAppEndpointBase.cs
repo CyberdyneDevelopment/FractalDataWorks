@@ -38,17 +38,23 @@ public abstract class CreateAppEndpointBase : CrudCreateEndpointBase<CreateAppRe
 
     /// <inheritdoc />
     /// <remarks>The write refuses a name another app has, inside its own unit of work and with its own code, so there is nothing to look up here.</remarks>
-    protected override Task<IGenericResult<bool>> CheckExists(CreateAppRequest request, CancellationToken ct)
-        => Task.FromResult(GenericResult<bool>.Success(false));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<bool>> CheckExists(CreateAppRequest request, CancellationToken ct)
+        => Task.FromResult(Result<bool>.Succeeded(false));
 
     /// <inheritdoc />
-    protected override Task<IGenericResult> ValidateCreate(CreateAppRequest request, CancellationToken ct)
-        => Task.FromResult<IGenericResult>(ReferenceEquals(AppTypes.ByName(request.AppType), AppTypes.NotFound)
-            ? GenericResult.Failure(AppEndpointLog.AppTypeUnknown(Logger, request.Name, request.AppType))
-            : GenericResult.Success());
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result> ValidateCreate(CreateAppRequest request, CancellationToken ct)
+        => Task.FromResult<Result>(ReferenceEquals(AppTypes.ByName(request.AppType), AppTypes.NotFound)
+            ? Failure.From(AppEndpointLog<CrudCreateEndpointBase<CreateAppRequest, AppResponse>>.AppTypeUnknown(Logger, request.Name, request.AppType))
+            : Result.Succeeded());
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<AppResponse>> Create(CreateAppRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<AppResponse>> Create(CreateAppRequest request, CancellationToken ct)
     {
         var created = await _apps.Create(
             new AppImplementationConfiguration
@@ -61,15 +67,15 @@ public abstract class CreateAppEndpointBase : CrudCreateEndpointBase<CreateAppRe
                 Services = AppMapper.ToServices(request.Services),
             },
             AppConfigurationDomain.Name, request.AppType, request.Name, ct).ConfigureAwait(false);
-        if (created.IsFailure)
-            return created.ToNewResult<AppResponse>();
+        if (!created.IsSuccess)
+            return created.PassUp<AppResponse>();
 
         var stored = (await _apps.Get(request.Name, ct).ConfigureAwait(false))
-            .WhenAbsent(() => GenericResult<IAppImplementationConfiguration>.Failure(AppEndpointLog.AppNotFound(Logger, request.Name)));
-        if (stored.IsFailure)
-            return stored.ToNewResult<AppResponse>();
+            .WhenAbsent(() => Failure.From(AppEndpointLog<CrudCreateEndpointBase<CreateAppRequest, AppResponse>>.AppNotFound(Logger, request.Name)));
+        if (!stored.HasSucceeded(out var storedValue))
+            return stored.PassUp<AppResponse>();
 
-        AppEndpointLog.AppCreated(Logger, request.Name, request.AppType);
-        return GenericResult<AppResponse>.Success(AppMapper.ToResponse(stored.Value!));
+        AppEndpointLog<CrudCreateEndpointBase<CreateAppRequest, AppResponse>>.AppCreated(Logger, request.Name, request.AppType);
+        return Result<AppResponse>.Succeeded(AppMapper.ToResponse(storedValue!));
     }
 }

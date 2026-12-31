@@ -19,15 +19,15 @@ namespace Fdw.Services.Connections.Http;
 /// </summary>
 public sealed class HttpTranslatorNotFound : IDataCommandTranslator<HttpRequestMessage>
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<HttpTranslatorNotFound> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="HttpTranslatorNotFound"/> class.
     /// </summary>
     /// <param name="logger">Logger; falls back to <see cref="NullLogger"/> when null.</param>
-    public HttpTranslatorNotFound(ILogger? logger)
+    public HttpTranslatorNotFound(ILogger<HttpTranslatorNotFound>? logger)
     {
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<HttpTranslatorNotFound>.Instance;
     }
 
     /// <inheritdoc/>
@@ -43,10 +43,11 @@ public sealed class HttpTranslatorNotFound : IDataCommandTranslator<HttpRequestM
     public string DomainName => "Http";
 
     /// <inheritdoc/>
-    public Task<IGenericResult<HttpRequestMessage>> Translate(
+    [ReturnsResultCodes(61000)]
+    public Task<Result<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
         CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<HttpRequestMessage>.Failure(ConnectionLogger.TranslatorNotFound(_logger, command.CommandType)));
+        => Task.FromResult<Result<HttpRequestMessage>>(Failure.From(ConnectionLogger<HttpTranslatorNotFound>.TranslatorNotFound(_logger, command.CommandType)));
 }

@@ -42,4 +42,31 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="All" />
   </ItemGroup>
+
+  <!-- The solver reads a method's returns as the analyzer does (FDW-5766): the same source, compiled in this assembly, internal in both.
+       Why not a project reference: the analyzer assembly would need to show its internals to this one, which is signed, and a project that loads
+       both as analyzers could load the analyzer assembly twice. -->
+  <ItemGroup>
+    <Compile Include="..\Fdw.Analyzers\CancelRebuild.cs" Link="Shared\CancelRebuild.cs" />
+    <Compile Include="..\Fdw.Analyzers\DeclaredResultCodes.cs" Link="Shared\DeclaredResultCodes.cs" />
+    <Compile Include="..\Fdw.Analyzers\FailureGuardPassUp.cs" Link="Shared\FailureGuardPassUp.cs" />
+    <Compile Include="..\Fdw.Analyzers\HandedCancel.cs" Link="Shared\HandedCancel.cs" />
+    <Compile Include="..\Fdw.Analyzers\HandedCancelAnswer.cs" Link="Shared\HandedCancelAnswer.cs" />
+    <Compile Include="..\Fdw.Analyzers\NamedCodeIndex.cs" Link="Shared\NamedCodeIndex.cs" />
+    <Compile Include="..\Fdw.Analyzers\ResultCodeSet.cs" Link="Shared\ResultCodeSet.cs" />
+    <Compile Include="..\Fdw.Analyzers\ResultCodeSymbols.cs" Link="Shared\ResultCodeSymbols.cs" />
+    <Compile Include="..\Fdw.Analyzers\ResultDealing.cs" Link="Shared\ResultDealing.cs" />
+    <Compile Include="..\Fdw.Analyzers\ResultGuards.cs" Link="Shared\ResultGuards.cs" />
+    <Compile Include="..\Fdw.Analyzers\ResultReturnCodes.cs" Link="Shared\ResultReturnCodes.cs" />
+    <Compile Include="..\Fdw.Analyzers\ResultReturnCodes.Arguments.cs" Link="Shared\ResultReturnCodes.Arguments.cs" />
+    <Compile Include="..\Fdw.Analyzers\ResultReturnCodes.Messages.cs" Link="Shared\ResultReturnCodes.Messages.cs" />
+    <Compile Include="..\Fdw.Analyzers\ResultStateGuards.cs" Link="Shared\ResultStateGuards.cs" />
+    <Compile Include="..\Fdw.Analyzers\ResultTypeOptions.cs" Link="Shared\ResultTypeOptions.cs" />
+    <Compile Include="..\Fdw.Analyzers\UnionOfFailure.cs" Link="Shared\UnionOfFailure.cs" />
+  </ItemGroup>
+
+  <!-- FDW_FIX: the provisional-list lookup of ResultReturnCodes exists only in this assembly, so no analyzer can pass one (FDW-5766). -->
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);FDW_FIX</DefineConstants>
+  </PropertyGroup>
 </Project>

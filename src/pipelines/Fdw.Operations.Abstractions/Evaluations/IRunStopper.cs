@@ -13,5 +13,7 @@ public interface IRunStopper
     /// <param name="reason">Why it is stopped; the run message carries it.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>Success, or a failure when the run is not held by this host.</returns>
-    Task<IGenericResult> Stop(Guid runId, string reason, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 59999)]
+    [ReturnsResultCodeRange(70000, 119999)]
+    Task<Result> Stop(Guid runId, string reason, CancellationToken cancellationToken = default);
 }

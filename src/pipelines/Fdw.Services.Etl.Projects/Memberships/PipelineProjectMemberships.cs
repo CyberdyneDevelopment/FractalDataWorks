@@ -44,20 +44,22 @@ public sealed class PipelineProjectMemberships : IPipelineProjectMemberships
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>> ByPipeline(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>> ByPipeline(CancellationToken cancellationToken = default)
     {
         var read = await _nodes.GetFlat(ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read.ToNewResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>();
+        if (!read.HasSucceeded(out var readValue))
+            return read.PassUp<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>();
 
-        return GenericResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>.Success(Of(read.Value!, _logger));
+        return Result<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>.Succeeded(Of(readValue!, _logger));
     }
 
     /// <summary>Works out, from the nodes alone, the sorted project names of each pipeline.</summary>
     /// <param name="nodes">Every node the caller may see, flat, each with its pipeline memberships.</param>
     /// <param name="logger">The logger a node with no project above it is reported to.</param>
     /// <returns>The pipeline's logical id to its sorted project names; a pipeline no project runs is absent.</returns>
-    internal static Dictionary<Guid, IReadOnlyList<string>> Of(IReadOnlyList<IOrchestrationNodeImplementationConfiguration> nodes, ILogger logger)
+    internal static Dictionary<Guid, IReadOnlyList<string>> Of(IReadOnlyList<IOrchestrationNodeImplementationConfiguration> nodes, ILogger<PipelineProjectMemberships> logger)
     {
         var byId = new Dictionary<Guid, IOrchestrationNodeImplementationConfiguration>();
         foreach (var node in nodes)
@@ -86,7 +88,7 @@ public sealed class PipelineProjectMemberships : IPipelineProjectMemberships
         }
 
         if (withoutProject > 0)
-            PipelineProjectMembershipLog.NodesWithoutProject(logger, withoutProject);
+            PipelineProjectMembershipLog<PipelineProjectMemberships>.NodesWithoutProject(logger, withoutProject);
 
         return names.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)[.. pair.Value]);
     }

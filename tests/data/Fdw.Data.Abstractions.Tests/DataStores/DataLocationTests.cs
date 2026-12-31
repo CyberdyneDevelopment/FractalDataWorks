@@ -343,12 +343,12 @@ public sealed class DataLocationTests
         var result = DataLocation.Parse(canonicalString, NullLogger.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.StoreId.ShouldBe("store1");
-        result.Value.PathId.ShouldBe("path1");
-        result.Value.ContainerType.ShouldBe("SqlTable");
-        result.Value.Parameters.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.StoreId.ShouldBe("store1");
+        resultValue.PathId.ShouldBe("path1");
+        resultValue.ContainerType.ShouldBe("SqlTable");
+        resultValue.Parameters.ShouldBeEmpty();
     }
 
     [Fact]
@@ -363,14 +363,14 @@ public sealed class DataLocationTests
         var result = DataLocation.Parse(canonicalString, NullLogger.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.StoreId.ShouldBe("store1");
-        result.Value.PathId.ShouldBe("path1");
-        result.Value.ContainerType.ShouldBe("SqlTable");
-        result.Value.Parameters.Count.ShouldBe(2);
-        result.Value.Parameters["key1"].ShouldBe("value1");
-        result.Value.Parameters["key2"].ShouldBe("value2");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.StoreId.ShouldBe("store1");
+        resultValue.PathId.ShouldBe("path1");
+        resultValue.ContainerType.ShouldBe("SqlTable");
+        resultValue.Parameters.Count.ShouldBe(2);
+        resultValue.Parameters["key1"].ShouldBe("value1");
+        resultValue.Parameters["key2"].ShouldBe("value2");
     }
 
     [Fact]
@@ -385,9 +385,9 @@ public sealed class DataLocationTests
         var result = DataLocation.Parse(canonicalString, NullLogger.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Parameters["key"].ShouldBe("value with spaces");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Parameters["key"].ShouldBe("value with spaces");
     }
 
     [Fact]
@@ -457,12 +457,12 @@ public sealed class DataLocationTests
         var result = DataLocation.Parse(canonicalString, NullLogger.Instance);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.StoreId.ShouldBe(original.StoreId);
-        result.Value.PathId.ShouldBe(original.PathId);
-        result.Value.ContainerType.ShouldBe(original.ContainerType);
-        result.Value.Parameters.Count.ShouldBe(original.Parameters.Count);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.StoreId.ShouldBe(original.StoreId);
+        resultValue.PathId.ShouldBe(original.PathId);
+        resultValue.ContainerType.ShouldBe(original.ContainerType);
+        resultValue.Parameters.Count.ShouldBe(original.Parameters.Count);
     }
 
     [Fact]

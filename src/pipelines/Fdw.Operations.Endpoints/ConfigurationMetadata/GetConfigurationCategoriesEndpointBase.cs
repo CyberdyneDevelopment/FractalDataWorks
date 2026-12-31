@@ -45,11 +45,9 @@ public abstract class GetConfigurationCategoriesEndpointBase : CrudListEndpointB
         "Returns all available configuration categories discovered from registered types.";
 
     /// <summary>Loads all distinct configuration categories.</summary>
-    protected override Task<IGenericResult<List<string>>> LoadItems(CancellationToken ct)
-    {
-        var items = MapCategories();
-        return Task.FromResult(GenericResult<List<string>>.Success(items.ToList()));
-    }
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<string>>> LoadItems(CancellationToken ct) => Task.FromResult(MapCategories());
 
     /// <summary>
     /// Extracts distinct, sorted category names from all containers in the ctrl tree.
@@ -58,12 +56,18 @@ public abstract class GetConfigurationCategoriesEndpointBase : CrudListEndpointB
     /// Why: IDataContainer does not yet surface ServiceCategory (pending Wave A6 typed-body
     /// promotion). Uses Path.Name (schema) as a proxy for category until Wave A6 ships.
     /// </remarks>
-    protected virtual IReadOnlyList<string> MapCategories()
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Result<List<string>> MapCategories()
     {
-        return _containerLookup.All()
+        var containers = _containerLookup.All();
+        if (!containers.HasSucceeded(out var containersValue) || containersValue is null)
+            return containers.PassUp<List<string>>();
+
+        return Result<List<string>>.Succeeded(containersValue
             .Select(c => c.Parent.Name)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(c => c, StringComparer.Ordinal)
-            .ToList();
+            .ToList());
     }
 }

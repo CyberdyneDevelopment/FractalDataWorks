@@ -69,16 +69,6 @@ public sealed class PipelineLoadStepConfiguration
     public string? DestinationDataSet { get; set; }
 
     /// <summary>
-    /// Gets or sets the data set a step reads from (same connection as the destination), or <see langword="null"/>. No load step kind reads from a source data set.
-    /// </summary>
-    public string? SourceDataSet { get; set; }
-
-    /// <summary>
-    /// Gets or sets the filter expression a step reads its source rows with, or <see langword="null"/>. No load step kind reads from a source data set.
-    /// </summary>
-    public string? FilterExpression { get; set; }
-
-    /// <summary>
     /// Gets or sets the column that holds when a row version starts to be current (versioned upsert). Stated together with <see cref="EffectiveToColumn"/>.
     /// </summary>
     public string? EffectiveFromColumn { get; set; }

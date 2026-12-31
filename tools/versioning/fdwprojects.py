@@ -15,7 +15,7 @@ import re
 import subprocess
 from dataclasses import dataclass, field
 
-GLOBAL_FILES = ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props", "global.json")
+GLOBAL_FILES = ("Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props", "Fdw.TargetFrameworks.props", "global.json")
 PREFIXES = ("public/", "")  # the repository layout, and the mirror layout
 
 

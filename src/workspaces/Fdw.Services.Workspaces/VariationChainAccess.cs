@@ -34,19 +34,21 @@ public sealed class VariationChainAccess : IVariationChainAccess
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> MayShowChain(IDataSetVariationImplementationConfiguration variation, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> MayShowChain(IDataSetVariationImplementationConfiguration variation, CancellationToken cancellationToken = default)
     {
         if (variation.OwnerWorkspaceId is not { } workspaceId)
-            return GenericResult<bool>.Success(OwnedByCaller(variation));
+            return Result<bool>.Succeeded(OwnedByCaller(variation));
 
         var workspace = await _workspaces.Get(workspaceId, cancellationToken).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<bool>();
-        if (workspace.Value is not { } found) return GenericResult<bool>.Success(false);
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace.PassUp<bool>();
+        if (workspaceValue is not { } found) return Result<bool>.Succeeded(false);
 
         var permitted = await _access.MayManageItems(found, "DataSet", cancellationToken).ConfigureAwait(false);
-        return WorkspaceAccessRefusals.IsUndetermined(permitted)
-            ? permitted.ToNewResult<bool>()
-            : GenericResult<bool>.Success(permitted.IsSuccess);
+        if (permitted.IsSuccess) return Result<bool>.Succeeded(true);
+
+        return WorkspaceAccessRefusals.IsRefusal(permitted) ? Result<bool>.Succeeded(false) : permitted.PassUp<bool>();
     }
 
     // A data view belongs to the user who saved it; a caller who is not a signed-in user owns nothing.

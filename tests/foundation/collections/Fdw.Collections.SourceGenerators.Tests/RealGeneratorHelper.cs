@@ -28,21 +28,36 @@ internal static class RealGeneratorHelper
     public static (Compilation Output, ImmutableArray<Diagnostic> GeneratorDiagnostics) Run(
         IIncrementalGenerator generator,
         string source,
+        IReadOnlyList<MetadataReference>? extraReferences = null) =>
+        Run([generator], source, extraReferences);
+
+    /// <summary>
+    /// Runs every generator of <paramref name="generators"/> together over <paramref name="source"/>, as a build runs the generators
+    /// of one project, and returns the compilation with their output added and the diagnostics they reported.
+    /// </summary>
+    public static (Compilation Output, ImmutableArray<Diagnostic> GeneratorDiagnostics) Run(
+        IReadOnlyList<IIncrementalGenerator> generators,
+        string source,
         IReadOnlyList<MetadataReference>? extraReferences = null)
     {
-        var compilation = CSharpCompilation.Create(
+        CSharpGeneratorDriver.Create(generators.ToArray())
+            .RunGeneratorsAndUpdateCompilation(Compile(source, extraReferences), out var output, out var diagnostics);
+
+        return (output, diagnostics);
+    }
+
+    /// <summary>
+    /// A compilation of <paramref name="source"/> that no generator has run over: the runtime and the test project's own
+    /// dependencies, and <paramref name="extraReferences"/>.
+    /// </summary>
+    public static CSharpCompilation Compile(string source, IReadOnlyList<MetadataReference>? extraReferences = null) =>
+        CSharpCompilation.Create(
             assemblyName: "SentinelGuard" + Guid.NewGuid().ToString("N"),
             syntaxTrees: [CSharpSyntaxTree.ParseText(source)],
             references: extraReferences is null ? References.Value : [.. References.Value, .. extraReferences],
             options: new CSharpCompilationOptions(
                 OutputKind.DynamicallyLinkedLibrary,
                 nullableContextOptions: NullableContextOptions.Enable));
-
-        CSharpGeneratorDriver.Create(generator)
-            .RunGeneratorsAndUpdateCompilation(compilation, out var output, out var diagnostics);
-
-        return (output, diagnostics);
-    }
 
     /// <summary>
     /// Runs <paramref name="generators"/> together over <paramref name="source"/>, parsed and generated as C# preview (the

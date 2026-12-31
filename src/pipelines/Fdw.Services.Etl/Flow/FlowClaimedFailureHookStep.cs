@@ -20,13 +20,15 @@ public sealed class FlowClaimedFailureHookStep : FlowClaimedStep, IFlowFailureHo
     /// <param name="inner">The step that acts, which also acts for a run that failed.</param>
     /// <param name="claims">Makes the claims.</param>
     /// <param name="logger">The logger.</param>
-    public FlowClaimedFailureHookStep(IFlowFailureHook inner, IPipelineStepClaims claims, ILogger logger)
+    public FlowClaimedFailureHookStep(IFlowFailureHook inner, IPipelineStepClaims claims, ILogger<Graphs.Building.FlowBuildContext> logger)
         : base(inner, claims, logger)
     {
         _hook = inner;
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> OnFailure(FlowStepContext context, IGenericResult failure, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> OnFailure(FlowStepContext context, Result failure, CancellationToken cancellationToken = default) =>
         Claimed(context, Name + FailureSuffix, () => _hook.OnFailure(context, failure, cancellationToken), cancellationToken);
 }

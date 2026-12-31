@@ -19,13 +19,14 @@ public sealed class GetProjectInfoTranslator : SqlCommandTranslatorBase<GetProje
 {
     public GetProjectInfoTranslator() : base("GetProjectInfo", "Returns workspace-level metadata.") { }
 
-    public override Task<IGenericResult<QueryResult<SqlProjectSummary>>> Translate(
+    [ReturnsResultCodes]
+    public override Task<Result<QueryResult<SqlProjectSummary>>> Translate(
         GetProjectInfoCommand command,
         ISqlWorkspace workspace,
         CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<GetProjectInfoTranslator>.Instance;
-        GetProjectInfoTranslatorLog.Translating(logger);
+        GetProjectInfoTranslatorLog<GetProjectInfoTranslator>.Translating(logger);
 
         var byKind = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase);
         foreach (var obj in workspace.Model.GetObjects(DacQueryScopes.Default))
@@ -39,10 +40,9 @@ public sealed class GetProjectInfoTranslator : SqlCommandTranslatorBase<GetProje
             TotalObjectCount: byKind.Values.Sum(),
             ObjectCountsByKind: byKind);
 
-        GetProjectInfoTranslatorLog.ProjectSummarized(logger, summary.ProjectPath, summary.ScriptCount, summary.TotalObjectCount);
-        return Task.FromResult<IGenericResult<QueryResult<SqlProjectSummary>>>(
-            GenericResult<QueryResult<SqlProjectSummary>>.Success(
-                new QueryResult<SqlProjectSummary>(
+        GetProjectInfoTranslatorLog<GetProjectInfoTranslator>.ProjectSummarized(logger, summary.ProjectPath, summary.ScriptCount, summary.TotalObjectCount);
+        return Task.FromResult<Result<QueryResult<SqlProjectSummary>>>(
+            Result<QueryResult<SqlProjectSummary>>.Succeeded(new QueryResult<SqlProjectSummary>(
                     $"Project '{System.IO.Path.GetFileNameWithoutExtension(workspace.ProjectPath)}': {workspace.ScriptPaths.Count} scripts, {summary.TotalObjectCount} objects",
                     summary)));
     }

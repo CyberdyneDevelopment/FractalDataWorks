@@ -79,7 +79,7 @@ public static class TypeDeclarationReader
             .SelectMany(list => list.Attributes)
             .Select(attribute => attribute.Name.ToString())
             .Select(name => name.Contains('.', StringComparison.Ordinal)
-                ? name.Substring(name.LastIndexOf('.') + 1)
+                ? name.Substring(name.AsSpan().LastIndexOf('.') + 1)
                 : name)
             .Any(name => Array.Exists(
                 TypeOptionAttributeNames,

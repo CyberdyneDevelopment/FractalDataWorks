@@ -64,45 +64,49 @@ public static class AuthorizationTargets
     /// Checks an endpoint's declarations at registration: each declared type is in <see cref="AuthorizationDetailTypes"/>, each declared kind is in <see cref="AuthorizationTargetKinds"/>, a class mark sets a
     /// property the request has, and each property can be read as targets. An endpoint that binds no request declares nothing.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="endpointType">The endpoint class.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>Success, or a failure whose Critical message says which declaration cannot be honoured.</returns>
-    public static IGenericResult CheckEndpoint(Type endpointType, ILogger logger)
-        => RequestTypeOf(endpointType) is { } requestType ? Check(requestType, logger) : GenericResult.Success();
+    [ReturnsResultCodeRange(91001, 91004)]
+    public static Result CheckEndpoint<TOwner>(Type endpointType, ILogger<TOwner> logger)
+        => RequestTypeOf(endpointType) is { } requestType ? Check(requestType, logger) : Result.Succeeded();
 
     /// <summary>Checks a request type's declarations; see <see cref="CheckEndpoint"/>.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="requestType">The request type.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>Success, or a failure whose Critical message says which declaration cannot be honoured.</returns>
-    public static IGenericResult Check(Type requestType, ILogger logger)
+    [ReturnsResultCodeRange(91001, 91004)]
+    public static Result Check<TOwner>(Type requestType, ILogger<TOwner> logger)
     {
         foreach (var (property, declared, target) in Of(requestType))
         {
             if (property is null)
             {
-                return GenericResult.Failure(AuthorizationTargetLog.PropertyMissing(logger, requestType.Name, target.Type, declared));
+                return Failure.From(AuthorizationTargetLog<TOwner>.PropertyMissing(logger, requestType.Name, target.Type, declared));
             }
 
             if (ReferenceEquals(AuthorizationDetailTypes.ByName(target.Type), AuthorizationDetailTypes.NotFound))
             {
-                return GenericResult.Failure(AuthorizationTargetLog.TypeUnknown(
+                return Failure.From(AuthorizationTargetLog<TOwner>.TypeUnknown(
                     logger, requestType.Name, property.Name, target.Type, string.Join(", ", AuthorizationDetailTypes.All().Select(known => known.Name))));
             }
 
             if (target.Kind is not null && ReferenceEquals(AuthorizationTargetKinds.ByName(target.Kind), AuthorizationTargetKinds.NotFound))
             {
-                return GenericResult.Failure(AuthorizationTargetLog.KindUnknown(
+                return Failure.From(AuthorizationTargetLog<TOwner>.KindUnknown(
                     logger, requestType.Name, property.Name, target.Kind, string.Join(", ", AuthorizationTargetKinds.All().Select(known => known.Name))));
             }
 
             if (!Readable(property.PropertyType))
             {
-                return GenericResult.Failure(AuthorizationTargetLog.PropertyUnreadable(
+                return Failure.From(AuthorizationTargetLog<TOwner>.PropertyUnreadable(
                     logger, requestType.Name, property.Name, target.Type, property.PropertyType.Name));
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>

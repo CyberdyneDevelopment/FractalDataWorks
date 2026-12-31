@@ -32,7 +32,7 @@ public sealed class PipelineRunLeaseTests
 
         clock.Advance(TimeSpan.FromSeconds(29));
 
-        lease.Check(NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        lease.Check(NullLogger<PipelineRunLeaseTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class PipelineRunLeaseTests
         var lease = PipelineRunLease.Start(clock, TimeSpan.FromSeconds(30));
 
         clock.Advance(TimeSpan.FromSeconds(30));
-        var check = lease.Check(NullLogger.Instance);
+        var check = lease.Check(NullLogger<PipelineRunLeaseTests>.Instance);
 
         check.IsFailure.ShouldBeTrue();
         check.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60868");
@@ -62,7 +62,7 @@ public sealed class PipelineRunLeaseTests
         lease.Renewed();
         clock.Advance(TimeSpan.FromSeconds(20));
 
-        lease.Check(NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        lease.Check(NullLogger<PipelineRunLeaseTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]

@@ -68,140 +68,150 @@ public sealed class SessionActing : ISessionActing
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Act(HttpContext context, string roleName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Act(HttpContext context, string roleName, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(roleName))
-            return GenericResult.Failure(SessionLog.ActingRoleNameRequired(_logger));
+            return Failure.From(SessionLog<SessionActing>.ActingRoleNameRequired(_logger));
 
         if (SessionPrincipal.Identity(context.User) is not { } identity)
-            return GenericResult.Failure(SessionLog.NotASessionRequest(_logger, context.Request.Path, "act with a role in"));
+            return Failure.From(SessionLog<SessionActing>.NotASessionRequest(_logger, context.Request.Path, "act with a role in"));
 
         var current = SessionPrincipal.Assertion(identity, DateTimeOffset.MaxValue, _logger);
-        if (current.IsFailure)
-            return current;
+        if (!current.HasSucceeded(out var currentValue) || currentValue is null)
+            return current.PassUp();
 
         // A failed read is passed up with its own code; only a role that is not there answers ActingRoleUnknown (FDW-8952).
         var read = (await _roles.Get(roleName, cancellationToken).ConfigureAwait(false)).WhenAbsent(
-            () => GenericResult<IRoleImplementationConfiguration>.Failure(SessionLog.ActingRoleUnknown(_logger, roleName)));
-        if (read.IsFailure)
-            return read;
+            () => Failure.From(SessionLog<SessionActing>.ActingRoleUnknown(_logger, roleName)));
+        if (!read.HasSucceeded(out var roleValue))
+            return read.PassUp();
 
-        var role = read.Value!;
+        var role = roleValue!;
 
         // Why the caller is told the role does not exist: a role of another company would otherwise be told apart from an unknown one,
         // and a name could be probed for. The log line keeps both companies for the operator.
-        if (role.IsTenantScoped && role.TenantId != current.Value!.TenantId)
+        if (role.IsTenantScoped && role.TenantId != currentValue.TenantId)
         {
-            SessionLog.ActingRoleOtherTenant(
-                _logger, roleName, role.TenantId?.ToString() ?? LogPlaceholders.None, current.Value.TenantId.ToString());
-            return GenericResult.Failure(SessionLog.ActingRoleUnknown(_logger, roleName));
+            SessionLog<SessionActing>.ActingRoleOtherTenant(
+                _logger, roleName, role.TenantId?.ToString() ?? LogPlaceholders.None, currentValue.TenantId.ToString());
+            return Failure.From(SessionLog<SessionActing>.ActingRoleUnknown(_logger, roleName));
         }
 
         var carried = await _grants.Get([role.Name], cancellationToken).ConfigureAwait(false);
-        if (carried.IsFailure)
-            return carried;
+        if (!carried.HasSucceeded(out var carriedValue))
+            return carried.PassUp();
 
         IReadOnlyList<string> refused = _systemRoles.IsPlatformAdmin(context.User)
             ? []
-            : ActingGrant.NotCovered(identity.FindAll(ClaimDefinitions.perm.Name).Select(claim => claim.Value), carried.Value!);
+            : ActingGrant.NotCovered(identity.FindAll(ClaimDefinitions.perm.Name).Select(claim => claim.Value), carriedValue!);
         if (refused.Count > 0)
-            return GenericResult.Failure(SessionLog.ActingRightsNotHeld(_logger, role.Name, string.Join(", ", refused)));
+            return Failure.From(SessionLog<SessionActing>.ActingRightsNotHeld(_logger, role.Name, string.Join(", ", refused)));
 
-        var narrowed = current.Value! with
+        var narrowed = currentValue with
         {
-            Claims = new Dictionary<string, IReadOnlyList<string>>(current.Value.Claims, StringComparer.Ordinal)
+            Claims = new Dictionary<string, IReadOnlyList<string>>(currentValue.Claims, StringComparer.Ordinal)
             {
                 [ClaimDefinitions.roles.Name] = [role.Name],
-                [ClaimDefinitions.perm.Name] = [.. carried.Value!],
-                [ClaimDefinitions.actor.Name] = [current.Value.PrincipalId.ToString()],
+                [ClaimDefinitions.perm.Name] = [.. carriedValue!],
+                [ClaimDefinitions.actor.Name] = [currentValue.PrincipalId.ToString()],
                 [ClaimDefinitions.actingRole.Name] = [role.Name],
             },
         };
 
         var parentId = Guid.Parse(identity.FindFirst(ClaimDefinitions.sid.Name)!.Value);
         var started = await StartFrom(identity, parentId, narrowed, cancellationToken).ConfigureAwait(false);
-        if (started.IsFailure)
-            return started;
+        if (!started.HasSucceeded(out var startedValue))
+            return started.PassUp();
 
         // The cookie moves only once the session above exists and the one below sleeps: a failure to set it leaves the person
         // holding a cookie for a sleeping session, which the next request answers by sending them to sign in again, never by widening.
-        var delivered = await _cookies.Set(context, started.Value!, cancellationToken).ConfigureAwait(false);
-        if (delivered.IsFailure)
+        var delivered = await _cookies.Set(context, startedValue!, cancellationToken).ConfigureAwait(false);
+        if (!delivered.IsSuccess)
             return delivered;
 
-        SessionLog.ActingStarted(_logger, current.Value.PrincipalId, role.Name, parentId);
-        return GenericResult.Success();
+        SessionLog<SessionActing>.ActingStarted(_logger, currentValue.PrincipalId, role.Name, parentId);
+        return Result.Succeeded();
     }
 
     // The acting session carries what the session it comes from carries, so it is not handed to the caller when the user's sign-ins were
     // ended since that session began: the new one would be later than the ending, which would not reach it (FDW-8503). Its id is dropped
     // here, so nothing holds it, and the session it came from is refused by the ending itself.
-    private async Task<IGenericResult<IssuedToken>> StartFrom(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IssuedToken>> StartFrom(
         ClaimsIdentity parent, Guid parentId, IssuanceRequest narrowed, CancellationToken cancellationToken)
     {
         var began = SessionPrincipal.Started(parent, _logger);
-        if (began.IsFailure)
-            return began.ToNewResult<IssuedToken>();
+        if (!began.HasSucceeded(out var beganValue))
+            return began.PassUp<IssuedToken>();
 
         var started = await _sessions.Act(parentId, narrowed, cancellationToken).ConfigureAwait(false);
-        if (started.IsFailure)
+        if (!started.HasSucceeded(out _))
             return started;
 
-        var current = await _recheck.Confirm(narrowed.PrincipalId, began.Value, cancellationToken).ConfigureAwait(false);
-        return current.IsFailure
-            ? current.ToNewResult<IssuedToken>()
+        var current = await _recheck.Confirm(narrowed.PrincipalId, beganValue, cancellationToken).ConfigureAwait(false);
+        return !current.IsSuccess
+            ? current.PassUp<IssuedToken>()
             : started;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Return(HttpContext context, int step, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Return(HttpContext context, int step, CancellationToken cancellationToken = default)
     {
         if (SessionPrincipal.Identity(context.User) is not { } identity)
-            return GenericResult.Failure(SessionLog.NotASessionRequest(_logger, context.Request.Path, "return from acting in"));
+            return Failure.From(SessionLog<SessionActing>.NotASessionRequest(_logger, context.Request.Path, "return from acting in"));
 
         var woken = await _sessions.Return(Guid.Parse(identity.FindFirst(ClaimDefinitions.sid.Name)!.Value), step, cancellationToken).ConfigureAwait(false);
-        if (woken.IsFailure)
-            return woken;
+        if (!woken.HasSucceeded(out var wokenValue))
+            return woken.PassUp();
 
         // The cookie moves once the sessions above are ended and the step is awake. The new id replaces the old, whose hash no longer matches.
-        return await _cookies.Set(context, woken.Value!, cancellationToken).ConfigureAwait(false);
+        return await _cookies.Set(context, wokenValue!, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<ActingStep>>> Steps(HttpContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<ActingStep>>> Steps(HttpContext context, CancellationToken cancellationToken = default)
     {
         return SessionPrincipal.Identity(context.User) is { } identity
             ? await _sessions.Chain(Guid.Parse(identity.FindFirst(ClaimDefinitions.sid.Name)!.Value), cancellationToken).ConfigureAwait(false)
-            : GenericResult<IReadOnlyList<ActingStep>>.Failure(SessionLog.NotASessionRequest(_logger, context.Request.Path, "list the steps of"));
+            : Failure.From(SessionLog<SessionActing>.NotASessionRequest(_logger, context.Request.Path, "list the steps of"));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<string>>> Roles(HttpContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<string>>> Roles(HttpContext context, CancellationToken cancellationToken = default)
     {
         if (SessionPrincipal.Identity(context.User) is not { } identity)
-            return GenericResult<IReadOnlyList<string>>.Failure(SessionLog.NotASessionRequest(_logger, context.Request.Path, "list the roles to act with in"));
+            return Failure.From(SessionLog<SessionActing>.NotASessionRequest(_logger, context.Request.Path, "list the roles to act with in"));
 
         var current = SessionPrincipal.Assertion(identity, DateTimeOffset.MaxValue, _logger);
-        if (current.IsFailure)
-            return current.ToNewResult<IReadOnlyList<string>>();
+        if (!current.HasSucceeded(out var currentValue) || currentValue is null)
+            return current.PassUp<IReadOnlyList<string>>();
 
         var all = await _roles.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (all.IsFailure)
-            return all.ToNewResult<IReadOnlyList<string>>();
+        if (!all.HasSucceeded(out var allValue) || allValue is null)
+            return all.PassUp<IReadOnlyList<string>>();
 
         var held = identity.FindAll(ClaimDefinitions.perm.Name).Select(claim => claim.Value).ToList();
         var administers = _systemRoles.IsPlatformAdmin(context.User);
         var offered = new List<string>();
-        foreach (var role in all.Value!.Where(role => !role.IsTenantScoped || role.TenantId == current.Value!.TenantId))
+        foreach (var role in allValue.Where(role => !role.IsTenantScoped || role.TenantId == currentValue.TenantId))
         {
             var carried = await _grants.Get([role.Name], cancellationToken).ConfigureAwait(false);
-            if (carried.IsFailure)
-                return carried.ToNewResult<IReadOnlyList<string>>();
+            if (!carried.HasSucceeded(out var carriedValue))
+                return carried.PassUp<IReadOnlyList<string>>();
 
-            if (administers || ActingGrant.NotCovered(held, carried.Value!).Count == 0)
+            if (administers || ActingGrant.NotCovered(held, carriedValue!).Count == 0)
                 offered.Add(role.Name);
         }
 
-        return GenericResult<IReadOnlyList<string>>.Success(offered);
+        return Result<IReadOnlyList<string>>.Succeeded(offered);
     }
 }

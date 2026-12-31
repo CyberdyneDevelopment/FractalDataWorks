@@ -15,12 +15,13 @@ Feature: A fire's run fields are written on the schedule's own row, and the fire
   Scenario Outline: A schedule whose current row does not take the update once is a coded failure
     Given the schedule row answers the update with <rows> rows
     When a fire that failed is recorded for a schedule with 0 failed fires so far
-    Then the recording is refused with the code "SCHEDULERUNS-14310"
+    Then the recording is refused with the code "<code>"
 
+    # 2.0: no current row and more than one are two codes (ScheduleRunRecordLog 34310 and 94310).
     Examples:
-      | rows |
-      | 0    |
-      | 2    |
+      | rows | code               |
+      | 0    | SCHEDULERUNS-34310 |
+      | 2    | SCHEDULERUNS-94310 |
 
   Scenario: A failed write is passed on and the cache is left alone
     Given the schedule store refuses the update

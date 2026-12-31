@@ -16,7 +16,9 @@ public sealed class ContainerSourceFieldDeriver : ComponentFieldDeriverBase
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Derive(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Derive(
         PipelineComponentConfiguration component,
         IReadOnlyDictionary<string, IReadOnlyList<GraphField>?> inputs,
         DescribeContext context,
@@ -29,20 +31,20 @@ public sealed class ContainerSourceFieldDeriver : ComponentFieldDeriverBase
         // these is a guess at the fields.
         if (context.ContainerFields is not { } read || !StatesFixedContainer(component))
         {
-            return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>.Success(table);
+            return Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>.Succeeded(table);
         }
 
         var fields = await read(new ContainerFieldsRequest(component.Name, component.DataStoreName!, component.PathName, component.ContainerName!), cancellationToken).ConfigureAwait(false);
-        if (fields.IsFailure)
+        if (!fields.HasSucceeded(out var fieldsValue))
         {
-            return fields.ToNewResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>();
+            return fields.PassUp<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>();
         }
 
         // Why a container with no stored fields is not known, and not "known to have none": a container's fields are stored when it is discovered, so a container with none has not had them
         // recorded, and saying it has none would refuse every field fed from it. No origin: a container's field is not a field of a data set, and a field with no origin is never given the
         // origin of one it merely resembles (FDW-2156).
-        table["output"] = fields.Value is { Count: > 0 } found ? [.. found] : null;
-        return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>.Success(table);
+        table["output"] = fieldsValue is { Count: > 0 } found ? [.. found] : null;
+        return Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>.Succeeded(table);
     }
 
     // Why parameters are looked for: a data store, path or container named by a run parameter is chosen when the run starts (FDW-1689), so its fields cannot be read now.

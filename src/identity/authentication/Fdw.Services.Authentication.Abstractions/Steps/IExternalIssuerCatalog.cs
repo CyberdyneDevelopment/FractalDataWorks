@@ -14,6 +14,7 @@ namespace Fdw.Services.Authentication.Abstractions.Steps;
 /// Whoever writes a binding needs to be able to ask what is resolvable, and asking is the whole
 /// point of this being a service rather than a list a caller assembles for itself.
 /// </remarks>
+[ReturnsResultCodeRange(60000, 99999)]
 public interface IExternalIssuerCatalog
 {
     /// <summary>
@@ -26,5 +27,5 @@ public interface IExternalIssuerCatalog
     /// read: one misconfigured authority must not stop a binding naming a different, readable one.
     /// What it does stop is a REFUSAL, which needs the whole set to be honest.
     /// </remarks>
-    Task<IGenericResult<ExternalIssuerSet>> Read(CancellationToken cancellationToken = default);
+    Task<Result<ExternalIssuerSet>> Read(CancellationToken cancellationToken = default);
 }

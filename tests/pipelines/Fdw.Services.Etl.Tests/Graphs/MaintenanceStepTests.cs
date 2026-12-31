@@ -57,7 +57,7 @@ public sealed class MaintenanceStepTests
     }
 
     private static List<string> Problems(PipelineComponentConfiguration component) =>
-        [.. GraphComponentValidator.Problems(Graph(component), [], NullLogger.Instance).Select(problem => problem.Reason)];
+        [.. GraphComponentValidator.Problems(Graph(component), [], NullLogger<MaintenanceStepTests>.Instance).Select(problem => problem.Reason)];
 
     private static FlowVariables Variables()
     {
@@ -70,11 +70,10 @@ public sealed class MaintenanceStepTests
     private static MaintenanceOutcome Outcome(long rows) => new([new MaintenanceAction("dbo.Orders", "deleted")], rows);
 
     // Builds the step from its settings as a run does, and runs it.
-    private static async Task<IGenericResult> Run(PipelineComponentConfiguration component, ScriptingGateway fake, FlowVariables variables)
+    private static async Task<Result> Run(PipelineComponentConfiguration component, ScriptingGateway fake, FlowVariables variables)
     {
         var built = ((MaintenanceFlowStepBuilderBase)FlowStepBuilders.ByName(component.ComponentType)).Create(component, [], GraphTestKit.Context(Graph(component), fake));
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        return await built.Value!.Run(GraphTestKit.StepContext(variables, new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
+        return await built.ShouldHaveSucceeded().Run(GraphTestKit.StepContext(variables, new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
     }
 
     private static async Task<T> Made<T>(PipelineComponentConfiguration component) where T : IMaintenanceCommand

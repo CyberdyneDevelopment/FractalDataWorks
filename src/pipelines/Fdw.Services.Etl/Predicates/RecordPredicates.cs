@@ -43,7 +43,8 @@ public static class RecordPredicates
     /// <param name="expression">The condition text, after any <c>{{parameter}}</c> placeholders have been replaced, or with them still in place when only its shape is being checked.</param>
     /// <param name="logger">The logger the failure is logged under.</param>
     /// <returns>The condition, or a <c>RecordPredicateInvalid</c> failure naming the text and what could not be read.</returns>
-    public static IGenericResult<IRecordPredicate> Parse(string expression, ILogger logger)
+    [ReturnsResultCodes(21000)]
+    public static Result<IRecordPredicate> Parse(string expression, ILogger logger)
     {
         return RecordPredicateScanner.Read(expression, logger);
     }
@@ -55,8 +56,9 @@ public static class RecordPredicates
     /// <param name="record">The record, by field name.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Whether the record meets the condition; or the refusal of a comparison of a date that has a time zone offset with one that has none.</returns>
-    public static IGenericResult<bool> Judge(IRecordPredicate condition, IDictionary<string, object?> record, ILogger logger) =>
-        condition.Refusal(record, logger) is { } refused
-            ? refused.ToNewResult<bool>()
-            : GenericResult<bool>.Success(condition.Evaluate(record));
+    [ReturnsResultCodes(21005, 91010)]
+    public static Result<bool> Judge(IRecordPredicate condition, IDictionary<string, object?> record, ILogger logger) =>
+        condition.Refusal(record, logger) is { IsSuccess: false } refused
+            ? refused.PassUp<bool>()
+            : Result<bool>.Succeeded(condition.Evaluate(record));
 }

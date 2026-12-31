@@ -1,4 +1,5 @@
 using System;
+using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Logging;
 using Microsoft.Extensions.Logging;
@@ -40,14 +41,17 @@ public sealed class MainDataGatewayProvider : IDataGatewayProvider
     public IDataGateway ByName(string name)
     {
         var result = _factory.Create<IDataGateway>(_configuration);
-        if (result.IsFailure || result.Value is not { } gateway)
-            throw new InvalidOperationException(DataGatewayProviderLog.NoGatewaySupplied(_logger).Message);
+        if (!result.HasSucceeded(out var gateway) || gateway is null)
+        {
+            throw new InvalidOperationException(
+                DataGatewayProviderLog<MainDataGatewayProvider>.NoGatewaySupplied(_logger).Message, new UnsuccessfulResultException(result.PassUp()));
+        }
 
         if (!string.Equals(name, DataGatewayNames.HostServices, StringComparison.Ordinal))
             return gateway;
 
         return gateway is IHostServiceGateway serving
             ? serving.ForHostServices()
-            : throw new InvalidOperationException(DataGatewayProviderLog.HostServicesNotServed(_logger, gateway.GetType().Name).Message);
+            : throw new InvalidOperationException(DataGatewayProviderLog<MainDataGatewayProvider>.HostServicesNotServed(_logger, gateway.GetType().Name).Message);
     }
 }

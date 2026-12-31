@@ -29,5 +29,7 @@ public interface IFlowComponent
     /// <param name="ports">The input and output nodes of this component in this run.</param>
     /// <param name="cancellationToken">Cancelled when the run is cancelled or another component fails.</param>
     /// <returns>Success, or the failure that stops the run.</returns>
-    Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default);
 }

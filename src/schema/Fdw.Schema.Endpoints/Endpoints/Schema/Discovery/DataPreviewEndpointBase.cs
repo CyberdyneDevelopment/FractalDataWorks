@@ -100,34 +100,35 @@ public abstract class DataPreviewEndpointBase : Endpoint<DataPreviewRequest, Dat
     {
         if (TargetRefusal(req) is { } refusal)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(refusal), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(refusal), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var maxRows = Math.Min(Math.Max(req.MaxRows, 1), MaxRowsLimit);
         var byDataSet = !string.IsNullOrEmpty(req.DataSetName);
         var source = byDataSet ? req.DataSetName! : req.ContainerName!;
-        SchemaEndpointLog.PreviewingData(_logger, source, maxRows);
+        SchemaEndpointLog<DataPreviewEndpointBase>.PreviewingData(_logger, source, maxRows);
 
         var preview = byDataSet
             ? await PreviewFromDataSet(req.DataSetName!, maxRows, req.Columns, ct).ConfigureAwait(false)
             : await PreviewFromContainer(req.DataStoreName!, req.PathName!, req.ContainerName!, maxRows, req.Columns, ct).ConfigureAwait(false);
 
-        if (preview.IsFailure || preview.Value is not { } response)
+        if (!preview.HasSucceeded(out var previewValue) || previewValue is not { } response)
         {
-            SchemaEndpointLog.PreviewNotAnswered(_logger, source);
+            SchemaEndpointLog<DataPreviewEndpointBase>.PreviewNotAnswered(_logger, source);
             var (statusCode, problem) = ResultHttpStatusMapper.Map(preview, HttpContext);
             await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
             return;
         }
 
-        SchemaEndpointLog.DataPreviewed(_logger, response.Source, response.RowCount);
+        SchemaEndpointLog<DataPreviewEndpointBase>.DataPreviewed(_logger, response.Source, response.RowCount);
         await Send.OkAsync(response, ct).ConfigureAwait(false);
     }
 
     // Refuses, before anything is read, a request that names neither a data set nor a whole container address
     // (data store, path and container). Each refusal is a 400 that says which part is missing. Returns the refusal's
     // coded message, or null when the request names a target.
+    [ReturnsResultCodeRange(21006, 21008)]
     private IGenericMessage? TargetRefusal(DataPreviewRequest req)
     {
         if (!string.IsNullOrEmpty(req.DataSetName))
@@ -135,20 +136,20 @@ public abstract class DataPreviewEndpointBase : Endpoint<DataPreviewRequest, Dat
 
         if (string.IsNullOrEmpty(req.ContainerName))
         {
-            SchemaEndpointLog.PreviewValidationFailed(_logger, "Either DataSetName or ContainerName must be provided");
-            return SchemaEndpointLog.DataPreviewEitherDatasetnameOrContainernameMust(_logger);
+            SchemaEndpointLog<DataPreviewEndpointBase>.PreviewValidationFailed(_logger, "Either DataSetName or ContainerName must be provided");
+            return SchemaEndpointLog<DataPreviewEndpointBase>.DataPreviewEitherDatasetnameOrContainernameMust(_logger);
         }
 
         if (string.IsNullOrEmpty(req.DataStoreName))
         {
-            SchemaEndpointLog.PreviewContainerAddressMissing(_logger, "DataStoreName");
-            return SchemaEndpointLog.DataPreviewDatastorenameIsRequiredWhenContainername(_logger);
+            SchemaEndpointLog<DataPreviewEndpointBase>.PreviewContainerAddressMissing(_logger, "DataStoreName");
+            return SchemaEndpointLog<DataPreviewEndpointBase>.DataPreviewDatastorenameIsRequiredWhenContainername(_logger);
         }
 
         if (string.IsNullOrEmpty(req.PathName))
         {
-            SchemaEndpointLog.PreviewContainerAddressMissing(_logger, "PathName");
-            return SchemaEndpointLog.DataPreviewPathnameIsRequiredWhenContainername(_logger);
+            SchemaEndpointLog<DataPreviewEndpointBase>.PreviewContainerAddressMissing(_logger, "PathName");
+            return SchemaEndpointLog<DataPreviewEndpointBase>.DataPreviewPathnameIsRequiredWhenContainername(_logger);
         }
 
         return null;
@@ -163,7 +164,9 @@ public abstract class DataPreviewEndpointBase : Endpoint<DataPreviewRequest, Dat
     /// <param name="columns">Optional columns to include.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The preview, or the gateway's own failure when the data set was refused or could not be read.</returns>
-    protected virtual async Task<IGenericResult<DataPreviewResponse>> PreviewFromDataSet(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual async Task<Result<DataPreviewResponse>> PreviewFromDataSet(
         string dataSetName,
         int maxRows,
         IList<string>? columns,
@@ -192,7 +195,9 @@ public abstract class DataPreviewEndpointBase : Endpoint<DataPreviewRequest, Dat
     /// <param name="columns">Optional columns to include.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The preview, or the gateway's own failure when the container was refused or could not be read.</returns>
-    protected virtual async Task<IGenericResult<DataPreviewResponse>> PreviewFromContainer(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual async Task<Result<DataPreviewResponse>> PreviewFromContainer(
         string dataStoreName,
         string pathName,
         string containerName,
@@ -214,14 +219,16 @@ public abstract class DataPreviewEndpointBase : Endpoint<DataPreviewRequest, Dat
 
     // Why the gateway's own result travels on: its code is what decides the status and, for a refusal, the reason the
     // caller is shown. A read that failed carries no rows, so it is never turned into an empty preview.
-    private static IGenericResult<DataPreviewResponse> Previewed(
-        IGenericResult<IEnumerable<Dictionary<string, object?>>> read, string source, int maxRows)
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(read))]
+    private static Result<DataPreviewResponse> Previewed(
+        Result<IEnumerable<Dictionary<string, object?>>> read, string source, int maxRows)
     {
-        if (read.IsFailure || read.Value is not { } found)
-            return read.ToNewResult<DataPreviewResponse>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } found)
+            return read.PassUp<DataPreviewResponse>();
 
         var rows = found.ToList();
-        return GenericResult<DataPreviewResponse>.Success(new DataPreviewResponse
+        return Result<DataPreviewResponse>.Succeeded(new DataPreviewResponse
         {
             Source = source,
             Columns = InferColumnsFromRows(rows),

@@ -156,8 +156,8 @@ public class Uses
                 solution,
                 TestContext.Current.CancellationToken);
 
-            result.IsSuccess.ShouldBeTrue();
-            var mutation = result.Value.ShouldBeOfType<MutationResult<ReferenceRepairData>>();
+            result.HasSucceeded(out var resultValue).ShouldBeTrue();
+            var mutation = resultValue.ShouldBeOfType<MutationResult<ReferenceRepairData>>();
 
             mutation.Data.RepairedCount.ShouldBeGreaterThan(0);
             mutation.Data.ReferencesAdded.ShouldBe(1);
@@ -185,7 +185,7 @@ public class Uses
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("MigrationGuideNotUsable");
     }
 
@@ -204,7 +204,7 @@ public class Uses
                 ConsumerSolution(out _, out _),
                 TestContext.Current.CancellationToken);
 
-            result.IsSuccess.ShouldBeFalse();
+            result.HasSucceeded(out _).ShouldBeFalse();
             result.Code.ShouldNotBeNull().Name.ShouldBe("MigrationGuideNotUsable");
         }
         finally { if (File.Exists(path)) File.Delete(path); }

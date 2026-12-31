@@ -24,7 +24,7 @@ public sealed class GraphDataSetSourcesContainersTests
         var provider = new Mock<IDataStoreConfigurationProvider>();
         provider
             .Setup(p => p.Get("Crm", It.IsAny<int>(), It.IsAny<ChildNarrowing>(), It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store.Object));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(store.Object));
         return provider;
     }
 
@@ -44,9 +44,9 @@ public sealed class GraphDataSetSourcesContainersTests
 
         var answer = await Over(stores).Containers("Crm", ["customers", "Invoices", "Customers"], TestContext.Current.CancellationToken);
 
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        string.Join(",", answer.Value!["CUSTOMERS"]).ShouldBe("dbo");
-        string.Join(",", answer.Value["Invoices"]).ShouldBe("sales");
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
+        string.Join(",", answerValue!["CUSTOMERS"]).ShouldBe("dbo");
+        string.Join(",", answerValue["Invoices"]).ShouldBe("sales");
         stores.Verify(
             p => p.Get(
                 "Crm", ConfigurationLevels.WholeAggregate,
@@ -69,8 +69,8 @@ public sealed class GraphDataSetSourcesContainersTests
 
         var answer = await Over(stores).Containers("Crm", ["Customers"], TestContext.Current.CancellationToken);
 
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        string.Join(",", answer.Value!["Customers"].OrderBy(path => path, StringComparer.Ordinal)).ShouldBe("archive,dbo");
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
+        string.Join(",", answerValue!["Customers"].OrderBy(path => path, StringComparer.Ordinal)).ShouldBe("archive,dbo");
     }
 
     [Fact]
@@ -81,12 +81,12 @@ public sealed class GraphDataSetSourcesContainersTests
         var stores = new Mock<IDataStoreConfigurationProvider>();
         stores
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ChildNarrowing>(), It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.NoValue());
 
         var answer = await Over(stores).Containers("Crm", ["Customers"], TestContext.Current.CancellationToken);
 
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        answer.Value!.ShouldBeEmpty();
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
+        answerValue!.ShouldBeEmpty();
     }
 
     [Fact]
@@ -97,8 +97,7 @@ public sealed class GraphDataSetSourcesContainersTests
         var stores = new Mock<IDataStoreConfigurationProvider>();
         stores
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ChildNarrowing>(), It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Failure(
-                DataServiceResultCodes.ByName("GraphDataSetNotReadable"), NullLogger.Instance, ResultDetails.Create("dataSet", "Crm")));
+            .ReturnsAsync(Failure.From(DataServiceResultCodes.ByName("GraphDataSetNotReadable"), NullLogger.Instance, ResultDetails.Create("dataSet", "Crm")));
 
         var answer = await Over(stores).Containers("Crm", ["Customers"], TestContext.Current.CancellationToken);
 

@@ -3,8 +3,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Slots;
+using Fdw.Services.Etl.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Fdw.Services.Etl.Execution;
 
@@ -12,6 +14,7 @@ namespace Fdw.Services.Etl.Execution;
 public sealed class RunGrantSweep : RoleGatedBackgroundService
 {
     private readonly IServiceScopeFactory _scopes;
+    private readonly ILogger<RunGrantSweep> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="RunGrantSweep"/> class.</summary>
     /// <param name="role">Says whether this copy of the host is the live one.</param>
@@ -21,6 +24,7 @@ public sealed class RunGrantSweep : RoleGatedBackgroundService
         : base(role, logger)
     {
         _scopes = scopes;
+        _logger = logger ?? NullLogger<RunGrantSweep>.Instance;
     }
 
     /// <inheritdoc/>
@@ -33,7 +37,10 @@ public sealed class RunGrantSweep : RoleGatedBackgroundService
         var scope = _scopes.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
-            await scope.ServiceProvider.GetRequiredService<RunGrantCleanup>().Remove(cancellationToken).ConfigureAwait(false);
+            var removed = await scope.ServiceProvider.GetRequiredService<RunGrantCleanup>().Remove(cancellationToken).ConfigureAwait(false);
+
+            // A sweep has no caller; the next pass removes what is left.
+            removed.LogAndEnd(reason => RunGrantLog<RunGrantSweep>.CleanupFailed(_logger, "the pass ended early", reason.Message));
         }
     }
 }

@@ -37,7 +37,7 @@ public sealed class ConnectionExpansionTests
         var command = new Mock<IExpandableDataCommand>();
         command.Setup(c => c.CommandType).Returns(type);
         command.Setup(c => c.Expand(It.IsAny<IStorageContainer>()))
-            .Returns(GenericResult<IReadOnlyList<ExpandedCommand>>.Success(steps.ToList()));
+            .Returns(Result<IReadOnlyList<ExpandedCommand>>.Succeeded(steps.ToList()));
         return command;
     }
 
@@ -49,19 +49,19 @@ public sealed class ConnectionExpansionTests
         var ran = new List<string>();
         var command = ExpandableOf("Upsert", new ExpandedCommand(Single("Delete"), CountsAsAffected: false), new ExpandedCommand(Single("Insert")));
 
-        var result = await CommandExpansion.Run<int>(
+        var result = await CommandExpansion.Run<int, ConnectionExpansionTests>(
             command.Object,
             _container.Object,
             (step, _) =>
             {
                 ran.Add(step.CommandType);
-                return Task.FromResult<IGenericResult<int>>(GenericResult<int>.Success(1));
+                return Task.FromResult<Result<int>>(Result<int>.Succeeded(1));
             },
-            NullLogger.Instance,
+            NullLogger<ConnectionExpansionTests>.Instance,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(1);
         ran.ShouldBe(["Delete", "Insert"]);
     }
 
@@ -73,8 +73,8 @@ public sealed class ConnectionExpansionTests
 
         var result = await connection.Execute<int>(command.Object, _container.Object, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(3);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(3);
         connection.Ran.ShouldBe(["Upsert", "Upsert", "Upsert"]);
     }
 
@@ -100,7 +100,7 @@ public sealed class ConnectionExpansionTests
 
         var result = await connection.Execute<int>(command.Object, _container.Object, TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBe(3);
+        result.ShouldHaveSucceeded().ShouldBe(3);
         connection.Ran.ShouldBe(["Insert", "Insert", "Insert"]);
     }
 
@@ -123,7 +123,7 @@ public sealed class ConnectionExpansionTests
         var command = new Mock<IExpandableDataCommand>();
         command.Setup(c => c.CommandType).Returns("BulkUpdate");
         command.Setup(c => c.Expand(It.IsAny<IStorageContainer>()))
-            .Returns(GenericResult<IReadOnlyList<ExpandedCommand>>.Failure(new GenericMessage("a row has no key")));
+            .Returns(Failure.From(new GenericMessage("a row has no key")));
 
         var result = await connection.Execute<int>(command.Object, _container.Object, TestContext.Current.CancellationToken);
 
@@ -152,7 +152,7 @@ public sealed class ConnectionExpansionTests
 
         var result = await connection.Execute<int>(command.Object, _container.Object, TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBe(1);
+        result.ShouldHaveSucceeded().ShouldBe(1);
         connection.Ran.ShouldBe(["BulkUpsert"]);
         command.Verify(c => c.Expand(It.IsAny<IStorageContainer>()), Times.Never);
     }
@@ -169,7 +169,7 @@ public sealed class ConnectionExpansionTests
 
         var result = await connection.Execute<int>(command.Object, _container.Object, TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBe(2);
+        result.ShouldHaveSucceeded().ShouldBe(2);
         connection.Ran.ShouldBe(["Delete", "Insert", "Delete", "Insert"]);
     }
 
@@ -180,8 +180,8 @@ public sealed class ConnectionExpansionTests
 
         var result = await connection.Execute<int>(Expandable("BulkUpsert").Object, _container.Object, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(0);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(0);
     }
 
     private static Mock<IAssembledExpandableDataCommand<string>> Assembled(string type, List<IReadOnlyList<ExpansionAnswer>> handed, params ExpandedCommand[] steps)
@@ -189,12 +189,12 @@ public sealed class ConnectionExpansionTests
         var command = new Mock<IAssembledExpandableDataCommand<string>>();
         command.Setup(c => c.CommandType).Returns(type);
         command.Setup(c => c.Expand(It.IsAny<IStorageContainer>()))
-            .Returns(GenericResult<IReadOnlyList<ExpandedCommand>>.Success(steps.ToList()));
+            .Returns(Result<IReadOnlyList<ExpandedCommand>>.Succeeded(steps.ToList()));
         command.Setup(c => c.Assemble(It.IsAny<IReadOnlyList<ExpansionAnswer>>()))
             .Returns((IReadOnlyList<ExpansionAnswer> answers) =>
             {
                 handed.Add(answers);
-                return GenericResult<string>.Success("assembled");
+                return Result<string>.Succeeded("assembled");
             });
         return command;
     }
@@ -213,15 +213,15 @@ public sealed class ConnectionExpansionTests
         var command = Expandable("BulkUpsert", Single("Delete"), Single("Insert"));
         command.Setup(c => c.Metadata).Returns(CarryingATimeout());
 
-        var result = await CommandExpansion.Run<int>(
+        var result = await CommandExpansion.Run<int, ConnectionExpansionTests>(
             command.Object,
             _container.Object,
             (_, _) =>
             {
                 ran++;
-                return Task.FromResult<IGenericResult<int>>(GenericResult<int>.Success(1));
+                return Task.FromResult<Result<int>>(Result<int>.Succeeded(1));
             },
-            NullLogger.Instance,
+            NullLogger<ConnectionExpansionTests>.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
@@ -238,15 +238,15 @@ public sealed class ConnectionExpansionTests
         var command = Expandable("BulkUpsert", Single("Upsert"));
         command.Setup(c => c.Metadata).Returns(CarryingATimeout());
 
-        var result = await CommandExpansion.Run<int>(
+        var result = await CommandExpansion.Run<int, ConnectionExpansionTests>(
             command.Object,
             _container.Object,
             (_, _) =>
             {
                 ran++;
-                return Task.FromResult<IGenericResult<int>>(GenericResult<int>.Success(1));
+                return Task.FromResult<Result<int>>(Result<int>.Succeeded(1));
             },
-            NullLogger.Instance,
+            NullLogger<ConnectionExpansionTests>.Instance,
             1000,
             TestContext.Current.CancellationToken);
 
@@ -269,15 +269,15 @@ public sealed class ConnectionExpansionTests
             (_, _) =>
             {
                 ran++;
-                return Task.FromResult<IGenericResult<int>>(GenericResult<int>.Success(1));
+                return Task.FromResult<Result<int>>(Result<int>.Succeeded(1));
             },
             (_, _) =>
             {
                 ran++;
-                return Task.FromResult<IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>(
-                    GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success([]));
+                return Task.FromResult<Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>(
+                    Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Succeeded([]));
             },
-            NullLogger.Instance,
+            NullLogger<ConnectionExpansionTests>.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
@@ -309,8 +309,8 @@ public sealed class ConnectionExpansionTests
 
         var result = await connection.Execute<int>(command.Object, _container.Object, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(2);
     }
 
     private static IReadOnlyList<IReadOnlyDictionary<string, object?>> OneRow(string key)
@@ -334,19 +334,19 @@ public sealed class ConnectionExpansionTests
             (step, _) =>
             {
                 ran.Add(step.CommandType);
-                return Task.FromResult<IGenericResult<int>>(GenericResult<int>.Success(4));
+                return Task.FromResult<Result<int>>(Result<int>.Succeeded(4));
             },
             (step, _) =>
             {
                 ran.Add(step.CommandType);
-                return Task.FromResult<IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>(
-                    GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success(OneRow(step.CommandType)));
+                return Task.FromResult<Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>(
+                    Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Succeeded(OneRow(step.CommandType)));
             },
-            NullLogger.Instance,
+            NullLogger<ConnectionExpansionTests>.Instance,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("assembled");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("assembled");
         ran.ShouldBe(["Query", "Close", "Insert"]);
         var answers = handed.ShouldHaveSingleItem();
         answers.Count.ShouldBe(3);
@@ -369,13 +369,13 @@ public sealed class ConnectionExpansionTests
             (step, _) =>
             {
                 ran.Add(step.CommandType);
-                return Task.FromResult<IGenericResult<int>>(string.Equals(step.CommandType, "Insert", System.StringComparison.Ordinal)
-                    ? GenericResult<int>.Failure(new GenericMessage("boom"))
-                    : GenericResult<int>.Success(1));
+                return Task.FromResult<Result<int>>(string.Equals(step.CommandType, "Insert", System.StringComparison.Ordinal)
+                    ? Failure.From(new GenericMessage("boom"))
+                    : Result<int>.Succeeded(1));
             },
-            (_, _) => Task.FromResult<IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>(
-                GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success([])),
-            NullLogger.Instance,
+            (_, _) => Task.FromResult<Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>(
+                Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Succeeded([])),
+            NullLogger<ConnectionExpansionTests>.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
@@ -390,7 +390,7 @@ public sealed class ConnectionExpansionTests
         var command = new Mock<IAssembledExpandableDataCommand<string>>();
         command.Setup(c => c.CommandType).Returns("Save");
         command.Setup(c => c.Expand(It.IsAny<IStorageContainer>()))
-            .Returns(GenericResult<IReadOnlyList<ExpandedCommand>>.Failure(new GenericMessage("no key")));
+            .Returns(Failure.From(new GenericMessage("no key")));
         var ran = 0;
 
         var result = await CommandExpansion.RunAssembled(
@@ -399,15 +399,15 @@ public sealed class ConnectionExpansionTests
             (_, _) =>
             {
                 ran++;
-                return Task.FromResult<IGenericResult<int>>(GenericResult<int>.Success(1));
+                return Task.FromResult<Result<int>>(Result<int>.Succeeded(1));
             },
             (_, _) =>
             {
                 ran++;
-                return Task.FromResult<IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>(
-                    GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success([]));
+                return Task.FromResult<Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>(
+                    Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Succeeded([]));
             },
-            NullLogger.Instance,
+            NullLogger<ConnectionExpansionTests>.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
@@ -422,15 +422,15 @@ public sealed class ConnectionExpansionTests
         var ran = 0;
         var command = ExpandableOf("Save", new ExpandedCommand(Single("Query"), AnswersRows: true));
 
-        var result = await CommandExpansion.Run<int>(
+        var result = await CommandExpansion.Run<int, ConnectionExpansionTests>(
             command.Object,
             _container.Object,
             (_, _) =>
             {
                 ran++;
-                return Task.FromResult<IGenericResult<int>>(GenericResult<int>.Success(1));
+                return Task.FromResult<Result<int>>(Result<int>.Succeeded(1));
             },
-            NullLogger.Instance,
+            NullLogger<ConnectionExpansionTests>.Instance,
             TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
@@ -455,8 +455,8 @@ public sealed class ConnectionExpansionTests
 
         var result = await connection.Execute<string>(command.Object, _container.Object, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("assembled");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("assembled");
         connection.Scope.Ran.ShouldBe(["Query", "Close", "Insert"]);
         connection.Scope.Committed.ShouldBeTrue();
         connection.Scope.RolledBack.ShouldBeFalse();
@@ -475,7 +475,7 @@ public sealed class ConnectionExpansionTests
 
         var result = await connection.Execute<string>(command.Object, _container.Object, TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBe("assembled");
+        result.ShouldHaveSucceeded().ShouldBe("assembled");
         connection.Ran.ShouldBe(["Close", "Close"]);
         connection.Scope.Ran.ShouldBeEmpty();
         connection.Scope.Committed.ShouldBeFalse();
@@ -510,8 +510,8 @@ public sealed class ConnectionExpansionTests
 
         var result = await connection.Execute<int>(UpsertLike().Object, _container.Object, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(1);
         connection.Scope.Ran.ShouldBe(["Delete", "Insert"]);
         connection.Ran.ShouldBeEmpty();
         connection.Scope.Committed.ShouldBeTrue();
@@ -540,7 +540,7 @@ public sealed class ConnectionExpansionTests
 
         var result = await connection.Execute<int>(command.Object, _container.Object, TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBe(2);
+        result.ShouldHaveSucceeded().ShouldBe(2);
         connection.Ran.ShouldBe(["Close", "Close"]);
         connection.Scope.Ran.ShouldBeEmpty();
         connection.Scope.Committed.ShouldBeFalse();
@@ -555,7 +555,7 @@ public sealed class ConnectionExpansionTests
 
         var result = await connection.Execute<int>(UpsertLike().Object, _container.Object, TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBe(1);
+        result.ShouldHaveSucceeded().ShouldBe(1);
         connection.Ran.ShouldBe(["Delete", "Insert"]);
         var warning = logger.Entries.Where(entry => entry.Level == LogLevel.Warning).ShouldHaveSingleItem();
         warning.EventId.ShouldBe(11006);
@@ -572,7 +572,7 @@ public sealed class ConnectionExpansionTests
 
         var result = await connection.Execute<string>(command.Object, _container.Object, TestContext.Current.CancellationToken);
 
-        result.Value.ShouldBe("assembled");
+        result.ShouldHaveSucceeded().ShouldBe("assembled");
         connection.Ran.ShouldBe(["Close", "Close"]);
         handed.ShouldHaveSingleItem().Select(answer => answer.Affected).ShouldBe([1, 1]);
     }
@@ -585,8 +585,8 @@ public sealed class ConnectionExpansionTests
         var result = await connection.Execute<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(
             Single("Query"), _container.Object, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull().Single()["Id"].ShouldBe("Query");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull().Single()["Id"].ShouldBe("Query");
     }
 
     /// <summary>A connection that has a translator for the command types it is given and answers one row for each command it runs.</summary>
@@ -612,29 +612,29 @@ public sealed class ConnectionExpansionTests
             translator.Setup(t => t.Name).Returns(_handled.Contains(commandType) ? commandType : "NotFound");
             translator
                 .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<ConnectionBaseTests.TestNativeCommand>.Success(new ConnectionBaseTests.TestNativeCommand { Sql = commandType }));
+                .ReturnsAsync(Result<ConnectionBaseTests.TestNativeCommand>.Succeeded(new ConnectionBaseTests.TestNativeCommand { Sql = commandType }));
             return translator.Object;
         }
 
-        protected override Task<IGenericResult<T>> Execute<T>(
+        protected override Task<Result<T>> Execute<T>(
             ConnectionBaseTests.TestNativeCommand command, IStorageContainer container, CancellationToken cancellationToken)
         {
             Ran.Add(command.Sql);
-            return Task.FromResult<IGenericResult<T>>(string.Equals(command.Sql, _failing, System.StringComparison.Ordinal)
-                ? GenericResult<T>.Failure(new GenericMessage("boom"))
-                : GenericResult<T>.Success(typeof(T) == typeof(int) ? (T)(object)1 : default!));
+            return Task.FromResult<Result<T>>(string.Equals(command.Sql, _failing, System.StringComparison.Ordinal)
+                ? Failure.From(new GenericMessage("boom"))
+                : typeof(T) == typeof(int) ? Result<T>.Succeeded((T)(object)1) : Result<T>.NoValue());
         }
 
-        protected override Task<IGenericResult> Execute(
+        protected override Task<Result> Execute(
             ConnectionBaseTests.TestNativeCommand command, IStorageContainer container, CancellationToken cancellationToken)
-            => Task.FromResult<IGenericResult>(GenericResult.Success());
+            => Task.FromResult<Result>(Result.Succeeded());
 
-        protected override Task<IGenericResult<IEnumerable<object>>> ExecuteRowsByType(
+        protected override Task<Result<IEnumerable<object>>> ExecuteRowsByType(
             ConnectionBaseTests.TestNativeCommand command, IStorageContainer container, System.Type elementType, CancellationToken cancellationToken)
         {
             Ran.Add(command.Sql);
-            return Task.FromResult<IGenericResult<IEnumerable<object>>>(
-                GenericResult<IEnumerable<object>>.Success([new Dictionary<string, object?> { ["Id"] = command.Sql }]));
+            return Task.FromResult<Result<IEnumerable<object>>>(
+                Result<IEnumerable<object>>.Succeeded([new Dictionary<string, object?> { ["Id"] = command.Sql }]));
         }
     }
 
@@ -660,8 +660,8 @@ public sealed class ConnectionExpansionTests
         /// <summary>Gets the scope every transaction hands out.</summary>
         public RecordingScope Scope { get; }
 
-        public Task<IGenericResult<IDataConnectionTransaction>> BeginTransaction(CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<IDataConnectionTransaction>>(GenericResult<IDataConnectionTransaction>.Success(Scope));
+        public Task<Result<IDataConnectionTransaction>> BeginTransaction(CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<IDataConnectionTransaction>>(Result<IDataConnectionTransaction>.Succeeded(Scope));
 
         protected override IDataCommandTranslator<ConnectionBaseTests.TestNativeCommand> GetTranslator(string commandType)
         {
@@ -670,20 +670,20 @@ public sealed class ConnectionExpansionTests
             translator.Setup(t => t.Name).Returns(_inUnitOfWork && string.Equals(commandType, "Close", System.StringComparison.Ordinal) ? commandType : "NotFound");
             translator
                 .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<ConnectionBaseTests.TestNativeCommand>.Success(new ConnectionBaseTests.TestNativeCommand { Sql = commandType }));
+                .ReturnsAsync(Result<ConnectionBaseTests.TestNativeCommand>.Succeeded(new ConnectionBaseTests.TestNativeCommand { Sql = commandType }));
             return translator.Object;
         }
 
-        protected override Task<IGenericResult<T>> Execute<T>(
+        protected override Task<Result<T>> Execute<T>(
             ConnectionBaseTests.TestNativeCommand command, IStorageContainer container, CancellationToken cancellationToken)
         {
             Ran.Add(command.Sql);
-            return Task.FromResult<IGenericResult<T>>(GenericResult<T>.Success(typeof(T) == typeof(int) ? (T)(object)1 : default!));
+            return Task.FromResult(typeof(T) == typeof(int) ? Result<T>.Succeeded((T)(object)1) : Result<T>.NoValue());
         }
 
-        protected override Task<IGenericResult> Execute(
+        protected override Task<Result> Execute(
             ConnectionBaseTests.TestNativeCommand command, IStorageContainer container, CancellationToken cancellationToken)
-            => Task.FromResult<IGenericResult>(GenericResult.Success());
+            => Task.FromResult<Result>(Result.Succeeded());
     }
 
     /// <summary>A logger that keeps every entry written to it.</summary>
@@ -719,29 +719,29 @@ public sealed class ConnectionExpansionTests
 
         public bool IsActive => !Committed && !RolledBack;
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default)
         {
             Ran.Add(command.CommandType);
             if (string.Equals(command.CommandType, _failing, System.StringComparison.Ordinal))
-                return Task.FromResult<IGenericResult<T>>(GenericResult<T>.Failure(new GenericMessage("boom")));
+                return Task.FromResult<Result<T>>(Failure.From(new GenericMessage("boom")));
 
             object answer = typeof(T) == typeof(int) ? 1 : OneRow(command.CommandType);
-            return Task.FromResult<IGenericResult<T>>(GenericResult<T>.Success((T)answer));
+            return Task.FromResult<Result<T>>(Result<T>.Succeeded((T)answer));
         }
 
-        public Task<IGenericResult> Execute(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult>(GenericResult.Success());
+        public Task<Result> Execute(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result>(Result.Succeeded());
 
-        public Task<IGenericResult> Commit(CancellationToken cancellationToken = default)
+        public Task<Result> Commit(CancellationToken cancellationToken = default)
         {
             Committed = true;
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
 
-        public Task<IGenericResult> Rollback(CancellationToken cancellationToken = default)
+        public Task<Result> Rollback(CancellationToken cancellationToken = default)
         {
             RolledBack = true;
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

@@ -66,12 +66,14 @@ public sealed class DataTestPhrase
     /// <param name="text">The step text, with its data table or doc string.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The typed step, or the refusal naming the parameter and why.</returns>
-    public IGenericResult<IDataTestStep> Read(string keyword, IReadOnlyList<string> captures, DataTestStepText text, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<IDataTestStep> Read(string keyword, IReadOnlyList<string> captures, DataTestStepText text, ILogger<DataTestPhrase> logger)
     {
         if (text.DocString is not null)
-            return GenericResult<IDataTestStep>.Failure(DataTestGrammarLog.DocStringNotTaken(logger, keyword, Pattern));
+            return Failure.From(DataTestGrammarLog<DataTestPhrase>.DocStringNotTaken(logger, keyword, Pattern));
         if (text.Table is not null && !Parameters.Any(parameter => parameter.DataType.ReadsTable))
-            return GenericResult<IDataTestStep>.Failure(DataTestGrammarLog.TableNotTaken(logger, keyword, Pattern));
+            return Failure.From(DataTestGrammarLog<DataTestPhrase>.TableNotTaken(logger, keyword, Pattern));
 
         var values = new Dictionary<string, object>(StringComparer.Ordinal);
         foreach (var parameter in Parameters)
@@ -80,19 +82,19 @@ public sealed class DataTestPhrase
             if (!(parameter.DataType.ReadsTable ? text.Table is not null : index >= 0))
             {
                 if (parameter.Required)
-                    return GenericResult<IDataTestStep>.Failure(DataTestGrammarLog.ParameterMissing(logger, keyword, Pattern, parameter.Name));
+                    return Failure.From(DataTestGrammarLog<DataTestPhrase>.ParameterMissing(logger, keyword, Pattern, parameter.Name));
                 continue;
             }
 
             var read = parameter.DataType.ReadsTable
                 ? parameter.DataType.ReadTable(parameter.Name, text.Table!, logger)
                 : parameter.DataType.ReadText(parameter.Name, captures[index], logger);
-            if (read.IsFailure) return read.ToNewResult<IDataTestStep>();
-            values[parameter.Name] = read.Value!;
+            if (!read.HasSucceeded(out var readValue)) return read.PassUp<IDataTestStep>();
+            values[parameter.Name] = readValue!;
         }
 
-        DataTestGrammarLog.StepRead(logger, keyword, text.Text, Pattern);
-        return GenericResult<IDataTestStep>.Success(_build(new DataTestArguments(values)));
+        DataTestGrammarLog<DataTestPhrase>.StepRead(logger, keyword, text.Text, Pattern);
+        return Result<IDataTestStep>.Succeeded(_build(new DataTestArguments(values)));
     }
 
     private static bool At(string text, int position, string literal)

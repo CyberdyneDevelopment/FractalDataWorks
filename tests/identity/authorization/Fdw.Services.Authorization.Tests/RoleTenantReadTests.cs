@@ -44,18 +44,17 @@ public sealed class RoleTenantReadTests
 
         var read = await Roles(rows).Get(Name, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        (read.Value is { } role && role.Id == Stored).ShouldBe(found);
+        (read.ShouldHaveSucceeded() is { } role && role.Id == Stored).ShouldBe(found);
     }
 
     private static RoleConfigurationProvider Roles(TenantRows<RoleDomainConfiguration> rows)
     {
         var reader = new Mock<IDescriptionReader>();
-        reader.SetReturnsDefault(Task.FromResult(GenericResult.Success()));
+        reader.SetReturnsDefault(Task.FromResult(Result.Succeeded()));
         var implementation = new Mock<IImplementationConfigurationProvider<IRoleImplementationConfiguration>>();
         implementation.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, int _, CancellationToken _) =>
-                GenericResult<IRoleImplementationConfiguration>.Success(new RoleImplementationConfiguration { Id = id }));
+                Result<IRoleImplementationConfiguration>.Succeeded(new RoleImplementationConfiguration { Id = id }));
 
         var provider = new RoleConfigurationProvider(
             NullLogger<RoleConfigurationProvider>.Instance, rows.Gateways, TenantRows<RoleDomainConfiguration>.Store, TenantRows<RoleDomainConfiguration>.Schema, Domain,

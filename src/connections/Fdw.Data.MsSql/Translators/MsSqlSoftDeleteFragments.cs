@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Fdw.Commands.Data.SoftDeletes;
+using Fdw.Messages;
 using Microsoft.Data.SqlClient;
 
 namespace Fdw.Data.MsSql.Translators;
@@ -19,7 +20,7 @@ internal sealed class MsSqlSoftDeleteFragments
         Parameters = [];
     }
 
-    internal MsSqlSoftDeleteFragments(string problem)
+    internal MsSqlSoftDeleteFragments(IGenericMessage problem)
     {
         Problem = problem;
         Parameters = [];
@@ -39,8 +40,8 @@ internal sealed class MsSqlSoftDeleteFragments
         Parameters = parameters;
     }
 
-    /// <summary>Gets why the options cannot be used, or <see langword="null"/>.</summary>
-    internal string? Problem { get; }
+    /// <summary>Gets the coded message that says why the options cannot be used, or <see langword="null"/> (FDW-6952).</summary>
+    internal IGenericMessage? Problem { get; }
 
     /// <summary>Gets the options, or <see langword="null"/> when the command asked for no soft delete.</summary>
     internal SoftDeleteOptions? Options { get; }

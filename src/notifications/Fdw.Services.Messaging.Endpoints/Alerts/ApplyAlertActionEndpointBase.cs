@@ -17,7 +17,7 @@ public abstract class ApplyAlertActionEndpointBase : Endpoint<AlertActionEndpoin
     /// </summary>
     /// <param name="alerts">The alert action service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected ApplyAlertActionEndpointBase(IAlertActionService alerts, ILogger logger)
+    protected ApplyAlertActionEndpointBase(IAlertActionService alerts, ILogger<ApplyAlertActionEndpointBase> logger)
     {
         Alerts = alerts;
         EndpointLogger = logger;
@@ -27,7 +27,7 @@ public abstract class ApplyAlertActionEndpointBase : Endpoint<AlertActionEndpoin
     protected IAlertActionService Alerts { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ApplyAlertActionEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -49,12 +49,12 @@ public abstract class ApplyAlertActionEndpointBase : Endpoint<AlertActionEndpoin
     /// <inheritdoc/>
     public override async Task HandleAsync(AlertActionEndpointRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.TraceAlertEndpoint(EndpointLogger, "apply");
+        MessagingEndpointLog<ApplyAlertActionEndpointBase>.TraceAlertEndpoint(EndpointLogger, "apply");
 
         var applied = await Alerts.Apply(req.Kind, req.Id, req.Action, req.Choice, ct).ConfigureAwait(false);
-        if (!applied.IsSuccess || applied.Value is not { } alert)
+        if (!applied.HasSucceeded(out var appliedValue) || appliedValue is not { } alert)
         {
-            await Send.ResultAsync(MessagingFailures.Of(applied, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(applied.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

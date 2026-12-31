@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
@@ -24,50 +25,53 @@ namespace Fdw.Services.Hosts;
 public static class HostPipelineRunsStart
 {
     /// <summary>Reads the host's row through the PipelineRuns domain provider.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="provider">The PipelineRuns domain provider.</param>
     /// <param name="hostName">The host's name, which is the name of its row.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The host's pipeline runs, or the failure of the read or of the row.</returns>
-    public static async Task<IGenericResult<IHostPipelineRuns>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IHostPipelineRuns>> Read<TOwner>(
         IPipelineRunsConfigurationProvider provider,
         string hostName,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         var row = await provider.Get(hostName, cancellationToken).ConfigureAwait(false);
-        if (row.IsFailure)
+        if (!row.HasSucceeded(out var rowValue))
         {
-            return row.ToNewResult<IHostPipelineRuns>();
+            return row.PassUp<IHostPipelineRuns>();
         }
 
-        if (row.Value is not { } configured)
+        if (rowValue is not { } configured)
         {
             // Why asked again: the read answers nothing both for a host with no row and for a row with no implementation record, and each failure says which.
             var present = await provider.HasRow(hostName, cancellationToken).ConfigureAwait(false);
-            if (present.IsFailure)
+            if (!present.HasSucceeded(out var presentValue))
             {
-                return present.ToNewResult<IHostPipelineRuns>();
+                return present.PassUp<IHostPipelineRuns>();
             }
 
-            return GenericResult<IHostPipelineRuns>.Failure(present.Value
-                ? HostPipelineRunsLog.ImplementationRowMissing(logger, hostName)
-                : HostPipelineRunsLog.RowMissing(logger, hostName));
+            return Failure.From(presentValue
+                ? HostPipelineRunsLog<TOwner>.ImplementationRowMissing(logger, hostName)
+                : HostPipelineRunsLog<TOwner>.RowMissing(logger, hostName));
         }
 
         if (string.IsNullOrWhiteSpace(configured.OperationalConnection))
         {
-            return GenericResult<IHostPipelineRuns>.Failure(HostPipelineRunsLog.OperationalConnectionNotStated(logger, hostName));
+            return Failure.From(HostPipelineRunsLog<TOwner>.OperationalConnectionNotStated(logger, hostName));
         }
 
         if (configured.HostsRuns is not { } hostsRuns || configured.HostsQueuedRuns is not { } hostsQueuedRuns)
         {
-            return GenericResult<IHostPipelineRuns>.Failure(HostPipelineRunsLog.RunSwitchesNotStated(logger, hostName));
+            return Failure.From(HostPipelineRunsLog<TOwner>.RunSwitchesNotStated(logger, hostName));
         }
 
         var runs = new HostPipelineRuns(hostName, configured.OperationalConnection.Trim(), hostsRuns, hostsQueuedRuns);
-        HostPipelineRunsLog.RowRead(logger, hostName, runs.OperationalConnection!, runs.HostsAtOnceRuns, runs.HostsQueuedRuns);
-        return GenericResult<IHostPipelineRuns>.Success(runs);
+        HostPipelineRunsLog<TOwner>.RowRead(logger, hostName, runs.OperationalConnection!, runs.HostsAtOnceRuns, runs.HostsQueuedRuns);
+        return Result<IHostPipelineRuns>.Succeeded(runs);
     }
 
     /// <summary>
@@ -76,19 +80,21 @@ public static class HostPipelineRunsStart
     /// <param name="builder">The host application builder.</param>
     /// <param name="loggerFactory">Optional logger factory for startup diagnostics.</param>
     /// <returns>The host's pipeline runs, or the failure that stops the host.</returns>
-    internal static IGenericResult<IHostPipelineRuns> ReadAtRegistration(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static Result<IHostPipelineRuns> ReadAtRegistration(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
     {
-        ILogger logger = loggerFactory?.CreateLogger(typeof(HostPipelineRunsStart)) ?? NullLogger.Instance;
+        var logger = loggerFactory?.CreateLogger(typeof(HostPipelineRunsStart)).ForOwner<HostPipelineRuns>() ?? NullLogger<HostPipelineRuns>.Instance;
         using var built = builder.Services.BuildServiceProvider();
 
         if (built.GetService<IConfigurationGatewayProvider>() is null)
         {
-            return GenericResult<IHostPipelineRuns>.Failure(HostPipelineRunsLog.ReadServiceMissing(logger, nameof(IConfigurationGatewayProvider)));
+            return Failure.From(HostPipelineRunsLog<HostPipelineRuns>.ReadServiceMissing(logger, nameof(IConfigurationGatewayProvider)));
         }
 
         if (built.GetService<IAuthenticationContextAccessor>() is not { } authentication)
         {
-            return GenericResult<IHostPipelineRuns>.Failure(HostPipelineRunsLog.ReadServiceMissing(logger, nameof(IAuthenticationContextAccessor)));
+            return Failure.From(HostPipelineRunsLog<HostPipelineRuns>.ReadServiceMissing(logger, nameof(IAuthenticationContextAccessor)));
         }
 
         var provider = built.GetRequiredService<IPipelineRunsConfigurationProvider>();

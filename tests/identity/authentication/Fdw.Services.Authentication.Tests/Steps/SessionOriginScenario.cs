@@ -46,7 +46,7 @@ internal sealed class SessionOriginScenario
     public AuthenticateResult? Result { get; private set; }
 
     /// <summary>Gets the refusal the handler recorded on the request; null when it recorded none.</summary>
-    public IGenericResult? Refusal { get; private set; }
+    public Failure? Refusal { get; private set; }
 
     /// <summary>Gets the status the host's result mapper gives the recorded refusal.</summary>
     public int Status { get; private set; }
@@ -62,7 +62,7 @@ internal sealed class SessionOriginScenario
     {
         var configuration = new Mock<IAuthenticationServiceConfigurationProvider>();
         configuration.Setup(p => p.Get("ConsoleSession", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IAuthenticationServiceImplementationConfiguration>.Success(new SessionAuthenticationConfiguration
+            .ReturnsAsync(Result<IAuthenticationServiceImplementationConfiguration>.Succeeded(new SessionAuthenticationConfiguration
             {
                 Name = "ConsoleSession",
                 CookieName = "fdw_session",
@@ -73,10 +73,10 @@ internal sealed class SessionOriginScenario
 
         var sessions = new Mock<ISessionStore>();
         sessions.Setup(s => s.Use("raw-session-id", "ConsoleSession", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(StoreHoldsSession ? Live() : GenericResult<SessionRecord>.Failure(new GenericMessage("not live")));
+            .ReturnsAsync(StoreHoldsSession ? Live() : Failure.From(new GenericMessage("not live")));
         var revocations = new Mock<ITokenRevocationStore>();
         revocations.Setup(r => r.IsRevoked(SessionId, UserId, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Success(false));
+            .ReturnsAsync(Result<bool>.Succeeded(false));
 
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Patch;
@@ -89,15 +89,15 @@ internal sealed class SessionOriginScenario
         var handler = new SessionAuthenticationHandler(configuration.Object, new SessionAuthenticator(sessions.Object, revocations.Object));
         await handler.InitializeAsync(
             new AuthenticationScheme(SessionAuthenticationType.SchemeNameFor("ConsoleSession"), null, typeof(SessionAuthenticationHandler)), context);
-        Result = await handler.AuthenticateAsync();
+        Result = await handler.AuthenticateAsync().WaitAsync(cancellationToken);
 
         Refusal = AuthenticationRefusals.Recorded(context.Items);
         if (Refusal is not null)
             (Status, Problem) = ResultHttpStatusMapper.Map(Refusal, context);
     }
 
-    private static IGenericResult<SessionRecord> Live()
-        => GenericResult<SessionRecord>.Success(new SessionRecord
+    private static Result<SessionRecord> Live()
+        => Result<SessionRecord>.Succeeded(new SessionRecord
         {
             Id = SessionId,
             ServiceName = "ConsoleSession",

@@ -41,9 +41,9 @@ public abstract class WaitEvaluationLevelEndpointBase<TRequest> : Endpoint<TRequ
     /// <param name="result">The store's answer.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that ends when the answer is sent.</returns>
-    protected async Task Answer(IGenericResult<WaitEvaluationLevelPayload> result, CancellationToken cancellationToken)
+    protected async Task Answer(Result<WaitEvaluationLevelPayload> result, CancellationToken cancellationToken)
     {
-        if (result.IsSuccess && result.Value is { } level)
+        if (result.HasSucceeded(out var resultValue) && resultValue is { } level)
         {
             await Send.OkAsync(level, cancellationToken).ConfigureAwait(false);
             return;

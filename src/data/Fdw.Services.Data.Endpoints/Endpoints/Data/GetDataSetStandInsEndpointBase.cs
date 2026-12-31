@@ -56,33 +56,33 @@ public abstract class GetDataSetStandInsEndpointBase : Endpoint<DataSetNameReque
     /// <inheritdoc />
     public override async Task HandleAsync(DataSetNameRequest req, CancellationToken ct)
     {
-        StandInEndpointLog.GettingStandIns(_logger, req.Name);
+        StandInEndpointLog<GetDataSetStandInsEndpointBase>.GettingStandIns(_logger, req.Name);
 
         var fields = await DataSetFieldResolver.ResolveAll(_dataSets, req.Name, DataSetFieldAccess.AllowStandIns, _logger, ct).ConfigureAwait(false);
-        if (fields.IsFailure) { await SendError(fields, ct).ConfigureAwait(false); return; }
-        if (fields.Value is null)
+        if (!fields.HasSucceeded(out var fieldsValue)) { await SendError(fields.PassUp(), ct).ConfigureAwait(false); return; }
+        if (fieldsValue is null)
         {
-            StandInEndpointLog.DataSetNotFoundForStandIns(_logger, req.Name);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(StandInEndpointLog.GetDataSetStandInsDatasetstandinsNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            StandInEndpointLog<GetDataSetStandInsEndpointBase>.DataSetNotFoundForStandIns(_logger, req.Name);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(StandInEndpointLog<GetDataSetStandInsEndpointBase>.GetDataSetStandInsDatasetstandinsNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var gateway = _configurationGateways.Get(_dataSets.DataStoreName);
-        if (gateway.IsFailure) { await SendError(gateway, ct).ConfigureAwait(false); return; }
+        if (!gateway.HasSucceeded(out var gatewayValue)) { await SendError(gateway.PassUp(), ct).ConfigureAwait(false); return; }
 
         var active = await DataSetFieldStandInReader.FindActiveMany(
-            gateway.Value!, _dataSets.DataStoreName, _dataSets.PathName, fields.Value.Select(f => (FieldId: f.Id, f.Name)).ToList(), _logger, ct)
+            gatewayValue!, _dataSets.DataStoreName, _dataSets.PathName, fieldsValue.Select(f => (FieldId: f.Id, f.Name)).ToList(), _logger, ct)
             .ConfigureAwait(false);
-        if (active.IsFailure)
+        if (!active.HasSucceeded(out var activeValue))
         {
-            StandInEndpointLog.StandInReadFailed(_logger, req.Name, "*");
-            await SendError(active, ct).ConfigureAwait(false);
+            StandInEndpointLog<GetDataSetStandInsEndpointBase>.StandInReadFailed(_logger, req.Name, "*");
+            await SendError(active.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
-        var standIns = active.Value!;
-        StandInEndpointLog.StandInsRead(_logger, req.Name, fields.Value.Count, standIns.Count);
-        await Send.OkAsync(fields.Value.Select(f => new DataSetFieldStandInEntry
+        var standIns = activeValue!;
+        StandInEndpointLog<GetDataSetStandInsEndpointBase>.StandInsRead(_logger, req.Name, fieldsValue.Count, standIns.Count);
+        await Send.OkAsync(fieldsValue.Select(f => new DataSetFieldStandInEntry
         {
             FieldId = f.Id,
             Field = f.Name,
@@ -90,9 +90,9 @@ public abstract class GetDataSetStandInsEndpointBase : Endpoint<DataSetNameReque
         }).ToList(), ct).ConfigureAwait(false);
     }
 
-    private async Task SendError(IGenericResult result, CancellationToken ct)
+    private async Task SendError(Result result, CancellationToken ct)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
-        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
+        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(ct).ConfigureAwait(false);
     }
 }

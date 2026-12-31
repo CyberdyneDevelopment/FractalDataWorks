@@ -32,7 +32,7 @@ internal sealed class PipelineHalfDoneRunRecords : IHalfDoneRunRecords
 
     private readonly IServiceScopeFactory _scopes;
     private readonly IHostPipelineRuns _pipelineRuns;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineHalfDoneRunRecords> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineHalfDoneRunRecords"/> class.</summary>
     /// <param name="scopes">Gives each call a scope of its own, as the request store does.</param>
@@ -46,59 +46,63 @@ internal sealed class PipelineHalfDoneRunRecords : IHalfDoneRunRecords
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<HalfDoneRunRow?>> Read(Guid tenantId, Guid executionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<HalfDoneRunRow?>> Read(Guid tenantId, Guid executionId, CancellationToken cancellationToken = default)
     {
         var scope = _scopes.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
             Elevate(scope.ServiceProvider, tenantId);
             if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
-                return GenericResult<HalfDoneRunRow?>.Failure(PipelineRunRecoveryLog.StoreNotNamed(_logger));
+                return Failure.From(PipelineRunRecoveryLog<PipelineHalfDoneRunRecords>.StoreNotNamed(_logger));
 
             var gateway = scope.ServiceProvider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.HostServices);
             var rows = await gateway.Execute<IEnumerable<EtlPipelineExecutionRecord>>(
                 Query.From<EtlPipelineExecutionRecord>(store, PathName, ContainerName).Where("Id", executionId).Build(), cancellationToken).ConfigureAwait(false);
-            if (rows.IsFailure || rows.Value is null)
-                return rows.ToNewResult<HalfDoneRunRow?>();
+            if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
+                return rows.PassUp<HalfDoneRunRow?>();
 
-            if (rows.Value.FirstOrDefault() is not { } row)
-                return GenericResult<HalfDoneRunRow?>.Success(null);
+            if (rowsValue.FirstOrDefault() is not { } row)
+                return Result<HalfDoneRunRow?>.NoValue();
 
             var item = await scope.ServiceProvider.GetRequiredService<IExecutionTracker>().GetItem(executionId, cancellationToken).ConfigureAwait(false);
-            return item.IsFailure || item.Value is null
-                ? item.ToNewResult<HalfDoneRunRow?>()
-                : GenericResult<HalfDoneRunRow?>.Success(new HalfDoneRunRow(row.Id, row.PipelineName, item.Value.SubjectId, row.RunMode, !item.Value.State.IsTerminal));
+            return !item.HasSucceeded(out var itemValue) || itemValue is null
+                ? item.PassUp<HalfDoneRunRow?>()
+                : Result<HalfDoneRunRow?>.Succeeded(new HalfDoneRunRow(row.Id, row.PipelineName, itemValue.SubjectId, row.RunMode, !itemValue.State.IsTerminal));
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Close(Guid tenantId, Guid executionId, string reason, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Close(Guid tenantId, Guid executionId, string reason, CancellationToken cancellationToken = default)
     {
         var scope = _scopes.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
             Elevate(scope.ServiceProvider, tenantId);
             if (_pipelineRuns.OperationalConnection is not { Length: > 0 } store)
-                return GenericResult.Failure(PipelineRunRecoveryLog.StoreNotNamed(_logger));
+                return Failure.From(PipelineRunRecoveryLog<PipelineHalfDoneRunRecords>.StoreNotNamed(_logger));
 
             var tracker = scope.ServiceProvider.GetRequiredService<IExecutionTracker>();
             var current = await tracker.GetItem(executionId, cancellationToken).ConfigureAwait(false);
-            if (current.IsFailure)
-                return current;
+            if (!current.HasSucceeded(out var currentValue))
+                return current.PassUp();
 
-            if (current.Value is null)
-                return GenericResult.Failure(PipelineAtOnceRecoveryLog.RunRecordNotReadable(_logger, executionId, "the run has no execution item"));
+            if (currentValue is null)
+                return Failure.From(PipelineAtOnceRecoveryLog<PipelineHalfDoneRunRecords>.RunRecordNotReadable(_logger, executionId, "the run has no execution item"));
 
             // Why nothing is written for a run that is already closed: the run's own end may have come first, and its state and reason stand.
-            if (current.Value.State.IsTerminal)
-                return GenericResult.Success();
+            if (currentValue.State.IsTerminal)
+                return Result.Succeeded();
 
             // A run that was told to stop ends with that stop (FDW-10521).
             var read = await PipelineRunStopRecord.Read(tracker, executionId, _logger, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure)
-                return read;
+            if (!read.HasSucceeded(out var stop))
+                return read.PassUp();
 
-            var (state, code, message) = read.Value is { } stop
+            var (state, code, message) = stop is not null
                 ? (stop.Outcome.ClosesIn, stop.Outcome.Name, stop.Reason)
                 : (ExecutionStateTypes.Interrupted, ResultCode, reason);
             var gateway = scope.ServiceProvider.GetRequiredService<IDataGatewayProvider>().ByName(DataGatewayNames.HostServices);
@@ -106,8 +110,8 @@ internal sealed class PipelineHalfDoneRunRecords : IHalfDoneRunRecords
                 Update.In<ExecutionUpdateRecord>(ContainerName).DataStore(store).Path(PathName).Where("Id", executionId)
                     .Value(new ExecutionUpdateRecord { Status = state.Name, CompletedAt = DateTimeOffset.UtcNow, ErrorMessage = message }),
                 cancellationToken).ConfigureAwait(false);
-            if (updated.IsFailure)
-                return updated;
+            if (!updated.HasSucceeded(out _))
+                return updated.PassUp();
 
             return await OpenRunRecords.Of(scope.ServiceProvider, store, _logger).Close(executionId, state, code, message, cancellationToken).ConfigureAwait(false);
         }

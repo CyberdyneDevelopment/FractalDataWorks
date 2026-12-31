@@ -20,7 +20,8 @@ internal static class SelectListPlan
     /// <param name="source">The rows' columns.</param>
     /// <param name="scope">The enclosed scope the rows are evaluated in.</param>
     /// <returns>The items, in result order, or the refusal.</returns>
-    public static IGenericResult<IReadOnlyList<OutputItem>> Build(IList<SelectElement> elements, IReadOnlyList<SqlBoundColumn> source, SqlScope scope)
+    [ReturnsResultCodes(20001, 91010)]
+    public static Result<IReadOnlyList<OutputItem>> Build(IList<SelectElement> elements, IReadOnlyList<SqlBoundColumn> source, SqlScope scope)
     {
         var items = new List<OutputItem>();
         foreach (var element in elements)
@@ -28,17 +29,18 @@ internal static class SelectListPlan
             var planned = element is SelectStarExpression star
                 ? Star(star, source, scope)
                 : Scalar((SelectScalarExpression)element, scope);
-            if (planned.IsFailure)
+            if (!planned.HasSucceeded(out var plannedValue))
                 return planned;
 
-            items.AddRange(planned.Value!);
+            items.AddRange(plannedValue!);
         }
 
-        return GenericResult<IReadOnlyList<OutputItem>>.Success(items);
+        return Result<IReadOnlyList<OutputItem>>.Succeeded(items);
     }
 
     // * or alias.*: every column of the source, or of the one the qualifier names, in source order.
-    private static IGenericResult<IReadOnlyList<OutputItem>> Star(SelectStarExpression star, IReadOnlyList<SqlBoundColumn> source, SqlScope scope)
+    [ReturnsResultCodes(20001)]
+    private static Result<IReadOnlyList<OutputItem>> Star(SelectStarExpression star, IReadOnlyList<SqlBoundColumn> source, SqlScope scope)
     {
         var qualifier = star.Qualifier?.Identifiers.Last().Value;
         var columns = Enumerable.Range(0, source.Count)
@@ -47,7 +49,7 @@ internal static class SelectListPlan
             .ToList();
 
         if (columns.Count > 0)
-            return GenericResult<IReadOnlyList<OutputItem>>.Success(columns);
+            return Result<IReadOnlyList<OutputItem>>.Succeeded(columns);
 
         var message = qualifier is null
             ? new SqlServerMessage(263, 1, 16, "Must specify table to select from.", star.StartLine)
@@ -55,16 +57,17 @@ internal static class SelectListPlan
         return SqlRefusal.Refuse<IReadOnlyList<OutputItem>>(message, scope.Context.Logger);
     }
 
-    private static IGenericResult<IReadOnlyList<OutputItem>> Scalar(SelectScalarExpression scalar, SqlScope scope)
+    [ReturnsResultCodes(20001, 91010)]
+    private static Result<IReadOnlyList<OutputItem>> Scalar(SelectScalarExpression scalar, SqlScope scope)
     {
         var expression = scalar.Expression;
         var typing = Typing(expression, scope);
-        if (typing.IsFailure)
-            return typing.ToNewResult<IReadOnlyList<OutputItem>>();
+        if (!typing.HasSucceeded(out var typingValue))
+            return typing.PassUp<IReadOnlyList<OutputItem>>();
 
-        var (declared, nullable) = typing.Value;
+        var (declared, nullable) = typingValue;
         var column = new SqlOutputColumn(Name(scalar), declared, nullable);
-        return GenericResult<IReadOnlyList<OutputItem>>.Success([OutputItem.FromExpression(column, expression)]);
+        return Result<IReadOnlyList<OutputItem>>.Succeeded([OutputItem.FromExpression(column, expression)]);
     }
 
     // The alias when one is written; a column's own name when the expression is a column; else no name.
@@ -78,16 +81,17 @@ internal static class SelectListPlan
 
     // A column keeps its source's declared type; a CAST or CONVERT declares its target; anything else is
     // typed from its values.
-    private static IGenericResult<(TdsColumnType? Declared, bool Nullable)> Typing(ScalarExpression expression, SqlScope scope)
+    [ReturnsResultCodes(20001, 91010)]
+    private static Result<(TdsColumnType? Declared, bool Nullable)> Typing(ScalarExpression expression, SqlScope scope)
     {
         if (expression is ColumnReferenceExpression { MultiPartIdentifier: { } parts } reference)
         {
             var bound = scope.Bind(parts, reference.StartLine);
-            if (bound.IsFailure)
-                return bound.ToNewResult<(TdsColumnType?, bool)>();
+            if (!bound.HasSucceeded(out var boundValue))
+                return bound.PassUp<(TdsColumnType?, bool)>();
 
-            var column = scope.Columns[bound.Value];
-            return GenericResult<(TdsColumnType?, bool)>.Success((column.Type, column.IsNullable));
+            var column = scope.Columns[boundValue];
+            return Result<(TdsColumnType?, bool)>.Succeeded((column.Type, column.IsNullable));
         }
 
         var target = expression switch
@@ -97,11 +101,11 @@ internal static class SelectListPlan
             _ => null,
         };
         if (target is null)
-            return GenericResult<(TdsColumnType?, bool)>.Success((null, true));
+            return Result<(TdsColumnType?, bool)>.Succeeded((null, true));
 
         var resolved = SqlConversions.Resolve(target, inCast: true, expression.StartLine, scope.Context.Logger);
-        return resolved.IsFailure
-            ? resolved.ToNewResult<(TdsColumnType?, bool)>()
-            : GenericResult<(TdsColumnType?, bool)>.Success((resolved.Value!.ColumnType(), true));
+        return !resolved.HasSucceeded(out var resolvedValue)
+            ? resolved.PassUp<(TdsColumnType?, bool)>()
+            : Result<(TdsColumnType?, bool)>.Succeeded((resolvedValue!.ColumnType(), true));
     }
 }

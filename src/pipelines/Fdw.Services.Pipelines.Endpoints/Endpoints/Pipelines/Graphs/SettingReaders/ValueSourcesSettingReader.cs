@@ -22,6 +22,7 @@ public sealed class ValueSourcesSettingReader : SettingReaderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult Read(PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger)
+    [ReturnsResultCodes(20003)]
+    public override Result Read(PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger)
         => GraphPayloadReader.ReadValueSources(component, setting.Name, value, logger);
 }

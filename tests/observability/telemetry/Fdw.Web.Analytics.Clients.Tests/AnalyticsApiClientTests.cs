@@ -35,9 +35,9 @@ public sealed class AnalyticsApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldStartWith("/analytics?startDate=");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Summary.TotalExecutions.ShouldBe(100);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Summary.TotalExecutions.ShouldBe(100);
     }
 
     [Fact]
@@ -91,10 +91,10 @@ public sealed class AnalyticsApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldStartWith("/analytics/top-calculations?count=");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Calculations.Count.ShouldBe(1);
-        result.Value.Calculations[0].CalculationType.ShouldBe("Sum");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Calculations.Count.ShouldBe(1);
+        resultValue.Calculations[0].CalculationType.ShouldBe("Sum");
     }
 
     [Fact]

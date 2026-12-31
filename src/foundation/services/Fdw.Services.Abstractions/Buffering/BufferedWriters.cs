@@ -22,7 +22,7 @@ public static class BufferedWriters
     /// <param name="writer">Resolves the inner writer: in the scope of the run, or in a scope of its own for each call.</param>
     /// <param name="create">Makes the generated writer over its target, with the registration's options and its logger.</param>
     public static void Register<TService, TWriter>(
-        IServiceCollection services, IBufferScope scope, Func<IServiceProvider, TService> writer, Func<IBufferedTarget<TService>, ILogger, TWriter> create)
+        IServiceCollection services, IBufferScope scope, Func<IServiceProvider, TService> writer, Func<IBufferedTarget<TService>, ILogger<TWriter>, TWriter> create)
         where TService : class
         where TWriter : BufferedWriter<TService>, TService
     {

@@ -359,3 +359,41 @@ The pipeline half of FDW-8516's proof; its API half (a converted Simple, Compoun
 Over the file join's data store (the same fixture, variables and set-up as above), the Background saves a Graph data set with one ContainerSource component `orders` over `JoinOrders`, and the fields out `OrderId` (fed by the output field `Id`) and `Region`. The one scenario runs a graph pipeline whose `DataSetSource` component `read` reads it and whose `Filter` component `keep` keeps the rows whose `OrderId` is `"2"`.
 
 It must see: the run `Completed`, `read` passing on 3 rows and `keep` passing on 1. Before the fix `OrderId` was null in every row, so `keep` passed on 0. Requests as the Graph data set scenarios above send them, plus the Filter tool's `filterExpression` (a tool's settings are the members of its stage, GraphPayloadReader.ReadToolStage).
+
+## Rights at a save (FDW-11040: `Features/RightsAtASave.feature`)
+
+Two people play against the person of `FDW_SCENARIO_TOKEN`, who also needs `schedules:write`, `workspaces:write` and the roles of `FDW_SCENARIO_RUN_ROLE`, and whose pipelines
+are placed in the default workspace. Both are people of `Fixture/people.sh` of the data scenarios:
+
+| Variable | What |
+|---|---|
+| FDW_SCENARIO_TOKEN_PIPELINE_MANAGER | Same tenant; `pipelines:read`, `pipelines:write`, `workspaces:write` (person `pipeline-manager`). Holds no role of `FDW_SCENARIO_RUN_ROLE`. Never printed. |
+| FDW_SCENARIO_TOKEN_PIPELINE_WRITER | Same tenant; `pipelines:read`, `pipelines:write` (person `pipeline-writer`); member of no workspace. Never printed. |
+
+They also need `FDW_SCENARIO_HOST`, `FDW_SCENARIO_ORGANIZATION` and `FDW_SCENARIO_DATASTORE`. The host forwards the pipeline, schedule, workspace and removal routes. Each scenario
+removes its schedule, pipeline and workspace. **Their author has not run them.**
+
+## A run that is refused (FDW-11076: `Features/RunContentAfterAChange.feature`; FDW-11088: `Features/TurnedOffPipelines.feature`)
+
+They use `FDW_SCENARIO_HOST`, `FDW_SCENARIO_TOKEN`, `FDW_SCENARIO_ORGANIZATION`, `FDW_SCENARIO_DATASTORE` (a SQL Server store, because the slow scripts use `WAITFOR`),
+`FDW_SCENARIO_RUN_ROLE`, `FDW_SCENARIO_WAIT_SECONDS` (above 60: two runs of 30 seconds follow each other) and `FDW_SCENARIO_POLL_SECONDS`. The person of the token approves
+runs, answers requests and writes pipelines, schedules, webhooks, evaluations and policies. The kept question also needs:
+
+| Variable | What |
+|---|---|
+| FDW_SCENARIO_ASK_RULE | A notification rule that tells the person of the token. |
+| FDW_SCENARIO_ASK_POLICY | An answer policy of the tenant. |
+| FDW_SCENARIO_ASK_CALL | A call that policy lists as `NeedsPerson`. |
+
+No route adds a call to an answer policy, so the run that runs these states rows that the database holds.
+
+The schedule rows expect the refused fire to leave a run record with `PIPELINERUNS-20835`. What a schedule records is RST-2224's to settle; if it records the refusal in
+another place, the step `the start is refused because the pipeline is off` changes with it. They require RST-2214 and RST-2224. **Their author has not run them.**
+
+## The record of a failed run (FDW-11119: `Features/FailedRunRecord.feature`)
+
+A pipeline whose one SQL source fails on the server is run by the person of `FDW_SCENARIO_TOKEN`, and the run is then read by a second person.
+
+| Variable | What |
+|---|---|
+| FDW_SCENARIO_TOKEN_PIPELINES_READ | A person of the **same** tenant as `FDW_SCENARIO_TOKEN` who holds `pipelines:read` only (`Fixture/people.sh` of the data scenarios, person `pipelines-read`). Never printed. |

@@ -15,7 +15,7 @@ public abstract class PauseExecutionEndpointBase : ExecutionRunStateEndpointBase
     /// <summary>
     /// Initializes a new instance of the <see cref="PauseExecutionEndpointBase"/> class.
     /// </summary>
-    protected PauseExecutionEndpointBase(ILogger logger, IExecutionTracker tracker, IExecutionRunControl runControl, IUserNames userNames)
+    protected PauseExecutionEndpointBase(ILogger<PauseExecutionEndpointBase> logger, IExecutionTracker tracker, IExecutionRunControl runControl, IUserNames userNames)
         : base(logger, tracker, runControl, userNames)
     {
     }
@@ -42,7 +42,9 @@ public abstract class PauseExecutionEndpointBase : ExecutionRunStateEndpointBase
     protected override string Verb => "pause";
 
     /// <inheritdoc/>
-    protected override IGenericResult Act(Guid executionId) => RunControl.Pause(executionId);
+    [ReturnsResultCodeRange(20000, 59999)]
+    [ReturnsResultCodeRange(70000, 119999)]
+    protected override Result Act(Guid executionId) => RunControl.Pause(executionId);
 
     /// <inheritdoc/>
     protected override void Undo(Guid executionId) => RunControl.Resume(executionId);

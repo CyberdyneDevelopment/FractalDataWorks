@@ -77,40 +77,40 @@ public sealed class WebMcpToolInvoker
         var plan = _catalog.PlanFor(toolName);
         if (plan is null)
         {
-            return Failed(McpBridgeLog.ToolNotFound(_logger, toolName));
+            return Failed(McpBridgeLog<WebMcpToolInvoker>.ToolNotFound(_logger, toolName));
         }
 
         var built = WebMcpRequestBuilder.Build(plan, arguments, _logger);
-        if (!built.IsSuccess || built.Value is not { } request)
+        if (!built.HasSucceeded(out var builtValue) || builtValue is not { } request)
         {
-            return Failed(built);
+            return Failed(built.PassUp());
         }
 
         // Before anything is sent: a call that does not match the description the agent was given never reaches the endpoint,
         // and the refusal names the member (FDW-6143).
         var matched = WebMcpArgumentValidator.Validate(plan, arguments, _logger);
-        if (matched.IsFailure)
+        if (!matched.IsSuccess)
         {
             return Failed(matched);
         }
 
         var settings = await _settings.Read(cancellationToken).ConfigureAwait(false);
-        if (settings.IsFailure)
+        if (!settings.HasSucceeded(out var settingsValue))
         {
-            return Failed(settings);
+            return Failed(settings.PassUp());
         }
 
-        var host = settings.Value!;
+        var host = settingsValue!;
         // The source the row names, never the request's Host header: the caller controls that.
         var resolved = _selfAddress.Resolve(host);
-        if (resolved.IsFailure || resolved.Value is not { } self)
+        if (!resolved.HasSucceeded(out var resolvedValue) || resolvedValue is not { } self)
         {
-            return Failed(resolved);
+            return Failed(resolved.PassUp());
         }
 
         var client = _clients.CreateClient(ClientName);
         var target = new Uri(self, request.RelativeUrl);
-        McpBridgeLog.DispatchingToolCall(_logger, toolName, request.Method, request.RelativeUrl);
+        McpBridgeLog<WebMcpToolInvoker>.DispatchingToolCall(_logger, toolName, request.Method, request.RelativeUrl);
 
         HttpResponseMessage response;
         try
@@ -121,12 +121,12 @@ public sealed class WebMcpToolInvoker
         {
             // A browser agent's equivalent call is same-origin and would have arrived; this one did
             // not, so the fault is the configured address or this host's reachability, not the caller.
-            return Failed(McpBridgeLog.SelfRouteUnreachable(_logger, toolName, target.ToString(), exception.Message));
+            return Failed(McpBridgeLog<WebMcpToolInvoker>.SelfRouteUnreachable(_logger, toolName, target.ToString(), exception.Message));
         }
 
         using (response)
         {
-            McpBridgeLog.ToolCallCompleted(_logger, toolName, (int)response.StatusCode);
+            McpBridgeLog<WebMcpToolInvoker>.ToolCallCompleted(_logger, toolName, (int)response.StatusCode);
             var payload = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
             if (response.IsSuccessStatusCode)
@@ -194,7 +194,7 @@ public sealed class WebMcpToolInvoker
         // and nothing in the response says what a right one would look like.
         if (plan.RecoveryProperty is { } parameter && plan.Tool.ParentListRoute is { } parentRoute)
         {
-            McpBridgeLog.OfferingRecovery(_logger, plan.Tool.Name, parentRoute);
+            McpBridgeLog<WebMcpToolInvoker>.OfferingRecovery(_logger, plan.Tool.Name, parentRoute);
 
             try
             {
@@ -214,12 +214,12 @@ public sealed class WebMcpToolInvoker
             {
                 // Recovery is best-effort, exactly as it is in the script: the original failure
                 // still returns, and an unreachable listing must not replace it.
-                McpBridgeLog.RecoveryUnavailable(_logger, plan.Tool.Name, exception.Message);
+                McpBridgeLog<WebMcpToolInvoker>.RecoveryUnavailable(_logger, plan.Tool.Name, exception.Message);
             }
             catch (JsonException exception)
             {
                 // A listing that is not JSON cannot be offered as valid values; the failure stands.
-                McpBridgeLog.RecoveryUnavailable(_logger, plan.Tool.Name, exception.Message);
+                McpBridgeLog<WebMcpToolInvoker>.RecoveryUnavailable(_logger, plan.Tool.Name, exception.Message);
             }
         }
 
@@ -231,7 +231,7 @@ public sealed class WebMcpToolInvoker
         => FailedWith(message.Message);
 
     /// <summary>The error an agent is given, from a failed result.</summary>
-    private static CallToolResult Failed(IGenericResult result)
+    private static CallToolResult Failed(Fdw.Results.Result result)
         => FailedWith(string.Join("; ", result.Messages.Select(message => message.Message)));
 
     private static CallToolResult FailedWith(string text)

@@ -8,8 +8,9 @@ namespace Fdw.Services.Data.Logging;
 /// MessageLogging for DataStoreLoader operations.
 /// EventId range: 5185-5199 (loader) plus 5237 (runtime node navigation).
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("DATA")]
-public static partial class DataStoreLoaderLog
+public static partial class DataStoreLoaderLog<T>
 {
     /// <summary>
     /// Logs that a DataStoreLoader LoadAll operation has started.
@@ -18,7 +19,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11119, Level = LogLevel.Trace,
         Message = "[DataStoreLoader] LoadAll started")]
-    public static partial IGenericMessage LoaderStarted(ILogger logger);
+    public static partial IGenericMessage LoaderStarted(ILogger<T> logger);
 
     /// <summary>
     /// Logs that a DataStoreLoader LoadAll operation completed, reporting the number of stores, paths, and containers loaded.
@@ -30,7 +31,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11120, Level = LogLevel.Information,
         Message = "[DataStoreLoader] LoadAll completed: {storeCount} stores, {pathCount} paths, {containerCount} containers")]
-    public static partial IGenericMessage LoaderCompleted(ILogger logger, int storeCount, int pathCount, int containerCount);
+    public static partial IGenericMessage LoaderCompleted(ILogger<T> logger, int storeCount, int pathCount, int containerCount);
 
     /// <summary>
     /// Logs that a connection type is neither MsSql nor PostgreSql, so a generic DataContainer is used for the named container.
@@ -41,7 +42,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11121, Level = LogLevel.Information,
         Message = "[DataStoreLoader] Connection type '{connectionType}' is not MsSql or PostgreSql — using generic DataContainer for '{containerName}'")]
-    public static partial IGenericMessage ConnectionTypeUnknown(ILogger logger, string connectionType, string containerName);
+    public static partial IGenericMessage ConnectionTypeUnknown(ILogger<T> logger, string connectionType, string containerName);
 
     /// <summary>
     /// Logs that a native type on a field could not be resolved in MsSqlNativeTypes, so the NotFound sentinel is used.
@@ -52,7 +53,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11122, Level = LogLevel.Information,
         Message = "[DataStoreLoader] NativeType '{nativeType}' on field '{fieldName}' could not be resolved in MsSqlNativeTypes — using NotFound sentinel")]
-    public static partial IGenericMessage NativeTypeUnresolved(ILogger logger, string nativeType, string fieldName);
+    public static partial IGenericMessage NativeTypeUnresolved(ILogger<T> logger, string nativeType, string fieldName);
 
     /// <summary>
     /// Logs that a container with the given RowId was not found in the built tree, so the FK reference will be null.
@@ -62,7 +63,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11123, Level = LogLevel.Debug,
         Message = "[DataStoreLoader] Container with RowId '{containerRowId}' not found in the built tree — FK reference will be null")]
-    public static partial IGenericMessage ContainerNotFound(ILogger logger, string containerRowId);
+    public static partial IGenericMessage ContainerNotFound(ILogger<T> logger, string containerRowId);
 
     /// <summary>
     /// Logs that a path was not found in the named DataStore.
@@ -71,9 +72,9 @@ public static partial class DataStoreLoaderLog
     /// <param name="pathName">The name of the path that could not be found.</param>
     /// <param name="storeName">The name of the DataStore that was searched.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
-    [MessageLogging(EventId = 11124, Level = LogLevel.Debug,
+    [MessageLogging(EventId = 31572, Level = LogLevel.Debug,
         Message = "[DataStoreLoader] Path '{pathName}' not found in DataStore '{storeName}'")]
-    public static partial IGenericMessage PathNotFound(ILogger logger, string pathName, string storeName);
+    public static partial IGenericMessage PathNotFound(ILogger<T> logger, string pathName, string storeName);
 
     /// <summary>
     /// Logs that an explicitly-addressed path lookup (not a probe loop) could not find the named path.
@@ -84,7 +85,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71050, Level = LogLevel.Error,
         Message = "[DataStoreLoader] Addressed lookup: path '{pathName}' not found in DataStore '{storeName}'")]
-    public static partial IGenericMessage PathNotFoundAddressed(ILogger logger, string pathName, string storeName);
+    public static partial IGenericMessage PathNotFoundAddressed(ILogger<T> logger, string pathName, string storeName);
 
     /// <summary>
     /// Logs that the named DataStore was not found.
@@ -94,7 +95,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11125, Level = LogLevel.Debug,
         Message = "[DataStoreLoader] DataStore '{storeName}' not found")]
-    public static partial IGenericMessage StoreNotFound(ILogger logger, string storeName);
+    public static partial IGenericMessage StoreNotFound(ILogger<T> logger, string storeName);
 
     /// <summary>
     /// Logs that a DataStoreLoader load operation failed, including the captured exception and error detail.
@@ -105,7 +106,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71025, Level = LogLevel.Error,
         Message = "[DataStoreLoader] Load failed: {error}")]
-    public static partial IGenericMessage LoadFailed(ILogger logger, Exception exception, string error);
+    public static partial IGenericMessage LoadFailed(ILogger<T> logger, Exception exception, string error);
 
     /// <summary>
     /// Logs that a native type on a PostgreSql field could not be resolved, so the NotFound sentinel is used.
@@ -116,7 +117,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11126, Level = LogLevel.Information,
         Message = "[DataStoreLoader] NativeType '{nativeType}' on PostgreSql field '{fieldName}' could not be resolved — using NotFound sentinel")]
-    public static partial IGenericMessage PostgreSqlNativeTypeUnresolved(ILogger logger, string nativeType, string fieldName);
+    public static partial IGenericMessage PostgreSqlNativeTypeUnresolved(ILogger<T> logger, string nativeType, string fieldName);
 
     /// <summary>
     /// Logs that a DataStoreLoader load-by-name operation has started for the named store.
@@ -126,7 +127,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11127, Level = LogLevel.Trace,
         Message = "[DataStoreLoader] Load(name='{storeName}') started")]
-    public static partial IGenericMessage LoadByNameStarted(ILogger logger, string storeName);
+    public static partial IGenericMessage LoadByNameStarted(ILogger<T> logger, string storeName);
 
     /// <summary>
     /// Logs that a DataStore ConnectionId has no matching Connection in the provider, so the connection type is unknown for the named store.
@@ -137,7 +138,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 31024, Level = LogLevel.Warning,
         Message = "[DataStoreLoader] DataStore ConnectionId {connectionId} has no matching Connection in provider — connection type unknown for '{storeName}'")]
-    public static partial IGenericMessage ConnectionNotFound(ILogger logger, string connectionId, string storeName);
+    public static partial IGenericMessage ConnectionNotFound(ILogger<T> logger, string connectionId, string storeName);
 
 
     /// <summary>
@@ -150,7 +151,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61013, Level = LogLevel.Warning,
         Message = "[DataStoreLoader] KeyType '{keyType}' on key '{keyName}' in container '{containerName}' is not recognized — key will be skipped")]
-    public static partial IGenericMessage KeyTypeUnresolved(ILogger logger, string keyType, string keyName, string containerName);
+    public static partial IGenericMessage KeyTypeUnresolved(ILogger<T> logger, string keyType, string keyName, string containerName);
 
 
     /// <summary>
@@ -160,9 +161,9 @@ public static partial class DataStoreLoaderLog
     /// <param name="containerName">The name of the DataContainer that could not be found.</param>
     /// <param name="pathName">The name of the path that was searched.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
-    [MessageLogging(EventId = 11128, Level = LogLevel.Debug,
+    [MessageLogging(EventId = 31573, Level = LogLevel.Debug,
         Message = "[DataStoreLoader] DataContainer '{containerName}' not found in path '{pathName}'")]
-    public static partial IGenericMessage ContainerNotFoundInPath(ILogger logger, string containerName, string pathName);
+    public static partial IGenericMessage ContainerNotFoundInPath(ILogger<T> logger, string containerName, string pathName);
 
     /// <summary>
     /// Logs that an explicitly-addressed container lookup (not a probe loop) could not find the named
@@ -175,7 +176,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71051, Level = LogLevel.Error,
         Message = "[DataStoreLoader] Addressed lookup: DataContainer '{containerName}' not found in path '{pathName}' of DataStore '{storeName}'")]
-    public static partial IGenericMessage ContainerNotFoundInPathAddressed(ILogger logger, string containerName, string pathName, string storeName);
+    public static partial IGenericMessage ContainerNotFoundInPathAddressed(ILogger<T> logger, string containerName, string pathName, string storeName);
 
 
     /// <summary>
@@ -185,9 +186,9 @@ public static partial class DataStoreLoaderLog
     /// <param name="fieldName">The name of the leaf field.</param>
     /// <param name="childName">The name of the child node that was requested but does not exist.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
-    [MessageLogging(EventId = 41009, Level = LogLevel.Warning,
+    [MessageLogging(EventId = 31574, Level = LogLevel.Warning,
         Message = "[DataStoreLoader] Field '{fieldName}' is a leaf node and has no child node '{childName}'")]
-    public static partial IGenericMessage LeafFieldHasNoChild(ILogger logger, string fieldName, string childName);
+    public static partial IGenericMessage LeafFieldHasNoChild(ILogger<T> logger, string fieldName, string childName);
 
     // ---------------------------------------------------------------------
     // Per-transport builder — FK-direct key resolution (Addendum-B, EventId 5239-5245)
@@ -199,9 +200,9 @@ public static partial class DataStoreLoaderLog
     /// <param name="logger">The logger that records the event.</param>
     /// <param name="actualType">The actual configuration type that was received.</param>
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
-    [MessageLogging(EventId = 91016, Level = LogLevel.Error,
+    [MessageLogging(EventId = 61571, Level = LogLevel.Error,
         Message = "[DataStoreBuilder] Configure received unexpected configuration type '{actualType}' (expected DataStoreImplementationConfiguration)")]
-    public static partial IGenericMessage BuilderConfigureWrongType(ILogger logger, string actualType);
+    public static partial IGenericMessage BuilderConfigureWrongType(ILogger<T> logger, string actualType);
 
     /// <summary>
     /// Logs that the DataStoreBuilder Build call was made before Configure(storeConfig) supplied a configuration.
@@ -210,7 +211,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61014, Level = LogLevel.Error,
         Message = "[DataStoreBuilder] Build requires a configuration — Configure(storeConfig) was not called before Build")]
-    public static partial IGenericMessage BuilderNotConfigured(ILogger logger);
+    public static partial IGenericMessage BuilderNotConfigured(ILogger<T> logger);
 
     /// <summary>
     /// Logs that a data store of a real store type states no connection, so it cannot be built (FDW-8723). Only an abstract data store has none, and its
@@ -222,7 +223,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61047, Level = LogLevel.Error,
         Message = "[DataStoreBuilder] Data store '{dataStoreName}' is of store type '{storeType}', which needs a connection, and its row states none")]
-    public static partial IGenericMessage StoreStatesNoConnection(ILogger logger, string dataStoreName, string storeType);
+    public static partial IGenericMessage StoreStatesNoConnection(ILogger<T> logger, string dataStoreName, string storeType);
 
     /// <summary>
     /// Logs that a foreign key references a key that no container of the store or of the other stores of its connection holds, so the store is not built (FDW-9984).
@@ -234,7 +235,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> the refused build carries.</returns>
     [MessageLogging(EventId = 31025, Level = LogLevel.Error,
         Message = "[DataStoreBuilder] FK key '{keyName}' on container '{containerName}' references key {referencedKeyId}, which no container of the store or of the other stores of its connection holds: the store is not built")]
-    public static partial IGenericMessage BuilderReferencedKeyNotHeld(ILogger logger, string keyName, string containerName, Guid referencedKeyId);
+    public static partial IGenericMessage BuilderReferencedKeyNotHeld(ILogger<T> logger, string keyName, string containerName, Guid referencedKeyId);
 
     /// <summary>
     /// Logs that a foreign key states no referenced key id, so the store is not built (FDW-9984): the id of the key it references is the only way a foreign key says its target.
@@ -245,7 +246,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> the refused build carries.</returns>
     [MessageLogging(EventId = 41063, Level = LogLevel.Error,
         Message = "[DataStoreBuilder] FK key '{keyName}' on container '{containerName}' states no referenced key id: the store is not built; state the id of the key it references")]
-    public static partial IGenericMessage BuilderForeignKeyStatesNoKeyId(ILogger logger, string keyName, string containerName);
+    public static partial IGenericMessage BuilderForeignKeyStatesNoKeyId(ILogger<T> logger, string keyName, string containerName);
 
     /// <summary>
     /// Logs that an FK key's referenced key id is not a key of the referenced container, so the referenced field is unresolved.
@@ -258,7 +259,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 31026, Level = LogLevel.Warning,
         Message = "[DataStoreBuilder] FK key '{keyName}' on container '{containerName}' references key {referencedKey}, which container '{referencedContainer}' does not hold — referenced field unresolved")]
-    public static partial IGenericMessage BuilderReferencedKeyNotFound(ILogger logger, string keyName, string containerName, Guid referencedKey, string referencedContainer);
+    public static partial IGenericMessage BuilderReferencedKeyNotFound(ILogger<T> logger, string keyName, string containerName, Guid referencedKey, string referencedContainer);
 
     /// <summary>
     /// Logs that an FK key's referenced key has no key field to bind to, so the referenced field is unresolved.
@@ -270,7 +271,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 41010, Level = LogLevel.Warning,
         Message = "[DataStoreBuilder] FK key '{keyName}' on container '{containerName}': referenced key '{referencedKey}' has no key field to bind to — referenced field unresolved")]
-    public static partial IGenericMessage BuilderReferencedKeyHasNoField(ILogger logger, string keyName, string containerName, string referencedKey);
+    public static partial IGenericMessage BuilderReferencedKeyHasNoField(ILogger<T> logger, string keyName, string containerName, string referencedKey);
 
     /// <summary>
     /// Logs that a key field of a key is not a declared field on the container, so the key field is skipped.
@@ -282,7 +283,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 31027, Level = LogLevel.Warning,
         Message = "[DataStoreBuilder] Key field '{fieldName}' of key '{keyName}' on container '{containerName}' is not a declared field on the container — key field skipped")]
-    public static partial IGenericMessage BuilderKeyFieldNotFound(ILogger logger, string fieldName, string keyName, string containerName);
+    public static partial IGenericMessage BuilderKeyFieldNotFound(ILogger<T> logger, string fieldName, string keyName, string containerName);
 
     /// <summary>
     /// Logs that a container references a parent path that is not part of the store under construction.
@@ -293,7 +294,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 31028, Level = LogLevel.Error,
         Message = "[DataStoreBuilder] Container '{containerName}' references parent path '{pathName}' that is not part of the store under construction")]
-    public static partial IGenericMessage BuilderContainerParentPathUnknown(ILogger logger, string containerName, string pathName);
+    public static partial IGenericMessage BuilderContainerParentPathUnknown(ILogger<T> logger, string containerName, string pathName);
 
     /// <summary>
     /// Logs that the container type a container's configuration names is not registered in ContainerTypes, so the store is not built (FDW-6387).
@@ -304,7 +305,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> the refused build carries.</returns>
     [MessageLogging(EventId = 31029, Level = LogLevel.Error,
         Message = "[DataStoreBuilder] Container '{containerName}' names container type '{containerTypeName}', which is not registered in ContainerTypes, so the store cannot be built")]
-    public static partial IGenericMessage ContainerTypeNotRegistered(ILogger logger, string containerName, string containerTypeName);
+    public static partial IGenericMessage ContainerTypeNotRegistered(ILogger<T> logger, string containerName, string containerTypeName);
 
     /// <summary>
     /// Logs that a container's configuration states no container type, so a store whose containers have only one possible type still has to say it (FDW-6387).
@@ -314,7 +315,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> the refused build carries.</returns>
     [MessageLogging(EventId = 31042, Level = LogLevel.Error,
         Message = "[DataStoreBuilder] Container '{containerName}' states no container type (its TypeId is empty), so the store cannot be built")]
-    public static partial IGenericMessage ContainerTypeNotStated(ILogger logger, string containerName);
+    public static partial IGenericMessage ContainerTypeNotStated(ILogger<T> logger, string containerName);
 
     /// <summary>
     /// Logs that a container's type is not one its data store type holds, so a store of that type cannot hold it (FDW-6428).
@@ -327,7 +328,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> the refused write or build carries.</returns>
     [MessageLogging(EventId = 31043, Level = LogLevel.Error,
         Message = "[DataStoreBuilder] Container '{containerName}' is of container type '{containerTypeName}', which data store type '{storeTypeName}' does not hold (it holds: {held}), so the store cannot be built")]
-    public static partial IGenericMessage ContainerTypeNotHeldByStoreType(ILogger logger, string containerName, string containerTypeName, string storeTypeName, string held);
+    public static partial IGenericMessage ContainerTypeNotHeldByStoreType(ILogger<T> logger, string containerName, string containerTypeName, string storeTypeName, string held);
 
     // ---------------------------------------------------------------------
     // Builder coverage — tree-assembly entry/exit, decisions, milestone (EventId 5500-5506).
@@ -344,7 +345,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11129, Level = LogLevel.Trace,
         Message = "[DataStoreBuilder] Build entry: store='{storeName}', paths={pathCount}")]
-    public static partial IGenericMessage BuildEntry(ILogger logger, string storeName, int pathCount);
+    public static partial IGenericMessage BuildEntry(ILogger<T> logger, string storeName, int pathCount);
 
     /// <summary>
     /// Traces exit from the central tree assembler (DataStoreBuilderBase.Build) with the assembled counts.
@@ -356,7 +357,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11130, Level = LogLevel.Trace,
         Message = "[DataStoreBuilder] Build exit: store='{storeName}', paths={pathCount}, containers={containerCount}")]
-    public static partial IGenericMessage BuildExit(ILogger logger, string storeName, int pathCount, int containerCount);
+    public static partial IGenericMessage BuildExit(ILogger<T> logger, string storeName, int pathCount, int containerCount);
 
     /// <summary>
     /// Logs the decision of which container subtype/ContainerType was chosen for a container.
@@ -367,7 +368,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11131, Level = LogLevel.Debug,
         Message = "[DataStoreBuilder] Container '{containerName}' subtype chosen: {containerType}")]
-    public static partial IGenericMessage ContainerSubtypeChosen(ILogger logger, string containerName, string containerType);
+    public static partial IGenericMessage ContainerSubtypeChosen(ILogger<T> logger, string containerName, string containerType);
 
     /// <summary>
     /// Logs the count of fields built for a container.
@@ -378,7 +379,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11132, Level = LogLevel.Debug,
         Message = "[DataStoreBuilder] Container '{containerName}' built with {fieldCount} field(s)")]
-    public static partial IGenericMessage ContainerFieldsBuilt(ILogger logger, string containerName, int fieldCount);
+    public static partial IGenericMessage ContainerFieldsBuilt(ILogger<T> logger, string containerName, int fieldCount);
 
     /// <summary>
     /// Logs the decision that an FK key's referenced field/column was resolved FK-direct.
@@ -390,7 +391,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11133, Level = LogLevel.Debug,
         Message = "[DataStoreBuilder] FK key '{keyName}' on container '{containerName}' resolved referenced field '{referencedField}'")]
-    public static partial IGenericMessage FkReferencedFieldResolved(ILogger logger, string keyName, string containerName, string referencedField);
+    public static partial IGenericMessage FkReferencedFieldResolved(ILogger<T> logger, string keyName, string containerName, string referencedField);
 
     /// <summary>
     /// Logs the milestone that a store was fully assembled, with its path and container counts.
@@ -402,7 +403,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11134, Level = LogLevel.Information,
         Message = "[DataStoreBuilder] Store '{storeName}' built with {pathCount} path(s), {containerCount} container(s)")]
-    public static partial IGenericMessage StoreBuilt(ILogger logger, string storeName, int pathCount, int containerCount);
+    public static partial IGenericMessage StoreBuilt(ILogger<T> logger, string storeName, int pathCount, int containerCount);
 
     /// <summary>
     /// Logs that a container's resolved format is not file-addressable (no canonical file extension), so a
@@ -414,7 +415,7 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71099, Level = LogLevel.Error,
         Message = "[DataStoreBuilder] Container '{containerName}' format '{formatName}' is not file-addressable (no canonical file extension) — a FileSystem store cannot resolve a file path for it")]
-    public static partial IGenericMessage FormatNotFileAddressable(ILogger logger, string containerName, string formatName);
+    public static partial IGenericMessage FormatNotFileAddressable(ILogger<T> logger, string containerName, string formatName);
 
     /// <summary>
     /// Logs that the keys pointing at a container were not resolved because the store was built as a slice of the containers a command names (FDW-4328).
@@ -424,5 +425,17 @@ public static partial class DataStoreLoaderLog
     /// <returns>The structured <see cref="IGenericMessage"/> the container's <c>ReferencingKeys</c> failure carries.</returns>
     [MessageLogging(EventId = 71133, Level = LogLevel.Debug,
         Message = "[DataStoreBuilder] The keys that point at container '{containerName}' are not resolved: the store was built as a slice of the containers a command names, and only configuration writes read them")]
-    public static partial IGenericMessage ReferencingKeysNotResolved(ILogger logger, string containerName);
+    public static partial IGenericMessage ReferencingKeysNotResolved(ILogger<T> logger, string containerName);
+
+    /// <summary>
+    /// Logs that paths of a data store state no physical value, so the store is not built (FDW-9471).
+    /// </summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <param name="dataStoreName">The data store.</param>
+    /// <param name="pathNames">Every path of the store that states none.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 61000, Level = LogLevel.Error,
+        Message = "[DataStoreBuilder] Data store '{dataStoreName}' is not built: these paths state no physical value (PathValue), so their containers have no address: {pathNames}",
+        TypeCode = new[] { 'D', 'A', 'T', 'A', 'S', 'T', 'O', 'R', 'E', 'L', 'O', 'A', 'D', 'E', 'R' })]
+    public static partial IGenericMessage PathsStateNoPhysicalValue(ILogger<T> logger, string dataStoreName, string pathNames);
 }

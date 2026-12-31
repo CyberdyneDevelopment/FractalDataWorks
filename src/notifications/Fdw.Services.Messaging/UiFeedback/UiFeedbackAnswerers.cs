@@ -24,14 +24,14 @@ internal sealed class UiFeedbackAnswerers
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
 
-    private readonly ILogger _logger;
+    private readonly ILogger<UiFeedbackService> _logger;
     private readonly Lazy<IEffectiveSettingsProvider>? _settings;
-    private readonly Dictionary<Guid, IGenericResult<IReadOnlyList<UiFeedbackAnswererRoute>>> _read = [];
+    private readonly Dictionary<Guid, Result<IReadOnlyList<UiFeedbackAnswererRoute>>> _read = [];
 
     /// <summary>Initializes a new instance of the <see cref="UiFeedbackAnswerers"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="settings">The host's settings; <see langword="null"/> in a host that registers none.</param>
-    public UiFeedbackAnswerers(ILogger logger, Lazy<IEffectiveSettingsProvider>? settings)
+    public UiFeedbackAnswerers(ILogger<UiFeedbackService> logger, Lazy<IEffectiveSettingsProvider>? settings)
     {
         _logger = logger;
         _settings = settings;
@@ -42,17 +42,19 @@ internal sealed class UiFeedbackAnswerers
     /// <param name="tenantId">The tenant of the question, whose value of the setting applies.</param>
     /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The permission, <see langword="null"/> when no prefix matches or there is no setting, or the failure to read the setting.</returns>
-    public async Task<IGenericResult<string?>> PermissionFor(string route, Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string?>> PermissionFor(string route, Guid tenantId, CancellationToken cancellationToken = default)
     {
         var routes = await Routes(route, tenantId, cancellationToken).ConfigureAwait(false);
-        if (!routes.IsSuccess)
-            return routes.ToNewResult<string?>();
+        if (!routes.HasSucceeded(out var routesValue))
+            return routes.PassUp<string?>();
 
-        var match = routes.Value!
+        var match = routesValue!
             .Where(entry => Matches(entry.RoutePrefix!, route))
             .OrderByDescending(entry => Trimmed(entry.RoutePrefix!).Length)
             .FirstOrDefault();
-        return GenericResult<string?>.Success(match?.Permission);
+        return (match?.Permission) is { } found ? Result<string?>.Succeeded(found) : Result<string?>.NoValue();
     }
 
     // Why whole segments: "/data" answers for "/data" and "/data/sources", not for "/datasets", which is another screen with its own entry.
@@ -67,7 +69,9 @@ internal sealed class UiFeedbackAnswerers
     // Why: "/documents/" and "/documents" are the same prefix; "/" alone stays "/" and answers for every screen.
     private static string Trimmed(string prefix) => prefix.Length > 1 ? prefix.TrimEnd('/') : prefix;
 
-    private async Task<IGenericResult<IReadOnlyList<UiFeedbackAnswererRoute>>> Routes(string route, Guid tenantId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<UiFeedbackAnswererRoute>>> Routes(string route, Guid tenantId, CancellationToken cancellationToken)
     {
         if (_read.TryGetValue(tenantId, out var known))
             return known;
@@ -77,26 +81,27 @@ internal sealed class UiFeedbackAnswerers
         return read;
     }
 
-    private async Task<IGenericResult<IReadOnlyList<UiFeedbackAnswererRoute>>> Read(string route, Guid tenantId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<UiFeedbackAnswererRoute>>> Read(string route, Guid tenantId, CancellationToken cancellationToken)
     {
         const string setting = SettingDefinitions.UiFeedbackQuestionAnswerers;
         if (_settings is null)
-            return GenericResult<IReadOnlyList<UiFeedbackAnswererRoute>>.Failure(
-                MessagingLog.UiFeedbackAnswerersUnreadable(_logger, route, setting, "cannot be read: the host registers no settings"));
+            return Failure.From(MessagingLog<UiFeedbackService>.UiFeedbackAnswerersUnreadable(_logger, route, setting, "cannot be read: the host registers no settings"));
 
         string? value;
         try
         {
             var stated = await _settings.Value.Read<string>(setting, tenantId, null, cancellationToken).ConfigureAwait(false);
-            if (stated.IsFailure || stated.Value is not { } found)
-                return stated.ToNewResult<IReadOnlyList<UiFeedbackAnswererRoute>>();
+            if (!stated.HasSucceeded(out var statedValue) || statedValue is not { } found)
+                return stated.PassUp<IReadOnlyList<UiFeedbackAnswererRoute>>();
 
             if (!found.TryGetValue(out value) || string.IsNullOrWhiteSpace(value))
-                return GenericResult<IReadOnlyList<UiFeedbackAnswererRoute>>.Success([]);
+                return Result<IReadOnlyList<UiFeedbackAnswererRoute>>.Succeeded([]);
         }
         catch (InvalidOperationException ex)
         {
-            return GenericResult<IReadOnlyList<UiFeedbackAnswererRoute>>.Failure(MessagingLog.UiFeedbackAnswerersUnreadable(_logger, route, setting, "could not be read: " + ex.Message));
+            return Failure.From(MessagingLog<UiFeedbackService>.UiFeedbackAnswerersUnreadable(_logger, route, setting, "could not be read: " + ex.Message));
         }
 
         List<UiFeedbackAnswererRoute>? entries;
@@ -106,15 +111,15 @@ internal sealed class UiFeedbackAnswerers
         }
         catch (JsonException ex)
         {
-            return GenericResult<IReadOnlyList<UiFeedbackAnswererRoute>>.Failure(MessagingLog.UiFeedbackAnswerersSettingInvalid(_logger, setting, ex.Message));
+            return Failure.From(MessagingLog<UiFeedbackService>.UiFeedbackAnswerersSettingInvalid(_logger, setting, ex.Message));
         }
 
         if (entries is null)
-            return GenericResult<IReadOnlyList<UiFeedbackAnswererRoute>>.Failure(MessagingLog.UiFeedbackAnswerersSettingInvalid(_logger, setting, "it is null"));
+            return Failure.From(MessagingLog<UiFeedbackService>.UiFeedbackAnswerersSettingInvalid(_logger, setting, "it is null"));
 
         return Problem(entries) is { } problem
-            ? GenericResult<IReadOnlyList<UiFeedbackAnswererRoute>>.Failure(MessagingLog.UiFeedbackAnswerersSettingInvalid(_logger, setting, problem))
-            : GenericResult<IReadOnlyList<UiFeedbackAnswererRoute>>.Success(entries);
+            ? Failure.From(MessagingLog<UiFeedbackService>.UiFeedbackAnswerersSettingInvalid(_logger, setting, problem))
+            : Result<IReadOnlyList<UiFeedbackAnswererRoute>>.Succeeded(entries);
     }
 
     private static string? Problem(List<UiFeedbackAnswererRoute> entries)
@@ -125,7 +130,7 @@ internal sealed class UiFeedbackAnswerers
             if (entry is null)
                 return $"entry {index} is null";
 
-            if (string.IsNullOrWhiteSpace(entry.RoutePrefix) || !entry.RoutePrefix.StartsWith('/'))
+            if (string.IsNullOrWhiteSpace(entry.RoutePrefix) || !entry.RoutePrefix.AsSpan().StartsWith('/'))
                 return $"entry {index} has no routePrefix that starts with '/'";
 
             if (string.IsNullOrWhiteSpace(entry.Permission))

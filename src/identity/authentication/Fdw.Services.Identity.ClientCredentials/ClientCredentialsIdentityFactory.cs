@@ -56,17 +56,16 @@ internal sealed class ClientCredentialsIdentityFactory
     }
 
     /// <inheritdoc />
-    public IGenericResult<IIdentityService> Create(IIdentityServiceImplementationConfiguration configuration)
+    [ReturnsResultCodes(61000, 61002)]
+    public Result<IIdentityService> Create(IIdentityServiceImplementationConfiguration configuration)
     {
         if (configuration is null)
-            return GenericResult<IIdentityService>.Failure(IdentityLog.ConfigurationNotFound(_logger, "(null)"));
+            return Failure.From(IdentityLog<ClientCredentialsIdentityFactory>.ConfigurationNotFound(_logger, "(null)"));
 
         if (configuration is not ClientCredentialsConfiguration typed)
-            return GenericResult<IIdentityService>.Failure(
-                IdentityLog.TypedBodyMissing(_logger, configuration.GetType().Name, "ClientCredentials"));
+            return Failure.From(IdentityLog<ClientCredentialsIdentityFactory>.TypedBodyMissing(_logger, configuration.GetType().Name, "ClientCredentials"));
 
-        return GenericResult<IIdentityService>.Success(
-            new ClientCredentialsIdentityService(
+        return Result<IIdentityService>.Succeeded(new ClientCredentialsIdentityService(
                 _loggerFactory.CreateLogger<ClientCredentialsIdentityService>(),
                 typed,
                 new OAuth2TokenEndpointClient(_http, _loggerFactory.CreateLogger<OAuth2TokenEndpointClient>()),
@@ -75,31 +74,33 @@ internal sealed class ClientCredentialsIdentityFactory
     }
 
     /// <inheritdoc />
-    public IGenericResult<IIdentityService> Create(IGenericConfiguration configuration)
+    [ReturnsResultCodes(61000, 61002)]
+    public Result<IIdentityService> Create(IGenericConfiguration configuration)
         => configuration is IIdentityServiceImplementationConfiguration implementation
             ? Create(implementation)
-            : GenericResult<IIdentityService>.Failure(
-                IdentityLog.TypedBodyMissing(_logger, configuration?.GetType().Name ?? LogPlaceholders.Null, "ClientCredentials"));
+            : Failure.From(IdentityLog<ClientCredentialsIdentityFactory>.TypedBodyMissing(_logger, configuration?.GetType().Name ?? LogPlaceholders.Null, "ClientCredentials"));
 
     /// <inheritdoc />
-    public IGenericResult<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService
+    [ReturnsResultCodes(61000, 61002, 91002, 91010)]
+    public Result<T> Create<T>(IGenericConfiguration configuration) where T : IGenericService
     {
         var result = Create(configuration);
-        if (!result.IsSuccess)
-            return result.ToNewResult<T>();
+        if (!result.HasSucceeded(out var resultValue))
+            return result.PassUp<T>();
 
-        return result.Value is T typed
-            ? GenericResult<T>.Success(typed)
-            : GenericResult<T>.Failure(
-                IdentityLog.ResultTypeMismatch(_logger, typeof(T).Name, nameof(ClientCredentialsIdentityService)));
+        return resultValue is T typed
+            ? Result<T>.Succeeded(typed)
+            : Failure.From(IdentityLog<ClientCredentialsIdentityFactory>.ResultTypeMismatch(_logger, typeof(T).Name, nameof(ClientCredentialsIdentityService)));
     }
 
     /// <inheritdoc />
-    IGenericResult<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
+    [ReturnsResultCodes(61000, 61002, 91010)]
+    Result<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
     {
         var result = Create(configuration);
-        return result.IsSuccess
-            ? GenericResult<IGenericService>.Success(result.Value!)
-            : result.ToNewResult<IGenericService>();
+        // Why the null check (FDW-8212): a None of a type that can hold null answers HasSucceeded with null, and PassUp keeps it a None.
+        return result.HasSucceeded(out var resultValue) && resultValue is not null
+            ? Result<IGenericService>.Succeeded(resultValue)
+            : result.PassUp<IGenericService>();
     }
 }

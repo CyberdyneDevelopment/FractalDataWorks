@@ -32,27 +32,26 @@ public sealed class ExtractMethodTranslator : RoslynCommandTranslatorBase<Extrac
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(21016, 30000, 31001, 31009, 91009)]
+    [ReturnsResultCodeRange(91002, 91003)]
+    public override async Task<Result<MutationResult>> Translate(
         ExtractMethodCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        ExtractMethodTranslatorLog.Extracting(Logger, command.FilePath, command.MethodName, command.StartLine, command.StartColumn, command.EndLine, command.EndColumn);
+        ExtractMethodTranslatorLog<RoslynCommandTranslatorBase>.Extracting(Logger, command.FilePath, command.MethodName, command.StartLine, command.StartColumn, command.EndLine, command.EndColumn);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
-                ResultDetails.Create().With("FilePath", command.FilePath));
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger, ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -61,8 +60,7 @@ public sealed class ExtractMethodTranslator : RoslynCommandTranslatorBase<Extrac
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var startPosition = text.Lines.GetPosition(new LinePosition(command.StartLine - 1, command.StartColumn - 1));
@@ -77,8 +75,7 @@ public sealed class ExtractMethodTranslator : RoslynCommandTranslatorBase<Extrac
 
         if (selectedNodes.Count == 0)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoStatementsFoundInSelectedRange"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("NoStatementsFoundInSelectedRange"), Logger);
         }
 
         // Find containing method
@@ -88,8 +85,7 @@ public sealed class ExtractMethodTranslator : RoslynCommandTranslatorBase<Extrac
 
         if (containingMethod is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("SelectedCodeNotWithinMethod"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("SelectedCodeNotWithinMethod"), Logger);
         }
 
         // The containing method declaration is already bound against this semanticModel, so
@@ -102,8 +98,7 @@ public sealed class ExtractMethodTranslator : RoslynCommandTranslatorBase<Extrac
         var dataFlow = semanticModel.AnalyzeDataFlow(selectedNodes.First(), selectedNodes.Last());
         if (dataFlow is null || !dataFlow.Succeeded)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDataFlow"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDataFlow"), Logger);
         }
 
         var parameters = dataFlow.DataFlowsIn
@@ -162,8 +157,7 @@ public sealed class ExtractMethodTranslator : RoslynCommandTranslatorBase<Extrac
         var containingType = containingMethod.Parent as TypeDeclarationSyntax;
         if (containingType is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("CouldNotFindContainingType"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("CouldNotFindContainingType"), Logger);
         }
 
         var newContainingType = containingType.InsertNodesAfter(
@@ -192,10 +186,9 @@ public sealed class ExtractMethodTranslator : RoslynCommandTranslatorBase<Extrac
                 NamespaceLayout.RelativePosition(document.Project, document.FilePath))
         };
 
-        ExtractMethodTranslatorLog.Extracted(Logger, command.MethodName, containingMethod.Identifier.Text, selectedNodes.Count);
+        ExtractMethodTranslatorLog<RoslynCommandTranslatorBase>.Extracted(Logger, command.MethodName, containingMethod.Identifier.Text, selectedNodes.Count);
 
-        return GenericResult<MutationResult>.Success(
-            new MutationResult(
+        return Result<MutationResult>.Succeeded(new MutationResult(
                 $"Extracted method '{command.MethodName}' from '{containingMethod.Identifier.Text}' with {selectedNodes.Count} statements",
                 newSolution,
                 fileChanges,

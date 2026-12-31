@@ -20,7 +20,9 @@ public static class DataSetVariationQueries
     /// <param name="variations">The variation provider.</param>
     /// <param name="workspaceId">The logical id of the owning workspace.</param>
     /// <param name="ct">The cancellation token.</param>
-    public static Task<IGenericResult<IReadOnlyList<DataSetVariationDomainConfiguration>>> OwnedBy(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<IReadOnlyList<DataSetVariationDomainConfiguration>>> OwnedBy(
         IDataSetVariationConfigurationProvider variations, Guid workspaceId, CancellationToken ct)
         => Read(
             variations,
@@ -40,7 +42,9 @@ public static class DataSetVariationQueries
     /// <summary>Every variation, as domain rows, whoever owns it.</summary>
     /// <param name="variations">The variation provider.</param>
     /// <param name="ct">The cancellation token.</param>
-    public static Task<IGenericResult<IReadOnlyList<DataSetVariationDomainConfiguration>>> All(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<IReadOnlyList<DataSetVariationDomainConfiguration>>> All(
         IDataSetVariationConfigurationProvider variations, CancellationToken ct)
         => Read(variations, new DomainQuery(null, null, 0, AllRows, false, null), ct);
 
@@ -54,7 +58,9 @@ public static class DataSetVariationQueries
     /// shadows an attached data set of the same name; creating one refuses a name any data set already has, so the two
     /// never meet.
     /// </remarks>
-    public static async Task<IGenericResult<DataSetVariationDomainConfiguration?>> Named(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<DataSetVariationDomainConfiguration?>> Named(
         IDataSetVariationConfigurationProvider variations, Guid workspaceId, string variationName, CancellationToken ct)
     {
         var page = await variations.Get(
@@ -83,28 +89,30 @@ public static class DataSetVariationQueries
                 },
                 null, 0, 1, false, null),
             ct).ConfigureAwait(false);
-        if (page.IsFailure) return page.ToNewResult<DataSetVariationDomainConfiguration?>();
+        if (!page.HasSucceeded(out var pageValue)) return page.PassUp<DataSetVariationDomainConfiguration?>();
 
-        await foreach (var row in page.Value!.Items.WithCancellation(ct).ConfigureAwait(false))
-            return GenericResult<DataSetVariationDomainConfiguration?>.Success(row);
+        await foreach (var row in pageValue!.Items.WithCancellation(ct).ConfigureAwait(false))
+            return Result<DataSetVariationDomainConfiguration?>.Succeeded(row);
 
-        return page.Value.Outcome.IsFailure
-            ? page.Value.Outcome.ToNewResult<DataSetVariationDomainConfiguration?>()
-            : GenericResult<DataSetVariationDomainConfiguration?>.Success(null);
+        return !pageValue.Outcome.IsSuccess
+            ? pageValue.Outcome.PassUp<DataSetVariationDomainConfiguration?>()
+            : Result<DataSetVariationDomainConfiguration?>.NoValue();
     }
 
-    private static async Task<IGenericResult<IReadOnlyList<DataSetVariationDomainConfiguration>>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyList<DataSetVariationDomainConfiguration>>> Read(
         IDataSetVariationConfigurationProvider variations, DomainQuery query, CancellationToken ct)
     {
         var page = await variations.Get(query, ct).ConfigureAwait(false);
-        if (page.IsFailure) return page.ToNewResult<IReadOnlyList<DataSetVariationDomainConfiguration>>();
+        if (!page.HasSucceeded(out var pageValue)) return page.PassUp<IReadOnlyList<DataSetVariationDomainConfiguration>>();
 
         var rows = new List<DataSetVariationDomainConfiguration>();
-        await foreach (var row in page.Value!.Items.WithCancellation(ct).ConfigureAwait(false))
+        await foreach (var row in pageValue!.Items.WithCancellation(ct).ConfigureAwait(false))
             rows.Add(row);
 
-        return page.Value.Outcome.IsFailure
-            ? page.Value.Outcome.ToNewResult<IReadOnlyList<DataSetVariationDomainConfiguration>>()
-            : GenericResult<IReadOnlyList<DataSetVariationDomainConfiguration>>.Success(rows);
+        return !pageValue.Outcome.IsSuccess
+            ? pageValue.Outcome.PassUp<IReadOnlyList<DataSetVariationDomainConfiguration>>()
+            : Result<IReadOnlyList<DataSetVariationDomainConfiguration>>.Succeeded(rows);
     }
 }

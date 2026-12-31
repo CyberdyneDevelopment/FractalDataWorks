@@ -14,16 +14,18 @@ internal static class CalculationEdges
     /// <param name="provider">The calculation configuration provider.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The edges, or the failure of the read.</returns>
-    internal static async Task<IGenericResult<List<CatalogEdge>>> Read(ICalculationConfigurationProvider provider, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<List<CatalogEdge>>> Read(ICalculationConfigurationProvider provider, CancellationToken cancellationToken)
     {
         var read = await provider.Get(ConfigurationLevels.WholeAggregate, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
-            return read.ToNewResult<List<CatalogEdge>>();
+            return read.PassUp<List<CatalogEdge>>();
         }
 
         var edges = new List<CatalogEdge>();
-        foreach (var calculation in read.Value!)
+        foreach (var calculation in readValue!)
         {
             foreach (var input in calculation.Inputs)
             {
@@ -39,6 +41,6 @@ internal static class CalculationEdges
             }
         }
 
-        return GenericResult<List<CatalogEdge>>.Success(edges);
+        return Result<List<CatalogEdge>>.Succeeded(edges);
     }
 }

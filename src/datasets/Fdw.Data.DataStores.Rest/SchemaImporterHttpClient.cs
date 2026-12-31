@@ -22,15 +22,16 @@ internal static class SchemaImporterHttpClient
     /// <param name="source">The address the caller stated; named in the failure of an importer built without a policy.</param>
     /// <param name="logger">The logger a failure is written to.</param>
     /// <returns>The client, or the <c>OutboundPolicyRequired</c> failure when the importer has no policy.</returns>
-    public static IGenericResult<HttpClient> Create(IOutboundAddressPolicy? policy, TimeSpan timeout, string source, ILogger logger)
+    [ReturnsResultCodes(21003)]
+    public static Result<HttpClient> Create(IOutboundAddressPolicy? policy, TimeSpan timeout, string source, ILogger logger)
     {
         if (policy is null)
         {
-            return GenericResult<HttpClient>.Failure(
+            return Failure.From(
                 RestDataStoreResultCodes.ByName("OutboundPolicyRequired"), logger,
                 ResultDetails.Create().With("Source", source));
         }
 
-        return GenericResult<HttpClient>.Success(new HttpClient(OutboundAddressHandlers.Create(policy), disposeHandler: true) { Timeout = timeout });
+        return Result<HttpClient>.Succeeded(new HttpClient(OutboundAddressHandlers.Create(policy), disposeHandler: true) { Timeout = timeout });
     }
 }

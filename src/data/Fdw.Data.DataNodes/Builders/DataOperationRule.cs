@@ -20,17 +20,19 @@ namespace Fdw.Services.Data.Builders;
 public static class DataOperationRule
 {
     /// <summary>Checks that the container's type states every operation the command performs.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="container">The container the command runs against.</param>
     /// <param name="operations">The operations the command performs.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>A success, or a coded failure naming the container, its type, the first operation it does not state, and the operations it states.</returns>
-    public static IGenericResult Check(IStorageContainer container, IReadOnlyList<string> operations, ILogger logger)
+    [ReturnsResultCodes(61148)]
+    public static Result Check<TOwner>(IStorageContainer container, IReadOnlyList<string> operations, ILogger<TOwner> logger)
     {
         var stated = container.SupportedOperations;
         var missing = operations.FirstOrDefault(operation => !stated.Contains(operation, StringComparer.Ordinal));
         return missing is null
-            ? GenericResult.Success()
-            : GenericResult.Failure(DataOperationLog.OperationNotStated(
+            ? Result.Succeeded()
+            : Failure.From(DataOperationLog<TOwner>.OperationNotStated(
                 logger, container.Name, container.ContainerType.Name, missing, stated.Length == 0 ? "none" : string.Join(", ", stated)));
     }
 }

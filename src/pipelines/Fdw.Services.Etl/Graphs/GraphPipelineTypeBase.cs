@@ -4,6 +4,7 @@ using System.Linq;
 using Fdw.Abstractions;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Data.Transformations.Configuration;
+using Fdw.MessageLogging;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.Evaluations;
 using Fdw.Operations.Abstractions.Policies;
@@ -29,10 +30,16 @@ using Fdw.Services.EtlGateway;
 using Fdw.Services.Notifications.Abstractions;
 using Fdw.Services.Pipelines;
 using Fdw.Services.Pipelines.Abstractions;
+using Fdw.Services.Etl.Content;
+using Fdw.Services.Pipelines.Abstractions.Content;
+using Fdw.Services.Pipelines.Abstractions.Rights;
 using Fdw.Services.Settings;
 using Fdw.ServiceTypes;
 using Fdw.ServiceTypes.Logging;
 using Microsoft.Extensions.DependencyInjection;
+using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Configuration;
+using Fdw.Services.Etl.Rights;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -73,6 +80,7 @@ namespace Fdw.Services.Etl.Graphs;
 /// </remarks>
 public abstract class GraphPipelineTypeBase<TIn, TOut>
     : PipelineTypeBase<IPipeline<TIn, TOut>, IServiceFactory<IPipeline<TIn, TOut>, GraphPipelineConfiguration>, GraphPipelineConfiguration>, IGraphPipelineType
+    where TOut : notnull
 {
     /// <summary>
     /// The key of how often, in seconds, a destination writes the rows it has committed to the run's record (FDW-4957); 0 writes after every
@@ -171,12 +179,31 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
     {
         // Every run is judged against evaluations, so a host that runs pipelines without the evaluations of components and of pipeline runs is miswired (FDW-3865, FDW-9496); the status of a data set is judged by the pipelines that write it
         // and their latest runs, which this option registers a reader of (FDW-4488). A host that never attached this option is asked for neither.
-        Requires<IEvaluations<ComponentRun>>(RunEvaluationLog.EvaluatorNotRegistered);
-        Requires<IEvaluations<PipelineRun>>(RunEvaluationLog.PipelineRunEvaluationsNotRegistered);
+        Requires<IEvaluations<ComponentRun>>(RunEvaluationLog<ServiceRequirement>.EvaluatorNotRegistered);
+        Requires<IEvaluations<PipelineRun>>(RunEvaluationLog<ServiceRequirement>.PipelineRunEvaluationsNotRegistered);
 
         // The runs that wait are judged by the Waits evaluations through the evaluations of the run queue (FDW-9495): the hold gate at admission and the reporter of the monitor.
-        Requires<IEvaluations<RunQueue>>(WaitEvaluationLog.RunQueueEvaluationsNotRegistered);
-        Requires<IDataSetWriterRuns>(GraphLog.DataSetWriterRunsNotRegistered);
+        Requires<IEvaluations<RunQueue>>(WaitEvaluationLog<ServiceRequirement>.RunQueueEvaluationsNotRegistered);
+        Requires<IDataSetWriterRuns>(GraphLog<ServiceRequirement>.DataSetWriterRunsNotRegistered);
+    }
+
+    // What a pipeline holds and starts, and its fingerprint (FDW-11040): a save and a run compare it.
+    private static void RegisterContent(IServiceCollection services)
+    {
+        services.TryAddSingleton<IPipelineContentForm>(sp => new PipelineContentForm(sp.GetService<ILogger<PipelineContentForm>>()));
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<IRunContentSaveGate>(sp => new RunContentSaveGate(
+            sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<IAuthenticationContextAccessor>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetService<ILogger<RunContentSaveGate>>()));
+        services.TryAddScoped<IRunRightsRemoval>(sp => new RunRightsRemoval(
+            sp, sp.GetRequiredService<IPipelineChangeRight>(), sp.GetRequiredService<IAuthenticationContextAccessor>(),
+            sp.GetService<ILogger<RunRightsRemoval>>()));
+        services.TryAddScoped<IPipelineClosures>(sp => new PipelineClosures(
+            sp.GetRequiredService<IPipelineConfigurationProvider>(),
+            sp.GetRequiredService<ITransformationConfigurationProvider>(),
+            sp.GetRequiredService<IPipelineContentForm>(),
+            sp.GetRequiredService<IDataSetConfigurationProvider>(),
+            sp.GetService<ILogger<PipelineClosures>>()));
     }
 
     /// <summary>
@@ -188,7 +215,9 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
     /// <param name="host">The built host.</param>
     /// <param name="loggerFactory">The logger factory, if the host has one.</param>
     /// <returns>The host, or every gap found.</returns>
-    protected static IGenericResult<IHost> GraphInitialization(GraphPipelineTypeBase<TIn, TOut> type, IHost host, ILoggerFactory? loggerFactory)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected static Result<IHost> GraphInitialization(GraphPipelineTypeBase<TIn, TOut> type, IHost host, ILoggerFactory? loggerFactory)
     {
         var services = host.Services;
 
@@ -200,7 +229,7 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
 
         // Why here, when the host starts (FDW-6133): a component type from another package that ships no builder, or declares a setting with no data type,
         // would otherwise be found when a graph using it is built.
-        var logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType());
+        var logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType()).ForOwner<GraphPipelineTypeBase<TIn, TOut>>();
         List<IGenericMessage> gaps =
         [
             .. GraphFlowBuilder.TypeBuilderMismatches(ComponentTypes.All(), FlowStepBuilders.All(), FlowComponentBuilders.All(), logger),
@@ -219,20 +248,25 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
         // PipelineRuns row names its operational store), as the run services are (PipelineRunPerson.JudgeServiceGaps): a host that only reads graph pipelines starts none.
         if (services.GetService<IHostPipelineRuns>() is { HostsAtOnceRuns: true } && services.GetService<IDataSetNestingCheck>() is null)
         {
-            gaps.Add(GraphLog.DataSetNestingCheckMissing(logger, type.Name));
+            gaps.Add(GraphLog<GraphPipelineTypeBase<TIn, TOut>>.DataSetNestingCheckMissing(logger, type.Name));
         }
         var contributions = FlowBuildNeeds.Resolve(scope.ServiceProvider, logger);
-        if (contributions.IsFailure || contributions.Value is null)
+        if (contributions.IsCancelled)
         {
-            return GenericResult<IHost>.Failure([.. gaps, .. contributions.Messages]);
+            return contributions.PassUp<IHost>();
         }
 
-        _ = FlowBuildNeeds.Unused(contributions.Value, FlowStepBuilders.All(), FlowComponentBuilders.All(), logger);
-        gaps.AddRange(FlowBuildNeeds.Gaps(FlowStepBuilders.All(), FlowComponentBuilders.All(), contributions.Value, logger));
+        if (!contributions.HasSucceeded(out var contributionsValue) || contributionsValue is null)
+        {
+            return Failure.From([.. gaps, .. contributions.PassUp().Messages]);
+        }
+
+        _ = FlowBuildNeeds.Unused(contributionsValue, FlowStepBuilders.All(), FlowComponentBuilders.All(), logger);
+        gaps.AddRange(FlowBuildNeeds.Gaps(FlowStepBuilders.All(), FlowComponentBuilders.All(), contributionsValue, logger));
 
         // Not here, the work that needs the operational store (FDW-8827, FDW-9078): this phase is synchronous, and that work reads the store, so it is done by the hosted services' own StartAsync, which the
         // host awaits before it listens (PipelineExecutionBackgroundService, PipelineAtOnceRecoveryService).
-        return gaps.Count == 0 ? GenericResult<IHost>.Success(host) : GenericResult<IHost>.Failure(gaps);
+        return gaps.Count == 0 ? Result<IHost>.Succeeded(host) : Failure.From(gaps);
     }
 
     /// <summary>
@@ -244,19 +278,22 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
     /// <param name="builder">The host builder.</param>
     /// <param name="loggerFactory">The logger factory, if the host has one.</param>
     /// <returns>The builder, or the failure that stops registration.</returns>
-    protected static IGenericResult<IHostApplicationBuilder> GraphRegistration(GraphPipelineTypeBase<TIn, TOut> type, IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected static Result<IHostApplicationBuilder> GraphRegistration(GraphPipelineTypeBase<TIn, TOut> type, IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
     {
         var declared = DeclaredRunValues(type, loggerFactory);
-        if (declared.IsFailure || declared.Value is not { } values)
-            return declared.ToNewResult<IHostApplicationBuilder>();
+        if (!declared.HasSucceeded(out var declaredValue) || declaredValue is not { } values)
+            return declared.PassUp<IHostApplicationBuilder>();
 
         // Why the graph pipeline type registers the contributions (FDW-6240): a component type's builder is a TypeOption joined by its module initializer, so
         // its package has no Register phase of its own; it names its contributions in Needs, and every one is registered here, once.
         var contributions = FlowBuildNeeds.Register(
-            builder.Services, FlowStepBuilders.All(), FlowComponentBuilders.All(), (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType()));
-        if (contributions.IsFailure)
+            builder.Services, FlowStepBuilders.All(), FlowComponentBuilders.All(), (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType()).ForOwner<GraphPipelineTypeBase<TIn, TOut>>());
+        if (!contributions.IsSuccess)
         {
-            return contributions.ToNewResult<IHostApplicationBuilder>();
+            return contributions.PassUp<IHostApplicationBuilder>();
         }
 
         // Factory - DI handles all constructor dependencies
@@ -302,6 +339,7 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
         // Which pipelines write each data set, read from the pipelines themselves, and the latest run of each, for the status of a data set (FDW-4488).
         builder.Services.TryAddScoped<IDataSetWriters, DataSetWriters>();
         builder.Services.TryAddScoped<IDataSetWriterRuns, DataSetWriterRuns>();
+        RegisterContent(builder.Services);
 
         builder.Services.TryAddSingleton(sp => new GraphPipelineConfigurationProvider(
             sp.GetRequiredService<ILogger<GraphPipelineConfigurationProvider>>(),
@@ -312,13 +350,14 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
         builder.Services.TryAddSingleton<IEvaluationSubjectRelease>(sp => new EvaluationSubjectRelease(
             OperationsServiceTypes.ConfigurationConnection, sp.GetService<ILogger<EvaluationSubjectRelease>>()));
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IPipelineChildRemovalRelease, ComponentEvaluationRelease>());
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IEvaluationSubjectChangeRight, PipelineEvaluationChangeRight>());
 
         var recorded = RegisterRunWork(type, builder.Services, loggerFactory);
-        if (recorded.IsFailure)
-            return recorded.ToNewResult<IHostApplicationBuilder>();
+        if (!recorded.IsSuccess)
+            return recorded.PassUp<IHostApplicationBuilder>();
         type.RegisterInPipelineProvider(builder.Services);
 
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     /// <inheritdoc />
@@ -335,22 +374,25 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
 
     // The run queue and the services that run, hold and record runs, as the host's PipelineRuns row decides them, the execution-inspection services, the writers
     // of a run's records and the refresh of the run limits (FDW-9639), or the coded failure that stops registration.
-    private static IGenericResult RegisterRunWork(GraphPipelineTypeBase<TIn, TOut> type, IServiceCollection services, ILoggerFactory? loggerFactory)
+    [ReturnsResultCodes(60369, 61170, 90002, 91010)]
+    [ReturnsResultCodeRange(69639, 69640)]
+    private static Result RegisterRunWork(GraphPipelineTypeBase<TIn, TOut> type, IServiceCollection services, ILoggerFactory? loggerFactory)
     {
         var queue = PipelineExecutionRegistration.RegisterPipelineExecutionQueue(services, loggerFactory);
-        if (queue.IsFailure)
+        if (!queue.IsSuccess)
             return queue;
         PipelineExecutionRegistration.RegisterAdditionalServices(services);
         var recorded = RegisterRunRecords(type, services, loggerFactory);
-        return recorded.IsFailure ? recorded : RegisterRunLimitRefresh(type, services, loggerFactory);
+        return !recorded.IsSuccess ? recorded : RegisterRunLimitRefresh(type, services, loggerFactory);
     }
 
     // The refresh of the run limits (FDW-9639), on a host that runs pipelines: one whose PipelineRuns row names its operational store, as the run queue's hosted services do.
-    private static IGenericResult RegisterRunLimitRefresh(GraphPipelineTypeBase<TIn, TOut> type, IServiceCollection services, ILoggerFactory? loggerFactory)
+    [ReturnsResultCodes(60369)]
+    private static Result RegisterRunLimitRefresh(GraphPipelineTypeBase<TIn, TOut> type, IServiceCollection services, ILoggerFactory? loggerFactory)
     {
         if (!TryDeclared(type, RunLimitRefreshSeconds, 1, out var refreshSeconds))
-            return GenericResult.Failure(GraphLog.RunLimitRefreshSecondsNotDeclared(
-                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType()), type.Name, RunLimitRefreshSeconds));
+            return Failure.From(GraphLog<GraphPipelineTypeBase<TIn, TOut>>.RunLimitRefreshSecondsNotDeclared(
+                (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType()).ForOwner<GraphPipelineTypeBase<TIn, TOut>>(), type.Name, RunLimitRefreshSeconds));
         if (RegisteredHostPipelineRuns.Of(services) is { HostsAtOnceRuns: true })
         {
             services.AddHostedService(sp => new PipelineRunLimitRefresh(
@@ -358,39 +400,43 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
                 sp.GetService<ILogger<PipelineRunLimitRefresh>>()));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The writers of a run's records and of its failure report (FDW-9639), with the options the type declares. Why Wait for both: a run's records and its failure
     // report are the run's account of itself; a lost one is a wrong account, so a run that finds a queue full waits for room. A run makes a handful of each.
-    private static IGenericResult RegisterRunRecords(GraphPipelineTypeBase<TIn, TOut> type, IServiceCollection services, ILoggerFactory? loggerFactory)
+    [ReturnsResultCodes(90002, 91010)]
+    [ReturnsResultCodeRange(69639, 69640)]
+    private static Result RegisterRunRecords(GraphPipelineTypeBase<TIn, TOut> type, IServiceCollection services, ILoggerFactory? loggerFactory)
     {
-        var logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType());
+        var logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType()).ForOwner<GraphPipelineTypeBase<TIn, TOut>>();
         var records = BufferedWriterDefaults.Resolve(type, "IPipelineRunRecords", FullQueueRules.Wait, RunRecordQueueCapacity, RunRecordDrainSeconds, logger);
-        if (records.IsFailure || records.Value is not { } recordOptions)
-            return records;
+        if (!records.HasSucceeded(out var recordsValue) || recordsValue is not { } recordOptions)
+            return records.PassUp();
         var reports = BufferedWriterDefaults.Resolve(type, "IPipelineFailureReports", FullQueueRules.Wait, FailureReportQueueCapacity, FailureReportDrainSeconds, logger);
-        if (reports.IsFailure || reports.Value is not { } reportOptions)
-            return reports;
+        if (!reports.HasSucceeded(out var reportsValue) || reportsValue is not { } reportOptions)
+            return reports.PassUp();
         PipelineExecutionRegistration.RegisterRunRecords(services, recordOptions, reportOptions);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The values the type declares for its runs, or the coded failure that stops registration: one not declared, or out of its range.
-    private static IGenericResult<RunValues> DeclaredRunValues(GraphPipelineTypeBase<TIn, TOut> type, ILoggerFactory? loggerFactory)
+    [ReturnsResultCodes(60351, 60353)]
+    [ReturnsResultCodeRange(60366, 60368)]
+    private static Result<RunValues> DeclaredRunValues(GraphPipelineTypeBase<TIn, TOut> type, ILoggerFactory? loggerFactory)
     {
-        var logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType());
+        var logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(type.GetType()).ForOwner<GraphPipelineTypeBase<TIn, TOut>>();
         if (!TryDeclared(type, CommittedReportSeconds, 0, out var committedReportSeconds))
-            return GenericResult<RunValues>.Failure(GraphLog.CommittedReportSecondsNotDeclared(logger, type.Name, CommittedReportSeconds));
+            return Failure.From(GraphLog<GraphPipelineTypeBase<TIn, TOut>>.CommittedReportSecondsNotDeclared(logger, type.Name, CommittedReportSeconds));
         if (!TryDeclared(type, UnmatchedKeySample, 0, out var unmatchedKeySample))
-            return GenericResult<RunValues>.Failure(GraphLog.UnmatchedKeySampleNotDeclared(logger, type.Name, UnmatchedKeySample));
+            return Failure.From(GraphLog<GraphPipelineTypeBase<TIn, TOut>>.UnmatchedKeySampleNotDeclared(logger, type.Name, UnmatchedKeySample));
         if (!TryDeclared(type, EvaluationDrainSeconds, 1, out var evaluationDrainSeconds))
-            return GenericResult<RunValues>.Failure(GraphLog.EvaluationDrainSecondsNotDeclared(logger, type.Name, EvaluationDrainSeconds));
+            return Failure.From(GraphLog<GraphPipelineTypeBase<TIn, TOut>>.EvaluationDrainSecondsNotDeclared(logger, type.Name, EvaluationDrainSeconds));
         if (!TryDeclared(type, ReportQueueCapacity, 1, out var reportQueueCapacity))
-            return GenericResult<RunValues>.Failure(GraphLog.ReportQueueCapacityNotDeclared(logger, type.Name, ReportQueueCapacity));
+            return Failure.From(GraphLog<GraphPipelineTypeBase<TIn, TOut>>.ReportQueueCapacityNotDeclared(logger, type.Name, ReportQueueCapacity));
         if (!TryDeclared(type, ReportDrainSeconds, 1, out var reportDrainSeconds))
-            return GenericResult<RunValues>.Failure(GraphLog.ReportDrainSecondsNotDeclared(logger, type.Name, ReportDrainSeconds));
-        return GenericResult<RunValues>.Success(new RunValues(committedReportSeconds, unmatchedKeySample, evaluationDrainSeconds, reportQueueCapacity, reportDrainSeconds));
+            return Failure.From(GraphLog<GraphPipelineTypeBase<TIn, TOut>>.ReportDrainSecondsNotDeclared(logger, type.Name, ReportDrainSeconds));
+        return Result<RunValues>.Succeeded(new RunValues(committedReportSeconds, unmatchedKeySample, evaluationDrainSeconds, reportQueueCapacity, reportDrainSeconds));
     }
 
     // Whether the type declares a whole number of at least the least for the key, and the number.
@@ -425,9 +471,10 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
             var factoryResult = provider.Register(Name, () => sp.GetRequiredService<IGraphPipelineProvider>());
             if (!factoryResult.IsSuccess)
             {
-                ServiceTypeLog.OptionFactoryRegistrationFailed(
-                    sp.GetService<ILoggerFactory>()?.CreateLogger(GetType()) ?? NullLogger.Instance,
+                ServiceTypeLog<GraphPipelineTypeBase<TIn, TOut>>.OptionFactoryRegistrationFailed(
+                    (sp.GetService<ILoggerFactory>()?.CreateLogger(GetType()) ?? NullLogger.Instance).ForOwner<GraphPipelineTypeBase<TIn, TOut>>(),
                     GetType().Name, Name, nameof(IGraphPipelineFactory), factoryResult.CurrentMessage);
+                throw new UnsuccessfulResultException(factoryResult);
             }
 
             return provider;
@@ -439,18 +486,21 @@ public abstract class GraphPipelineTypeBase<TIn, TOut>
         var provider = new EtlPipelineProvider(
             sp.GetService<ILoggerFactory>()?.CreateLogger<EtlPipelineProvider>() ?? NullLogger<EtlPipelineProvider>.Instance);
         var log = sp.GetService<ILoggerFactory>()?.CreateLogger<PipelineTypes>() ?? NullLogger<PipelineTypes>.Instance;
-        ServiceTypeLog.DomainProviderConstructing(log, nameof(PipelineTypes), provider.GetType().Name);
+        ServiceTypeLog<PipelineTypes>.DomainProviderConstructing(log, nameof(PipelineTypes), provider.GetType().Name);
         if (sp.GetService<IPipelineConfigurationProvider>() is { } configurationProvider)
         {
             var attached = provider.Register(configurationProvider);
-            if (attached.IsSuccess)
-                ServiceTypeLog.DomainConfigurationSourceAttached(log, nameof(PipelineTypes), provider.GetType().Name, configurationProvider.GetType().Name);
-            else
-                ServiceTypeLog.DomainConfigurationSourceRejected(log, nameof(PipelineTypes), provider.GetType().Name, configurationProvider.GetType().Name, attached.CurrentMessage);
+            if (!attached.IsSuccess)
+            {
+                ServiceTypeLog<PipelineTypes>.DomainConfigurationSourceRejected(log, nameof(PipelineTypes), provider.GetType().Name, configurationProvider.GetType().Name, attached.CurrentMessage);
+                throw new UnsuccessfulResultException(attached);
+            }
+
+            ServiceTypeLog<PipelineTypes>.DomainConfigurationSourceAttached(log, nameof(PipelineTypes), provider.GetType().Name, configurationProvider.GetType().Name);
         }
         else
         {
-            ServiceTypeLog.DomainHasNoConfigurationSource(
+            ServiceTypeLog<PipelineTypes>.DomainHasNoConfigurationSource(
                 log, nameof(PipelineTypes), provider.GetType().Name, typeof(IImplementationConfigurationProvider<IPipelineImplementationConfiguration>).ToString());
         }
 

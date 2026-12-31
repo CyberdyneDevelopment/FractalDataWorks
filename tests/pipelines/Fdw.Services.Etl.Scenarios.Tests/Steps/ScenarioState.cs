@@ -62,6 +62,20 @@ internal sealed class ScenarioState : IDisposable
             request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         }
 
+        return await Sent(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    // A call that carries no bearer token: a webhook call, which its secret proves.
+    internal async Task<Answer> CallWithHeaderAsync(string route, string header, string value, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(ScenarioHost.Required(ScenarioHost.AddressVariable)), "/api/v1" + route));
+        request.Headers.Add(header, value);
+        request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
+        return await Sent(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<Answer> Sent(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
         using var response = await _client.SendAsync(request, cancellationToken).ConfigureAwait(false);
         return new Answer((int)response.StatusCode, await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
     }

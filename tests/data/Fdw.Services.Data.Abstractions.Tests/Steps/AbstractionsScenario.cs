@@ -7,7 +7,7 @@ namespace Fdw.Services.Data.Abstractions.Tests.Steps;
 internal sealed class AbstractionsScenario
 {
     /// <summary>The failure the scenario builds, states as raised by a connection or wraps.</summary>
-    public IGenericResult? Failure { get; set; }
+    public Result? Failure { get; set; }
 
     /// <summary>The message that was raised.</summary>
     public DataGatewayMessage? Message { get; set; }

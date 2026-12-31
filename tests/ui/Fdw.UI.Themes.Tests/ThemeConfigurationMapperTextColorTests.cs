@@ -26,7 +26,7 @@ public sealed class ThemeConfigurationMapperTextColorTests
     [Trait("Category", "Themes.FDW6479")]
     public void AThemeWithoutTextOnPrimaryIsRefusedWithACodedMessage()
     {
-        var refused = Theme(null, "#0F1115").ToDto(NullLogger.Instance);
+        var refused = Theme(null, "#0F1115").ToDto(NullLogger<ThemeConfigurationMapperTextColorTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.FailureReason().Code.ShouldBe("THEMES-63100");
@@ -38,7 +38,7 @@ public sealed class ThemeConfigurationMapperTextColorTests
     [Trait("Category", "Themes.FDW6479")]
     public void AThemeWithoutTextOnSecondaryIsRefusedWithACodedMessage()
     {
-        var refused = Theme("#FFFFFF", null).ToDto(NullLogger.Instance);
+        var refused = Theme("#FFFFFF", null).ToDto(NullLogger<ThemeConfigurationMapperTextColorTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.FailureReason().Code.ShouldBe("THEMES-63100");
@@ -50,10 +50,10 @@ public sealed class ThemeConfigurationMapperTextColorTests
     [Trait("Category", "Themes.FDW6479")]
     public void AThemeThatStatesBothTextColorsIsMappedAsStated()
     {
-        var mapped = Theme("#FFFFFF", "#0F1115").ToDto(NullLogger.Instance);
+        var mapped = Theme("#FFFFFF", "#0F1115").ToDto(NullLogger<ThemeConfigurationMapperTextColorTests>.Instance);
 
-        mapped.IsSuccess.ShouldBeTrue(mapped.CurrentMessage);
-        mapped.Value!.TextOnPrimary.ShouldBe("#FFFFFF");
-        mapped.Value.TextOnSecondary.ShouldBe("#0F1115");
+        mapped.HasSucceeded(out var mappedValue).ShouldBeTrue(mapped.CurrentMessage);
+        mappedValue!.TextOnPrimary.ShouldBe("#FFFFFF");
+        mappedValue.TextOnSecondary.ShouldBe("#0F1115");
     }
 }

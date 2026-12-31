@@ -12,7 +12,7 @@ namespace Fdw.Services.Etl.Tests.Graphs;
 public sealed class GraphComponentValidatorTests
 {
     private static GraphProblem Only(GraphPipelineConfiguration graph) =>
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).ShouldHaveSingleItem();
+        GraphShapeValidator.Problems(graph, NullLogger<GraphComponentValidatorTests>.Instance).ShouldHaveSingleItem();
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -21,7 +21,7 @@ public sealed class GraphComponentValidatorTests
     {
         var graph = Graph([DataSetSource("src"), Mapped("map", ("Key", "Id"))], [Link("src", "map")], Dropped("map"));
 
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).ShouldBeEmpty();
+        GraphShapeValidator.Problems(graph, NullLogger<GraphComponentValidatorTests>.Instance).ShouldBeEmpty();
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public sealed class GraphComponentValidatorTests
     {
         var graph = Steps(ForLoop("a", "I", 1, 2, parent: "b"), ForLoop("b", "J", 1, 2, parent: "a"));
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<GraphComponentValidatorTests>.Instance);
 
         problems.ShouldNotBeEmpty();
         problems.ShouldAllBe(problem => problem.Reason.Contains("inside itself", System.StringComparison.Ordinal));
@@ -77,7 +77,7 @@ public sealed class GraphComponentValidatorTests
     {
         var graph = Graph([DataSetSource("same"), DataSetSource("same")], [], Dropped("same"));
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<GraphComponentValidatorTests>.Instance);
 
         problems.ShouldContain(problem => problem.Reason.Contains("more than one component named 'same'", System.StringComparison.Ordinal));
     }
@@ -90,7 +90,7 @@ public sealed class GraphComponentValidatorTests
         var loop = ForLoop("loop", "I", 1, 3);
         loop.EndValue = null;
 
-        var problems = GraphShapeValidator.Problems(Steps(loop, SourceFlow("body", parent: "loop")), NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(Steps(loop, SourceFlow("body", parent: "loop")), NullLogger<GraphComponentValidatorTests>.Instance);
 
         problems.ShouldHaveSingleItem().Path.ShouldBe(["components", "loop", "settings", "end"]);
     }
@@ -197,8 +197,8 @@ public sealed class GraphComponentValidatorTests
         var without = Starts("tidy", null);
         without.Parameters.Add(new PipelineComponentParameterConfiguration { ParameterName = "Why", ValueText = "{{Outcome}}" });
 
-        GraphShapeValidator.Problems(Steps(withPoint), NullLogger.Instance).ShouldBeEmpty();
-        GraphShapeValidator.Problems(Steps(without), NullLogger.Instance)
+        GraphShapeValidator.Problems(Steps(withPoint), NullLogger<GraphComponentValidatorTests>.Instance).ShouldBeEmpty();
+        GraphShapeValidator.Problems(Steps(without), NullLogger<GraphComponentValidatorTests>.Instance)
             .ShouldContain(problem => problem.Reason.Contains("Outcome", System.StringComparison.Ordinal));
     }
 
@@ -227,7 +227,7 @@ public sealed class GraphComponentValidatorTests
         graph.Variables.Add(new PipelineVariableConfiguration { Name = "N", DataType = "Int32", ValueText = "many" });
         graph.Variables.Add(new PipelineVariableConfiguration { Name = "N", DataType = "Int32", ValueText = "1" });
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<GraphComponentValidatorTests>.Instance);
 
         problems.Select(problem => problem.Path[0]).ShouldAllBe(first => first == "variables");
         problems.Count.ShouldBe(2);
@@ -240,7 +240,7 @@ public sealed class GraphComponentValidatorTests
     {
         var graph = Graph([new PipelineComponentConfiguration { Name = "src", ComponentType = "DataSetSource" }], []);
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<GraphComponentValidatorTests>.Instance);
 
         problems.ShouldNotBeEmpty();
         problems.ShouldAllBe(problem => problem.Path.Count > 1 && problem.Path[0] == "components" && problem.Path[1] == "src");

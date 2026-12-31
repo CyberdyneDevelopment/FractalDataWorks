@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Identity.Logging;
 using Microsoft.Extensions.Logging;
@@ -25,24 +26,25 @@ public sealed class FileAssertionSource : FederatedAssertionSourceBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<string> Read(string configurationName, string location, ILogger logger)
+    [ReturnsResultCodes(61003, 71002)]
+    public override Result<string> Read(string configurationName, string location, ILogger logger)
     {
         if (string.IsNullOrWhiteSpace(location) || !File.Exists(location))
-            return GenericResult<string>.Failure(IdentityLog.AssertionNotAvailable(logger, configurationName, Name, location));
+            return Failure.From(IdentityLog<FileAssertionSource>.AssertionNotAvailable(logger.ForOwner<FileAssertionSource>(), configurationName, Name, location));
 
         try
         {
             return File.ReadAllText(location).Trim() is { Length: > 0 } assertion
-                ? GenericResult<string>.Success(assertion)
-                : GenericResult<string>.Failure(IdentityLog.AssertionNotAvailable(logger, configurationName, Name, location));
+                ? Result<string>.Succeeded(assertion)
+                : Failure.From(IdentityLog<FileAssertionSource>.AssertionNotAvailable(logger.ForOwner<FileAssertionSource>(), configurationName, Name, location));
         }
         catch (IOException ex)
         {
-            return GenericResult<string>.Failure(IdentityLog.AssertionUnreadable(logger, ex, configurationName, Name, location));
+            return Failure.From(IdentityLog<FileAssertionSource>.AssertionUnreadable(logger.ForOwner<FileAssertionSource>(), ex, configurationName, Name, location));
         }
         catch (UnauthorizedAccessException ex)
         {
-            return GenericResult<string>.Failure(IdentityLog.AssertionUnreadable(logger, ex, configurationName, Name, location));
+            return Failure.From(IdentityLog<FileAssertionSource>.AssertionUnreadable(logger.ForOwner<FileAssertionSource>(), ex, configurationName, Name, location));
         }
     }
 }

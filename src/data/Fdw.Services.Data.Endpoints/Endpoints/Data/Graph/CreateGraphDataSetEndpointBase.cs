@@ -61,74 +61,78 @@ public abstract class CreateGraphDataSetEndpointBase : CrudCreateEndpointBase<Cr
     protected override string GetResourceName(CreateGraphDataSetRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExists(CreateGraphDataSetRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(CreateGraphDataSetRequest request, CancellationToken ct)
     {
         var result = await _dataSetProvider.Get(request.Name, ct).ConfigureAwait(false);
-        if (result.IsFailure) return result.ToNewResult<bool>();
+        if (!result.HasSucceeded(out var resultValue)) return result.PassUp<bool>();
 
-        var exists = result.Value is not null;
-        if (exists) DataSetEndpointLog.DataSetAlreadyExists(Logger, request.Name);
-        return GenericResult<bool>.Success(exists);
+        var exists = resultValue is not null;
+        if (exists) DataSetEndpointLog<CrudCreateEndpointBase<CreateGraphDataSetRequest, DataSetDetailResponse>>.DataSetAlreadyExists(Logger, request.Name);
+        return Result<bool>.Succeeded(exists);
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataSetDetailResponse>> Create(CreateGraphDataSetRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataSetDetailResponse>> Create(CreateGraphDataSetRequest request, CancellationToken ct)
     {
-        DataSetEndpointLog.CreatingDataSet(Logger, request.Name);
+        DataSetEndpointLog<CrudCreateEndpointBase<CreateGraphDataSetRequest, DataSetDetailResponse>>.CreatingDataSet(Logger, request.Name);
 
         var checkedFields = GraphDataSetDefinitions.ValidateFields(request.FieldsOut.Select(f => f.ClassificationId).Prepend(request.ClassificationId), request.FieldsOut, Logger);
-        if (checkedFields.IsFailure) return checkedFields.ToNewResult<DataSetDetailResponse>();
+        if (!checkedFields.IsSuccess) return checkedFields.PassUp<DataSetDetailResponse>();
 
         var displayNameChecked = DataSetNames.Check(request.DisplayName, request.Abbreviation, request.Name, Logger);
-        if (displayNameChecked.IsFailure) return displayNameChecked.ToNewResult<DataSetDetailResponse>();
+        if (!displayNameChecked.HasSucceeded(out _)) return displayNameChecked.PassUp<DataSetDetailResponse>();
 
         var category = await DataSetCategoryLinks.Requested(_categories, request.Category, Logger, ct).ConfigureAwait(false);
-        if (category.IsFailure) return category.ToNewResult<DataSetDetailResponse>();
+        if (!category.HasSucceeded(out var categoryValue)) return category.PassUp<DataSetDetailResponse>();
 
         // The caller owns the data set they create; a caller that cannot be named is refused, never stored as no owner (FDW-4346).
         if (_authContext.Current is not { } caller || !Guid.TryParse(caller.UserId, out var ownerUserId))
         {
-            return GenericResult<DataSetDetailResponse>.Failure(
-                DataSetsResultCodes.ByName("OwnerUnresolved"), Logger,
-                ResultDetails.Create("name", request.Name, "reason", "the caller cannot be named"));
+            return Failure.From(DataSetsResultCodes.ByName("OwnerUnresolved"), Logger, ResultDetails.Create("name", request.Name, "reason", "the caller cannot be named"));
         }
 
         // An owner the request states is judged before anything is written; one it leaves out is the caller (FDW-8785).
         var owner = await DataSetOwnerRequests.OfCreate(request.Owner, request.Name, ownerUserId, HttpContext, ct).ConfigureAwait(false);
-        if (owner.IsFailure) return owner.ToNewResult<DataSetDetailResponse>();
+        if (!owner.HasSucceeded(out var ownerValue)) return owner.PassUp<DataSetDetailResponse>();
 
-        var built = await Build(request, category.Value.Id, ownerUserId, owner.Value!, ct).ConfigureAwait(false);
-        if (built.IsFailure) return built.ToNewResult<DataSetDetailResponse>();
+        var built = await Build(request, categoryValue.Id, ownerUserId, ownerValue!, ct).ConfigureAwait(false);
+        if (!built.HasSucceeded(out var builtValue)) return built.PassUp<DataSetDetailResponse>();
 
-        var config = built.Value!;
+        var config = builtValue!;
 
         // Why the same judgment as the validate route: a body validate calls unsound is not saved (FDW-5442).
         var sound = await GraphDataSetSoundness.Judge(config, _sources, Logger, ct).ConfigureAwait(false);
-        if (sound.IsFailure) return sound.ToNewResult<DataSetDetailResponse>();
+        if (!sound.IsSuccess) return sound.PassUp<DataSetDetailResponse>();
 
         // A workspace the request states owns the data set instead of the default one, in the unit that makes it (FDW-9475).
         using var stated = StatedPlacement.State(request.OwningWorkspace, "DataSet");
         var saved = await _dataSetProvider.Create(config, "DataSet", config.Implementation, config.Name, ct).ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.IsSuccess)
         {
-            DataSetEndpointLog.DataSetCreateFailed(Logger, request.Name, "Save failed");
-            return saved.ToNewResult<DataSetDetailResponse>();
+            DataSetEndpointLog<CrudCreateEndpointBase<CreateGraphDataSetRequest, DataSetDetailResponse>>.DataSetCreateFailed(Logger, request.Name, "Save failed");
+            return saved.PassUp<DataSetDetailResponse>();
         }
 
-        DataSetEndpointLog.DataSetCreated(Logger, config.Name);
-        return DataSetCategoryLinks.Describe(DataSetQueryHelper.MapToDetail(config), category.Value.Tree, config.CategoryId, Logger);
+        DataSetEndpointLog<CrudCreateEndpointBase<CreateGraphDataSetRequest, DataSetDetailResponse>>.DataSetCreated(Logger, config.Name);
+        return DataSetCategoryLinks.Describe(DataSetQueryHelper.MapToDetail(config), categoryValue.Tree, config.CategoryId, Logger);
     }
 
-    private async Task<IGenericResult<GraphDataSetConfiguration>> Build(CreateGraphDataSetRequest request, Guid? categoryId, Guid ownerUserId, DataSetOwner owner, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<GraphDataSetConfiguration>> Build(CreateGraphDataSetRequest request, Guid? categoryId, Guid ownerUserId, DataSetOwner owner, CancellationToken ct)
     {
         var values = new DataSetRequestValues(request.Name, Logger);
 
         // A version the request leaves out is the kind's declared one (FDW-3956).
         var version = values.DeclaredText(request.Version, GraphDataSetConfiguration.ImplementationName, DataSetDeclaredDefaults.Version, "version");
-        if (version.IsFailure) return version.ToNewResult<GraphDataSetConfiguration>();
+        if (!version.HasSucceeded(out var versionValue)) return version.PassUp<GraphDataSetConfiguration>();
 
         var caching = DataSetQueryHelper.MapCaching(request.Caching, GraphDataSetConfiguration.ImplementationName, values);
-        if (caching.IsFailure) return caching.ToNewResult<GraphDataSetConfiguration>();
+        if (!caching.HasSucceeded(out var cachingValue)) return caching.PassUp<GraphDataSetConfiguration>();
 
         var graph = new GraphDataSetConfiguration
         {
@@ -137,18 +141,18 @@ public abstract class CreateGraphDataSetEndpointBase : CrudCreateEndpointBase<Cr
             Description = request.Description ?? string.Empty,
             ClassificationId = request.ClassificationId,
             CategoryId = categoryId,
-            Version = version.Value!,
+            Version = versionValue!,
             RecordTypeName = request.RecordTypeName,
-            Caching = caching.Value,
+            Caching = cachingValue,
         };
         DataSetNames.Set(graph, request.DisplayName, request.Abbreviation);
         DataSetOwners.Set(graph, owner);
 
         var stated = GraphDataSetDefinitions.Apply(graph, request, values, GraphDataSetStamp.Saving(ownerUserId), Logger);
-        if (stated.IsFailure) return stated.ToNewResult<GraphDataSetConfiguration>();
+        if (!stated.IsSuccess) return stated.PassUp<GraphDataSetConfiguration>();
 
         var intents = await GraphDataSetDefinitions.Intents(graph, request.IntendedSources, _dataSetProvider, GraphDataSetStamp.Saving(ownerUserId), Logger, ct).ConfigureAwait(false);
-        return intents.IsFailure ? intents.ToNewResult<GraphDataSetConfiguration>() : GenericResult<GraphDataSetConfiguration>.Success(graph);
+        return !intents.IsSuccess ? intents.PassUp<GraphDataSetConfiguration>() : Result<GraphDataSetConfiguration>.Succeeded(graph);
     }
 
     /// <inheritdoc />

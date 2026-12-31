@@ -37,7 +37,7 @@ internal static class ScopedDomains
     };
 
     /// <summary>Runs a write that is refused, and checks that every version of the domain's rows, of its implementation's rows and of the links is as it was.</summary>
-    public static async Task ChangesNothing(ScopedDomainsFixture fixture, string kind, Func<Task<IGenericResult>> write)
+    public static async Task ChangesNothing(ScopedDomainsFixture fixture, string kind, Func<Task<Result>> write)
     {
         var before = await State(fixture, kind);
         (await write()).IsFailure.ShouldBeTrue();
@@ -48,8 +48,8 @@ internal static class ScopedDomains
     public static IConnectionPurposeGate AnsweringPurposes()
     {
         var mock = new Mock<IConnectionPurposeGate>();
-        mock.SetReturnsDefault(Task.FromResult<IGenericResult>(GenericResult.Success()));
-        mock.As<IConnectionNameGate>().SetReturnsDefault(Task.FromResult<IGenericResult>(GenericResult.Success()));
+        mock.SetReturnsDefault(Task.FromResult<Result>(Result.Succeeded()));
+        mock.As<IConnectionNameGate>().SetReturnsDefault(Task.FromResult<Result>(Result.Succeeded()));
         return mock.Object;
     }
 
@@ -57,7 +57,7 @@ internal static class ScopedDomains
         where T : class
     {
         var mock = new Mock<T>();
-        mock.SetReturnsDefault(Task.FromResult<IGenericResult>(GenericResult.Success()));
+        mock.SetReturnsDefault(Task.FromResult<Result>(Result.Succeeded()));
         return mock.Object;
     }
 
@@ -116,7 +116,12 @@ internal static class ScopedDomains
     public static PipelineServiceConfigurationProvider Pipelines(SqlServerConfigurationGateway gateway, IConfigurationPlacement placement, IConfigurationAppLinks links)
     {
         var pipelines = new PipelineServiceConfigurationProvider(
-            NullLogger<PipelineServiceConfigurationProvider>.Instance, gateway, ScopedDomainsFixture.StoreName, "pipe", "Pipeline", placement, Writer(), Reader(), Queries(), [], links);
+            NullLogger<PipelineServiceConfigurationProvider>.Instance, gateway, ScopedDomainsFixture.StoreName, "pipe", "Pipeline", placement, Writer(), Reader(), Queries(), [], links,
+            Mock.Of<Fdw.Services.Pipelines.IPipelineChangeRight>(right =>
+                right.MayCreate(It.IsAny<Fdw.Services.Configuration.IConfigurationPlacement>(), It.IsAny<Fdw.Services.Configuration.PlacementRequest>(), It.IsAny<System.Threading.CancellationToken>())
+                    == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded())
+                && right.MayChange(It.IsAny<System.Guid>(), It.IsAny<string>(), It.IsAny<System.Collections.Generic.IReadOnlyCollection<string?>>(), It.IsAny<System.Threading.CancellationToken>())
+                    == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded())), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded())));
         pipelines.Register("Graph", new GraphPipelineConfigurationProvider(
             NullLogger<GraphPipelineConfigurationProvider>.Instance, gateway, ScopedDomainsFixture.StoreName, "pipe", "GraphPipelineConfiguration"));
         return pipelines;
@@ -146,29 +151,29 @@ internal static class ScopedDomains
         OrganizationId = organization,
     };
 
-    private static IDescriptionWriter Writer()
+    internal static IDescriptionWriter Writer()
     {
         var writer = new Mock<IDescriptionWriter>();
-        writer.SetReturnsDefault(Task.FromResult<IGenericResult>(GenericResult.Success()));
-        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success("en-US"));
+        writer.SetReturnsDefault(Task.FromResult<Result>(Result.Succeeded()));
+        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded("en-US"));
         return writer.Object;
     }
 
-    private static IDescriptionReader Reader()
+    internal static IDescriptionReader Reader()
     {
         var reader = new Mock<IDescriptionReader>();
-        reader.SetReturnsDefault(Task.FromResult<IGenericResult>(GenericResult.Success()));
+        reader.SetReturnsDefault(Task.FromResult<Result>(Result.Succeeded()));
         return reader.Object;
     }
 
     // A page joins each member's own description to its row; none is written here, so the join finds none.
-    private static IDescriptionQueries Queries()
+    internal static IDescriptionQueries Queries()
     {
         var queries = new Mock<IDescriptionQueries>();
-        queries.SetReturnsDefault(Task.FromResult<IGenericResult>(GenericResult.Success()));
+        queries.SetReturnsDefault(Task.FromResult<Result>(Result.Succeeded()));
         queries
             .Setup(q => q.OwnText(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string type, string key, CancellationToken _) => GenericResult<IJoinExpression>.Success(new JoinExpression
+            .ReturnsAsync((string type, string key, CancellationToken _) => Result<IJoinExpression>.Succeeded(new JoinExpression
             {
                 TargetContainerName = "Description",
                 JoinType = "Left",

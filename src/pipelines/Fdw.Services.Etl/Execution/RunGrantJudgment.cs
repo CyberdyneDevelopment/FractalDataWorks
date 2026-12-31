@@ -14,6 +14,7 @@ namespace Fdw.Services.Etl.Execution;
 internal static class RunGrantJudgment
 {
     /// <summary>Judges a grant and the person it names.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="grants">Reads the grant.</param>
     /// <param name="services">The services the person is judged with.</param>
     /// <param name="time">The clock the grant's end is judged against.</param>
@@ -24,30 +25,37 @@ internal static class RunGrantJudgment
     /// <param name="logger">The logger the person's judgment logs to.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The person the grant names; or the refusal.</returns>
-    internal static async Task<IGenericResult<Guid>> Judge(
-        IRunGrants grants, IServiceProvider services, TimeProvider time, Guid grantId, RunPersonSubject subject, Guid tenantId, RunGrantRefusals refusals, ILogger logger,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<Guid>> Judge<TOwner>(
+        IRunGrants grants, IServiceProvider services, TimeProvider time, Guid grantId, RunPersonSubject subject, Guid tenantId, RunGrantRefusals refusals, ILogger<TOwner> logger,
         CancellationToken cancellationToken)
     {
         var read = await grants.Read(grantId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } grant)
+        if (read.IsCancelled)
         {
-            return GenericResult<Guid>.Failure(refusals.NotRead(read.CurrentMessage));
+            return read.PassUp<Guid>();
+        }
+
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } grant)
+        {
+            return Failure.Combine([Failure.From(refusals.NotRead(read.CurrentMessage)), read.PassUp()]);
         }
 
         if (grant.HasEnded(time.GetUtcNow()))
         {
-            return GenericResult<Guid>.Failure(refusals.Ended(grant.IsRevoked ? "was revoked" : $"ended at {grant.ExpiresAt:O}"));
+            return Failure.From(refusals.Ended(grant.IsRevoked ? "was revoked" : $"ended at {grant.ExpiresAt:O}"));
         }
 
         var carried = await PipelineRunPerson.Judge(services, subject, grant.PersonId, tenantId, logger, cancellationToken).ConfigureAwait(false);
-        if (carried.IsFailure || carried.Value is not { } permissions)
+        if (!carried.HasSucceeded(out var carriedValue) || carriedValue is not { } permissions)
         {
-            return carried.ToNewResult<Guid>();
+            return carried.PassUp<Guid>();
         }
 
         var notAllowed = grant.NotAllowed(permissions);
         return notAllowed.Count > 0
-            ? GenericResult<Guid>.Failure(refusals.NotCovering(string.Join(", ", notAllowed)))
-            : GenericResult<Guid>.Success(grant.PersonId);
+            ? Failure.From(refusals.NotCovering(string.Join(", ", notAllowed)))
+            : Result<Guid>.Succeeded(grant.PersonId);
     }
 }

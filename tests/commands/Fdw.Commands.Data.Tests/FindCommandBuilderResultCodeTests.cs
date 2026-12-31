@@ -15,7 +15,7 @@ public sealed class FindCommandBuilderResultCodeTests
     {
         var result = new FindCommandBuilder<object>(null, "dbo", "Customers").Search("acme").Build();
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         var message = result.Messages.ShouldHaveSingleItem();
         message.Code.ShouldBe(RequiredValueMissingCode);
         message.Message.ShouldContain("DataStoreName");
@@ -28,7 +28,7 @@ public sealed class FindCommandBuilderResultCodeTests
     {
         var result = new FindCommandBuilder<object>("Store", null, "Customers").Search("acme").Build();
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         var message = result.Messages.ShouldHaveSingleItem();
         message.Code.ShouldBe(RequiredValueMissingCode);
         message.Message.ShouldContain("PathName");
@@ -41,7 +41,7 @@ public sealed class FindCommandBuilderResultCodeTests
     {
         var result = new FindCommandBuilder<object>("Store", "dbo", null).Search("acme").Build();
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         var message = result.Messages.ShouldHaveSingleItem();
         message.Code.ShouldBe(RequiredValueMissingCode);
         message.Message.ShouldContain("ContainerName");
@@ -54,7 +54,7 @@ public sealed class FindCommandBuilderResultCodeTests
     {
         var result = new FindCommandBuilder<object>("Store", "dbo", "Customers").Build();
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         var message = result.Messages.ShouldHaveSingleItem();
         message.Code.ShouldBe(RequiredValueMissingCode);
         message.Message.ShouldContain("Search");
@@ -67,7 +67,7 @@ public sealed class FindCommandBuilderResultCodeTests
     {
         var result = new FindCommandBuilder<object>(null, null, null).Build();
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         var message = result.Messages.ShouldHaveSingleItem();
         message.Code.ShouldBe(RequiredValueMissingCode);
         message.Message.ShouldContain("DataStoreName");

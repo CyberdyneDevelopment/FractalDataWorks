@@ -76,7 +76,7 @@ public class WorkspaceNoteKindsTests
         var kind = WorkspaceNoteRules.Kind("Quakes", "Question", NullLogger.Instance);
 
         kind.IsSuccess.ShouldBeTrue();
-        kind.Value.ShouldNotBeNull().Name.ShouldBe("Question");
+        kind.ShouldHaveSucceeded().ShouldNotBeNull().Name.ShouldBe("Question");
     }
 
     [Theory]

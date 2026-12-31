@@ -104,7 +104,9 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<SessionInfo>> CreateSession(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<SessionInfo>> CreateSession(
         string solutionPath,
         string description,
         string? conversationId = null,
@@ -115,7 +117,9 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<SessionInfo>> CreateSession(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<SessionInfo>> CreateSession(
         string solutionPath,
         string description,
         IReadOnlyList<string> excludePatterns,
@@ -127,20 +131,17 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
 
         if (string.IsNullOrEmpty(solutionPath))
         {
-            return GenericResult<SessionInfo>.Failure(
-                WorkspaceResultCodes.ByName("SolutionPathRequired"), _logger);
+            return Failure.From(WorkspaceResultCodes.ByName("SolutionPathRequired"), _logger);
         }
 
         var fullPath = Path.GetFullPath(solutionPath);
 
         if (!File.Exists(fullPath))
         {
-            return GenericResult<SessionInfo>.Failure(
-                WorkspaceResultCodes.ByName("SolutionFileNotFound"), _logger,
-                ResultDetails.Create().With("SolutionPath", fullPath));
+            return Failure.From(WorkspaceResultCodes.ByName("SolutionFileNotFound"), _logger, ResultDetails.Create().With("SolutionPath", fullPath));
         }
 
-        RoslynWorkspaceLog.SessionCreating(_logger, fullPath);
+        RoslynWorkspaceLog<RoslynSessionManager>.SessionCreating(_logger, fullPath);
 
         try
         {
@@ -174,12 +175,14 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
 
             _sessions[sessionId] = state;
 
-            RoslynWorkspaceLog.SessionCreated(_logger, sessionId, fullPath, state.Description);
+            RoslynWorkspaceLog<RoslynSessionManager>.SessionCreated(_logger, sessionId, fullPath, state.Description);
 
             var persistResult = await SaveSession(sessionId, cancellationToken).ConfigureAwait(false);
-            if (!persistResult.IsSuccess)
+            if (persistResult.IsCancelled)
             {
-                RoslynWorkspaceLog.SessionSaveFailed(_logger, sessionId, persistResult.FailureReason().Message);
+                // The caller gets no session id from a cancel, so the session does not stay open.
+                _sessions.TryRemove(sessionId, out _);
+                return persistResult.PassUp<SessionInfo>();
             }
 
             if (setAsActive)
@@ -194,18 +197,22 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
                 await UpdateProjectSessionIndex(projectPath, cancellationToken).ConfigureAwait(false);
             }
 
-            return GenericResult<SessionInfo>.Success(state.ToSessionInfo());
+            // The session is open and can be used, so a save that failed is reported beside it.
+            return persistResult.IsFailure
+                ? Result<SessionInfo>.Succeeded(
+                    state.ToSessionInfo(),
+                    [.. persistResult.Caused(RoslynWorkspaceLog<RoslynSessionManager>.SessionSaveFailed(_logger, sessionId, persistResult.CurrentMessage ?? string.Empty)).Messages])
+                : Result<SessionInfo>.Succeeded(state.ToSessionInfo());
         }
         catch (Exception ex)
         {
-            return GenericResult<SessionInfo>.Failure(
-                WorkspaceResultCodes.ByName("SessionCreationFailed"), _logger,
-                ResultDetails.Create().With("SolutionPath", fullPath).With("ErrorMessage", ex.Message));
+            return Failure.From(WorkspaceResultCodes.ByName("SessionCreationFailed"), _logger, ResultDetails.Create().With("SolutionPath", fullPath).With("ErrorMessage", ex.Message));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<SessionInfo>> ResumeSession(
+    [ReturnsResultCodes(30000, 31005, 91000)]
+    public async Task<Result<SessionInfo>> ResumeSession(
         Guid sessionId,
         bool setAsActive = true,
         CancellationToken cancellationToken = default)
@@ -227,28 +234,24 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
                 SetActiveSession(sessionId);
             }
 
-            RoslynWorkspaceLog.SessionResumed(_logger, sessionId, existingState.SolutionPath);
-            return GenericResult<SessionInfo>.Success(existingState.ToSessionInfo());
+            RoslynWorkspaceLog<RoslynSessionManager>.SessionResumed(_logger, sessionId, existingState.SolutionPath);
+            return Result<SessionInfo>.Succeeded(existingState.ToSessionInfo());
         }
 
         // Load from store
-        RoslynWorkspaceLog.SessionResuming(_logger, sessionId);
+        RoslynWorkspaceLog<RoslynSessionManager>.SessionResuming(_logger, sessionId);
 
         var persisted = await _sessionStore.LoadSession(sessionId, cancellationToken).ConfigureAwait(false);
 
         if (persisted is null)
         {
-            return GenericResult<SessionInfo>.Failure(
-                WorkspaceResultCodes.ByName("PersistedSessionNotFound"), _logger,
-                ResultDetails.Create().With("SessionId", sessionId.ToString()));
+            return Failure.From(WorkspaceResultCodes.ByName("PersistedSessionNotFound"), _logger, ResultDetails.Create().With("SessionId", sessionId.ToString()));
         }
 
         // Verify solution still exists
         if (!File.Exists(persisted.SolutionPath))
         {
-            return GenericResult<SessionInfo>.Failure(
-                WorkspaceResultCodes.ByName("SolutionFileNotFound"), _logger,
-                ResultDetails.Create().With("SolutionPath", persisted.SolutionPath));
+            return Failure.From(WorkspaceResultCodes.ByName("SolutionFileNotFound"), _logger, ResultDetails.Create().With("SolutionPath", persisted.SolutionPath));
         }
 
         try
@@ -287,25 +290,25 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
 
             _sessions[sessionId] = state;
 
-            RoslynWorkspaceLog.SessionResumed(_logger, sessionId, state.SolutionPath);
+            RoslynWorkspaceLog<RoslynSessionManager>.SessionResumed(_logger, sessionId, state.SolutionPath);
 
             if (setAsActive)
             {
                 SetActiveSession(sessionId);
             }
 
-            return GenericResult<SessionInfo>.Success(state.ToSessionInfo());
+            return Result<SessionInfo>.Succeeded(state.ToSessionInfo());
         }
         catch (Exception ex)
         {
-            return GenericResult<SessionInfo>.Failure(
-                WorkspaceResultCodes.ByName("SessionResumeFailed"), _logger,
-                ResultDetails.Create().With("SessionId", sessionId.ToString()).With("ErrorMessage", ex.Message));
+            return Failure.From(WorkspaceResultCodes.ByName("SessionResumeFailed"), _logger, ResultDetails.Create().With("SessionId", sessionId.ToString()).With("ErrorMessage", ex.Message));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<bool>> SaveSession(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> SaveSession(
         Guid sessionId,
         CancellationToken cancellationToken = default)
     {
@@ -313,12 +316,10 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
 
         if (!_sessions.TryGetValue(sessionId, out var state))
         {
-            return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("SessionNotFound"), _logger,
-                ResultDetails.Create().With("SessionId", sessionId.ToString()));
+            return Failure.From(WorkspaceResultCodes.ByName("SessionNotFound"), _logger, ResultDetails.Create().With("SessionId", sessionId.ToString()));
         }
 
-        RoslynWorkspaceLog.SessionSaving(_logger, sessionId);
+        RoslynWorkspaceLog<RoslynSessionManager>.SessionSaving(_logger, sessionId);
 
         try
         {
@@ -327,7 +328,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
 
             var result = await _sessionStore.SaveSession(persisted, cancellationToken).ConfigureAwait(false);
 
-            if (result.IsSuccess)
+            if (result.HasSucceeded(out _))
             {
                 state.HasPendingChanges = false;
 
@@ -343,14 +344,14 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         }
         catch (Exception ex)
         {
-            return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("SessionSaveFailed"), _logger,
-                ResultDetails.Create().With("SessionId", sessionId.ToString()).With("ErrorMessage", ex.Message));
+            return Failure.From(WorkspaceResultCodes.ByName("SessionSaveFailed"), _logger, ResultDetails.Create().With("SessionId", sessionId.ToString()).With("ErrorMessage", ex.Message));
         }
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<bool>> CloseSession(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> CloseSession(
         Guid sessionId,
         bool save = false,
         CancellationToken cancellationToken = default)
@@ -359,17 +360,15 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
 
         if (!_sessions.TryGetValue(sessionId, out var state))
         {
-            return GenericResult<bool>.Failure(
-                WorkspaceResultCodes.ByName("SessionNotFound"), _logger,
-                ResultDetails.Create().With("SessionId", sessionId.ToString()));
+            return Failure.From(WorkspaceResultCodes.ByName("SessionNotFound"), _logger, ResultDetails.Create().With("SessionId", sessionId.ToString()));
         }
 
-        RoslynWorkspaceLog.SessionClosing(_logger, sessionId);
+        RoslynWorkspaceLog<RoslynSessionManager>.SessionClosing(_logger, sessionId);
 
         if (save)
         {
             var saveResult = await SaveSession(sessionId, cancellationToken).ConfigureAwait(false);
-            if (!saveResult.IsSuccess)
+            if (!saveResult.HasSucceeded(out _))
             {
                 return saveResult;
             }
@@ -385,32 +384,35 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
             }
         }
 
-        RoslynWorkspaceLog.SessionClosed(_logger, sessionId);
-        return GenericResult<bool>.Success(true);
+        RoslynWorkspaceLog<RoslynSessionManager>.SessionClosed(_logger, sessionId);
+        return Result<bool>.Succeeded(true);
     }
 
     /// <inheritdoc/>
-    public IGenericResult<IRoslynWorkspace> GetSessionWorkspaceSync(Guid sessionId)
+    [ReturnsResultCodes(31003, 41000)]
+    public Result<IRoslynWorkspace> GetSessionWorkspaceSync(Guid sessionId)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (!_sessions.TryGetValue(sessionId, out var state))
         {
-            return GenericResult<IRoslynWorkspace>.Failure(
-                WorkspaceResultCodes.ByName("SessionNotFound"), _logger,
-                ResultDetails.Create().With("SessionId", sessionId.ToString()));
+            return Failure.From(WorkspaceResultCodes.ByName("SessionNotFound"), _logger, ResultDetails.Create().With("SessionId", sessionId.ToString()));
         }
 
         if (state.IsSleeping)
         {
-            RoslynWorkspaceLog.SessionWaking(_logger, sessionId);
+            RoslynWorkspaceLog<RoslynSessionManager>.SessionWaking(_logger, sessionId);
 #pragma warning disable VSTHRD002 // Avoid problematic synchronous waits
             Task.Run(() => WakeSessionInternal(state, CancellationToken.None)).GetAwaiter().GetResult();
 #pragma warning restore VSTHRD002
         }
 
         state.LastAccessedAt = DateTimeOffset.UtcNow;
-        return GenericResult<IRoslynWorkspace>.Success(state.Workspace!);
+
+        // A wake that loaded nothing leaves no workspace: the caller is told no solution is loaded, never handed a success with nothing (FDW-8862).
+        return state.Workspace is { } workspace
+            ? Result<IRoslynWorkspace>.Succeeded(workspace)
+            : Failure.From(WorkspaceResultCodes.ByName("NoSolutionLoaded"), _logger, ResultDetails.Create().With("SessionId", sessionId.ToString()));
     }
 
     /// <inheritdoc/>
@@ -445,12 +447,13 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
             _activeSessionId = sessionId;
         }
 
-        RoslynWorkspaceLog.ActiveSessionSet(_logger, sessionId);
+        RoslynWorkspaceLog<RoslynSessionManager>.ActiveSessionSet(_logger, sessionId);
         return true;
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<SessionInfo>> UpdateSessionMetadata(
+    [ReturnsResultCodes(31003)]
+    public async Task<Result<SessionInfo>> UpdateSessionMetadata(
         Guid sessionId,
         string? description = null,
         string? conversationId = null,
@@ -460,9 +463,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
 
         if (!_sessions.TryGetValue(sessionId, out var state))
         {
-            return GenericResult<SessionInfo>.Failure(
-                WorkspaceResultCodes.ByName("SessionNotFound"), _logger,
-                ResultDetails.Create().With("SessionId", sessionId.ToString()));
+            return Failure.From(WorkspaceResultCodes.ByName("SessionNotFound"), _logger, ResultDetails.Create().With("SessionId", sessionId.ToString()));
         }
 
         if (description is not null)
@@ -478,7 +479,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         state.LastModifiedAt = DateTimeOffset.UtcNow;
         state.HasPendingChanges = true;
 
-        RoslynWorkspaceLog.SessionMetadataUpdated(_logger, sessionId);
+        RoslynWorkspaceLog<RoslynSessionManager>.SessionMetadataUpdated(_logger, sessionId);
 
         // Update project index
         var projectPath = Path.GetDirectoryName(state.SolutionPath);
@@ -487,7 +488,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
             await UpdateProjectSessionIndex(projectPath, cancellationToken).ConfigureAwait(false);
         }
 
-        return GenericResult<SessionInfo>.Success(state.ToSessionInfo());
+        return Result<SessionInfo>.Succeeded(state.ToSessionInfo());
     }
 
     /// <inheritdoc/>
@@ -511,7 +512,9 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<bool>> DeletePersistedSession(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> DeletePersistedSession(
         Guid sessionId,
         CancellationToken cancellationToken = default)
     {
@@ -521,10 +524,9 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         if (_sessions.ContainsKey(sessionId))
         {
             var closeResult = await CloseSession(sessionId, save: false, cancellationToken).ConfigureAwait(false);
-            if (closeResult.IsFailure)
-            {
-                RoslynWorkspaceLog.SessionCloseFailed(_logger, sessionId, closeResult.FailureReason().Message);
-            }
+
+            // A close without a save fails only when the session is already gone, and its file is deleted all the same.
+            closeResult.LogAndEnd(reason => RoslynWorkspaceLog<RoslynSessionManager>.SessionCloseFailed(_logger, sessionId, reason.Message));
         }
 
         return await _sessionStore.DeleteSession(sessionId, cancellationToken).ConfigureAwait(false);
@@ -544,7 +546,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         state.Workspace = null;
         state.IsSleeping = true;
 
-        RoslynWorkspaceLog.SessionSleeping(_logger, sessionId);
+        RoslynWorkspaceLog<RoslynSessionManager>.SessionSleeping(_logger, sessionId);
         return true;
     }
 
@@ -598,7 +600,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         if (string.IsNullOrEmpty(projectPath))
             return;
 
-        RoslynWorkspaceLog.ProjectIndexUpdating(_logger, projectPath);
+        RoslynWorkspaceLog<RoslynSessionManager>.ProjectIndexUpdating(_logger, projectPath);
 
         try
         {
@@ -620,15 +622,14 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
             };
 
             var saveResult = await _projectIndexStore.SaveIndex(projectPath, index, cancellationToken).ConfigureAwait(false);
-            if (saveResult.IsFailure)
-            {
-                RoslynWorkspaceLog.ProjectIndexSaveFailed(_logger, projectPath, saveResult.FailureReason().Message);
-            }
+
+            // The index is made again from the sessions at the next change, and the work that asked for this one is done.
+            saveResult.LogAndEnd(reason => RoslynWorkspaceLog<RoslynSessionManager>.ProjectIndexSaveFailed(_logger, projectPath, reason.Message));
         }
         catch (Exception ex)
         {
             // Log but don't fail - index update is best-effort
-            RoslynWorkspaceLog.ProjectIndexUpdateFailed(_logger, ex, projectPath, ex.Message);
+            RoslynWorkspaceLog<RoslynSessionManager>.ProjectIndexUpdateFailed(_logger, ex, projectPath, ex.Message);
         }
     }
 
@@ -710,7 +711,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         ManagedSessionState state,
         CancellationToken cancellationToken)
     {
-        RoslynWorkspaceLog.SessionWaking(_logger, state.Id);
+        RoslynWorkspaceLog<RoslynSessionManager>.SessionWaking(_logger, state.Id);
 
         var workspace = await _workspaceFactory.CreateFromSolution(
             state.SolutionPath,
@@ -721,7 +722,7 @@ public sealed class RoslynSessionManager : IRoslynSessionManager
         state.LastAccessedAt = DateTimeOffset.UtcNow;
 
         var projectCount = workspace.CurrentSolution.Projects.Count();
-        RoslynWorkspaceLog.SessionAwakened(_logger, state.Id, projectCount);
+        RoslynWorkspaceLog<RoslynSessionManager>.SessionAwakened(_logger, state.Id, projectCount);
     }
 
     private static async Task<string?> TryGetGitCommitHash(

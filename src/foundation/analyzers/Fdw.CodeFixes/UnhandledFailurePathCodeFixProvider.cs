@@ -13,145 +13,59 @@ using Microsoft.CodeAnalysis.Formatting;
 namespace Fdw.CodeFixes;
 
 /// <summary>
-/// Code fix provider that adds an else clause for unhandled GenericResult failure paths.
+/// Code fix for FDW013: the success check gets an <c>else if (x.IsFailure || x.IsCancelled)</c> that passes the result up
+/// (<see cref="ResultPassedUp"/>). It is offered only where the function around the check returns a result.
 /// </summary>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(UnhandledFailurePathCodeFixProvider)), Shared]
 public class UnhandledFailurePathCodeFixProvider : CodeFixProvider
 {
-    private const string Title = "Add failure path handling";
+    private const string Title = "Pass the failure or the cancel up";
 
-    /// <summary>
-    /// Gets the diagnostic IDs that this provider can fix.
-    /// </summary>
-    public sealed override ImmutableArray<string> FixableDiagnosticIds
-        => ImmutableArray.Create("FDW013");
+    /// <inheritdoc/>
+    public sealed override ImmutableArray<string> FixableDiagnosticIds => ImmutableArray.Create("FDW013");
 
-    /// <summary>
-    /// Gets the fix all provider for this code fix provider.
-    /// </summary>
-    /// <returns>The fix all provider.</returns>
-    public sealed override FixAllProvider GetFixAllProvider()
-        => WellKnownFixAllProviders.BatchFixer;
+    /// <inheritdoc/>
+    public sealed override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;
 
-    /// <summary>
-    /// Registers code fixes for the specified context.
-    /// </summary>
-    /// <param name="context">The code fix context.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
+    /// <inheritdoc/>
     public sealed override async Task RegisterCodeFixesAsync(CodeFixContext context)
     {
-        var root = await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
-        if (root == null) return;
+        if (await context.Document.GetSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false) is not { } root ||
+            await context.Document.GetSemanticModelAsync(context.CancellationToken).ConfigureAwait(false) is not { } model)
+        {
+            return;
+        }
 
         var diagnostic = context.Diagnostics.First();
-        var diagnosticSpan = diagnostic.Location.SourceSpan;
-        var node = root.FindNode(diagnosticSpan);
-
-        var ifStatement = node.AncestorsAndSelf().OfType<IfStatementSyntax>().FirstOrDefault();
-        if (ifStatement == null) return;
-
-        context.RegisterCodeFix(
-            CodeAction.Create(
-                title: Title,
-                createChangedDocument: c => AddElseClauseAsync(context.Document, ifStatement, c),
-                equivalenceKey: Title),
-            diagnostic);
+        if (Rewrite(root, root.FindNode(diagnostic.Location.SourceSpan), model, context.CancellationToken) is { } rewritten)
+        {
+            context.RegisterCodeFix(
+                CodeAction.Create(Title, cancellationToken => DocumentLineEnds.Format(context.Document, rewritten, cancellationToken), equivalenceKey: Title),
+                diagnostic);
+        }
     }
 
-    private static async Task<Document> AddElseClauseAsync(
-        Document document,
-        IfStatementSyntax ifStatement,
-        CancellationToken cancellationToken)
+    private static SyntaxNode? Rewrite(SyntaxNode root, SyntaxNode node, SemanticModel model, CancellationToken cancellationToken) =>
+        node.AncestorsAndSelf().OfType<IfStatementSyntax>().FirstOrDefault() is { } check &&
+        Received(check.Condition) is { } received &&
+        ResultPassedUp.Statement(
+            received.Identifier.ValueText, model.GetTypeInfo(received, cancellationToken).Type, check, model, cancellationToken) is { } passedUp
+            ? root.ReplaceNode(
+                check,
+                check.WithElse(SyntaxFactory.ElseClause(passedUp))
+                    .WithTrailingTrivia(check.GetTrailingTrivia())
+                    .WithAdditionalAnnotations(Formatter.Annotation))
+            : null;
+
+    // The checked result: `x` in x.IsSuccess, !x.IsFailure and x.HasSucceeded(out var v), alone or in a condition joined by &&, the left one first.
+    private static IdentifierNameSyntax? Received(ExpressionSyntax condition) => condition switch
     {
-        var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-        if (root == null) return document;
-
-        // Extract the variable name from the condition
-        var variableName = ExtractVariableName(ifStatement.Condition);
-        if (string.IsNullOrEmpty(variableName))
-        {
-            variableName = "result";
-        }
-
-        // Determine if we're in a loop (can't return from loops)
-        var isInLoop = ifStatement.Ancestors().Any(a =>
-            a is ForStatementSyntax || a is ForEachStatementSyntax ||
-            a is WhileStatementSyntax || a is DoStatementSyntax);
-
-        ElseClauseSyntax elseClause;
-
-        if (isInLoop)
-        {
-            // In a loop, add a TODO comment
-            elseClause = SyntaxFactory.ElseClause(
-                SyntaxFactory.Block(
-                    SyntaxFactory.ParseStatement("// TODO: handle " + variableName + ".IsFailure\n")));
-        }
-        else
-        {
-            // Create: else if (result.IsFailure) { return GenericResult.Failure(result.Messages.ToArray()); }
-            var failureCondition = SyntaxFactory.MemberAccessExpression(
-                SyntaxKind.SimpleMemberAccessExpression,
-                SyntaxFactory.IdentifierName(variableName!),
-                SyntaxFactory.IdentifierName("IsFailure"));
-
-            var returnStatement = SyntaxFactory.ReturnStatement(
-                SyntaxFactory.InvocationExpression(
-                    SyntaxFactory.MemberAccessExpression(
-                        SyntaxKind.SimpleMemberAccessExpression,
-                        SyntaxFactory.IdentifierName("GenericResult"),
-                        SyntaxFactory.IdentifierName("Failure")))
-                .WithArgumentList(
-                    SyntaxFactory.ArgumentList(
-                        SyntaxFactory.SingletonSeparatedList(
-                            SyntaxFactory.Argument(
-                                SyntaxFactory.InvocationExpression(
-                                    SyntaxFactory.MemberAccessExpression(
-                                        SyntaxKind.SimpleMemberAccessExpression,
-                                        SyntaxFactory.MemberAccessExpression(
-                                            SyntaxKind.SimpleMemberAccessExpression,
-                                            SyntaxFactory.IdentifierName(variableName!),
-                                            SyntaxFactory.IdentifierName("Messages")),
-                                        SyntaxFactory.IdentifierName("ToArray"))))))))
-                .WithSemicolonToken(SyntaxFactory.Token(SyntaxKind.SemicolonToken));
-
-            elseClause = SyntaxFactory.ElseClause(
-                SyntaxFactory.IfStatement(
-                    failureCondition,
-                    SyntaxFactory.Block(returnStatement)));
-        }
-
-        var newIfStatement = ifStatement
-            .WithElse(elseClause)
-            .WithAdditionalAnnotations(Formatter.Annotation);
-
-        var newRoot = root.ReplaceNode(ifStatement, newIfStatement);
-        return document.WithSyntaxRoot(newRoot);
-    }
-
-    private static string? ExtractVariableName(ExpressionSyntax condition)
-    {
-        // Handle: result.IsSuccess
-        if (condition is MemberAccessExpressionSyntax memberAccess)
-        {
-            if (memberAccess.Expression is IdentifierNameSyntax identifier)
-                return identifier.Identifier.Text;
-        }
-
-        // Handle: !result.IsFailure or !result.IsSuccess
-        if (condition is PrefixUnaryExpressionSyntax prefix &&
-            prefix.Kind() == SyntaxKind.LogicalNotExpression)
-        {
-            return ExtractVariableName(prefix.Operand);
-        }
-
-        // Handle: result.IsSuccess && result.Value != null
-        if (condition is BinaryExpressionSyntax binary &&
-            binary.Kind() == SyntaxKind.LogicalAndExpression)
-        {
-            return ExtractVariableName(binary.Left);
-        }
-
-        return null;
-    }
+        ParenthesizedExpressionSyntax parenthesized => Received(parenthesized.Expression),
+        PrefixUnaryExpressionSyntax negated when negated.IsKind(SyntaxKind.LogicalNotExpression) => Received(negated.Operand),
+        BinaryExpressionSyntax both when both.IsKind(SyntaxKind.LogicalAndExpression) && Received(both.Left) is { } left => left,
+        BinaryExpressionSyntax both when both.IsKind(SyntaxKind.LogicalAndExpression) => Received(both.Right),
+        InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "HasSucceeded" } succeeded } => Received(succeeded),
+        MemberAccessExpressionSyntax { Name.Identifier.ValueText: "IsSuccess" or "IsFailure" or "HasSucceeded", Expression: IdentifierNameSyntax received } => received,
+        _ => null,
+    };
 }

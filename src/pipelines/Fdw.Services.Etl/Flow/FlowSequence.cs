@@ -18,19 +18,21 @@ internal static class FlowSequence
     /// <param name="context">What they run against.</param>
     /// <param name="cancellationToken">Cancels the run.</param>
     /// <returns>Success, or the first step's failure.</returns>
-    public static async Task<IGenericResult> Run(IReadOnlyList<IFlowStep> steps, FlowStepContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Run(IReadOnlyList<IFlowStep> steps, FlowStepContext context, CancellationToken cancellationToken)
     {
         foreach (var step in steps)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var result = await RunReported(step, context, cancellationToken).ConfigureAwait(false);
-            if (result.IsFailure)
+            if (!result.IsSuccess)
             {
                 return result;
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Runs the body of a loop once and records the round, "Round 1", "Round 2", under the loop's record (FDW-2060).</summary>
@@ -39,7 +41,9 @@ internal static class FlowSequence
     /// <param name="round">The round's number, from 1.</param>
     /// <param name="cancellationToken">Cancels the run.</param>
     /// <returns>Success, or the first step's failure.</returns>
-    public static async Task<IGenericResult> RunRound(IReadOnlyList<IFlowStep> body, FlowStepContext context, int round, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> RunRound(IReadOnlyList<IFlowStep> body, FlowStepContext context, int round, CancellationToken cancellationToken)
     {
         if (context.Reporter is not { } reporter)
         {
@@ -68,7 +72,9 @@ internal static class FlowSequence
 
     // A tracked run records each step as a stage under the step it runs in. A step whose record could not be written still runs: the
     // record observes the run, it is not part of it (the reporter logs it, and skips what belongs to it).
-    internal static async Task<IGenericResult> RunReported(IFlowStep step, FlowStepContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> RunReported(IFlowStep step, FlowStepContext context, CancellationToken cancellationToken)
     {
         // Why a level is not a record of its own (FDW-2060): it records its stages, one for each stage number, under the step it runs in.
         if (step is FlowStageStep)
@@ -80,7 +86,7 @@ internal static class FlowSequence
         if (context.StepLimit is { } limit)
         {
             var taken = limit.TakeStep(step.Name);
-            if (taken.IsFailure)
+            if (!taken.IsSuccess)
             {
                 return taken;
             }
@@ -88,23 +94,47 @@ internal static class FlowSequence
 
         // The person the run is for follows it step by step (FDW-6140): the start and the end of each step are pieces of the run's stream, and a piece that cannot be kept fails the step, never goes missing.
         var started = await Piece(context, RunStreamKinds.StepStarted, step.Name, null, cancellationToken).ConfigureAwait(false);
-        if (started.IsFailure)
+        if (!started.IsSuccess)
         {
             return started;
         }
 
         var run = await RunRecorded(step, context, cancellationToken).ConfigureAwait(false);
         var ended = await Piece(context, RunStreamKinds.StepEnded, step.Name, run.IsSuccess ? "Succeeded" : "Failed", cancellationToken).ConfigureAwait(false);
-        return run.IsFailure || ended.IsSuccess ? run : ended;
+        if (ended.IsSuccess)
+        {
+            return run;
+        }
+
+        return run.IsSuccess ? ended : Both(run, ended);
+    }
+
+    // The step's own result, a failure or a cancel, followed by why its end was not kept.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [ReturnsCodesOfArgument(nameof(run), nameof(ended))]
+    private static Result Both(Result run, Result ended)
+    {
+        var both = run;
+        foreach (var message in ended.Messages)
+        {
+            both = both.Caused(message);
+        }
+
+        return both;
     }
 
     // One piece of the run's stream; a run that keeps none, or acts as no person, writes none.
-    internal static Task<IGenericResult> Piece(FlowStepContext context, string kind, string step, string? text, CancellationToken cancellationToken) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static Task<Result> Piece(FlowStepContext context, string kind, string step, string? text, CancellationToken cancellationToken) =>
         context.Stream is { } stream && context.Identity is { } identity
             ? stream.Write(identity, kind, step, text, cancellationToken)
-            : Task.FromResult<IGenericResult>(GenericResult.Success());
+            : Task.FromResult<Result>(Result.Succeeded());
 
-    private static async Task<IGenericResult> RunRecorded(IFlowStep step, FlowStepContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> RunRecorded(IFlowStep step, FlowStepContext context, CancellationToken cancellationToken)
     {
         if (context.Reporter is not { } reporter)
         {
@@ -135,7 +165,7 @@ internal static class FlowSequence
     // cancelled and did not fail; its record says so, and says it without the cancelled token, which would refuse the write.
     // A host stop leaves the record open (FDW-3880): the host closes everything still open under the run Interrupted.
     // Why the time is taken here (FDW-9639): the step has just ended, and its record, written later, keeps this end.
-    private static Task Finished(IFlowReporter reporter, Guid record, IGenericResult result, bool hostStopped, CancellationToken cancellationToken) =>
+    private static Task Finished(IFlowReporter reporter, Guid record, Result result, bool hostStopped, CancellationToken cancellationToken) =>
         cancellationToken.IsCancellationRequested && result.IsFailure
             ? hostStopped ? Task.CompletedTask : reporter.StepCancelled(record, DateTimeOffset.UtcNow, CancellationToken.None)
             : reporter.StepFinished(record, result, DateTimeOffset.UtcNow, cancellationToken);

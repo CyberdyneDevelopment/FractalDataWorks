@@ -18,7 +18,8 @@ public sealed class GateFlowStepBuilder : FlowStepBuilderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
+    [ReturnsResultCodes(20954)]
+    public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
     {
         if (DecisionTests.StatedText(component, GateComponentType.LogicSetting) is not { } text)
         {
@@ -27,7 +28,7 @@ public sealed class GateFlowStepBuilder : FlowStepBuilderBase
 
         var logic = GateLogics.ByName(text);
         return ReferenceEquals(logic, GateLogics.NotFound)
-            ? GenericResult<IFlowStep>.Failure(GraphLog.StepInvalid(context.Logger, component.Name, component.ComponentType, $"the logic '{text}' is not one of GateLogics"))
-            : GenericResult<IFlowStep>.Success(new FlowGateStep(component.Name, logic, context.Logger));
+            ? Failure.From(GraphLog<FlowBuildContext>.StepInvalid(context.Logger, component.Name, component.ComponentType, $"the logic '{text}' is not one of GateLogics"))
+            : Result<IFlowStep>.Succeeded(new FlowGateStep(component.Name, logic, context.Logger));
     }
 }

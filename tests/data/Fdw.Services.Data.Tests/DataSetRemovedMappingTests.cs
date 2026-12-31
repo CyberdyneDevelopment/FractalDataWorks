@@ -46,7 +46,7 @@ public sealed class DataSetRemovedMappingTests
     [Trait("Priority", "P0")]
     public async Task TheAttachmentsOfEachRemovedMappingAreClosedAsADetachWritesThem()
     {
-        var unit = await Unit(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null)), declared: true);
+        var unit = await Unit(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null)), declared: true);
 
         var removed = await Provider().Removed(typeof(DataSetFieldMappingConfiguration), [FirstMapping, SecondMapping], unit, TestContext.Current.CancellationToken);
 
@@ -62,7 +62,7 @@ public sealed class DataSetRemovedMappingTests
     [Trait("Priority", "P0")]
     public async Task AnAttachmentThatCannotBeClosedFailsTheWriteAndStops()
     {
-        var unit = await Unit(GenericResult<ConfigurationWriteResult>.Failure(new Fdw.Messages.GenericMessage("the store refused")), declared: true);
+        var unit = await Unit(Failure.From(new Fdw.Messages.GenericMessage("the store refused")), declared: true);
 
         var removed = await Provider().Removed(typeof(DataSetFieldMappingConfiguration), [FirstMapping, SecondMapping], unit, TestContext.Current.CancellationToken);
 
@@ -74,12 +74,12 @@ public sealed class DataSetRemovedMappingTests
     [Trait("Priority", "P0")]
     public async Task AStoreThatDoesNotDeclareTheAttachmentsRefusesTheWriteWithACode()
     {
-        var unit = await Unit(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null)), declared: false);
+        var unit = await Unit(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null)), declared: false);
 
         var removed = await Provider().Removed(typeof(DataSetFieldMappingConfiguration), [FirstMapping], unit, TestContext.Current.CancellationToken);
 
         removed.IsFailure.ShouldBeTrue();
-        removed.Messages[^1].Code.ShouldBe("SERVICES-31000");
+        removed.Messages[^1].Code.ShouldBe("SERVICES-61096");
         _sent.ShouldBeEmpty();
     }
 
@@ -93,12 +93,12 @@ public sealed class DataSetRemovedMappingTests
             new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object,
             new TransformationConfigurationProvider(
                 NullLogger<TransformationConfigurationProvider>.Instance, gateways, Store, "transform", "Transformation", descriptions,
-                new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object),
+                new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object, Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded()))),
             new global::System.Lazy<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(() => new Mock<global::Fdw.Services.Data.IDataStoreConfigurationProvider>(MockBehavior.Strict).Object), new Fdw.Services.Configuration.UnavailableAppLinks());
     }
 
     // A unit over a store that declares the attachments or does not; every write is noted and answered as stated.
-    private async Task<ConfigurationWriteScope> Unit(IGenericResult<ConfigurationWriteResult> answer, bool declared)
+    private async Task<ConfigurationWriteScope> Unit(Result<ConfigurationWriteResult> answer, bool declared)
     {
         var transaction = new Mock<IDataGatewayTransaction>();
         transaction
@@ -109,19 +109,19 @@ public sealed class DataSetRemovedMappingTests
         var path = new Mock<IDataNodePath>();
         path.Setup(p => p.Container("FieldMappingTransformation"))
             .Returns(declared
-                ? GenericResult<IDataContainer>.Success(new Mock<IDataContainer>().Object)
-                : GenericResult<IDataContainer>.Failure(new Fdw.Messages.GenericMessage("no such container")));
+                ? Result<IDataContainer>.Succeeded(new Mock<IDataContainer>().Object)
+                : Failure.From(new Fdw.Messages.GenericMessage("no such container")));
         var store = new Mock<IDataStore>();
         store.SetupGet(s => s.Name).Returns(Store);
-        store.Setup(s => s.Path("transform")).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        store.Setup(s => s.Path("transform")).Returns(Result<IDataNodePath>.Succeeded(path.Object));
 
         var gateway = new Mock<IConfigurationGateway>();
         gateway.SetupGet(g => g.DataStores).Returns(new List<IDataStore> { store.Object });
         gateway
             .Setup(g => g.BeginTransaction(Store, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataGatewayTransaction>.Success(transaction.Object));
+            .ReturnsAsync(Result<IDataGatewayTransaction>.Succeeded(transaction.Object));
 
-        var begun = await ConfigurationWriteScope.Begin(gateway.Object, Store, NullLogger.Instance, TestContext.Current.CancellationToken);
-        return begun.Value.ShouldNotBeNull();
+        var begun = await ConfigurationWriteScope.Begin(gateway.Object, Store, NullLogger<DataSetRemovedMappingTests>.Instance, TestContext.Current.CancellationToken);
+        return begun.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 }

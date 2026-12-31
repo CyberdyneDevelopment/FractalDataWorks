@@ -42,7 +42,7 @@ public sealed class RowIdETagProvider : IETagProvider
     /// <inheritdoc/>
     public async Task<string?> GetETag(string containerName, string connectionName, CancellationToken ct)
     {
-        ETagLogger.ETagQueryStarted(_logger, containerName, connectionName);
+        ETagLogger<RowIdETagProvider>.ETagQueryStarted(_logger, containerName, connectionName);
 
         try
         {
@@ -70,26 +70,27 @@ public sealed class RowIdETagProvider : IETagProvider
                     command, new DataStoreTarget(connectionName, null, containerName), ct)
                 .ConfigureAwait(false);
 
-            if (!result.IsSuccess || result.Value is null)
+            if (!result.HasSucceeded(out var resultValue) || resultValue is null)
             {
-                ETagLogger.ETagQueryFailed(_logger, containerName, connectionName);
+                // Ended here (FDW-10710): an answer without an ETag is a whole answer, and the endpoint's own read reports a store that fails.
+                result.PassUp().LogAndEnd(reason => ETagLogger<RowIdETagProvider>.ETagQueryFailed(_logger, containerName, connectionName, reason.Message));
                 return null;
             }
 
-            var latest = result.Value.FirstOrDefault();
+            var latest = resultValue.FirstOrDefault();
             if (latest is null || latest.ModifyDate == default)
             {
-                ETagLogger.ETagNoRowId(_logger, containerName);
+                ETagLogger<RowIdETagProvider>.ETagNoRowId(_logger, containerName);
                 return null;
             }
 
             var etag = ComputeETag(latest.ModifyDate);
-            ETagLogger.ETagComputed(_logger, containerName, etag);
+            ETagLogger<RowIdETagProvider>.ETagComputed(_logger, containerName, etag);
             return etag;
         }
         catch (Exception ex)
         {
-            ETagLogger.ETagQueryError(_logger, ex, containerName, connectionName);
+            ETagLogger<RowIdETagProvider>.ETagQueryError(_logger, ex, containerName, connectionName);
             return null;
         }
     }

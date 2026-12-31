@@ -44,8 +44,8 @@ public sealed class WebhookPayloadTests
 
         var read = WebhookPayloadReader.Read(Payload(), Guid.NewGuid(), pipeline, ["Operator"], Secret, NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue();
-        var trigger = read.Value!;
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        var trigger = readValue!;
         trigger.PipelineId.ShouldBe(pipeline.Id);
         trigger.PipelineName.ShouldBe("BreweriesIngest");
         trigger.IsEnabled.ShouldBeTrue();
@@ -123,7 +123,7 @@ public sealed class WebhookPayloadTests
     {
         var read = WebhookPayloadReader.Read(Payload(), Guid.NewGuid(), Pipeline(), ["Operator"], Secret, NullLogger.Instance);
 
-        var written = WebhookPayloadWriter.Write(read.Value!);
+        var written = WebhookPayloadWriter.Write(read.ShouldHaveSucceeded()!);
         var json = JsonSerializer.Serialize(written);
 
         json.ShouldNotContain("a1b2c3");
@@ -140,7 +140,7 @@ public sealed class WebhookPayloadTests
     {
         var read = WebhookPayloadReader.Read(Payload(), Guid.NewGuid(), Pipeline(), ["Operator"], Secret, NullLogger.Instance);
 
-        var written = WebhookPayloadWriter.Write(read.Value!);
+        var written = WebhookPayloadWriter.Write(read.ShouldHaveSucceeded()!);
 
         written.Name.ShouldBe("partner-feed");
         written.Pipeline.ShouldBe("BreweriesIngest");

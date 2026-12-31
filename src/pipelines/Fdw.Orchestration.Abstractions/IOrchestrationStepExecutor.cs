@@ -7,6 +7,8 @@ namespace Fdw.Orchestration.Abstractions;
 /// <summary>
 /// Executes individual orchestration steps.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IOrchestrationStepExecutor
 {
     /// <summary>
@@ -17,7 +19,7 @@ public interface IOrchestrationStepExecutor
     /// <param name="input">Input from the previous step, if any.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The step execution result.</returns>
-    Task<IGenericResult<IOrchestrationStepResult>> Execute(
+    Task<Result<IOrchestrationStepResult>> Execute(
         IOrchestrationStep step,
         IOrchestrationContext context,
         object? input,
@@ -30,6 +32,8 @@ public interface IOrchestrationStepExecutor
 /// <typeparam name="TStep">The step type.</typeparam>
 /// <typeparam name="TInput">The input type.</typeparam>
 /// <typeparam name="TOutput">The output type.</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IOrchestrationStepExecutor<TStep, TInput, TOutput> : IOrchestrationStepExecutor
     where TStep : class, IOrchestrationStep
 {
@@ -41,7 +45,7 @@ public interface IOrchestrationStepExecutor<TStep, TInput, TOutput> : IOrchestra
     /// <param name="input">Typed input from the previous step.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The typed step execution result.</returns>
-    Task<IGenericResult<IOrchestrationStepResult<TOutput>>> Execute(
+    Task<Result<IOrchestrationStepResult<TOutput>>> Execute(
         TStep step,
         IOrchestrationContext context,
         TInput? input,

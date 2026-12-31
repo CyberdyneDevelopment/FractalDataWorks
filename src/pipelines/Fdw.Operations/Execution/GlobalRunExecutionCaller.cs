@@ -25,10 +25,13 @@ public sealed class GlobalRunExecutionCaller : ExecutionCallerKindBase
         => caller is TenantRunAuthenticationContext { IsSystemContext: false, ActiveTenantId: { } tenant } && tenant == AuthConstants.GlobalTenantId;
 
     /// <inheritdoc />
-    public override Task<IGenericResult<ExecutionTenantScope>> ItemsToRead(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<ExecutionTenantScope>> ItemsToRead(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
         => EveryTenant(facts, ExecutionReachSettings.GlobalRunReachesSystemTenant, cancellationToken);
 
     /// <inheritdoc />
-    public override Task<IGenericResult<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
-        => Reach(ExecutionTenantScope.Only(AuthConstants.GlobalTenantId));
+    [ReturnsResultCodes]
+    public override Task<Result<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
+        => Reach(ExecutionTenantScope.Only(AuthConstants.GlobalTenantId), cancellationToken);
 }

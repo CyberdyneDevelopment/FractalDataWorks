@@ -23,9 +23,13 @@ namespace Fdw.Services.Pipelines.Tests;
 /// (<see cref="PipelineTypes"/>, FDW-6244) registers: one singleton is published under the domain interfaces
 /// and the concrete alias; and <see cref="PipelineServiceTypes"/> registers no second provider and succeeds when
 /// no operational connection is named.
+/// The pipeline options, Echo among them, are singletons whose once-guard and registration count are process-wide, and this class registers them, so it runs in
+/// the PipelineTypes.Registration collection with the other classes that do and never beside them (FDW-7541): a registration landing between another class's
+/// read and assert broke TheOptionsRegistrationRunsOnceHoweverOftenTheDomainRegisters in r302. It also sets <c>PipelineServiceTypes.OperationalConnection</c>, a value
+/// the whole process reads, so the classes that set it share the collection too (FDW-8934).
 /// </summary>
 [Trait("Category", "Configuration")]
-[Collection(nameof(PipelineOperationalConnectionCollection))]
+[Collection("PipelineTypes.Registration")]
 public sealed class PipelineServiceConfigurationProviderTests
 {
     [Fact]
@@ -41,6 +45,7 @@ public sealed class PipelineServiceConfigurationProviderTests
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(new Fdw.Services.Authentication.Abstractions.Security.AuthenticationContextAccessor());
 
         // Act
         PipelineTypes.Register(builder, NullLoggerFactory.Instance, force: true);
@@ -74,6 +79,7 @@ public sealed class PipelineServiceConfigurationProviderTests
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(new Fdw.Services.Authentication.Abstractions.Security.AuthenticationContextAccessor());
         builder.Services.AddSingleton(registered);
 
         PipelineTypes.Register(builder, NullLoggerFactory.Instance, force: true);
@@ -96,6 +102,7 @@ public sealed class PipelineServiceConfigurationProviderTests
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(new Fdw.Services.Authentication.Abstractions.Security.AuthenticationContextAccessor());
 
         PipelineTypes.Register(builder, NullLoggerFactory.Instance, force: true);
 
@@ -118,6 +125,7 @@ public sealed class PipelineServiceConfigurationProviderTests
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(new Fdw.Services.Authentication.Abstractions.Security.AuthenticationContextAccessor());
         PipelineServiceTypes.Register(builder, NullLoggerFactory.Instance, force: true).IsSuccess.ShouldBeTrue();
 
         builder.Services.ShouldNotContain(d =>
@@ -140,6 +148,7 @@ public sealed class PipelineServiceConfigurationProviderTests
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionWriter>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.Abstractions.IDescriptionReader>(MockBehavior.Strict).Object);
         builder.Services.AddSingleton(new Mock<Fdw.Services.Descriptions.IDescriptionQueries>(MockBehavior.Strict).Object);
+        builder.Services.AddSingleton<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(new Fdw.Services.Authentication.Abstractions.Security.AuthenticationContextAccessor());
         builder.Services.AddSingleton<IHostPipelineRuns>(new HostPipelineRuns("FdwReference.Scheduler.Server", null, carriesOutRuns: false, takesQueuedRuns: false));
 
         var result = PipelineServiceTypes.Register(builder, NullLoggerFactory.Instance, force: true);

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
 
@@ -28,10 +29,10 @@ internal sealed class WebMcpRequestDescriber
     private readonly string _toolName;
     private readonly int _maxDepth;
     private readonly bool _carriesBody;
-    private readonly ILogger _logger;
+    private readonly ILogger<WebMcpRequestDescriber> _logger;
     private readonly List<Type> _chain = [];
 
-    private WebMcpRequestDescriber(string toolName, int maxDepth, bool carriesBody, ILogger logger)
+    private WebMcpRequestDescriber(string toolName, int maxDepth, bool carriesBody, ILogger<WebMcpRequestDescriber> logger)
     {
         _toolName = toolName;
         _maxDepth = maxDepth;
@@ -40,21 +41,26 @@ internal sealed class WebMcpRequestDescriber
     }
 
     /// <summary>Describes the members of a tool's request type.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="requestType">The endpoint's request type.</param>
     /// <param name="toolName">The tool, for what is logged and refused.</param>
     /// <param name="maxDepth">How many lists and objects a member may nest; the setting <c>WebMcpToolSchemaMaxDepth</c>.</param>
     /// <param name="carriesBody">Whether the call carries a JSON body. Only a body can carry a list or an object, so a tool without one describes scalars alone.</param>
     /// <param name="logger">Receives one entry per member mapped or skipped.</param>
     /// <returns>The members in declaration order, or the refusal of a request that nests too deep or reaches itself.</returns>
-    internal static IGenericResult<IReadOnlyList<WebMcpToolInput>> Describe(
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(61015, 61016)]
+    internal static Result<IReadOnlyList<WebMcpToolInput>> Describe<TOwner>(
         Type requestType,
         string toolName,
         int maxDepth,
         bool carriesBody,
-        ILogger logger)
-        => new WebMcpRequestDescriber(toolName, maxDepth, carriesBody, logger).Members(requestType, string.Empty, depth: 0, isRequest: true);
+        ILogger<TOwner> logger)
+        => new WebMcpRequestDescriber(toolName, maxDepth, carriesBody, logger.ForOwner<WebMcpRequestDescriber>()).Members(requestType, string.Empty, depth: 0, isRequest: true);
 
-    private IGenericResult<IReadOnlyList<WebMcpToolInput>> Members(Type type, string path, int depth, bool isRequest)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(61015, 61016)]
+    private Result<IReadOnlyList<WebMcpToolInput>> Members(Type type, string path, int depth, bool isRequest)
     {
         _chain.Add(type);
         var members = new List<WebMcpToolInput>();
@@ -63,12 +69,12 @@ internal sealed class WebMcpRequestDescriber
         {
             var memberPath = path.Length == 0 ? property.Name : path + "." + property.Name;
             var described = Describe(property.PropertyType, memberPath, depth);
-            if (described.IsFailure)
+            if (!described.HasSucceeded(out var describedValue))
             {
-                return described.ToNewResult<IReadOnlyList<WebMcpToolInput>>();
+                return described.PassUp<IReadOnlyList<WebMcpToolInput>>();
             }
 
-            if (described.Value is not { } shape)
+            if (describedValue is not { } shape)
             {
                 continue;
             }
@@ -77,78 +83,86 @@ internal sealed class WebMcpRequestDescriber
         }
 
         _chain.RemoveAt(_chain.Count - 1);
-        return GenericResult<IReadOnlyList<WebMcpToolInput>>.Success(members);
+        return Result<IReadOnlyList<WebMcpToolInput>>.Succeeded(members);
     }
 
     /// <summary>The shape of one member, or no value when no schema shape describes it.</summary>
-    private IGenericResult<WebMcpToolInput?> Describe(Type clrType, string path, int depth)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(61015, 61016)]
+    private Result<WebMcpToolInput?> Describe(Type clrType, string path, int depth)
     {
         var (jsonType, format) = WebMcpToolPlan.JsonSchemaOf(clrType);
         if (jsonType.Length > 0)
         {
-            WebMcpLog.SchemaPropertyMapped(_logger, _toolName, path, jsonType, format);
-            return GenericResult<WebMcpToolInput?>.Success(new WebMcpToolInput(string.Empty, jsonType, format));
+            WebMcpLog<WebMcpRequestDescriber>.SchemaPropertyMapped(_logger, _toolName, path, jsonType, format);
+            return Result<WebMcpToolInput?>.Succeeded(new WebMcpToolInput(string.Empty, jsonType, format));
         }
 
         var shape = _carriesBody
             ? Composite(Nullable.GetUnderlyingType(clrType) is { } inner ? inner : clrType, path, depth)
-            : GenericResult<WebMcpToolInput?>.Success(null);
-        if (shape.IsSuccess && shape.Value is null)
+            : Result<WebMcpToolInput?>.NoValue();
+        if (shape.HasSucceeded(out var shapeValue) && shapeValue is null)
         {
-            WebMcpLog.SchemaPropertySkipped(_logger, _toolName, path, clrType.ToString());
+            WebMcpLog<WebMcpRequestDescriber>.SchemaPropertySkipped(_logger, _toolName, path, clrType.ToString());
         }
 
         return shape;
     }
 
-    private IGenericResult<WebMcpToolInput?> Composite(Type clrType, string path, int depth)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(61015, 61016)]
+    private Result<WebMcpToolInput?> Composite(Type clrType, string path, int depth)
     {
         if (ItemTypeOf(clrType) is { } itemType)
         {
             return List(itemType, path, depth);
         }
 
-        return IsObject(clrType) ? Object(clrType, path, depth) : GenericResult<WebMcpToolInput?>.Success(null);
+        return IsObject(clrType) ? Object(clrType, path, depth) : Result<WebMcpToolInput?>.NoValue();
     }
 
-    private IGenericResult<WebMcpToolInput?> List(Type itemType, string path, int depth)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(61015, 61016)]
+    private Result<WebMcpToolInput?> List(Type itemType, string path, int depth)
     {
         if (depth + 1 > _maxDepth)
         {
-            return GenericResult<WebMcpToolInput?>.Failure(WebMcpLog.SchemaTooDeep(_logger, _toolName, path, _maxDepth));
+            return Failure.From(WebMcpLog<WebMcpRequestDescriber>.SchemaTooDeep(_logger, _toolName, path, _maxDepth));
         }
 
         var item = Describe(itemType, path + "[]", depth + 1);
-        if (item.IsFailure || item.Value is not { } itemShape)
+        if (!item.HasSucceeded(out var itemValue) || itemValue is not { } itemShape)
         {
             // An item no schema shape describes leaves a list nobody can describe, so the list is skipped with it.
             return item;
         }
 
-        WebMcpLog.SchemaPropertyMapped(_logger, _toolName, path, "array", string.Empty);
-        return GenericResult<WebMcpToolInput?>.Success(new WebMcpToolInput(string.Empty, "array", string.Empty, Items: itemShape));
+        WebMcpLog<WebMcpRequestDescriber>.SchemaPropertyMapped(_logger, _toolName, path, "array", string.Empty);
+        return Result<WebMcpToolInput?>.Succeeded(new WebMcpToolInput(string.Empty, "array", string.Empty, Items: itemShape));
     }
 
-    private IGenericResult<WebMcpToolInput?> Object(Type objectType, string path, int depth)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(61015, 61016)]
+    private Result<WebMcpToolInput?> Object(Type objectType, string path, int depth)
     {
         if (_chain.Contains(objectType))
         {
-            return GenericResult<WebMcpToolInput?>.Failure(WebMcpLog.SchemaCycle(_logger, _toolName, path, objectType.ToString()));
+            return Failure.From(WebMcpLog<WebMcpRequestDescriber>.SchemaCycle(_logger, _toolName, path, objectType.ToString()));
         }
 
         if (depth + 1 > _maxDepth)
         {
-            return GenericResult<WebMcpToolInput?>.Failure(WebMcpLog.SchemaTooDeep(_logger, _toolName, path, _maxDepth));
+            return Failure.From(WebMcpLog<WebMcpRequestDescriber>.SchemaTooDeep(_logger, _toolName, path, _maxDepth));
         }
 
         var members = Members(objectType, path, depth + 1, isRequest: false);
-        if (members.IsFailure || members.Value is not { } described)
+        if (!members.HasSucceeded(out var membersValue) || membersValue is not { } described)
         {
-            return members.ToNewResult<WebMcpToolInput?>();
+            return members.PassUp<WebMcpToolInput?>();
         }
 
-        WebMcpLog.SchemaPropertyMapped(_logger, _toolName, path, "object", string.Empty);
-        return GenericResult<WebMcpToolInput?>.Success(new WebMcpToolInput(string.Empty, "object", string.Empty, Properties: described));
+        WebMcpLog<WebMcpRequestDescriber>.SchemaPropertyMapped(_logger, _toolName, path, "object", string.Empty);
+        return Result<WebMcpToolInput?>.Succeeded(new WebMcpToolInput(string.Empty, "object", string.Empty, Properties: described));
     }
 
     /// <summary>

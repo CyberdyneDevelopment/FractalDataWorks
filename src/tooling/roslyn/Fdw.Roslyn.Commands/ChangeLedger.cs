@@ -55,7 +55,7 @@ public sealed class ChangeLedger : IChangeLedger
             _sequence++;
             var entry = new ChangeLedgerEntry(_sequence, commandName, summary, ledgerFileChanges, symbolChanges, pathChanges);
             _entries.Add(entry);
-            ChangeLedgerLog.LedgerEntryRecorded(_logger, entry.Sequence, commandName);
+            ChangeLedgerLog<ChangeLedger>.LedgerEntryRecorded(_logger, entry.Sequence, commandName);
             return entry;
         }
     }
@@ -81,11 +81,12 @@ public sealed class ChangeLedger : IChangeLedger
             _sequence = 0;
         }
 
-        ChangeLedgerLog.LedgerCleared(_logger);
+        ChangeLedgerLog<ChangeLedger>.LedgerCleared(_logger);
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<MigrationGuideResult>> WriteMarkdown(
+    [ReturnsResultCodes(71000)]
+    public Task<Result<MigrationGuideResult>> WriteMarkdown(
         string outputPath,
         string? solutionName,
         CancellationToken cancellationToken = default)
@@ -100,7 +101,8 @@ public sealed class ChangeLedger : IChangeLedger
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<MigrationGuideResult>> WriteMarkdown(
+    [ReturnsResultCodes(71000)]
+    public Task<Result<MigrationGuideResult>> WriteMarkdown(
         string outputPath,
         string? solutionName,
         bool overwrite,
@@ -125,7 +127,8 @@ public sealed class ChangeLedger : IChangeLedger
             cancellationToken);
     }
 
-    private async Task<IGenericResult<MigrationGuideResult>> WriteText(
+    [ReturnsResultCodes(71000)]
+    private async Task<Result<MigrationGuideResult>> WriteText(
         string outputPath,
         string markdown,
         bool append,
@@ -145,13 +148,12 @@ public sealed class ChangeLedger : IChangeLedger
             else
                 await File.WriteAllTextAsync(outputPath, markdown, cancellationToken).ConfigureAwait(false);
 
-            ChangeLedgerLog.MigrationGuideWritten(_logger, outputPath, entryCount);
-            return GenericResult<MigrationGuideResult>.Success(new MigrationGuideResult(outputPath, entryCount));
+            ChangeLedgerLog<ChangeLedger>.MigrationGuideWritten(_logger, outputPath, entryCount);
+            return Result<MigrationGuideResult>.Succeeded(new MigrationGuideResult(outputPath, entryCount));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return GenericResult<MigrationGuideResult>.Failure(
-                ChangeLedgerLog.MigrationGuideWriteFailed(_logger, ex, outputPath));
+            return Failure.From(ChangeLedgerLog<ChangeLedger>.MigrationGuideWriteFailed(_logger, ex, outputPath));
         }
     }
 }

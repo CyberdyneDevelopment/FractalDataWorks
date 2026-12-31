@@ -53,12 +53,12 @@ public sealed class AnswerPoliciesTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<AnswerPolicyRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) => _readFails
-                ? GenericResult<IEnumerable<AnswerPolicyRecord>>.Failure(new GenericMessage("the store is down"))
-                : GenericResult<IEnumerable<AnswerPolicyRecord>>.Success(InMemoryOperationalStore.RowsMatching(_policies, command)));
+                ? Failure.From(new GenericMessage("the store is down"))
+                : Result<IEnumerable<AnswerPolicyRecord>>.Succeeded(InMemoryOperationalStore.RowsMatching(_policies, command)));
         gateway.Setup(g => g.Execute<IEnumerable<AnswerPolicyCallRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) => GenericResult<IEnumerable<AnswerPolicyCallRecord>>.Success(InMemoryOperationalStore.RowsMatching(_calls, command)));
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) => Result<IEnumerable<AnswerPolicyCallRecord>>.Succeeded(InMemoryOperationalStore.RowsMatching(_calls, command)));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(provider => provider.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(provider => provider.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var context = new Mock<IAuthenticationContext>();
         context.SetupGet(c => c.ActiveTenantId).Returns(actingTenant);
         var accessor = new Mock<IAuthenticationContextAccessor>();
@@ -67,8 +67,7 @@ public sealed class AnswerPoliciesTests
     }
 
     private void Grant(DateTimeOffset expiresAt, bool revoked, params string[] permissions) =>
-        _grants.Setup(g => g.Read(GrantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<RunGrant>.Success(
-            new RunGrant { Id = GrantId, PersonId = Guid.NewGuid(), ExpiresAt = expiresAt, Permissions = permissions, IsRevoked = revoked }));
+        _grants.Setup(g => g.Read(GrantId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<RunGrant>.Succeeded(new RunGrant { Id = GrantId, PersonId = Guid.NewGuid(), ExpiresAt = expiresAt, Permissions = permissions, IsRevoked = revoked }));
 
     [Theory]
     [InlineData("read_inbox", "Automatic")]
@@ -81,9 +80,9 @@ public sealed class AnswerPoliciesTests
     {
         var judged = await Sut().Judge("tools", call, null, TestContext.Current.CancellationToken);
 
-        judged.IsSuccess.ShouldBeTrue(judged.CurrentMessage);
-        judged.Value.ShouldNotBeNull().Outcome.Name.ShouldBe(outcome);
-        judged.Value.ExpiresAfterSeconds.ShouldBe(900);
+        judged.HasSucceeded(out var judgedValue).ShouldBeTrue(judged.CurrentMessage);
+        judgedValue.ShouldNotBeNull().Outcome.Name.ShouldBe(outcome);
+        judgedValue.ExpiresAfterSeconds.ShouldBe(900);
     }
 
     [Fact]
@@ -95,10 +94,10 @@ public sealed class AnswerPoliciesTests
 
         var judged = await Sut().Judge("tools", "send_email", GrantId, TestContext.Current.CancellationToken);
 
-        judged.IsSuccess.ShouldBeTrue(judged.CurrentMessage);
-        judged.Value.ShouldNotBeNull().Outcome.Name.ShouldBe("Granted");
-        judged.Value.Outcome.CallGoesOn.ShouldBeTrue();
-        judged.Value.Outcome.KeepsARequest.ShouldBeFalse();
+        judged.HasSucceeded(out var judgedValue).ShouldBeTrue(judged.CurrentMessage);
+        judgedValue.ShouldNotBeNull().Outcome.Name.ShouldBe("Granted");
+        judgedValue.Outcome.CallGoesOn.ShouldBeTrue();
+        judgedValue.Outcome.KeepsARequest.ShouldBeFalse();
     }
 
     [Theory]
@@ -114,8 +113,8 @@ public sealed class AnswerPoliciesTests
 
         var judged = await Sut().Judge("tools", "send_email", GrantId, TestContext.Current.CancellationToken);
 
-        judged.IsSuccess.ShouldBeTrue(judged.CurrentMessage);
-        judged.Value.ShouldNotBeNull().Outcome.Name.ShouldBe("NeedsPerson");
+        judged.HasSucceeded(out var judgedValue).ShouldBeTrue(judged.CurrentMessage);
+        judgedValue.ShouldNotBeNull().Outcome.Name.ShouldBe("NeedsPerson");
     }
 
     [Fact]
@@ -123,10 +122,10 @@ public sealed class AnswerPoliciesTests
     [Trait("Category", "Etl")]
     public async Task AGrantNoOtherRequirementTakesIsNotReadAndAGrantStatedButNotReadableIsARefusal()
     {
-        (await Sut().Judge("tools", "transfer", GrantId, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull().Outcome.Name.ShouldBe("NeedsPerson");
+        (await Sut().Judge("tools", "transfer", GrantId, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull().Outcome.Name.ShouldBe("NeedsPerson");
         _grants.Verify(g => g.Read(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
 
-        _grants.Setup(g => g.Read(GrantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<RunGrant>.Failure(new GenericMessage("no such grant")));
+        _grants.Setup(g => g.Read(GrantId, It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new GenericMessage("no such grant")));
         (await Sut().Judge("tools", "send_email", GrantId, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
     }
 
@@ -210,8 +209,7 @@ public sealed class AnswerPoliciesTests
 
         var judged = await Sut().Judge("dup", "go", null, TestContext.Current.CancellationToken);
 
-        judged.IsSuccess.ShouldBeTrue(judged.CurrentMessage);
-        judged.Value.ShouldNotBeNull().ExpiresAfterSeconds.ShouldBe(900);
+        judged.ShouldHaveSucceeded().ExpiresAfterSeconds.ShouldBe(900);
     }
 
     [Fact]
@@ -225,8 +223,7 @@ public sealed class AnswerPoliciesTests
 
         var judged = await Sut().Judge("shared", "go", null, TestContext.Current.CancellationToken);
 
-        judged.IsSuccess.ShouldBeTrue(judged.CurrentMessage);
-        judged.Value.ShouldNotBeNull().ExpiresAfterSeconds.ShouldBe(222);
+        judged.ShouldHaveSucceeded().ExpiresAfterSeconds.ShouldBe(222);
     }
 
     [Fact]
@@ -272,8 +269,7 @@ public sealed class AnswerPoliciesTests
 
         var judged = await Sut().Judge("both", "act", null, TestContext.Current.CancellationToken);
 
-        judged.IsSuccess.ShouldBeTrue(judged.CurrentMessage);
-        judged.Value.ShouldNotBeNull().Outcome.Name.ShouldBe("Automatic");
+        judged.ShouldHaveSucceeded().Outcome.Name.ShouldBe("Automatic");
     }
 
     [Fact]

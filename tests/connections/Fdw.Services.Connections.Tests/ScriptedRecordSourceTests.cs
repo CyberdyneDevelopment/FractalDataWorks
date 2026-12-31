@@ -32,9 +32,9 @@ public sealed class ScriptedRecordSourceTests
 
     private static IRecordSource<DataRecord> Open(CountingReader reader, int? take, Released released)
     {
-        var opened = ScriptedRows.Open(reader, [reader, released], take, StoreFailed, NullLogger.Instance);
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
-        return opened.Value.ShouldNotBeNull();
+        var opened = ScriptedRows.Open(reader, [reader, released], take, StoreFailed, NullLogger<ScriptedRecordSourceTests>.Instance);
+        opened.HasSucceeded(out var openedValue).ShouldBeTrue(opened.CurrentMessage);
+        return openedValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -50,10 +50,10 @@ public sealed class ScriptedRecordSourceTests
         var ids = new List<object?>();
         await foreach (var record in source.Read(TestContext.Current.CancellationToken))
         {
-            record.IsSuccess.ShouldBeTrue(record.CurrentMessage);
+            record.HasSucceeded(out var recordValue).ShouldBeTrue(record.CurrentMessage);
             if (ids.Count == 0)
                 readWhenFirstArrived = reader.Reads;
-            ids.Add(record.Value["Id"]);
+            ids.Add(recordValue["Id"]);
         }
 
         readWhenFirstArrived.ShouldBe(1);
@@ -83,11 +83,11 @@ public sealed class ScriptedRecordSourceTests
         var released = new Released();
         await using var source = Open(reader, 2, released);
 
-        var outcomes = new List<IGenericResult<DataRecord>>();
+        var outcomes = new List<Result<DataRecord>>();
         await foreach (var record in source.Read(TestContext.Current.CancellationToken))
             outcomes.Add(record);
 
-        outcomes.Select(record => record.IsSuccess).ShouldBe([true, true, false]);
+        outcomes.Select(record => record.HasSucceeded(out _)).ShouldBe([true, true, false]);
         outcomes[2].CurrentMessage.ShouldNotBeNull().ShouldContain("2 row");
         reader.Reads.ShouldBe(3);
         released.Count.ShouldBe(1);
@@ -102,11 +102,11 @@ public sealed class ScriptedRecordSourceTests
         var released = new Released();
         await using var source = Open(reader, null, released);
 
-        var outcomes = new List<IGenericResult<DataRecord>>();
+        var outcomes = new List<Result<DataRecord>>();
         await foreach (var record in source.Read(TestContext.Current.CancellationToken))
             outcomes.Add(record);
 
-        outcomes.Select(record => record.IsSuccess).ShouldBe([true, true, false]);
+        outcomes.Select(record => record.HasSucceeded(out _)).ShouldBe([true, true, false]);
         var said = outcomes[2].Messages.Select(message => message.Message).ToList();
         said.ShouldContain(message => message.Contains("after 2 row", StringComparison.Ordinal));
         said.ShouldContain(message => message.Contains("the store went away", StringComparison.Ordinal));
@@ -127,7 +127,7 @@ public sealed class ScriptedRecordSourceTests
         {
             await foreach (var record in source.Read(cancel.Token))
             {
-                record.IsSuccess.ShouldBeTrue(record.CurrentMessage);
+                record.HasSucceeded(out _).ShouldBeTrue(record.CurrentMessage);
                 await cancel.CancelAsync();
             }
         });
@@ -148,7 +148,7 @@ public sealed class ScriptedRecordSourceTests
 
         await foreach (var record in source.Read(TestContext.Current.CancellationToken))
         {
-            record.IsSuccess.ShouldBeTrue(record.CurrentMessage);
+            record.HasSucceeded(out _).ShouldBeTrue(record.CurrentMessage);
             break;
         }
 
@@ -184,7 +184,7 @@ public sealed class ScriptedRecordSourceTests
         var reader = new CountingReader(table);
         var released = new Released();
 
-        var opened = ScriptedRows.Open(reader, [reader, released], null, StoreFailed, NullLogger.Instance);
+        var opened = ScriptedRows.Open(reader, [reader, released], null, StoreFailed, NullLogger<ScriptedRecordSourceTests>.Instance);
 
         opened.IsSuccess.ShouldBeFalse();
         opened.CurrentMessage.ShouldNotBeNull().ShouldContain("ID");
@@ -199,9 +199,9 @@ public sealed class ScriptedRecordSourceTests
     {
         var source = Open(new CountingReader(Ids(2)), null, new Released());
         await foreach (var record in source.Read(TestContext.Current.CancellationToken))
-            record.IsSuccess.ShouldBeTrue(record.CurrentMessage);
+            record.HasSucceeded(out _).ShouldBeTrue(record.CurrentMessage);
 
-        var again = new List<IGenericResult<DataRecord>>();
+        var again = new List<Result<DataRecord>>();
         await foreach (var record in source.Read(TestContext.Current.CancellationToken))
             again.Add(record);
 
@@ -217,7 +217,7 @@ public sealed class ScriptedRecordSourceTests
 
         // The synchronous overload on purpose: this test is that it answers a failed record. Taken as a typed delegate so the call is
         // plainly the token-less one (xUnit1051 asks for the token overload, which is the asynchronous read this test is not about).
-        Func<IEnumerable<IGenericResult<DataRecord>>> synchronousRead = source.Read;
+        Func<IEnumerable<Result<DataRecord>>> synchronousRead = source.Read;
         synchronousRead().ShouldHaveSingleItem().IsSuccess.ShouldBeFalse();
     }
 
@@ -232,9 +232,10 @@ public sealed class ScriptedRecordSourceTests
 
         var routed = await ScriptedCommands.Route(
             command.Object,
-            _ => Task.FromResult<IGenericResult<IReadOnlyList<IDictionary<string, object?>>>>(GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Success([])),
-            _ => Task.FromResult<IGenericResult<int>>(GenericResult<int>.Success(0)),
-            NullLogger.Instance);
+            _ => Task.FromResult<Result<IReadOnlyList<IDictionary<string, object?>>>>(Result<IReadOnlyList<IDictionary<string, object?>>>.Succeeded([])),
+            _ => Task.FromResult<Result<int>>(Result<int>.Succeeded(0)),
+            NullLogger<ScriptedRecordSourceTests>.Instance,
+            TestContext.Current.CancellationToken);
 
         routed.IsSuccess.ShouldBeFalse();
         // Why pinned: a connection set up without the stream route is a configuration fault, so the code is in category 6 (FDW-4843).
@@ -255,12 +256,40 @@ public sealed class ScriptedRecordSourceTests
 
         var routed = await ScriptedCommands.Route(
             command.Object,
-            _ => Task.FromResult<IGenericResult<IReadOnlyList<IDictionary<string, object?>>>>(GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Success([])),
-            _ => Task.FromResult<IGenericResult<int>>(GenericResult<int>.Success(0)),
-            _ => Task.FromResult<IGenericResult<IRecordSource<DataRecord>>>(GenericResult<IRecordSource<DataRecord>>.Success(source)),
-            NullLogger.Instance);
+            _ => Task.FromResult<Result<IReadOnlyList<IDictionary<string, object?>>>>(Result<IReadOnlyList<IDictionary<string, object?>>>.Succeeded([])),
+            _ => Task.FromResult<Result<int>>(Result<int>.Succeeded(0)),
+            _ => Task.FromResult<Result<IRecordSource<DataRecord>>>(Result<IRecordSource<DataRecord>>.Succeeded(source)),
+            NullLogger<ScriptedRecordSourceTests>.Instance,
+            TestContext.Current.CancellationToken);
 
-        routed.IsSuccess.ShouldBeTrue(routed.CurrentMessage);
-        routed.Value.ShouldBeSameAs(source);
+        routed.HasSucceeded(out var routedValue).ShouldBeTrue(routed.CurrentMessage);
+        routedValue.ShouldBeSameAs(source);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "CoreFramework")]
+    public async Task ACancelledCallerIsAnsweredACancelAndNothingRuns()
+    {
+        var command = new Mock<IScriptRunCommand>();
+        command.SetupGet(c => c.CommandType).Returns("Run");
+        command.Setup(c => c.FirstProblem()).Returns((IGenericMessage?)null);
+        var ran = false;
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        var routed = await ScriptedCommands.Route(
+            command.Object,
+            _ => Task.FromResult<Result<IReadOnlyList<IDictionary<string, object?>>>>(Result<IReadOnlyList<IDictionary<string, object?>>>.Succeeded([])),
+            _ =>
+            {
+                ran = true;
+                return Task.FromResult<Result<int>>(Result<int>.Succeeded(0));
+            },
+            NullLogger<ScriptedRecordSourceTests>.Instance,
+            cancelled.Token);
+
+        routed.IsCancelled.ShouldBeTrue(routed.CurrentMessage);
+        ran.ShouldBeFalse();
     }
 }

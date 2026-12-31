@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Fdw.Collections.Attributes;
 using Fdw.Results.Abstractions;
 
 namespace Fdw.Services.Calculations.Abstractions.ResultCodes;
@@ -20,7 +21,7 @@ public abstract class CalculationEntityResultCodeBase : ResultCodeBase, ICalcula
     /// Initializes a new instance of the <see cref="CalculationEntityResultCodeBase"/> class.
     /// </summary>
     protected CalculationEntityResultCodeBase(
-        int id,
+        [TypeOptionId] int id,
         string name,
         string code,
         int eventId,
@@ -36,7 +37,7 @@ public abstract class CalculationEntityResultCodeBase : ResultCodeBase, ICalcula
     /// with a categorized number identity.
     /// </summary>
     protected CalculationEntityResultCodeBase(
-        int number,
+        [TypeOptionId] int number,
         string name,
         IResultSeverity severity,
         string messageTemplate,

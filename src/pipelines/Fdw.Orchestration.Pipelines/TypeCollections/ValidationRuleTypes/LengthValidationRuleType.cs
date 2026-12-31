@@ -32,7 +32,8 @@ public sealed class LengthValidationRuleType : ValidationRuleTypeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<ValidationRuleResult>> Validate(
+    [ReturnsResultCodes]
+    public override Task<Result<ValidationRuleResult>> Validate(
         IReadOnlyDictionary<string, object?> record,
         IReadOnlyList<string> fields,
         IReadOnlyDictionary<string, object?> parameters,
@@ -67,12 +68,11 @@ public sealed class LengthValidationRuleType : ValidationRuleTypeBase
 
         if (errors.Count > 0)
         {
-            return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-                GenericResult<ValidationRuleResult>.Success(
-                    ValidationRuleResult.Failure("Length validation failed", errors)));
+            return Task.FromResult<Result<ValidationRuleResult>>(
+                Result<ValidationRuleResult>.Succeeded(ValidationRuleResult.Failure("Length validation failed", errors)));
         }
 
-        return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-            GenericResult<ValidationRuleResult>.Success(ValidationRuleResult.Success()));
+        return Task.FromResult<Result<ValidationRuleResult>>(
+            Result<ValidationRuleResult>.Succeeded(ValidationRuleResult.Success()));
     }
 }

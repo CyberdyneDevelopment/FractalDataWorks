@@ -10,6 +10,8 @@ namespace Fdw.Services.Connections.RoslynWorkspace.Abstractions;
 /// Typed primitive client for RoslynWorkspace operations.
 /// This is the cross-boundary surface connectors call directly per the §1.1 canary experiment.
 /// </summary>
+[ReturnsResultCodeRange(20000, 49999)]
+[ReturnsResultCodeRange(60000, 99999)]
 public interface IRoslynWorkspaceClient
 {
     /// <summary>
@@ -19,7 +21,7 @@ public interface IRoslynWorkspaceClient
     /// <param name="symbolId">Roslyn DocumentationCommentId for the target symbol.</param>
     /// <param name="lines">Optional line range to slice (1-based, inclusive). Null returns full span.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult<RawText>> GetSymbolSource(
+    Task<Result<RawText>> GetSymbolSource(
         string symbolId,
         RawTextLineRange? lines,
         CancellationToken cancellationToken = default);
@@ -29,7 +31,7 @@ public interface IRoslynWorkspaceClient
     /// dependency edges.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult<WorkspaceGraph>> GetGraph(CancellationToken cancellationToken = default);
+    Task<Result<WorkspaceGraph>> GetGraph(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Resolves an agent-supplied human-readable name (e.g. <c>"UserService.Save"</c>) to a single
@@ -38,7 +40,7 @@ public interface IRoslynWorkspaceClient
     /// </summary>
     /// <param name="name">Agent-supplied name. Empty/whitespace returns a structured failure.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult<RoslynSymbolMatch>> ResolveSymbol(
+    Task<Result<RoslynSymbolMatch>> ResolveSymbol(
         string name,
         CancellationToken cancellationToken = default);
 
@@ -49,7 +51,7 @@ public interface IRoslynWorkspaceClient
     /// <param name="symbolId">Roslyn DocumentationCommentId for the target symbol.</param>
     /// <param name="max">Maximum number of caller matches to return. Must be &gt; 0.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult<IReadOnlyList<RoslynSymbolMatch>>> FindCallers(
+    Task<Result<IReadOnlyList<RoslynSymbolMatch>>> FindCallers(
         string symbolId,
         int max,
         CancellationToken cancellationToken = default);
@@ -62,7 +64,7 @@ public interface IRoslynWorkspaceClient
     /// <param name="symbolId">Roslyn DocumentationCommentId for the source symbol.</param>
     /// <param name="max">Maximum number of callee matches to return. Must be &gt; 0.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult<IReadOnlyList<RoslynSymbolMatch>>> FindCallees(
+    Task<Result<IReadOnlyList<RoslynSymbolMatch>>> FindCallees(
         string symbolId,
         int max,
         CancellationToken cancellationToken = default);
@@ -74,7 +76,7 @@ public interface IRoslynWorkspaceClient
     /// <param name="symbolId">Roslyn DocumentationCommentId for the contract symbol.</param>
     /// <param name="max">Maximum number of matches to return. Must be &gt; 0.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
-    Task<IGenericResult<IReadOnlyList<RoslynSymbolMatch>>> FindImplementations(
+    Task<Result<IReadOnlyList<RoslynSymbolMatch>>> FindImplementations(
         string symbolId,
         int max,
         CancellationToken cancellationToken = default);

@@ -153,7 +153,7 @@ Every editor is the inspector or a focused wizard, generated from metadata. **Ca
 
 - **Fix:** drop free-text; drive inputs from `ICalculationOperation.Parameters` (`OperationParameterDefinition.Kind` → Scalar=input, Field=column picker, FieldArray=multiselect, DataSet=entity-picker). Plumbing already exists; the builder just isn't using it.
 - **Searchable/virtualized pickers everywhere:** upgrade `OptionPicker<T>` (type-ahead + grouping + `Virtualize`) and add an **`EntityPicker`** (pick existing connection/dataset/calc by name, server-side searchable, "create new" hook). Same component whether it lists 5 or 50,000.
-- **Validation (currently missing in forms):** wire `IEntityValidator<T>` + metadata rules into generated forms → inline errors, **save blocked until valid**; map server-side `GenericResult` validation failures back to fields. "Use in…" exposes reuse seams (attach calc to dataset field / pipeline transform).
+- **Validation (currently missing in forms):** wire `IEntityValidator<T>` + metadata rules into generated forms → inline errors, **save blocked until valid**; map server-side `Result` validation failures back to fields. "Use in…" exposes reuse seams (attach calc to dataset field / pipeline transform).
 
 ---
 

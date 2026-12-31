@@ -19,13 +19,13 @@ namespace Fdw.Commands.Data;
 /// <para>
 /// Example usage:
 /// <code>
-/// var call = Vectorized.Nearest&lt;Passage&gt;("TechComDb", "tc", "ConversationPassage")
+/// var built = Vectorized.Nearest&lt;Passage&gt;("TechComDb", "tc", "ConversationPassage")
 ///     .To("Vector", question)
 ///     .Metric(VectorMetrics.Cosine)
 ///     .Take(10)
 ///     .Build();
-/// if (call.IsFailure) return call.ToNewResult&lt;...&gt;();
-/// var nearest = await gateway.Execute(call.Value!, ct);
+/// if (!built.HasSucceeded(out var call)) return built.PassUp&lt;...&gt;();
+/// var nearest = await gateway.Execute(call, ct);
 /// </code>
 /// </para>
 /// </remarks>

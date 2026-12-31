@@ -64,9 +64,9 @@ internal sealed class BufferedRunRecordsSteps : IDisposable
     public async Task TheRunRecords()
     {
         var records = Scope.GetRequiredService<IPipelineRunRecords>();
-        var failed = EtlLog.ExecutionExceptionInBackground(NullLogger.Instance, new InvalidOperationException("the step threw"), "Chat", Run);
+        var failed = EtlLog<BufferedRunRecordsSteps>.ExecutionExceptionInBackground(NullLogger<BufferedRunRecordsSteps>.Instance, new InvalidOperationException("the step threw"), "Chat", Run);
         await records.Running(Run, DateTimeOffset.UtcNow, false, TestContext.Current.CancellationToken);
-        await records.FailureKind(Run, GenericResult.Failure(failed), TestContext.Current.CancellationToken);
+        await records.FailureKind(Run, Failure.From(failed), TestContext.Current.CancellationToken);
         await records.Ended(new PipelineRunEnd(Run, false, "Exception", "the step threw", 0, 0, 0, 0, DateTimeOffset.UtcNow), TestContext.Current.CancellationToken);
     }
 
@@ -93,12 +93,14 @@ internal sealed class BufferedRunRecordsSteps : IDisposable
             .Callback(() => _ledger.Note("broadcast"))
             .Returns(Task.CompletedTask);
         var signaler = new Mock<IExecutionCompletionSignaler>();
-        signaler.Setup(s => s.Signal(Run, false, message)).Callback(() => _ledger.Note("signal"));
+        // Why the end of the message: the waiter is told the run's own failure (RunEndedFailedForWaiter), whose text ends with the reason the run ended.
+        signaler.Setup(s => s.Signal(Run, It.Is<Result>(outcome => outcome.IsFailure && outcome.CurrentMessage != null && outcome.CurrentMessage.EndsWith(": " + message, StringComparison.Ordinal))))
+            .Callback(() => _ledger.Note("signal"));
         var recording = new RunRecording(
             Scope.GetRequiredService<IExecutionTracker>(), Scope.GetRequiredService<IPipelineRunRecords>(), Scope.GetRequiredService<BufferedRunWriters>());
 
         await PipelineRequestProcessor.CompleteWithMetrics(
-            recording, broadcaster.Object, signaler.Object, NullLogger.Instance, Run, "Chat", null, false, code, message, 0, 0, 0, 0);
+            recording, broadcaster.Object, signaler.Object, NullLogger<PipelineRequestProcessor>.Instance, Run, "Chat", null, false, code, message, 0, 0, 0, 0);
     }
 
     [When("the run's failure report is queued and the run's scope drains its writers")]
@@ -114,8 +116,8 @@ internal sealed class BufferedRunRecordsSteps : IDisposable
         var records = Scope.GetRequiredService<IOrchestrationNodeRecords>();
         await records.RootRunning(Run, TestContext.Current.CancellationToken);
         await records.ChildRunning(Child, TestContext.Current.CancellationToken);
-        await records.ChildEnded(Child, true, TestContext.Current.CancellationToken);
-        await records.RootEnded(Run, true, TestContext.Current.CancellationToken);
+        await records.ChildEnded(Child, Result.Succeeded(), TestContext.Current.CancellationToken);
+        await records.RootEnded(Run, Result.Succeeded(), TestContext.Current.CancellationToken);
     }
 
     [When("the run's scope drains its writers")]
@@ -129,14 +131,14 @@ internal sealed class BufferedRunRecordsSteps : IDisposable
     {
         var read = await Scope.GetRequiredService<IExecutionTracker>().GetItem(Run, TestContext.Current.CancellationToken);
         Assert.True(read.IsSuccess);
-        Assert.Equal(state, Assert.IsAssignableFrom<IExecutionItem>(read.Value).State.Name);
+        Assert.Equal(state, Assert.IsAssignableFrom<IExecutionItem>(read.ShouldHaveSucceeded()).State.Name);
     }
 
     [Then("a reader of the run in the same scope sees that it was given the parameter {string}")]
     public async Task AReaderSeesTheParameter(string parameter)
     {
         var read = await Scope.GetRequiredService<IExecutionTracker>().GetEvents(Run, TestContext.Current.CancellationToken);
-        var given = Assert.Single(Assert.IsAssignableFrom<System.Collections.Generic.IReadOnlyList<IExecutionEvent>>(read.Value));
+        var given = Assert.Single(Assert.IsAssignableFrom<System.Collections.Generic.IReadOnlyList<IExecutionEvent>>(read.ShouldHaveSucceeded()));
         Assert.Equal(RunParameterEntries.EventType, given.EventType);
         var entry = Assert.Single(Assert.IsAssignableFrom<System.Collections.Generic.IEnumerable<System.Collections.Generic.IReadOnlyDictionary<string, object?>>>(
             Assert.IsAssignableFrom<System.Collections.Generic.IReadOnlyDictionary<string, object?>>(given.Data)["parameters"]));
@@ -170,7 +172,7 @@ internal sealed class BufferedRunRecordsSteps : IDisposable
         var configurations = new Mock<IPipelineFailureConfigurations>();
         configurations.Setup(c => c.Read(Pipeline, It.IsAny<CancellationToken>()))
             .Callback(() => _ledger.Note("report read"))
-            .ReturnsAsync(GenericResult<Fdw.Services.Etl.Graphs.GraphPipelineConfiguration?>.Success(null));
+            .ReturnsAsync(Result<Fdw.Services.Etl.Graphs.GraphPipelineConfiguration?>.NoValue());
         return configurations.Object;
     }
 }

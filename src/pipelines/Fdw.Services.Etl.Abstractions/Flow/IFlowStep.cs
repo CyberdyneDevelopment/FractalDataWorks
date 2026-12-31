@@ -20,5 +20,7 @@ public interface IFlowStep
     /// <param name="context">The variables and executor the step runs against.</param>
     /// <param name="cancellationToken">Cancels the step.</param>
     /// <returns>Success, or the failure that stops the pipeline.</returns>
-    Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default);
 }

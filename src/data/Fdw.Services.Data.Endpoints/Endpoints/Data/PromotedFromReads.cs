@@ -18,12 +18,14 @@ internal static class PromotedFromReads
     /// <param name="answer">The answer about the thing.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>Success; the failure of the read, passed up as it was.</returns>
-    internal static async Task<IGenericResult> Show(IPromotionSources sources, string resourceType, IPromotedFromAnswer answer, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> Show(IPromotionSources sources, string resourceType, IPromotedFromAnswer answer, CancellationToken cancellationToken)
     {
         var promoted = await sources.PromotedFrom(resourceType, answer.Id, cancellationToken).ConfigureAwait(false);
-        if (promoted.IsFailure) return promoted;
+        if (!promoted.HasSucceeded(out var promotedValue)) return promoted.PassUp();
 
-        answer.PromotedFrom = promoted.Value;
-        return GenericResult.Success();
+        answer.PromotedFrom = promotedValue;
+        return Result.Succeeded();
     }
 }

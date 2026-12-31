@@ -25,7 +25,7 @@ public sealed class NodeClientType : ApiClientTypeBase<NodeApiClient>
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -35,7 +35,7 @@ public sealed class NodeClientType : ApiClientTypeBase<NodeApiClient>
                 var logger = sp.GetService<ILogger<NodeApiClient>>() ?? NullLogger<NodeApiClient>.Instance;
                 return new NodeApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

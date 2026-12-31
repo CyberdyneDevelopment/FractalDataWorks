@@ -44,11 +44,15 @@ public sealed class UserConfigurationProvider
     public IReadOnlyList<string> SearchedFields { get; } = [nameof(UserDomainConfiguration.Name), nameof(UserDomainConfiguration.Email)];
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IUserImplementationConfiguration>> Change(
-        Guid id, Func<IUserImplementationConfiguration, IGenericResult> change, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IUserImplementationConfiguration>> Change(
+        Guid id, Func<IUserImplementationConfiguration, Result> change, CancellationToken cancellationToken = default)
         => ChangeStored(id, change, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IUserImplementationConfiguration>> GetUncached(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IUserImplementationConfiguration>> GetUncached(Guid id, CancellationToken cancellationToken = default)
         => GetStored(id, cancellationToken);
 }

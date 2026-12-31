@@ -27,7 +27,7 @@ internal sealed class FilteredRecordSource : IRecordSource<DataRecord>
     private readonly IRecordSource<DataRecord> _cursor;
     private readonly IFilterNode _filter;
     private readonly string _dataSet;
-    private readonly ILogger _logger;
+    private readonly ILogger<FilteredRecordSource> _logger;
     private readonly List<string> _compared;
 
     /// <summary>Initializes a new instance of the <see cref="FilteredRecordSource"/> class.</summary>
@@ -35,7 +35,7 @@ internal sealed class FilteredRecordSource : IRecordSource<DataRecord>
     /// <param name="filter">The filter, in the source's names.</param>
     /// <param name="dataSet">The data set that is read, for the refusal.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
-    public FilteredRecordSource(IRecordSource<DataRecord> cursor, IFilterNode filter, string dataSet, ILogger logger)
+    public FilteredRecordSource(IRecordSource<DataRecord> cursor, IFilterNode filter, string dataSet, ILogger<FilteredRecordSource> logger)
     {
         _cursor = cursor;
         _filter = filter;
@@ -48,27 +48,27 @@ internal sealed class FilteredRecordSource : IRecordSource<DataRecord>
     public RecordSchema Schema => _cursor.Schema;
 
     /// <inheritdoc />
-    public IEnumerable<IGenericResult<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
+    public IEnumerable<Result<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         RecordSchema? checkedSchema = null;
         await foreach (var record in _cursor.Read(cancellationToken).ConfigureAwait(false))
         {
-            if (record.IsFailure)
+            if (!record.HasSucceeded(out var read))
             {
                 yield return record;
                 yield break;
             }
 
-            var row = BatchShapedRecordSource.Row(record.Value);
-            if (!ReferenceEquals(checkedSchema, record.Value.Schema))
+            var row = BatchShapedRecordSource.Row(read);
+            if (!ReferenceEquals(checkedSchema, read.Schema))
             {
-                checkedSchema = record.Value.Schema;
+                checkedSchema = read.Schema;
                 if (_compared.Find(name => !row.ContainsKey(name)) is { } missing)
                 {
-                    yield return GenericResult<DataRecord>.Failure(
+                    yield return Failure.From(
                         DataServiceResultCodes.ByName("DataSetNotFilterable"), _logger,
                         ResultDetails.Create("dataSet", _dataSet, "reason", $"the rows of its source have no field '{missing}', which the filter compares"));
                     yield break;
@@ -76,13 +76,13 @@ internal sealed class FilteredRecordSource : IRecordSource<DataRecord>
             }
 
             var matches = InMemoryQuery.Matches(row, _filter, _logger);
-            if (matches.IsFailure)
+            if (!matches.HasSucceeded(out var isKept))
             {
-                yield return matches.ToNewResult<DataRecord>();
+                yield return matches.PassUp<DataRecord>();
                 yield break;
             }
 
-            if (matches.Value)
+            if (isKept)
                 yield return record;
         }
     }

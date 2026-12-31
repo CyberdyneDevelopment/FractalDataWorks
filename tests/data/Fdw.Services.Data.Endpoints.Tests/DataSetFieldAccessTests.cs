@@ -120,7 +120,7 @@ public sealed class DataSetFieldAccessTests
     {
         var provider = new Mock<IDataSetConfigurationProvider>();
         provider.Setup(p => p.Get(dataSet.Name, It.IsAny<System.Threading.CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(dataSet));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(dataSet));
         return provider.Object;
     }
 
@@ -142,7 +142,7 @@ public sealed class DataSetFieldAccessTests
         var resolved = await DataSetFieldResolver.Resolve(
             Providing(simple), "Orders", "Id", DataSetFieldAccess.AllowStandIns, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value!.Value.Field.Name.ShouldBe("Id");
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        resolvedValue!.Value.Field.Name.ShouldBe("Id");
     }
 }

@@ -217,44 +217,40 @@ public sealed class DataSetFieldConfigurationBuilder
     /// A result containing the constructed <see cref="DataSetFieldConfiguration"/> if validation succeeds,
     /// or a failure result with error details if validation fails.
     /// </returns>
-    public IGenericResult<DataSetFieldConfiguration> Build()
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Result<DataSetFieldConfiguration> Build()
     {
         if (_problems.Count > 0)
         {
-            return GenericResult<DataSetFieldConfiguration>.Failure(_problems[0].Code, _logger, _problems[0].Details);
+            return _problems[0].Answer(_logger).PassUp<DataSetFieldConfiguration>();
         }
 
         if (string.IsNullOrWhiteSpace(_name))
         {
-            return GenericResult<DataSetFieldConfiguration>.Failure(BuilderResultCodes.ByName("FieldNameRequired"), _logger);
+            return Failure.From(BuilderResultCodes.ByName("FieldNameRequired"), _logger);
         }
 
         if (string.IsNullOrWhiteSpace(_typeName))
         {
-            return GenericResult<DataSetFieldConfiguration>.Failure(BuilderResultCodes.ByName("FieldTypeRequired"), _logger);
+            return Failure.From(BuilderResultCodes.ByName("FieldTypeRequired"), _logger);
         }
 
         if (ReferenceEquals(DataTypes.ByName(_typeName), DataTypes.NotFound))
         {
-            return GenericResult<DataSetFieldConfiguration>.Failure(
-                BuilderResultCodes.ByName("FieldTypeUnknown"),
-                _logger,
-                ResultDetails.Create().With("FieldName", _name).With("DataType", _typeName));
+            return Failure.From(BuilderResultCodes.ByName("FieldTypeUnknown"),
+                _logger, ResultDetails.Create().With("FieldName", _name).With("DataType", _typeName));
         }
 
         if (_maxLength.HasValue && _maxLength.Value <= 0)
         {
-            return GenericResult<DataSetFieldConfiguration>.Failure(
-                BuilderResultCodes.ByName("FieldInvalidMaxLength"),
-                _logger,
+            return Failure.From(BuilderResultCodes.ByName("FieldInvalidMaxLength"), _logger,
                 ResultDetails.Create().With("FieldName", _name));
         }
 
         if (_isNullable is not { } isNullable)
         {
-            return GenericResult<DataSetFieldConfiguration>.Failure(
-                BuilderResultCodes.ByName("FieldNullabilityRequired"),
-                _logger,
+            return Failure.From(BuilderResultCodes.ByName("FieldNullabilityRequired"), _logger,
                 ResultDetails.Create().With("FieldName", _name));
         }
 
@@ -271,7 +267,7 @@ public sealed class DataSetFieldConfigurationBuilder
             DefaultValue = _defaultValue
         };
 
-        return GenericResult<DataSetFieldConfiguration>.Success(config);
+        return Result<DataSetFieldConfiguration>.Succeeded(config);
     }
 
     /// <summary>

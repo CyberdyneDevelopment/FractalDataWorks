@@ -50,38 +50,48 @@ public abstract class CreateEvaluationEndpointBase : CrudCreateEndpointBase<Eval
     protected override string GetResourceName(EvaluationPayload request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExists(EvaluationPayload request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(EvaluationPayload request, CancellationToken ct)
     {
         // Before the name is looked up: a caller that may not create this type learns nothing of what is stored.
         var allowed = await EvaluationAccess.Require(HttpContext, request.Type, EvaluationPermissions.Write, Logger).ConfigureAwait(false);
-        if (allowed.IsFailure)
+        if (!allowed.IsSuccess)
         {
-            return allowed.ToNewResult<bool>();
+            return allowed.PassUp<bool>();
         }
 
         var existing = await _evaluations.Get(request.Name, ct).ConfigureAwait(false);
-        return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value is not null);
+        if (existing.IsNone)
+            return Result<bool>.Succeeded(false);
+
+        if (!existing.HasSucceeded(out _))
+            return existing.PassUp<bool>();
+
+        return Result<bool>.Succeeded(true);
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<EvaluationPayload>> Create(EvaluationPayload request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<EvaluationPayload>> Create(EvaluationPayload request, CancellationToken ct)
     {
         var built = EvaluationMapper.ToConfiguration(request, Guid.CreateVersion7(), Logger);
-        if (built.IsFailure || built.Value is not { } configuration)
+        if (!built.HasSucceeded(out var builtValue) || builtValue is not { } configuration)
         {
-            return built.ToNewResult<EvaluationPayload>();
+            return built.PassUp<EvaluationPayload>();
         }
 
         var checkedSave = await EvaluationSaveChecks.Check(configuration, _policies, _evaluators, HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
-        if (checkedSave.IsFailure)
+        if (!checkedSave.IsSuccess)
         {
-            return checkedSave.ToNewResult<EvaluationPayload>();
+            return checkedSave.PassUp<EvaluationPayload>();
         }
 
-        EvaluationEndpointLog.Creating(Logger, configuration.Implementation, request.Name, request.Rules.Count);
+        EvaluationEndpointLog<CrudCreateEndpointBase<EvaluationPayload, EvaluationPayload>>.Creating(Logger, configuration.Implementation, request.Name, request.Rules.Count);
         var saved = await _evaluations.Create(configuration, EvaluationDomain.Name, configuration.Implementation, request.Name, ct).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<EvaluationPayload>()
+        return !saved.IsSuccess
+            ? saved.PassUp<EvaluationPayload>()
             : await EvaluationReads.Read(_evaluations, request.Name, Logger, ct).ConfigureAwait(false);
     }
 

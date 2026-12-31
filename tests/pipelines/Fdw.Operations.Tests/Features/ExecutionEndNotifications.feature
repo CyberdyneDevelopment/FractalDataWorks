@@ -134,3 +134,21 @@ Feature: What the end of an execution tells the notification rules
     And the channel "console-channel" fails to send: "Send failed"
     When the system completes the workflow as succeeded
     Then the workflow's completion succeeds
+
+  Scenario: A rule with no recipient on a channel that needs one is passed over
+    Given the running workflow
+    And the enabled catch-all rule "MailOfAStep" sends on "mailbox" at the severity "Info"
+    And the channel "mailbox" needs a recipient
+    When the system completes the workflow as succeeded
+    Then the workflow's completion succeeds
+    And no notification was sent
+    And nothing above Information was logged
+
+  Scenario: A rule on a channel that sends only payloads is passed over
+    Given the running workflow
+    And the enabled catch-all rule "ReplyOfAStep" sends on "replies" at the severity "Info"
+    And the channel "replies" sends only payloads
+    When the system completes the workflow as succeeded
+    Then the workflow's completion succeeds
+    And no notification was sent
+    And nothing above Information was logged

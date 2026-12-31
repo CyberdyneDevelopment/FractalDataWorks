@@ -12,7 +12,7 @@ public sealed class FailureCategoryTests
     {
         var message = new GenericMessage(MessageSeverity.Warning, "not here", "SQLTENANT-31001");
 
-        FailureCategory.IsMissing(GenericResult.Failure(message)).ShouldBeTrue();
+        FailureCategory.IsMissing(Failure.From(message)).ShouldBeTrue();
     }
 
     [Fact]
@@ -20,14 +20,14 @@ public sealed class FailureCategoryTests
     {
         var message = new GenericMessage(MessageSeverity.Warning, "bad input", "SQLTENANT-21000");
 
-        FailureCategory.IsMissing(GenericResult.Failure(message)).ShouldBeFalse();
-        FailureCategory.Of(GenericResult.Failure(message)).ShouldBe(ResultCategories.ByName("Validation"));
+        FailureCategory.IsMissing(Failure.From(message)).ShouldBeFalse();
+        FailureCategory.Of(Failure.From(message)).ShouldBe(ResultCategories.ByName("Validation"));
     }
 
     [Fact]
     public void AMessageWithNoCodeHasNoCategory()
     {
-        FailureCategory.Of(GenericResult.Failure(new GenericMessage("plain"))).ShouldBeNull();
+        FailureCategory.Of(Failure.From(new GenericMessage("plain"))).ShouldBeNull();
     }
 
     [Fact]
@@ -35,6 +35,7 @@ public sealed class FailureCategoryTests
     {
         var message = new GenericMessage(MessageSeverity.Information, "done", "DATA-11000");
 
-        FailureCategory.Of(GenericResult.Failure(message)).ShouldBeNull();
+        // Why Caused: Failure.From refuses a failure built from band-1 numbers alone (FDW-6067), so the progress message rides on a failure that states none.
+        FailureCategory.Of(Failure.From(new GenericMessage("plain")).Caused(message)).ShouldBeNull();
     }
 }

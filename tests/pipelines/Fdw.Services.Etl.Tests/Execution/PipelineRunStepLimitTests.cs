@@ -20,7 +20,7 @@ public sealed class PipelineRunStepLimitTests
     public void EachStepTheLimitsAllowIsTakenAndTheFirstItDoesNotIsARefusalThatNamesThePipelineTheStepAndTheLimit()
     {
         var limits = PipelineRunTimeAndStepLimits.Start(Start, maxRunSeconds: 60, maxSteps: 2);
-        var sut = new PipelineRunStepLimit(limits, "Chat", NullLogger.Instance);
+        var sut = new PipelineRunStepLimit(limits, "Chat", NullLogger<PipelineRequestProcessor>.Instance);
 
         sut.TakeStep("lookup").IsSuccess.ShouldBeTrue();
         sut.TakeStep("answer").IsSuccess.ShouldBeTrue();
@@ -39,7 +39,7 @@ public sealed class PipelineRunStepLimitTests
     public void AChildsStepsAreTakenFromItsParentToo()
     {
         var parent = PipelineRunTimeAndStepLimits.Start(Start, maxRunSeconds: 60, maxSteps: 3);
-        var child = new PipelineRunStepLimit(parent.ForChild(Start, maxRunSeconds: null, maxSteps: 10), "Child", NullLogger.Instance);
+        var child = new PipelineRunStepLimit(parent.ForChild(Start, maxRunSeconds: null, maxSteps: 10), "Child", NullLogger<PipelineRequestProcessor>.Instance);
 
         child.TakeStep("one").IsSuccess.ShouldBeTrue();
         child.TakeStep("two").IsSuccess.ShouldBeTrue();

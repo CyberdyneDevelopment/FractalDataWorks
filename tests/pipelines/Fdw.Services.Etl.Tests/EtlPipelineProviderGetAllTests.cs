@@ -32,8 +32,8 @@ public sealed class EtlPipelineProviderGetAllTests
 
         var result = await provider.Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe([first, second]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe([first, second]);
     }
 
     [Fact]
@@ -60,14 +60,14 @@ public sealed class EtlPipelineProviderGetAllTests
 
         var store = new Mock<IDomainConfigurationProvider<IPipelineImplementationConfiguration>>();
         store.Setup(s => s.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IPipelineImplementationConfiguration>>.Success(configurations));
+            .ReturnsAsync(Result<IReadOnlyList<IPipelineImplementationConfiguration>>.Succeeded(configurations));
 
         var implementation = new Mock<IImplementationServiceProvider<IEtlPipeline, IPipelineImplementationConfiguration>>();
         implementation.Setup(i => i.Create(It.IsAny<IPipelineImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IPipelineImplementationConfiguration configuration, CancellationToken _) =>
                 members.Single(m => string.Equals(m.Name, configuration.Name, StringComparison.Ordinal)).Service is { } service
-                    ? GenericResult<IEtlPipeline>.Success(service)
-                    : GenericResult<IEtlPipeline>.Failure(new Fdw.Messages.GenericMessage("cannot build")));
+                    ? Result<IEtlPipeline>.Succeeded(service)
+                    : Failure.From(new Fdw.Messages.GenericMessage("cannot build")));
 
         var provider = new EtlPipelineProvider(NullLogger<EtlPipelineProvider>.Instance);
         provider.Register(store.Object).IsSuccess.ShouldBeTrue();

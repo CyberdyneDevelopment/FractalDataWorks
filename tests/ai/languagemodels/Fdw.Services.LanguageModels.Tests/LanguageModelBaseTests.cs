@@ -28,7 +28,7 @@ public sealed class LanguageModelBaseTests
 
         var result = await model.Reply(TestRequests.Text("Medium"), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.Select(m => m.Code).ShouldContain("LANGUAGEMODELS-20000");
         model.Calls.ShouldBe(0);
     }
@@ -42,7 +42,7 @@ public sealed class LanguageModelBaseTests
 
         var result = await model.Reply(request, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.Select(m => m.Code).ShouldContain("LANGUAGEMODELS-21005");
         model.Calls.ShouldBe(0);
     }

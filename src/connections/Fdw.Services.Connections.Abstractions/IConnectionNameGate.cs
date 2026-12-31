@@ -11,5 +11,7 @@ public interface IConnectionNameGate
     /// <param name="connectionName">The name a connection is to take.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success when no current grant holds the name, the coded failure <c>ConnectionNameGranted</c> when one does, or the failure of the read, which is made anew.</returns>
-    Task<IGenericResult> AdmitName(string connectionName, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> AdmitName(string connectionName, CancellationToken cancellationToken = default);
 }

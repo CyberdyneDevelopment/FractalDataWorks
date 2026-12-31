@@ -45,14 +45,16 @@ internal sealed class GraphDataSetSourceAccess
     /// <param name="caller">The caller.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>True when the caller holds the read permission of every kind of thing the graph reads (a graph that reads nothing is true); false when one is missing; or the failure when the authorization could not answer.</returns>
-    internal async Task<IGenericResult<bool>> MayReadEvery(IGraphDataSetConfiguration graph, IAuthenticationContext caller, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<bool>> MayReadEvery(IGraphDataSetConfiguration graph, IAuthenticationContext caller, CancellationToken ct)
     {
         var resources = new HashSet<string>(StringComparer.Ordinal);
         foreach (var read in GraphDataSetReads.Of(graph))
         {
             if (!ResourceByReadKind.TryGetValue(read.Kind, out var resource))
             {
-                return GenericResult<bool>.Success(false);
+                return Result<bool>.Succeeded(false);
             }
 
             resources.Add(resource);
@@ -61,12 +63,12 @@ internal sealed class GraphDataSetSourceAccess
         foreach (var resource in resources)
         {
             var answer = await _authorization.Authorize(caller, resource, Read, ct).ConfigureAwait(false);
-            if (answer.IsFailure || !answer.Value)
+            if (!answer.HasSucceeded(out var answerValue) || !answerValue)
             {
                 return answer;
             }
         }
 
-        return GenericResult<bool>.Success(true);
+        return Result<bool>.Succeeded(true);
     }
 }

@@ -23,7 +23,7 @@ public abstract class GetExecutionEventsEndpointBase : Endpoint<ExecutionIdReque
     /// <summary>
     /// Initializes a new instance of the <see cref="GetExecutionEventsEndpointBase"/> class.
     /// </summary>
-    protected GetExecutionEventsEndpointBase(ILogger logger, IExecutionTracker tracker)
+    protected GetExecutionEventsEndpointBase(ILogger<GetExecutionEventsEndpointBase> logger, IExecutionTracker tracker)
     {
         EndpointLogger = logger;
         _tracker = tracker;
@@ -37,7 +37,7 @@ public abstract class GetExecutionEventsEndpointBase : Endpoint<ExecutionIdReque
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetExecutionEventsEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -63,23 +63,29 @@ public abstract class GetExecutionEventsEndpointBase : Endpoint<ExecutionIdReque
 
         // First verify the execution exists
         var itemResult = await _tracker.GetItem(req.Id, ct).ConfigureAwait(false);
-        if (itemResult.IsFailure)
+        if (!itemResult.HasSucceeded(out var item))
         {
             OnExecutionNotFound(req.Id);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(itemResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (itemResult.Value == null)
+        if (item == null)
         {
             OnExecutionNotFound(req.Id);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.ExecutionEventsExecutionNotFound(EndpointLogger, req.Id)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<GetExecutionEventsEndpointBase>.ExecutionEventsExecutionNotFound(EndpointLogger, req.Id)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var eventsResult = await _tracker.GetEvents(req.Id, ct).ConfigureAwait(false);
 
-        if (!eventsResult.IsSuccess)
+        if (eventsResult.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(eventsResult, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (!eventsResult.HasSucceeded(out var eventsResultValue))
         {
             var errorMessage = eventsResult.FailureReason().Message;
             OnEventsFetchFailed(req.Id, errorMessage);
@@ -87,7 +93,7 @@ public abstract class GetExecutionEventsEndpointBase : Endpoint<ExecutionIdReque
             return;
         }
 
-        var events = eventsResult.Value!;
+        var events = eventsResultValue!;
         OnEventsRetrieved(req.Id, events.Count);
 
         var eventDtos = events

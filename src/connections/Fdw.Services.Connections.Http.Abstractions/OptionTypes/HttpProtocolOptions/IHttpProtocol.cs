@@ -66,7 +66,10 @@ public interface IHttpProtocol : ITypeOption<int, HttpProtocolBase>
     /// <param name="context">The protocol context with configuration and resolved secrets.</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>A result containing the HTTP request message or failure information.</returns>
-    Task<IGenericResult<HttpRequestMessage>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Task<Result<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
         HttpProtocolContext context,
@@ -81,7 +84,9 @@ public interface IHttpProtocol : ITypeOption<int, HttpProtocolBase>
     /// <param name="context">The protocol context with configuration.</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>A result containing the extracted value or failure information.</returns>
-    Task<IGenericResult<object?>> ProcessResponse(
+    [ReturnsResultCodeRange(20000, 119999)]
+    [ReturnsResultCodeRange(130000, 159999)]
+    Task<Result<object?>> ProcessResponse(
         HttpResponseMessage response,
         IStorageContainer container,
         Type resultType,
@@ -102,7 +107,10 @@ public interface IHttpProtocol : ITypeOption<int, HttpProtocolBase>
     /// format: a connection holds an <see cref="IHttpProtocol"/> and must be able to ask for a
     /// streaming read without testing the concrete protocol type first.
     /// </remarks>
-    IGenericResult<IRecordSource<DataRecord>?> TryOpenRecordSource(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<IRecordSource<DataRecord>?> TryOpenRecordSource(
         IStorageContainer container,
         Stream content,
         IReadOnlyList<IDataField> fields,

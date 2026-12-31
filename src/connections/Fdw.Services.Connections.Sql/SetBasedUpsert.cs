@@ -7,6 +7,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Services.Connections.Abstractions;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Connections.Sql;
 
@@ -32,33 +33,37 @@ public static class SetBasedUpsert
     public const string ClosedParameter = "fdw_closed";
 
     /// <summary>Describes the first thing wrong with the options for the container on a kind that renders no value source, or returns <see langword="null"/>.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="options">The upsert's options.</param>
     /// <param name="container">The target.</param>
     /// <param name="kind">The connection kind, for the refusal of a value source.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The refusal, or <see langword="null"/>.</returns>
-    public static IGenericMessage? Problem(UpsertOptions options, IStorageContainer container, string kind, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static IGenericMessage? Problem<TOwner>(UpsertOptions options, IStorageContainer container, string kind, ILogger<TOwner> logger)
     {
         var general = options.FirstProblem();
         if (general is not null)
             return general;
         if (options.ValueSources is { Count: > 0 })
-            return Inconsistent(logger, $"the {kind} upsert writes the rows it is given; a value the database supplies (column '{options.ValueSources[0].Column}') is not rendered on this kind");
+            return UpsertOptionsLog<TOwner>.ValueSourcesNotRenderedOnKind(logger, kind, options.ValueSources[0].Column);
 
         var unknown = Referenced(options).FirstOrDefault(column => Field(container, column) is null);
         if (unknown is not null)
-            return Inconsistent(logger, $"container {container.Name} does not declare column '{unknown}'");
+            return UpsertOptionsLog<TOwner>.ColumnNotDeclared(logger, container.Name, unknown);
 
         var keyCompare = options.CompareColumns.FirstOrDefault(column => options.KeyColumns.Contains(column, StringComparer.OrdinalIgnoreCase));
         if (keyCompare is not null)
-            return Inconsistent(logger, $"compare column '{keyCompare}' is also a key column");
+            return UpsertOptionsLog<TOwner>.CompareColumnIsKey(logger, keyCompare);
 
         var computed = options.KeyColumns.Concat(options.CompareColumns).FirstOrDefault(column => Field(container, column)?.IsComputed == true);
         if (computed is not null)
-            return Inconsistent(logger, $"column '{computed}' is computed and cannot be a key or compare column");
+            return UpsertOptionsLog<TOwner>.MatchColumnComputed(logger, computed);
 
         var identity = options.CompareColumns.FirstOrDefault(column => Field(container, column)?.IsIdentity == true);
-        return identity is null ? null : Inconsistent(logger, $"compare column '{identity}' is an identity column");
+        return identity is null ? null : UpsertOptionsLog<TOwner>.CompareColumnIsIdentity(logger, identity);
     }
 
     /// <summary>
@@ -130,9 +135,6 @@ public static class SetBasedUpsert
 
     private static IField? Field(IStorageContainer container, string column)
         => container.Schema.Fields.FirstOrDefault(field => string.Equals(field.Name, column, StringComparison.OrdinalIgnoreCase));
-
-    private static IGenericMessage Inconsistent(ILogger logger, string reason)
-        => CommandOptionsLog.UpsertOptionsInconsistent(logger, reason);
 
     // The parts both statements share: the declared, quoted names and the predicates over them.
     private sealed class Shape

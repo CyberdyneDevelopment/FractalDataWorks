@@ -32,7 +32,7 @@ public sealed class ConnectionProviderDisabledTests
 
         var result = await fixture.Provider.Get("disabled", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code!.Name.ShouldBe("ConnectionDisabled");
         fixture.Built.ShouldBeEmpty();
     }
@@ -46,7 +46,7 @@ public sealed class ConnectionProviderDisabledTests
 
         var result = await fixture.Provider.Get(DisabledId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code!.Name.ShouldBe("ConnectionDisabled");
         fixture.Built.ShouldBeEmpty();
     }
@@ -76,7 +76,7 @@ public sealed class ConnectionProviderDisabledTests
 
         var result = await fixture.Provider.Get("enabled", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         fixture.Built.ShouldBe(["enabled"]);
     }
 
@@ -85,12 +85,12 @@ public sealed class ConnectionProviderDisabledTests
     [Trait("Category", "CoreFramework")]
     public async Task AConnectionWhoseStateCannotBeReadIsNotHandedOut()
     {
-        var unreadable = GenericResult.Failure(new Fdw.Messages.GenericMessage("the store did not answer"));
+        var unreadable = Failure.From(new Fdw.Messages.GenericMessage("the store did not answer"));
         var fixture = new Fixture(new DisabledStatesDouble().ReadFails(unreadable));
 
         var result = await fixture.Provider.Get("enabled", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         fixture.Built.ShouldBeEmpty();
     }
 
@@ -103,9 +103,9 @@ public sealed class ConnectionProviderDisabledTests
 
         var result = await fixture.Provider.Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
         fixture.Built.ShouldBe(["enabled"]);
-        result.Value!.Count.ShouldBe(1);
+        resultValue!.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public sealed class ConnectionProviderDisabledTests
 
         var result = await fixture.Provider.Get(fixture.Configurations.Single(c => c.Id == DisabledId), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code!.Name.ShouldBe("ConnectionDisabled");
     }
 
@@ -134,20 +134,18 @@ public sealed class ConnectionProviderDisabledTests
 
             var store = new Mock<IDomainConfigurationProvider<IConnectionImplementationConfiguration>>();
             store.Setup(s => s.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((string name, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<IConnectionImplementationConfiguration>.Success(
-                    Configurations.Single(c => string.Equals(c.Name, name, StringComparison.Ordinal))));
+                .ReturnsAsync((string name, int _, ConfigurationReadOptions _, CancellationToken _) => Result<IConnectionImplementationConfiguration>.Succeeded(Configurations.Single(c => string.Equals(c.Name, name, StringComparison.Ordinal))));
             store.Setup(s => s.Get(It.IsAny<Guid>(), ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid id, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<IConnectionImplementationConfiguration>.Success(
-                    Configurations.Single(c => c.Id == id)));
+                .ReturnsAsync((Guid id, int _, ConfigurationReadOptions _, CancellationToken _) => Result<IConnectionImplementationConfiguration>.Succeeded(Configurations.Single(c => c.Id == id)));
             store.Setup(s => s.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success(Configurations));
+                .ReturnsAsync(Result<IReadOnlyList<IConnectionImplementationConfiguration>>.Succeeded(Configurations));
 
             var implementation = new Mock<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>();
             implementation.Setup(i => i.Create(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((IConnectionImplementationConfiguration configuration, CancellationToken _) =>
                 {
                     Built.Add(configuration.Name);
-                    return GenericResult<IGenericConnection>.Success(new Mock<IGenericConnection>().Object);
+                    return Result<IGenericConnection>.Succeeded(new Mock<IGenericConnection>().Object);
                 });
 
             Provider = new ConnectionProvider(states, new PurposeGateDouble(), NullLogger<ConnectionProvider>.Instance);

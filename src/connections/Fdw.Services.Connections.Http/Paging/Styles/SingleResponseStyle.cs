@@ -29,12 +29,14 @@ public sealed class SingleResponseStyle : HttpPagingStyleBase
     public override IReadOnlyDictionary<string, object> DeclaredDefaults => NoDefaults;
 
     /// <inheritdoc/>
-    protected override IGenericResult<HttpPagingPlan> CreatePlan(HttpPagingSettings settings, HttpReadWindow window)
-        => GenericResult<HttpPagingPlan>.Success(new OneResponse(Name, settings, window));
+    [ReturnsResultCodes]
+    protected override Result<HttpPagingPlan> CreatePlan(HttpPagingSettings settings, HttpReadWindow window)
+        => Result<HttpPagingPlan>.Succeeded(new OneResponse(Name, settings, window));
 
     /// <inheritdoc/>
-    protected override IGenericResult<HttpPagingWindow> CreateWindow(HttpPagingSettings settings, int skip, int? take)
-        => GenericResult<HttpPagingWindow>.Success(new HttpPagingWindow([], skip, take));
+    [ReturnsResultCodes]
+    protected override Result<HttpPagingWindow> CreateWindow(HttpPagingSettings settings, int skip, int? take)
+        => Result<HttpPagingWindow>.Succeeded(new HttpPagingWindow([], skip, take));
 
     private sealed class OneResponse(string style, HttpPagingSettings settings, HttpReadWindow window)
         : HttpPagingPlan(style, settings, pageSize: 0, maxPages: 1, window)
@@ -43,6 +45,7 @@ public sealed class SingleResponseStyle : HttpPagingStyleBase
 
         public override Uri FirstPage(Uri request) => request;
 
-        protected override IGenericResult<Uri?> NextPage(HttpPageOutcome outcome) => GenericResult<Uri?>.Success(null);
+        [ReturnsResultCodes]
+        protected override Result<Uri?> NextPage(HttpPageOutcome outcome) => Result<Uri?>.NoValue();
     }
 }

@@ -33,7 +33,7 @@ public sealed class SchemaDdlServiceTests
         configuration.Setup(c => c.Implementation).Returns(implementation);
         _configurations
             .Setup(p => p.Get(name, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(configuration.Object));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(configuration.Object));
     }
 
     private static DdlProbeConnectionType Probe()
@@ -50,7 +50,7 @@ public sealed class SchemaDdlServiceTests
     {
         _configurations
             .Setup(p => p.Get("Missing", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.NoValue());
 
         var result = await Service().Execute("Missing", _commands, TestContext.Current.CancellationToken);
 
@@ -66,7 +66,7 @@ public sealed class SchemaDdlServiceTests
     {
         _configurations
             .Setup(p => p.Get("Main", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired")));
+            .ReturnsAsync((Result<IConnectionImplementationConfiguration>)Failure.From(DataServiceResultCodes.ByName("DataStoreNameRequired")));
 
         var result = await Service().Execute("Main", _commands, TestContext.Current.CancellationToken);
 
@@ -108,11 +108,11 @@ public sealed class SchemaDdlServiceTests
     public async Task ATypeThatExecutesIsHandedTheLiveConnectionTheCommandsAndTheToken()
     {
         var probe = Probe();
-        probe.Answer = GenericResult.Success();
+        probe.Answer = Result.Succeeded();
         Configured("Main", DdlProbeConnectionType.OptionName);
         _connections
             .Setup(p => p.Get("Main", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericConnection>.Success(_live.Object));
+            .ReturnsAsync(Result<IGenericConnection>.Succeeded(_live.Object));
         using var cancellation = new CancellationTokenSource();
 
         var result = await Service().Execute("Main", _commands, cancellation.Token);
@@ -130,15 +130,43 @@ public sealed class SchemaDdlServiceTests
     public async Task TheFailureOfTheExecutionIsTheFailureAnswered()
     {
         var probe = Probe();
-        probe.Answer = GenericResult.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired"));
+        probe.Answer = (Result)Failure.From(DataServiceResultCodes.ByName("DataStoreNameRequired"));
         Configured("Main", DdlProbeConnectionType.OptionName);
         _connections
             .Setup(p => p.Get("Main", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericConnection>.Success(_live.Object));
+            .ReturnsAsync(Result<IGenericConnection>.Succeeded(_live.Object));
 
         var result = await Service().Execute("Main", _commands, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeFalse();
         result.FailureReason().Code.ShouldBe(DataServiceResultCodes.ByName("DataStoreNameRequired").Code);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ACancelledReadOfTheConfigurationIsPassedUpAndNothingRuns()
+    {
+        _configurations
+            .Setup(p => p.Get("Main", ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Cancels.Of<IConnectionImplementationConfiguration>());
+
+        Cancels.ShouldBeTheCancel(await Service().Execute("Main", _commands, TestContext.Current.CancellationToken));
+        _connections.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ACancelledBuildOfTheConnectionIsPassedUpNotAsABuildFailureAndNothingRuns()
+    {
+        var probe = Probe();
+        Configured("Main", DdlProbeConnectionType.OptionName);
+        _connections
+            .Setup(p => p.Get("Main", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Cancels.Of<IGenericConnection>());
+
+        Cancels.ShouldBeTheCancel(await Service().Execute("Main", _commands, TestContext.Current.CancellationToken));
+        probe.Calls.ShouldBe(0);
     }
 }

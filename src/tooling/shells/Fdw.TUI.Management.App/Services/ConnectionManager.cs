@@ -108,7 +108,7 @@ public sealed class ConnectionManager : IConnectionManager
     /// Normalizes a base URL so a relative path appends to it rather than replacing its last segment.
     /// </summary>
     internal static string NormalizeBase(string url) =>
-        url.EndsWith('/') ? url : url + "/";
+        url.AsSpan().EndsWith('/') ? url : url + "/";
 
     private async Task<ConnectionResult> Probe(SavedConnection connection, Uri baseUri, CancellationToken cancellationToken)
     {

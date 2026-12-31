@@ -38,7 +38,7 @@ Every domain that owns user-writable configuration has the same machinery:
    `ServiceCategory` / `ServiceType` so the DDL generator and loader know where it maps. See
    [ManagedConfiguration](03-01-ManagedConfiguration.md).
 2. A **`*ConfigurationProvider`** — exposes `Get(name)`, `Get(id)`, and `Get()` (all items),
-   each returning `IGenericResult<…>`. Reads through `IConfigurationGateway` against the
+   each returning `Result<…>`. Reads through `IConfigurationGateway` against the
    ConfigurationDb tables; results are cached by the built-in caching inside `ConfigurationGateway`
    (backed by the singleton `DataGatewayResultCache`) and invalidated on writes.
 3. **Writes** — top-level named configs persist via the **domain provider's `Save()` /

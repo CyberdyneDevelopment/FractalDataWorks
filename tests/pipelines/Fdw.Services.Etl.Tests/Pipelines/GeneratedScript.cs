@@ -35,15 +35,15 @@ internal sealed class GeneratedScript : IRecordSource<DataRecord>
 
     public RecordSchema Schema { get; }
 
-    public IEnumerable<IGenericResult<DataRecord>> Read() => throw new NotSupportedException("read the script asynchronously");
+    public IEnumerable<Result<DataRecord>> Read() => throw new NotSupportedException("read the script asynchronously");
 
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         for (var id = 0; id < _rows; id++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             _handingOut(id + 1);
-            yield return GenericResult<DataRecord>.Success(new DataRecord(Schema, [id]));
+            yield return Result<DataRecord>.Succeeded(new DataRecord(Schema, [id]));
         }
 
         await Task.CompletedTask.ConfigureAwait(false);

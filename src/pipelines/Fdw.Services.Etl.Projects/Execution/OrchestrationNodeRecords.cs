@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
+using Fdw.Results;
 using Fdw.Services.Etl.Projects.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -18,7 +19,7 @@ public sealed class OrchestrationNodeRecords : IOrchestrationNodeRecords
     private const string Actor = "OrchestrationNodeOrchestrator";
 
     private readonly IExecutionTracker _tracker;
-    private readonly ILogger _logger;
+    private readonly ILogger<OrchestrationNodeRecords> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="OrchestrationNodeRecords"/> class.</summary>
     /// <param name="tracker">The run's execution records.</param>
@@ -26,7 +27,7 @@ public sealed class OrchestrationNodeRecords : IOrchestrationNodeRecords
     public OrchestrationNodeRecords(IExecutionTracker tracker, ILogger<OrchestrationNodeRecords>? logger = null)
     {
         _tracker = tracker;
-        _logger = (ILogger?)logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<OrchestrationNodeRecords>.Instance;
     }
 
     /// <inheritdoc />
@@ -35,7 +36,8 @@ public sealed class OrchestrationNodeRecords : IOrchestrationNodeRecords
         var moved = await _tracker.TransitionState(executionId, ExecutionStateTypes.Running, "Orchestration started", Actor, cancellationToken).ConfigureAwait(false);
         if (!moved.IsSuccess)
         {
-            OrchestrationNodeOrchestratorLog.RootTransitionStateFailed(_logger, executionId, moved.CurrentMessage);
+            // A record has no caller: the run goes on without it.
+            moved.LogAndEnd(reason => OrchestrationNodeOrchestratorLog<OrchestrationNodeRecords>.RootTransitionStateFailed(_logger, executionId, reason.Message));
         }
     }
 
@@ -45,27 +47,38 @@ public sealed class OrchestrationNodeRecords : IOrchestrationNodeRecords
         var moved = await _tracker.TransitionState(childItemId, ExecutionStateTypes.Running, "Child node execution started", Actor, cancellationToken).ConfigureAwait(false);
         if (!moved.IsSuccess)
         {
-            OrchestrationNodeOrchestratorLog.ChildTransitionStateFailed(_logger, childItemId, moved.CurrentMessage);
+            // A record has no caller: the run goes on without it.
+            moved.LogAndEnd(reason => OrchestrationNodeOrchestratorLog<OrchestrationNodeRecords>.ChildTransitionStateFailed(_logger, childItemId, reason.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task ChildEnded(Guid childItemId, bool succeeded, CancellationToken cancellationToken = default)
+    public async Task ChildEnded(Guid childItemId, Result outcome, CancellationToken cancellationToken = default)
     {
-        var closed = await _tracker.Complete(childItemId, succeeded, succeeded ? "Succeeded" : "Failed", cancellationToken: cancellationToken).ConfigureAwait(false);
+        var closed = await Close(childItemId, outcome, cancellationToken).ConfigureAwait(false);
         if (!closed.IsSuccess)
         {
-            OrchestrationNodeOrchestratorLog.ChildCompleteFailed(_logger, childItemId, closed.CurrentMessage);
+            // A record has no caller: the run goes on without it.
+            closed.LogAndEnd(reason => OrchestrationNodeOrchestratorLog<OrchestrationNodeRecords>.ChildCompleteFailed(_logger, childItemId, reason.Message));
         }
     }
 
     /// <inheritdoc />
-    public async Task RootEnded(Guid executionId, bool succeeded, CancellationToken cancellationToken = default)
+    public async Task RootEnded(Guid executionId, Result outcome, CancellationToken cancellationToken = default)
     {
-        var closed = await _tracker.Complete(executionId, succeeded, succeeded ? "Succeeded" : "Failed", cancellationToken: cancellationToken).ConfigureAwait(false);
+        var closed = await Close(executionId, outcome, cancellationToken).ConfigureAwait(false);
         if (!closed.IsSuccess)
         {
-            OrchestrationNodeOrchestratorLog.RootCompleteFailed(_logger, executionId, closed.CurrentMessage);
+            // A record has no caller: the run goes on without it.
+            closed.LogAndEnd(reason => OrchestrationNodeOrchestratorLog<OrchestrationNodeRecords>.RootCompleteFailed(_logger, executionId, reason.Message));
         }
+    }
+
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result> Close(Guid itemId, Result outcome, CancellationToken cancellationToken)
+    {
+        var end = OrchestrationNodeOrchestrator.EndStateOf(outcome);
+        return _tracker.Close(itemId, end, OrchestrationNodeOrchestrator.StatusOf(end), outcome.IsSuccess ? null : FailureRecordText.Of(outcome), cancellationToken);
     }
 }

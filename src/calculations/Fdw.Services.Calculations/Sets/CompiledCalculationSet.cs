@@ -14,9 +14,9 @@ public sealed class CompiledCalculationSet : ICompiledCalculationSet
     private readonly string _name;
     private readonly IReadOnlyList<CompiledOutput> _outputs;
     private readonly SetLimits _limits;
-    private readonly ILogger _logger;
+    private readonly ILogger<CalculationSetCompiler> _logger;
 
-    internal CompiledCalculationSet(string name, IReadOnlyList<CompiledOutput> outputs, SetLimits limits, ILogger logger)
+    internal CompiledCalculationSet(string name, IReadOnlyList<CompiledOutput> outputs, SetLimits limits, ILogger<CalculationSetCompiler> logger)
     {
         _name = name;
         _outputs = outputs;
@@ -29,13 +29,17 @@ public sealed class CompiledCalculationSet : ICompiledCalculationSet
     public IReadOnlyList<string> OutputNames { get; }
 
     /// <inheritdoc />
-    public IGenericResult<CalculationSetResult> Evaluate(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<CalculationSetResult> Evaluate(
         IReadOnlyDictionary<string, object?> scalars,
         IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>> tables) =>
         Evaluate(scalars, tables, static _ => false);
 
     /// <inheritdoc />
-    public IGenericResult<CalculationSetResult> Evaluate(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<CalculationSetResult> Evaluate(
         IReadOnlyDictionary<string, object?> scalars,
         IReadOnlyDictionary<string, IReadOnlyList<IReadOnlyDictionary<string, object?>>> tables,
         SetRowFailureHandler onRowFailure)
@@ -45,15 +49,15 @@ public sealed class CompiledCalculationSet : ICompiledCalculationSet
         foreach (var output in _outputs)
         {
             var rows = output.Evaluate(scope, onRowFailure);
-            if (rows.IsFailure)
+            if (!rows.HasSucceeded(out var rowsValue))
             {
-                return rows.ToNewResult<CalculationSetResult>();
+                return rows.PassUp<CalculationSetResult>();
             }
 
-            written[output.Definition.Name] = rows.Value!;
+            written[output.Definition.Name] = rowsValue!;
         }
 
-        CalculationSetLog.Evaluated(_logger, _name, written.Values.Sum(rows => rows.Count), written.Count);
-        return GenericResult<CalculationSetResult>.Success(new CalculationSetResult(written));
+        CalculationSetLog<CalculationSetCompiler>.Evaluated(_logger, _name, written.Values.Sum(rows => rows.Count), written.Count);
+        return Result<CalculationSetResult>.Succeeded(new CalculationSetResult(written));
     }
 }

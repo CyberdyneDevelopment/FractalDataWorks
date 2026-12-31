@@ -40,7 +40,7 @@ public abstract class SearchCatalogEndpointBase : Endpoint<CatalogSearchRequest,
     /// <param name="terms">Supplies the glossary terms.</param>
     /// <param name="fieldSearches">The searches of the fields of data sets and of containers, which are found at the store.</param>
     protected SearchCatalogEndpointBase(
-        ILogger logger,
+        ILogger<SearchCatalogEndpointBase> logger,
         IDataSetConfigurationProvider dataSets,
         IDataStoreProvider dataStores,
         IPipelineConfigurationProvider pipelines,
@@ -63,7 +63,7 @@ public abstract class SearchCatalogEndpointBase : Endpoint<CatalogSearchRequest,
     protected virtual string ReadPolicy => "datastores:read";
 
     /// <summary>Gets the logger instance for this endpoint.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<SearchCatalogEndpointBase> Logger { get; }
 
     /// <summary>Configures the endpoint route, policies, and OpenAPI metadata.</summary>
     public override void Configure()
@@ -93,21 +93,21 @@ public abstract class SearchCatalogEndpointBase : Endpoint<CatalogSearchRequest,
         var (kinds, unknown) = CatalogKindSet.Of(req.EntityTypes);
         if (kinds is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CatalogAnswerLog.SearchCatalogUnknownKind(Logger, unknown ?? string.Empty, string.Join(", ", CatalogKinds.All))), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(CatalogAnswerLog<SearchCatalogEndpointBase>.SearchCatalogUnknownKind(Logger, unknown ?? string.Empty, string.Join(", ", CatalogKinds.All))), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // The one reader every list endpoint pages by: ?skip and ?take, sized by the paging settings, a failure when one is missing.
         var paging = await PaginationQuery.Parse(HttpContext, Logger, ct).ConfigureAwait(false);
-        if (paging.IsFailure)
+        if (!paging.HasSucceeded(out var pagingValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(paging, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-    if (paging.Value is not { } page)
+    if (pagingValue is not { } page)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CatalogAnswerLog.SearchCatalogPagingReturnedNothing(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(CatalogAnswerLog<SearchCatalogEndpointBase>.SearchCatalogPagingReturnedNothing(Logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -119,19 +119,19 @@ public abstract class SearchCatalogEndpointBase : Endpoint<CatalogSearchRequest,
         var gateways = Resolve<IConfigurationGatewayProvider>();
         if ((long)skip + take > gateways.KeyChunkSize)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CatalogAnswerLog.SearchCatalogWindowTooLarge(Logger, gateways.KeyChunkSize)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(CatalogAnswerLog<SearchCatalogEndpointBase>.SearchCatalogWindowTooLarge(Logger, gateways.KeyChunkSize)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var found = await new CatalogSearch(
             _dataSets, _dataStores, _pipelines, _calculations, _transformations,
             [.. _fieldSearches, new GlossaryTermSearch(_terms, gateways, Logger)], Logger).Run(kinds, (req.Query ?? string.Empty).Trim(), skip, take, ct).ConfigureAwait(false);
-        if (found.IsFailure)
+        if (!found.HasSucceeded(out var foundValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(found, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(found.Value!, ct).ConfigureAwait(false);
+        await Send.OkAsync(foundValue!, ct).ConfigureAwait(false);
     }
 }

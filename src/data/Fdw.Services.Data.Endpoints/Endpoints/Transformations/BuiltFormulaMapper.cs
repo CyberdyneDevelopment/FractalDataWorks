@@ -19,38 +19,39 @@ internal static class BuiltFormulaMapper
     /// <param name="maxDepth">How many levels a formula may have.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The tree, or the refusal.</returns>
-    internal static IGenericResult<CalculationNode> ToNode(string resultName, BuiltFormulaNodePayload? formula, int maxDepth, ILogger logger) =>
+    [ReturnsResultCodeRange(21553, 21555)]
+    internal static Result<CalculationNode> ToNode(string resultName, BuiltFormulaNodePayload? formula, int maxDepth, ILogger<TransformationKindContext> logger) =>
         formula is null
-            ? GenericResult<CalculationNode>.Failure(BuiltTransformationEndpointLog.FormulaMissing(logger, resultName))
+            ? Failure.From(BuiltTransformationEndpointLog<TransformationKindContext>.FormulaMissing(logger, resultName))
             : Map(resultName, formula, 1, maxDepth, logger);
 
-    private static IGenericResult<CalculationNode> Map(string resultName, BuiltFormulaNodePayload node, int depth, int maxDepth, ILogger logger)
+    [ReturnsResultCodeRange(21554, 21555)]
+    private static Result<CalculationNode> Map(string resultName, BuiltFormulaNodePayload node, int depth, int maxDepth, ILogger<TransformationKindContext> logger)
     {
         if (depth > maxDepth)
         {
-            return GenericResult<CalculationNode>.Failure(BuiltTransformationEndpointLog.FormulaTooDeep(logger, resultName, maxDepth));
+            return Failure.From(BuiltTransformationEndpointLog<TransformationKindContext>.FormulaTooDeep(logger, resultName, maxDepth));
         }
 
         if (node.Operands is null)
         {
-            return GenericResult<CalculationNode>.Failure(BuiltTransformationEndpointLog.OperandsMissing(logger, resultName));
+            return Failure.From(BuiltTransformationEndpointLog<TransformationKindContext>.OperandsMissing(logger, resultName));
         }
 
         var operands = new List<CalculationNode>(node.Operands.Count);
         foreach (var operand in node.Operands)
         {
             var mapped = operand is null
-                ? GenericResult<CalculationNode>.Failure(BuiltTransformationEndpointLog.OperandsMissing(logger, resultName))
+                ? Failure.From(BuiltTransformationEndpointLog<TransformationKindContext>.OperandsMissing(logger, resultName))
                 : Map(resultName, operand, depth + 1, maxDepth, logger);
-            if (mapped.IsFailure)
+            if (!mapped.HasSucceeded(out var mappedValue))
             {
                 return mapped;
             }
 
-            operands.Add(mapped.Value!);
+            operands.Add(mappedValue!);
         }
 
-        return GenericResult<CalculationNode>.Success(
-            new CalculationNode(node.Op, node.Name, node.Value, node.Flag, node.Places, node.Mode, operands));
+        return Result<CalculationNode>.Succeeded(new CalculationNode(node.Op, node.Name, node.Value, node.Flag, node.Places, node.Mode, operands));
     }
 }

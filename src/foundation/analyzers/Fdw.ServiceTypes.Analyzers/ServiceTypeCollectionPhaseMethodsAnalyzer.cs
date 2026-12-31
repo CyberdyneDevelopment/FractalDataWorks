@@ -43,8 +43,8 @@ public sealed class ServiceTypeCollectionPhaseMethodsAnalyzer : DiagnosticAnalyz
     private const string LoggerFactory = "Microsoft.Extensions.Logging.ILoggerFactory";
     private const string Host = "Microsoft.Extensions.Hosting.IHost";
 
-    private const string BuilderResult = "Fdw.Results.IGenericResult<Microsoft.Extensions.Hosting.IHostApplicationBuilder>";
-    private const string HostResult = "Fdw.Results.IGenericResult<Microsoft.Extensions.Hosting.IHost>";
+    private const string BuilderResult = "Fdw.Results.Result<Microsoft.Extensions.Hosting.IHostApplicationBuilder>";
+    private const string HostResult = "Fdw.Results.Result<Microsoft.Extensions.Hosting.IHost>";
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)

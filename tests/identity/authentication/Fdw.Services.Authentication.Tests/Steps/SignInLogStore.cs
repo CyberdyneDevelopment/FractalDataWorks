@@ -30,13 +30,13 @@ internal sealed class SignInLogStore : ILogger<DatabaseSignInLog>
     public SignInCaller Caller { get; set; } = SignInCaller.NotKnown;
 
     /// <summary>Gets or sets what a write of a sign-in answers.</summary>
-    public IGenericResult<int> Written { get; set; } = GenericResult<int>.Success(1);
+    public Result<int> Written { get; set; } = Result<int>.Succeeded(1);
 
     /// <summary>Gets or sets what a read of the last sign-ins answers.</summary>
-    public IGenericResult<IEnumerable<UserLastSignInEntity>> LastRead { get; set; } = GenericResult<IEnumerable<UserLastSignInEntity>>.Success([]);
+    public Result<IEnumerable<UserLastSignInEntity>> LastRead { get; set; } = Result<IEnumerable<UserLastSignInEntity>>.Succeeded([]);
 
     /// <summary>Gets or sets what a read of a person's sign-ins answers; none answers with the rows written.</summary>
-    public IGenericResult<IEnumerable<UserSignInEntity>>? Listed { get; set; }
+    public Result<IEnumerable<UserSignInEntity>>? Listed { get; set; }
 
     /// <summary>Gets each call, in order.</summary>
     public List<(IDataCommand Command, DataStoreTarget Target)> Calls { get; } = [];
@@ -87,10 +87,10 @@ internal sealed class SignInLogStore : ILogger<DatabaseSignInLog>
             {
                 Called(command, target);
                 CacheUsed.Add(useCache);
-                return Task.FromResult(Listed ?? GenericResult<IEnumerable<UserSignInEntity>>.Success([.. Rows]));
+                return Task.FromResult(Listed ?? Result<IEnumerable<UserSignInEntity>>.Succeeded([.. Rows]));
             });
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return gateways.Object;
     }
 

@@ -27,5 +27,7 @@ public abstract class PauseKindBase : TypeOptionBase<PauseKindBase>, IPauseKind
     public bool TakesMinutes { get; }
 
     /// <inheritdoc/>
-    public virtual IGenericResult<DateTimeOffset?> Until(DateTimeOffset from, int? minutes, ILogger logger) => GenericResult<DateTimeOffset?>.Success(null);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public virtual Result<DateTimeOffset?> Until(DateTimeOffset from, int? minutes, ILogger logger) => Result<DateTimeOffset?>.NoValue();
 }

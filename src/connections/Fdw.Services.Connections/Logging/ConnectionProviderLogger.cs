@@ -8,8 +8,9 @@ namespace Fdw.Services.Connections.Logging;
 /// <summary>
 /// Static logger class for connection provider operations.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("CONNECTIONS")]
-public static partial class ConnectionProviderLogger
+public static partial class ConnectionProviderLogger<T>
 {
     /// <summary>
     /// Logs when getting a connection for a specific type.
@@ -22,7 +23,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Debug,
         Message = "Getting connection for type: {connectionType}")]
     public static partial IGenericMessage GettingConnection(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionType);
 
     /// <summary>
@@ -36,7 +37,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Warning,
         Message = "Unknown connection type: {connectionType}")]
     public static partial IGenericMessage UnknownConnectionType(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionType);
 
     /// <summary>
@@ -50,7 +51,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "No factory registered for connection type: {connectionType}")]
     public static partial IGenericMessage NoFactoryRegistered(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionType);
 
     /// <summary>
@@ -64,7 +65,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Debug,
         Message = "Successfully created connection for type: {connectionType}")]
     public static partial IGenericMessage ConnectionCreated(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionType);
 
     /// <summary>
@@ -79,7 +80,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Failed to create connection for type: {connectionType}. Error: {error}")]
     public static partial IGenericMessage ConnectionCreationFailed(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionType,
         string error);
 
@@ -95,7 +96,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Failed to create connection for type {connectionType}")]
     public static partial IGenericMessage ConnectionCreationException(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         Exception exception,
         string connectionType);
 
@@ -110,7 +111,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Debug,
         Message = "Getting connection by name: {connectionName}")]
     public static partial IGenericMessage GettingConnectionByName(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionName);
 
     /// <summary>
@@ -124,7 +125,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Connection configuration not found: {connectionName}")]
     public static partial IGenericMessage ConnectionConfigurationNotFound(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionName);
 
     /// <summary>
@@ -138,7 +139,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Warning,
         Message = "GetConnection by ID is not implemented: {configurationId}")]
     public static partial IGenericMessage GetConnectionByIdNotImplemented(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         int configurationId);
 
     /// <summary>
@@ -152,7 +153,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Debug,
         Message = "Getting connection by configuration name: {configurationName}")]
     public static partial IGenericMessage GettingConnectionByConfigurationName(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string configurationName);
 
     /// <summary>
@@ -166,7 +167,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Warning,
         Message = "Configuration section not found: Connections:{configurationName}")]
     public static partial IGenericMessage ConfigurationSectionNotFound(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string configurationName);
 
     /// <summary>
@@ -180,7 +181,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Warning,
         Message = "ConnectionType not specified in configuration section: {configurationName}")]
     public static partial IGenericMessage ConnectionTypeNotSpecified(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string configurationName);
 
     /// <summary>
@@ -194,7 +195,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Warning,
         Message = "Unknown connection type in configuration: {connectionType}")]
     public static partial IGenericMessage UnknownConnectionTypeInConfiguration(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionType);
 
     /// <summary>
@@ -208,7 +209,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Failed to bind configuration section to type: {configurationType}")]
     public static partial IGenericMessage ConfigurationBindingFailed(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string? configurationType);
 
     /// <summary>
@@ -223,7 +224,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Failed to get connection by configuration name: {configurationName}")]
     public static partial IGenericMessage GetConnectionByNameException(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         Exception exception,
         string configurationName);
 
@@ -238,7 +239,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Debug,
         Message = "Attempting to get connection as type: {targetType}")]
     public static partial IGenericMessage AttemptingTypedConnection(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string targetType);
 
     /// <summary>
@@ -252,7 +253,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Debug,
         Message = "Successfully cast connection to type: {targetType}")]
     public static partial IGenericMessage ConnectionCastSucceeded(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string targetType);
 
     /// <summary>
@@ -267,7 +268,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Warning,
         Message = "Failed to cast connection to type: {targetType}. Actual type: {actualType}")]
     public static partial IGenericMessage ConnectionCastFailed(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string targetType,
         string actualType);
 
@@ -282,7 +283,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Debug,
         Message = "Getting data connection by name: {connectionName}")]
     public static partial IGenericMessage GettingDataConnection(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionName);
 
     /// <summary>
@@ -297,7 +298,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Connection '{connectionName}' does not implement IDataConnection. Actual type: {actualType}")]
     public static partial IGenericMessage ConnectionNotDataConnection(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionName,
         string actualType);
 
@@ -310,7 +311,7 @@ public static partial class ConnectionProviderLogger
         EventId = 11010,
         Level = LogLevel.Debug,
         Message = "Loading connection configurations from Connections section")]
-    public static partial IGenericMessage LoadingConnectionConfigurations(ILogger<ConnectionProvider> logger);
+    public static partial IGenericMessage LoadingConnectionConfigurations(ILogger<T> logger);
 
     /// <summary>
     /// Logs when a connection configuration is successfully loaded.
@@ -324,7 +325,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Information,
         Message = "Loaded connection configuration '{connectionName}' (type: {connectionType})")]
     public static partial IGenericMessage ConnectionConfigurationLoaded(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionName,
         string connectionType);
 
@@ -339,7 +340,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Information,
         Message = "Loaded {count} connection configuration(s)")]
     public static partial IGenericMessage ConnectionConfigurationsLoaded(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         int count);
 
     /// <summary>
@@ -353,7 +354,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Debug,
         Message = "Retrieved connection configuration '{connectionName}' from cache")]
     public static partial IGenericMessage ConnectionConfigurationRetrievedFromCache(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionName);
 
     /// <summary>
@@ -368,7 +369,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Debug,
         Message = "Creating connection '{connectionName}' using factory {factoryType}")]
     public static partial IGenericMessage CreatingConnectionWithFactory(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionName,
         string factoryType);
 
@@ -381,7 +382,7 @@ public static partial class ConnectionProviderLogger
         EventId = 31002,
         Level = LogLevel.Warning,
         Message = "Connections section not found in configuration")]
-    public static partial IGenericMessage ConnectionsSectionNotFound(ILogger<ConnectionProvider> logger);
+    public static partial IGenericMessage ConnectionsSectionNotFound(ILogger<T> logger);
 
     /// <summary>
     /// Logs when a connection factory is not registered in DI.
@@ -395,7 +396,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Factory for connection '{connectionName}' not registered in DI. Expected type: {factoryType}")]
     public static partial IGenericMessage FactoryNotRegisteredInDi(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionName,
         string factoryType);
 
@@ -403,32 +404,32 @@ public static partial class ConnectionProviderLogger
     /// Logs when the provider subscribes to configuration change notifications.
     /// </summary>
     /// <param name="logger">The logger instance.</param>
-    [LoggerMessage(
-        EventId = 7128,
+    [MessageLogging(
+        EventId = 11021,
         Level = LogLevel.Debug,
         Message = "Subscribed to connection configuration change notifications")]
-    public static partial void SubscribedToConfigurationChanges(ILogger<ConnectionProvider> logger);
+    public static partial IGenericMessage SubscribedToConfigurationChanges(ILogger<T> logger);
 
     /// <summary>
     /// Logs when configuration changes are detected.
     /// </summary>
     /// <param name="logger">The logger instance.</param>
-    [LoggerMessage(
-        EventId = 7129,
+    [MessageLogging(
+        EventId = 11022,
         Level = LogLevel.Information,
         Message = "Connection configuration changed, clearing cache")]
-    public static partial void ConfigurationChanged(ILogger<ConnectionProvider> logger);
+    public static partial IGenericMessage ConfigurationChanged(ILogger<T> logger);
 
     /// <summary>
     /// Logs when the connection cache is cleared.
     /// </summary>
     /// <param name="logger">The logger instance.</param>
     /// <param name="count">The number of cache entries cleared.</param>
-    [LoggerMessage(
-        EventId = 7130,
+    [MessageLogging(
+        EventId = 11023,
         Level = LogLevel.Debug,
         Message = "Cleared {count} cached connection configuration(s)")]
-    public static partial void CacheCleared(ILogger<ConnectionProvider> logger, int count);
+    public static partial IGenericMessage CacheCleared(ILogger<T> logger, int count);
 
     /// <summary>
     /// Logs when configuration loading fails.
@@ -442,7 +443,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Failed to load configuration '{connectionName}' for type '{typeName}'")]
     public static partial IGenericMessage ConfigurationLoadFailed(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionName,
         string typeName);
 
@@ -459,7 +460,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Factory '{factoryType}' failed to create connection '{connectionName}': {reason}")]
     public static partial IGenericMessage FactoryCreationFailed(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionName,
         string factoryType,
         string reason);
@@ -470,159 +471,159 @@ public static partial class ConnectionProviderLogger
     /// <param name="logger">The logger instance.</param>
     /// <param name="connectionName">The connection name.</param>
     /// <param name="connectionType">The type of connection created.</param>
-    [LoggerMessage(
-        EventId = 7134,
+    [MessageLogging(
+        EventId = 11024,
         Level = LogLevel.Information,
-        Message = "Connection '{ConnectionName}' created successfully (type: {ConnectionType})")]
-    public static partial void ConnectionCreatedSuccessfully(
-        ILogger<ConnectionProvider> logger,
+        Message = "Connection '{connectionName}' created successfully (type: {connectionType})")]
+    public static partial IGenericMessage ConnectionCreatedSuccessfully(
+        ILogger<T> logger,
         string connectionName,
         string connectionType);
 
     // ═══════════════════════════════════════════════════════════════════════════
-    // Trace-Level Diagnostic Events (7140-7160)
+    // Trace-Level Diagnostic Events
     // ═══════════════════════════════════════════════════════════════════════════
 
     /// <summary>
     /// Traces when starting to resolve a connection factory.
     /// </summary>
-    [LoggerMessage(
-        EventId = 7140,
+    [MessageLogging(
+        EventId = 11025,
         Level = LogLevel.Trace,
-        Message = "Resolving factory for connection type '{ConnectionType}'")]
-    public static partial void ResolvingFactory(
-        ILogger<ConnectionProvider> logger,
+        Message = "Resolving factory for connection type '{connectionType}'")]
+    public static partial IGenericMessage ResolvingFactory(
+        ILogger<T> logger,
         string connectionType);
 
     /// <summary>
     /// Traces when factory resolution succeeds.
     /// </summary>
-    [LoggerMessage(
-        EventId = 7141,
+    [MessageLogging(
+        EventId = 11026,
         Level = LogLevel.Trace,
-        Message = "Factory resolved for connection type '{ConnectionType}': {FactoryType}")]
-    public static partial void FactoryResolved(
-        ILogger<ConnectionProvider> logger,
+        Message = "Factory resolved for connection type '{connectionType}': {factoryType}")]
+    public static partial IGenericMessage FactoryResolved(
+        ILogger<T> logger,
         string connectionType,
         string factoryType);
 
     /// <summary>
     /// Traces when looking up configuration by name.
     /// </summary>
-    [LoggerMessage(
-        EventId = 7142,
+    [MessageLogging(
+        EventId = 11027,
         Level = LogLevel.Trace,
-        Message = "Looking up configuration for connection '{ConnectionName}'")]
-    public static partial void LookingUpConfiguration(
-        ILogger<ConnectionProvider> logger,
+        Message = "Looking up configuration for connection '{connectionName}'")]
+    public static partial IGenericMessage LookingUpConfiguration(
+        ILogger<T> logger,
         string connectionName);
 
     /// <summary>
     /// Traces when configuration is found.
     /// </summary>
-    [LoggerMessage(
-        EventId = 7143,
+    [MessageLogging(
+        EventId = 11028,
         Level = LogLevel.Trace,
-        Message = "Configuration found for connection '{ConnectionName}': Type='{ConnectionType}'")]
-    public static partial void ConfigurationFound(
-        ILogger<ConnectionProvider> logger,
+        Message = "Configuration found for connection '{connectionName}': Type='{connectionType}'")]
+    public static partial IGenericMessage ConfigurationFound(
+        ILogger<T> logger,
         string connectionName,
         string connectionType);
 
     /// <summary>
     /// Traces available connections in provider.
     /// </summary>
-    [LoggerMessage(
-        EventId = 7144,
+    [MessageLogging(
+        EventId = 11029,
         Level = LogLevel.Trace,
-        Message = "Available connections: [{ConnectionNames}]")]
-    public static partial void AvailableConnections(
-        ILogger<ConnectionProvider> logger,
+        Message = "Available connections: [{connectionNames}]")]
+    public static partial IGenericMessage AvailableConnections(
+        ILogger<T> logger,
         string connectionNames);
 
     /// <summary>
     /// Traces when starting factory registration with provider.
     /// </summary>
-    [LoggerMessage(
-        EventId = 7145,
+    [MessageLogging(
+        EventId = 11030,
         Level = LogLevel.Trace,
-        Message = "Registering factory '{FactoryType}' for connection type '{ConnectionType}'")]
-    public static partial void RegisteringFactory(
-        ILogger<ConnectionProvider> logger,
+        Message = "Registering factory '{factoryType}' for connection type '{connectionType}'")]
+    public static partial IGenericMessage RegisteringFactory(
+        ILogger<T> logger,
         string factoryType,
         string connectionType);
 
     /// <summary>
     /// Traces when configuration provider is registered.
     /// </summary>
-    [LoggerMessage(
-        EventId = 7146,
+    [MessageLogging(
+        EventId = 11031,
         Level = LogLevel.Trace,
-        Message = "Registering configuration provider for connection type '{ConnectionType}'")]
-    public static partial void RegisteringConfigurationProvider(
-        ILogger<ConnectionProvider> logger,
+        Message = "Registering configuration provider for connection type '{connectionType}'")]
+    public static partial IGenericMessage RegisteringConfigurationProvider(
+        ILogger<T> logger,
         string connectionType);
 
     /// <summary>
     /// Traces when connection factory Create method is called.
     /// </summary>
-    [LoggerMessage(
-        EventId = 7147,
+    [MessageLogging(
+        EventId = 11032,
         Level = LogLevel.Trace,
-        Message = "Factory.Create called for connection '{ConnectionName}' (type: {ConnectionType})")]
-    public static partial void FactoryCreateCalled(
-        ILogger<ConnectionProvider> logger,
+        Message = "Factory.Create called for connection '{connectionName}' (type: {connectionType})")]
+    public static partial IGenericMessage FactoryCreateCalled(
+        ILogger<T> logger,
         string connectionName,
         string connectionType);
 
     /// <summary>
     /// Traces when connection pool is accessed.
     /// </summary>
-    [LoggerMessage(
-        EventId = 7148,
+    [MessageLogging(
+        EventId = 11033,
         Level = LogLevel.Trace,
-        Message = "Accessing connection pool for '{ConnectionName}'")]
-    public static partial void AccessingConnectionPool(
-        ILogger<ConnectionProvider> logger,
+        Message = "Accessing connection pool for '{connectionName}'")]
+    public static partial IGenericMessage AccessingConnectionPool(
+        ILogger<T> logger,
         string connectionName);
 
     /// <summary>
     /// Traces IOptionsMonitor configuration count.
     /// </summary>
-    [LoggerMessage(
-        EventId = 7149,
+    [MessageLogging(
+        EventId = 11034,
         Level = LogLevel.Trace,
-        Message = "IOptionsMonitor contains {Count} connection configuration(s)")]
-    public static partial void OptionsMonitorCount(
-        ILogger<ConnectionProvider> logger,
+        Message = "IOptionsMonitor contains {count} connection configuration(s)")]
+    public static partial IGenericMessage OptionsMonitorCount(
+        ILogger<T> logger,
         int count);
 
     /// <summary>
     /// Traces when iterating over configuration providers.
     /// </summary>
-    [LoggerMessage(
-        EventId = 7150,
+    [MessageLogging(
+        EventId = 11035,
         Level = LogLevel.Trace,
-        Message = "Searching {Count} configuration provider(s) for connection '{ConnectionName}'")]
-    public static partial void SearchingConfigurationProviders(
-        ILogger<ConnectionProvider> logger,
+        Message = "Searching {count} configuration provider(s) for connection '{connectionName}'")]
+    public static partial IGenericMessage SearchingConfigurationProviders(
+        ILogger<T> logger,
         int count,
         string connectionName);
 
     /// <summary>
     /// Traces when connection configuration binding starts.
     /// </summary>
-    [LoggerMessage(
-        EventId = 7151,
+    [MessageLogging(
+        EventId = 11036,
         Level = LogLevel.Trace,
-        Message = "Binding configuration section '{SectionName}' for connection type '{ConnectionType}'")]
-    public static partial void BindingConfigurationSection(
-        ILogger<ConnectionProvider> logger,
+        Message = "Binding configuration section '{sectionName}' for connection type '{connectionType}'")]
+    public static partial IGenericMessage BindingConfigurationSection(
+        ILogger<T> logger,
         string sectionName,
         string connectionType);
 
     // ═══════════════════════════════════════════════════════════════════════════
-    // Connection Instance Cache Events (7155-7160)
+    // Connection Instance Cache Events
     // ═══════════════════════════════════════════════════════════════════════════
 
     /// <summary>
@@ -644,7 +645,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Information,
         Message = "Connection instance cache invalidated, cleared {entriesCleared} cached connection(s)")]
     public static partial IGenericMessage ConnectionCacheInvalidated(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         int entriesCleared);
 
     /// <summary>
@@ -670,50 +671,50 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Failed to register parent configuration provider: {error}")]
     public static partial IGenericMessage DomainConfigurationProviderRegistrationFailed(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string error);
 
     // ═══════════════════════════════════════════════════════════════════════════
-    // Composed-Header Factory Path Events (7165-7169)
+    // Composed-Header Factory Path Events
 
     /// <summary>Logs when a connection header has no Configuration after PopulateTypedBody.</summary>
-    [LoggerMessage(
-        EventId = 7165,
+    [MessageLogging(
+        EventId = 61009,
         Level = LogLevel.Warning,
-        Message = "Connection header '{ConnectionName}' (type '{Implementation}') has no typed body configuration — cannot create connection")]
-    public static partial void ComposedHeaderNoConfiguration(
-        ILogger<ConnectionProvider> logger,
+        Message = "Connection header '{connectionName}' (type '{implementation}') has no typed body configuration — cannot create connection")]
+    public static partial IGenericMessage ComposedHeaderNoConfiguration(
+        ILogger<T> logger,
         string connectionName,
         string implementation);
 
     /// <summary>Logs when no factory is registered for the service option type on the composed-header path.</summary>
-    [LoggerMessage(
-        EventId = 7166,
+    [MessageLogging(
+        EventId = 61010,
         Level = LogLevel.Error,
-        Message = "No factory registered for service option type '{Implementation}' (connection '{ConnectionName}') on composed-header path")]
-    public static partial void ComposedHeaderNoFactory(
-        ILogger<ConnectionProvider> logger,
+        Message = "No factory registered for service option type '{implementation}' (connection '{connectionName}') on composed-header path")]
+    public static partial IGenericMessage ComposedHeaderNoFactory(
+        ILogger<T> logger,
         string implementation,
         string connectionName);
 
     /// <summary>Traces the composed-header factory.Create call.</summary>
-    [LoggerMessage(
-        EventId = 7167,
+    [MessageLogging(
+        EventId = 11037,
         Level = LogLevel.Trace,
-        Message = "Creating connection '{ConnectionName}' via composed-header factory (type '{Implementation}', body '{BodyType}')")]
-    public static partial void ComposedHeaderCreating(
-        ILogger<ConnectionProvider> logger,
+        Message = "Creating connection '{connectionName}' via composed-header factory (type '{implementation}', body '{bodyType}')")]
+    public static partial IGenericMessage ComposedHeaderCreating(
+        ILogger<T> logger,
         string connectionName,
         string implementation,
         string bodyType);
 
     /// <summary>Traces successful connection creation on the composed-header path.</summary>
-    [LoggerMessage(
-        EventId = 7168,
+    [MessageLogging(
+        EventId = 11038,
         Level = LogLevel.Trace,
-        Message = "Connection '{ConnectionName}' created from composed header (type '{Implementation}')")]
-    public static partial void ComposedHeaderCreated(
-        ILogger<ConnectionProvider> logger,
+        Message = "Connection '{connectionName}' created from composed header (type '{implementation}')")]
+    public static partial IGenericMessage ComposedHeaderCreated(
+        ILogger<T> logger,
         string connectionName,
         string implementation);
 
@@ -721,11 +722,11 @@ public static partial class ConnectionProviderLogger
     /// Logs when the provider subscribes to system (ctrl) configuration change notifications.
     /// </summary>
     /// <param name="logger">The logger instance.</param>
-    [LoggerMessage(
-        EventId = 7163,
+    [MessageLogging(
+        EventId = 11039,
         Level = LogLevel.Debug,
         Message = "Subscribed to system connection configuration change notifications")]
-    public static partial void SubscribedToSystemConfigurationChanges(ILogger<ConnectionProvider> logger);
+    public static partial IGenericMessage SubscribedToSystemConfigurationChanges(ILogger<T> logger);
 
     /// <summary>
     /// Logs when a connection header carries no Implementation, so there is nothing to dispatch on.
@@ -738,7 +739,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Cannot resolve connection '{connectionName}' — its configuration header declares no Implementation, so no connection kind can be selected")]
     public static partial IGenericMessage ImplementationMissing(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionName);
 
     /// <summary>
@@ -753,7 +754,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Cannot resolve connection '{connectionName}' — its '{implementation}' typed body is missing from the composed header")]
     public static partial IGenericMessage TypedBodyMissing(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionName,
         string implementation);
 
@@ -771,7 +772,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Cannot resolve connection '{connectionName}' — factory for '{implementation}' does not implement IConnectionFactory")]
     public static partial IGenericMessage FactoryNotConnectionFactory(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionName,
         string implementation);
 
@@ -787,7 +788,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Cannot resolve connection '{identifier}' — no header configuration provider registered (RegisterDomainConfigurationProvider has not run)")]
     public static partial IGenericMessage DomainConfigurationProviderNotRegistered(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string identifier);
 
     /// <summary>
@@ -802,7 +803,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Connection configuration (Id: {connectionId}) has no Name — cannot resolve a connection from it")]
     public static partial IGenericMessage ConnectionConfigurationNameMissing(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionId);
 
     /// <summary>
@@ -817,7 +818,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Error,
         Message = "Connection '{connectionName}' is stale immediately after creation — the factory or its configuration is producing unusable connections")]
     public static partial IGenericMessage ConnectionStaleOnCreation(
-        ILogger<ConnectionProvider> logger,
+        ILogger<T> logger,
         string connectionName);
 
     /// <summary>
@@ -830,7 +831,7 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Trace,
         Message = "{providerType}: registering domain configuration (header provider, typed-config abstractions, health checkable, health service)")]
     public static partial IGenericMessage DomainConfigurationRegistering(
-        ILogger<ConnectionConfigurationProvider> logger,
+        ILogger<T> logger,
         string providerType);
 
     /// <summary>
@@ -842,6 +843,6 @@ public static partial class ConnectionProviderLogger
         Level = LogLevel.Debug,
         Message = "{providerType}: domain configuration registered (idempotent — first caller wins)")]
     public static partial IGenericMessage DomainConfigurationRegistered(
-        ILogger<ConnectionConfigurationProvider> logger,
+        ILogger<T> logger,
         string providerType);
 }

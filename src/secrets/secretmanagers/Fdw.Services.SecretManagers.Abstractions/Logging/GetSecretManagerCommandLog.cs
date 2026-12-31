@@ -7,15 +7,16 @@ namespace Fdw.Services.SecretManagers.Logging;
 /// <summary>
 /// Message logging for <see cref="Fdw.Services.SecretManagers.Commands.GetSecretManagerCommand"/>.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("SECRETMGR")]
-public static partial class GetSecretManagerCommandLog
+public static partial class GetSecretManagerCommandLog<T>
 {
     [MessageLogging(
         EventId = 12000,
         Level = LogLevel.Trace,
         Message = "GetSecretManagerCommand constructed for container '{container}' secret '{secretKey}'")]
     public static partial IGenericMessage Constructed(
-        ILogger logger,
+        ILogger<T> logger,
         string? container,
         string secretKey);
 
@@ -24,6 +25,6 @@ public static partial class GetSecretManagerCommandLog
         Level = LogLevel.Critical,
         Message = "GetSecretManagerCommand: required value '{parameterName}' is missing")]
     public static partial IGenericMessage RequiredValueMissing(
-        ILogger logger,
+        ILogger<T> logger,
         string parameterName);
 }

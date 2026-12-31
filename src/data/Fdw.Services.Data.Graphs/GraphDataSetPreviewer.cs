@@ -45,13 +45,15 @@ public sealed class GraphDataSetPreviewer : IGraphDataSetPreview
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<IDictionary<string, object?>>>> Preview(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<IDictionary<string, object?>>>> Preview(
         IDataGateway gateway, IGraphDataSetConfiguration draft, GraphPreviewRequest request, CancellationToken cancellationToken = default)
     {
         var limits = _runner.CheckLimits(draft.Name);
-        if (limits.IsFailure)
+        if (!limits.IsSuccess)
         {
-            return limits.ToNewResult<IReadOnlyList<IDictionary<string, object?>>>();
+            return limits.PassUp<IReadOnlyList<IDictionary<string, object?>>>();
         }
 
         var cap = RowsPerSource(request);
@@ -69,10 +71,10 @@ public sealed class GraphDataSetPreviewer : IGraphDataSetPreview
         }
 
         var chosen = ChosenEnd(draft.Name, graph, request);
-        return chosen.IsFailure || chosen.Value is null
-            ? chosen.ToNewResult<IReadOnlyList<IDictionary<string, object?>>>()
+        return !chosen.HasSucceeded(out var chosenValue) || chosenValue is null
+            ? chosen.PassUp<IReadOnlyList<IDictionary<string, object?>>>()
             : await _runner.RunGraph(
-                gateway, draft.Name, GraphDataSetPipelines.UpTo(graph, chosen.Value), chosen.Value, new GraphTestRun(cap, true), draft.FederationStrategy, [.. draft.FederationOptions], cancellationToken).ConfigureAwait(false);
+                gateway, draft.Name, GraphDataSetPipelines.UpTo(graph, chosenValue), chosenValue, new GraphTestRun(cap, true), draft.FederationStrategy, [.. draft.FederationOptions], cancellationToken).ConfigureAwait(false);
     }
 
     // The caller's number when the caller states one, the configured number when not (stated in configuration, declared once on the service type).
@@ -90,7 +92,8 @@ public sealed class GraphDataSetPreviewer : IGraphDataSetPreview
         draft.Components.Count > 0 && draft.FieldsOutComponent is { Length: > 0 } component && draft.FieldsOutOutput is { Length: > 0 } output ? new GraphEnd(component, output) : null;
 
     // The component and output a caller asks to read at: both stated, the component in the draft and the output one of its own.
-    private IGenericResult<GraphEnd> ChosenEnd(string dataSet, GraphPipelineConfiguration graph, GraphPreviewRequest request)
+    [ReturnsResultCodes(21413)]
+    private Result<GraphEnd> ChosenEnd(string dataSet, GraphPipelineConfiguration graph, GraphPreviewRequest request)
     {
         if (request.Component is not { Length: > 0 } component || request.Output is not { Length: > 0 } output)
         {
@@ -104,15 +107,16 @@ public sealed class GraphDataSetPreviewer : IGraphDataSetPreview
         }
 
         return ComponentShapes.Of(found, [.. graph.Links], graph.Components).Outputs.Contains(output, StringComparer.OrdinalIgnoreCase)
-            ? GenericResult<GraphEnd>.Success(new GraphEnd(found.Name, output))
+            ? Result<GraphEnd>.Succeeded(new GraphEnd(found.Name, output))
             : EndNotFound(dataSet, request, "the component has no output of that name");
     }
 
-    private IGenericResult<GraphEnd> EndNotFound(string dataSet, GraphPreviewRequest request, string reason) =>
-        GenericResult<GraphEnd>.Failure(
-            DataServiceResultCodes.ByName("GraphDataSetPreviewEndNotFound"), _logger,
-            ResultDetails.Create("dataSet", dataSet, "component", request.Component ?? string.Empty, "output", request.Output ?? string.Empty).With("reason", reason));
+    [ReturnsResultCodes(21413)]
+    private Result<GraphEnd> EndNotFound(string dataSet, GraphPreviewRequest request, string reason) =>
+        Fdw.Results.Failure.From(DataServiceResultCodes.ByName("GraphDataSetPreviewEndNotFound"), _logger, ResultDetails.Create("dataSet", dataSet, "component", request.Component ?? string.Empty, "output", request.Output ?? string.Empty).With("reason", reason));
 
-    private IGenericResult<IReadOnlyList<IDictionary<string, object?>>> Failure(string code, ResultDetails details) =>
-        GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Failure(DataServiceResultCodes.ByName(code), _logger, details);
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(code), Collection = typeof(DataServiceResultCodes))]
+    private Result<IReadOnlyList<IDictionary<string, object?>>> Failure(string code, ResultDetails details) =>
+        Fdw.Results.Failure.From(DataServiceResultCodes.ByName(code), _logger, details);
 }

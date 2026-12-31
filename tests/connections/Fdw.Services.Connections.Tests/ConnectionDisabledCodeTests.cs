@@ -15,7 +15,7 @@ public sealed class ConnectionDisabledCodeTests
     [Trait("Category", "Configuration")]
     public void TheRefusalIsInTheRefusedCategoryAndDoesNotCountTowardAFailureThreshold()
     {
-        var failure = GenericResult.Failure(ConnectionsResultCodes.ByName("ConnectionDisabled"));
+        var failure = Failure.From(ConnectionsResultCodes.ByName("ConnectionDisabled"));
 
         var category = FailureCategory.Of(failure);
 

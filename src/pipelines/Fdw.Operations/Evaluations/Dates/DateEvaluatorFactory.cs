@@ -1,4 +1,5 @@
 using System;
+using Fdw.MessageLogging;
 using Fdw.Operations.Abstractions.Results;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
@@ -19,17 +20,19 @@ public sealed class DateEvaluatorFactory : EvaluatorFactoryBase<DateEvaluator, D
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<DateEvaluator> Create(DateEvaluationConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Result<DateEvaluator> Create(DateEvaluationConfiguration configuration)
     {
         var zone = DateEvaluationChecks.Zone(configuration.Name, configuration.TimeZone, Logger);
-        if (zone.IsFailure)
+        if (!zone.HasSucceeded(out _))
         {
-            return zone.ToNewResult<DateEvaluator>();
+            return zone.PassUp<DateEvaluator>();
         }
 
         var granularity = DateGranularities.ByName(configuration.Granularity);
         return ReferenceEquals(granularity, DateGranularities.NotFound)
-            ? GenericResult<DateEvaluator>.Failure(
+            ? Failure.From(
                 OperationsResultCodes.ByName("EvaluationConfigurationInvalid"),
                 Logger,
                 ResultDetails.Create("Evaluation", configuration.Name).With("EvaluationType", "Date").With("Member", nameof(DateEvaluationConfiguration.Granularity))
@@ -39,5 +42,5 @@ public sealed class DateEvaluatorFactory : EvaluatorFactoryBase<DateEvaluator, D
 
     /// <inheritdoc/>
     protected override DateEvaluator Build(DateEvaluationConfiguration configuration)
-        => new(configuration, TimeZoneInfo.FindSystemTimeZoneById(configuration.TimeZone), DateGranularities.ByName(configuration.Granularity), Logger);
+        => new(configuration, TimeZoneInfo.FindSystemTimeZoneById(configuration.TimeZone), DateGranularities.ByName(configuration.Granularity), Logger.ForOwner<DateEvaluator>());
 }

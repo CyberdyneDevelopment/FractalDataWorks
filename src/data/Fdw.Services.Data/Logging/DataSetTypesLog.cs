@@ -8,8 +8,9 @@ namespace Fdw.Services.Data.Logging;
 /// MessageLogging for DataSetTypes operations.
 /// EventId range: 5110-5119
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("DATA")]
-public static partial class DataSetTypesLog
+public static partial class DataSetTypesLog<T>
 {
     /// <summary>
     /// Logs that DataSet configuration entries were skipped due to empty names.
@@ -20,7 +21,7 @@ public static partial class DataSetTypesLog
         EventId = 21003,
         Level = LogLevel.Warning,
         Message = "Skipped {skippedCount} DataSet configuration entries with empty Name (IOptions binding created {totalCount} entries, {validCount} valid)")]
-    public static partial IGenericMessage DataSetConfigurationEntriesSkipped(ILogger logger, int skippedCount, int totalCount, int validCount);
+    public static partial IGenericMessage DataSetConfigurationEntriesSkipped(ILogger<T> logger, int skippedCount, int totalCount, int validCount);
 
     /// <summary>
     /// Logs DataSetTypes initialization completion.
@@ -29,7 +30,7 @@ public static partial class DataSetTypesLog
         EventId = 11105,
         Level = LogLevel.Information,
         Message = "Initialized {typeCount} DataSet types and {configCount} configured DataSets")]
-    public static partial IGenericMessage DataSetTypesInitialized(ILogger logger, int typeCount, int configCount);
+    public static partial IGenericMessage DataSetTypesInitialized(ILogger<T> logger, int typeCount, int configCount);
 
     /// <summary>
     /// Logs DataSetTypes initialization when no configurations are present.
@@ -38,7 +39,7 @@ public static partial class DataSetTypesLog
         EventId = 11106,
         Level = LogLevel.Information,
         Message = "Initialized {typeCount} DataSet types")]
-    public static partial IGenericMessage DataSetTypesInitializedNoConfig(ILogger logger, int typeCount);
+    public static partial IGenericMessage DataSetTypesInitializedNoConfig(ILogger<T> logger, int typeCount);
 
     /// <summary>
     /// Logs registration of a configured DataSet.
@@ -47,7 +48,7 @@ public static partial class DataSetTypesLog
         EventId = 11107,
         Level = LogLevel.Debug,
         Message = "Registered configured DataSet '{name}'")]
-    public static partial IGenericMessage ConfiguredDataSetRegistered(ILogger logger, string name);
+    public static partial IGenericMessage ConfiguredDataSetRegistered(ILogger<T> logger, string name);
 
     /// <summary>
     /// Logs how many DataSet configurations were registered from IOptions.
@@ -56,5 +57,5 @@ public static partial class DataSetTypesLog
         EventId = 11108,
         Level = LogLevel.Information,
         Message = "Registered {count} DataSet type(s) from configuration")]
-    public static partial IGenericMessage DataSetTypesRegisteredFromConfig(ILogger logger, int count);
+    public static partial IGenericMessage DataSetTypesRegisteredFromConfig(ILogger<T> logger, int count);
 }

@@ -1,3 +1,4 @@
+using System.Threading;
 using System;
 using System.Threading.Tasks;
 using Fdw.Abstractions;
@@ -26,41 +27,52 @@ public static class TranslatorOperations
     /// offset with one that has none.
     /// </summary>
     /// <typeparam name="TNative">What the translation builds (a native command, or a plan).</typeparam>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="translator">The translator, which may be wrapped (<c>SettingsBoundTranslator</c> states what its inner translator states).</param>
     /// <param name="command">The command.</param>
     /// <param name="container">The container the command runs against.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <param name="translate">The translation, run only when the rules accept.</param>
+    /// <param name="cancellationToken">A token that cancels the work.</param>
     /// <returns>The translation, or the coded failure: the operation the container's type does not state, or the field whose dates cannot be compared.</returns>
-    public static Task<IGenericResult<TNative>> Translate<TNative>(
-        object translator, IGenericCommand command, IStorageContainer container, ILogger logger, Func<Task<IGenericResult<TNative>>> translate)
-        => Refusal(translator, command, container, logger) is { } refused
-            ? Task.FromResult(refused.ToNewResult<TNative>())
-            : translate();
+    [ReturnsResultCodes(21005, 61148, 91010)]
+    [ReturnsCodesOfArgument(nameof(translate))]
+    public static Task<Result<TNative>> Translate<TNative, TOwner>(
+        object translator, IGenericCommand command, IStorageContainer container, ILogger<TOwner> logger, Func<Task<Result<TNative>>> translate,
+        CancellationToken cancellationToken = default)
+        => Refusal(translator, command, container, logger) is { IsSuccess: false } refused
+            ? Task.FromResult(refused.PassUp<TNative>())
+            : translate().WaitAsync(cancellationToken);
 
-    /// <summary>The sync form of <see cref="Translate{TNative}(object, IGenericCommand, IStorageContainer, ILogger, Func{Task{IGenericResult{TNative}}})"/>, for a route that plans a write without awaiting.</summary>
+    /// <summary>The sync form of <see cref="Translate{TNative, TOwner}(object, IGenericCommand, IStorageContainer, ILogger{TOwner}, Func{Task{Result{TNative}}}, CancellationToken)"/>, for a route that plans a write without awaiting.</summary>
     /// <typeparam name="TNative">What the translation builds.</typeparam>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="translator">The translator.</param>
     /// <param name="command">The command.</param>
     /// <param name="container">The container the command runs against.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <param name="translate">The translation, run only when the rules accept.</param>
     /// <returns>The translation, or the coded failure.</returns>
-    public static IGenericResult<TNative> Translate<TNative>(
-        object translator, IGenericCommand command, IStorageContainer container, ILogger logger, Func<IGenericResult<TNative>> translate)
-        => Refusal(translator, command, container, logger) is { } refused
-            ? refused.ToNewResult<TNative>()
+    [ReturnsResultCodes(21005, 61148, 91010)]
+    [ReturnsCodesOfArgument(nameof(translate))]
+    public static Result<TNative> Translate<TNative, TOwner>(
+        object translator, IGenericCommand command, IStorageContainer container, ILogger<TOwner> logger, Func<Result<TNative>> translate)
+        => Refusal(translator, command, container, logger) is { IsSuccess: false } refused
+            ? refused.PassUp<TNative>()
             : translate();
 
-    private static IGenericResult? Refusal(object translator, IGenericCommand command, IStorageContainer container, ILogger logger) =>
-        OperationRefusal(translator, container, logger) ?? StoredFilterOffsets.Refusal(command, container, logger);
+    [ReturnsResultCodes(21005, 61148)]
+    private static Result Refusal<TOwner>(object translator, IGenericCommand command, IStorageContainer container, ILogger<TOwner> logger) =>
+        OperationRefusal(translator, container, logger) is { IsSuccess: false } notStated
+            ? notStated
+            : StoredFilterOffsets.Refusal(command, container, logger);
 
-    private static IGenericResult? OperationRefusal(object translator, IStorageContainer container, ILogger logger)
+    [ReturnsResultCodes(61148)]
+    private static Result OperationRefusal<TOwner>(object translator, IStorageContainer container, ILogger<TOwner> logger)
     {
         if (translator is not IStatesOperations { Operations.Count: > 0 } states)
-            return null;
+            return Result.Succeeded();
 
-        var judged = DataOperationRule.Check(container, states.Operations, logger);
-        return judged.IsFailure ? judged : null;
+        return DataOperationRule.Check(container, states.Operations, logger);
     }
 }

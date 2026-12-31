@@ -52,10 +52,10 @@ public sealed class StatSetServiceTests
         (result.Code!.Id / 10000).ShouldBe(ValidationCategory);
     }
 
-    private static IGenericResult<IEnumerable<Dictionary<string, object?>>> Refusal()
-        => GenericResult<IEnumerable<Dictionary<string, object?>>>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired"));
+    private static Result<IEnumerable<Dictionary<string, object?>>> Refusal()
+        => Failure.From(DataServiceResultCodes.ByName("DataStoreNameRequired"));
 
-    private static StatSetService ServiceAnswering(IGenericResult<IEnumerable<Dictionary<string, object?>>> answer)
+    private static StatSetService ServiceAnswering(Result<IEnumerable<Dictionary<string, object?>>> answer)
     {
         var gateway = new Mock<IDataGateway>();
         gateway

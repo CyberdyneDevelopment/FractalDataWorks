@@ -59,92 +59,102 @@ public sealed class WorkspaceDocuments : IWorkspaceDocuments
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<WorkspaceDocumentItem>> Upload(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<WorkspaceDocumentItem>> Upload(
         IWorkspaceImplementationConfiguration workspace, WorkspaceDocumentUpload upload, CancellationToken cancellationToken = default)
     {
         var documentId = Guid.CreateVersion7();
-        WorkspaceDocumentLog.UploadStarted(_logger, workspace.Name, documentId, upload.Length);
+        WorkspaceDocumentLog<WorkspaceDocuments>.UploadStarted(_logger, workspace.Name, documentId, upload.Length);
         var planned = await Plan(workspace, upload, documentId, cancellationToken).ConfigureAwait(false);
-        if (planned.IsFailure || planned.Value is not { } plan)
-            return planned.ToNewResult<WorkspaceDocumentItem>();
+        if (!planned.HasSucceeded(out var plannedValue) || plannedValue is not { } plan)
+            return planned.PassUp<WorkspaceDocumentItem>();
 
         var judged = await _judgement.Judge(plan, cancellationToken).ConfigureAwait(false);
-        if (judged.IsFailure)
-            return judged.ToNewResult<WorkspaceDocumentItem>();
+        if (!judged.IsSuccess)
+            return judged.PassUp<WorkspaceDocumentItem>();
 
-        WorkspaceDocumentLog.UploadJudged(_logger, workspace.Name, documentId, _settings.DocumentType, plan.Links.Count);
+        WorkspaceDocumentLog<WorkspaceDocuments>.UploadJudged(_logger, workspace.Name, documentId, _settings.DocumentType, plan.Links.Count);
         return await _writer.Write(plan, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<WorkspaceDocumentItem>>> List(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<WorkspaceDocumentItem>>> List(
         IReadOnlyList<IWorkspaceImplementationConfiguration> workspaces, WorkspaceDocumentSubject? subject, CancellationToken cancellationToken = default)
     {
         var items = new List<WorkspaceDocumentItem>();
         foreach (var workspace in workspaces)
         {
             var listed = await ListOf(workspace, cancellationToken).ConfigureAwait(false);
-            if (listed.IsFailure || listed.Value is not { } found)
+            if (!listed.HasSucceeded(out var listedValue) || listedValue is not { } found)
                 return listed;
 
             items.AddRange(found.Where(item => subject is null || Concerns(item, subject)));
         }
 
-        WorkspaceDocumentLog.DocumentsRead(_logger, workspaces.Count, subject?.Kind ?? string.Empty, items.Count);
-        return GenericResult<IReadOnlyList<WorkspaceDocumentItem>>.Success([.. items.OrderByDescending(item => item.UploadedAt).ThenBy(item => item.Id)]);
+        WorkspaceDocumentLog<WorkspaceDocuments>.DocumentsRead(_logger, workspaces.Count, subject?.Kind ?? string.Empty, items.Count);
+        return Result<IReadOnlyList<WorkspaceDocumentItem>>.Succeeded([.. items.OrderByDescending(item => item.UploadedAt).ThenBy(item => item.Id)]);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<int>> Count(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<int>> Count(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken = default)
     {
         var listed = await ListOf(workspace, cancellationToken).ConfigureAwait(false);
-        return listed.IsFailure || listed.Value is not { } found
-            ? listed.ToNewResult<int>()
-            : GenericResult<int>.Success(found.Count);
+        return !listed.HasSucceeded(out var listedValue) || listedValue is not { } found
+            ? listed.PassUp<int>()
+            : Result<int>.Succeeded(found.Count);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<WorkspaceDocumentContent>> Content(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<WorkspaceDocumentContent>> Content(
         IWorkspaceImplementationConfiguration workspace, Guid documentId, DocumentRange? range, CancellationToken cancellationToken = default)
     {
         var found = await Find(workspace, documentId, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } held)
-            return found.ToNewResult<WorkspaceDocumentContent>();
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } held)
+            return found.PassUp<WorkspaceDocumentContent>();
 
         var read = range;
         if (read is not null && !held.Files.Capabilities.Contains(DocumentCapabilities.ByName("RangedReads")))
         {
-            WorkspaceDocumentLog.RangeNotSupported(_logger, workspace.Name, documentId);
+            WorkspaceDocumentLog<WorkspaceDocuments>.RangeNotSupported(_logger, workspace.Name, documentId);
             read = null;
         }
 
         var content = await held.Files.Execute(new DownloadCommand(held.Media.Path, read), cancellationToken).ConfigureAwait(false);
-        if (content.IsFailure || content.Value is not { } opened)
-            return content.ToNewResult<WorkspaceDocumentContent>();
+        if (!content.HasSucceeded(out var contentValue) || contentValue is not { } opened)
+            return content.PassUp<WorkspaceDocumentContent>();
 
-        WorkspaceDocumentLog.ContentRead(_logger, workspace.Name, documentId, read is not null);
-        return GenericResult<WorkspaceDocumentContent>.Success(new WorkspaceDocumentContent(held.Record.Title, held.Media.Length, read, opened));
+        WorkspaceDocumentLog<WorkspaceDocuments>.ContentRead(_logger, workspace.Name, documentId, read is not null);
+        return Result<WorkspaceDocumentContent>.Succeeded(new WorkspaceDocumentContent(held.Record.Title, held.Media.Length, read, opened));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Delete(IWorkspaceImplementationConfiguration workspace, Guid documentId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Delete(IWorkspaceImplementationConfiguration workspace, Guid documentId, CancellationToken cancellationToken = default)
     {
         var found = await Find(workspace, documentId, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } held)
-            return found;
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } held)
+            return found.PassUp();
 
         // The file goes first: a delete answers the same when it is asked again (the store reports a missing file as false, not as a failure), so a record that could
         // not be retired after the file went is retired by asking again; the other order would leave a retired record over a file nobody lists.
         var removed = await held.Files.Execute(new DeleteCommand(held.Media.Path), cancellationToken).ConfigureAwait(false);
-        if (removed.IsFailure)
-            return removed;
+        if (!removed.IsSuccess)
+            return removed.PassUp();
 
         var retired = await _writer.Retire(held.Records, held.Record, cancellationToken).ConfigureAwait(false);
-        if (retired.IsFailure)
+        if (!retired.IsSuccess)
             return retired;
 
-        WorkspaceDocumentLog.Deleted(_logger, workspace.Name, documentId);
-        return GenericResult.Success();
+        WorkspaceDocumentLog<WorkspaceDocuments>.Deleted(_logger, workspace.Name, documentId);
+        return Result.Succeeded();
     }
 
     private static bool Concerns(WorkspaceDocumentItem item, WorkspaceDocumentSubject subject) =>
@@ -152,35 +162,36 @@ public sealed class WorkspaceDocuments : IWorkspaceDocuments
 
     private static bool IsKind(string stated, string expected) => string.Equals(stated, expected, StringComparison.OrdinalIgnoreCase);
 
-    private async Task<IGenericResult<WorkspaceDocumentUploadPlan>> Plan(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<WorkspaceDocumentUploadPlan>> Plan(
         IWorkspaceImplementationConfiguration workspace, WorkspaceDocumentUpload upload, Guid documentId, CancellationToken cancellationToken)
     {
         var oversize = WorkspaceDocumentLimit.Check(_settings, upload.Length, workspace.Name, _logger);
-        if (oversize.IsFailure)
-            return oversize.ToNewResult<WorkspaceDocumentUploadPlan>();
+        if (!oversize.IsSuccess)
+            return oversize.PassUp<WorkspaceDocumentUploadPlan>();
 
         if (workspace.TenantId is not { } tenant)
         {
-            return GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceDocumentTenantUnknown"), _logger, ResultDetails.Create("name", workspace.Name))
-                .ToNewResult<WorkspaceDocumentUploadPlan>();
+            return Failure.From(WorkspacesResultCodes.ByName("WorkspaceDocumentTenantUnknown"), _logger, ResultDetails.Create("name", workspace.Name));
         }
 
         var records = await _records.For(workspace.OrganizationId, cancellationToken).ConfigureAwait(false);
-        if (records.IsFailure || records.Value is not { } recordStore)
-            return records.ToNewResult<WorkspaceDocumentUploadPlan>();
+        if (!records.HasSucceeded(out var recordsValue) || recordsValue is not { } recordStore)
+            return records.PassUp<WorkspaceDocumentUploadPlan>();
 
         var files = await _files.For(workspace.OrganizationId, ConnectionPurposes.ByName("Documents").Name, cancellationToken).ConfigureAwait(false);
-        if (files.IsFailure || files.Value is not { } fileStore)
-            return files.ToNewResult<WorkspaceDocumentUploadPlan>();
+        if (!files.HasSucceeded(out var filesValue) || filesValue is not { } fileStore)
+            return files.PassUp<WorkspaceDocumentUploadPlan>();
 
         var revision = await recordStore.Revisions.Current(workspace.OrganizationId, cancellationToken).ConfigureAwait(false);
-        if (revision.IsFailure || revision.Value is not { } current)
-            return revision.ToNewResult<WorkspaceDocumentUploadPlan>();
+        if (!revision.HasSucceeded(out var revisionValue) || revisionValue is not { } current)
+            return revision.PassUp<WorkspaceDocumentUploadPlan>();
 
         var path = DocumentPath.Parse(string.Concat("workspaces/", workspace.Id.ToString("D"), "/", documentId.ToString("D")), _logger);
-        return path.IsFailure
-            ? path.ToNewResult<WorkspaceDocumentUploadPlan>()
-            : GenericResult<WorkspaceDocumentUploadPlan>.Success(Assemble(workspace, upload, documentId, tenant, recordStore, fileStore, current.Revision, path.Value));
+        return !path.HasSucceeded(out var pathValue)
+            ? path.PassUp<WorkspaceDocumentUploadPlan>()
+            : Result<WorkspaceDocumentUploadPlan>.Succeeded(Assemble(workspace, upload, documentId, tenant, recordStore, fileStore, current.Revision, pathValue));
     }
 
     private WorkspaceDocumentUploadPlan Assemble(
@@ -200,101 +211,113 @@ public sealed class WorkspaceDocuments : IWorkspaceDocuments
         return new WorkspaceDocumentUploadPlan(workspace, upload, tenant, records, files, revision, record, path, links, new UploadProgress());
     }
 
-    private async Task<IGenericResult<IReadOnlyList<WorkspaceDocumentItem>>> ListOf(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<WorkspaceDocumentItem>>> ListOf(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken)
     {
         var records = await _records.For(workspace.OrganizationId, cancellationToken).ConfigureAwait(false);
-        if (records.IsFailure || records.Value is not { } store)
-            return records.ToNewResult<IReadOnlyList<WorkspaceDocumentItem>>();
+        if (!records.HasSucceeded(out var recordsValue) || recordsValue is not { } store)
+            return records.PassUp<IReadOnlyList<WorkspaceDocumentItem>>();
 
         var linked = await store.Links.To(workspace.OrganizationId, "Workspace", workspace.Id, cancellationToken).ConfigureAwait(false);
-        if (linked.IsFailure || linked.Value is not { } links)
-            return linked.ToNewResult<IReadOnlyList<WorkspaceDocumentItem>>();
+        if (!linked.HasSucceeded(out var linkedValue) || linkedValue is not { } links)
+            return linked.PassUp<IReadOnlyList<WorkspaceDocumentItem>>();
 
         var documents = await store.Records.List(workspace.OrganizationId, _settings.DocumentType, cancellationToken).ConfigureAwait(false);
-        if (documents.IsFailure || documents.Value is not { } all)
-            return documents.ToNewResult<IReadOnlyList<WorkspaceDocumentItem>>();
+        if (!documents.HasSucceeded(out var documentsValue) || documentsValue is not { } all)
+            return documents.PassUp<IReadOnlyList<WorkspaceDocumentItem>>();
 
         var ids = links.Where(link => IsKind(link.LinkKind, _settings.WorkspaceLinkKind)).Select(link => link.DocumentId).ToHashSet();
         var items = new List<WorkspaceDocumentItem>();
         foreach (var document in all.Where(candidate => ids.Contains(candidate.Id) && !IsKind(candidate.State, _settings.RemovedDocumentState)))
         {
             var item = await Item(store, workspace, document, cancellationToken).ConfigureAwait(false);
-            if (item.IsFailure || item.Value is not { } listed)
-                return item.ToNewResult<IReadOnlyList<WorkspaceDocumentItem>>();
+            if (!item.HasSucceeded(out var itemValue) || itemValue is not { } listed)
+                return item.PassUp<IReadOnlyList<WorkspaceDocumentItem>>();
 
             items.Add(listed);
         }
 
-        return GenericResult<IReadOnlyList<WorkspaceDocumentItem>>.Success(items);
+        return Result<IReadOnlyList<WorkspaceDocumentItem>>.Succeeded(items);
     }
 
-    private async Task<IGenericResult<WorkspaceDocumentItem>> Item(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<WorkspaceDocumentItem>> Item(
         IDocumentRecordStore store, IWorkspaceImplementationConfiguration workspace, IDocumentRecord document, CancellationToken cancellationToken)
     {
         var media = await Media(store, document, cancellationToken).ConfigureAwait(false);
-        if (media.IsFailure || media.Value is not { } file)
-            return media.ToNewResult<WorkspaceDocumentItem>();
+        if (!media.HasSucceeded(out var mediaValue) || mediaValue is not { } file)
+            return media.PassUp<WorkspaceDocumentItem>();
 
         var from = await store.Links.From(document.OrganizationId, document.Id, cancellationToken).ConfigureAwait(false);
-        if (from.IsFailure || from.Value is not { } links)
-            return from.ToNewResult<WorkspaceDocumentItem>();
+        if (!from.HasSucceeded(out var fromValue) || fromValue is not { } links)
+            return from.PassUp<WorkspaceDocumentItem>();
 
-        return GenericResult<WorkspaceDocumentItem>.Success(new WorkspaceDocumentItem(
+        return Result<WorkspaceDocumentItem>.Succeeded(new WorkspaceDocumentItem(
             document.Id, document.Title, file.Length, file.ContentHash, document.UploadedAt, workspace.Id, workspace.Name,
             [.. links.Where(link => IsKind(link.LinkKind, _settings.SubjectLinkKind)).Select(link => new WorkspaceDocumentSubject(link.TargetKind, link.TargetId))]));
     }
 
-    private async Task<IGenericResult<IStoredMedia>> Media(IDocumentRecordStore store, IDocumentRecord document, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IStoredMedia>> Media(IDocumentRecordStore store, IDocumentRecord document, CancellationToken cancellationToken)
     {
         var listed = await store.Media.List(document.OrganizationId, document.Id, cancellationToken).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is not { } rows)
-            return listed.ToNewResult<IStoredMedia>();
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is not { } rows)
+            return listed.PassUp<IStoredMedia>();
 
         var original = rows.FirstOrDefault(row => IsKind(row.FileType, _settings.DocumentFileType));
         return original is null
-            ? NotFound(document.OrganizationId, "StoredMedia", document.Id).ToNewResult<IStoredMedia>()
-            : GenericResult<IStoredMedia>.Success(original);
+            ? NotFound(document.OrganizationId, "StoredMedia", document.Id).PassUp<IStoredMedia>()
+            : Result<IStoredMedia>.Succeeded(original);
     }
 
     // A document id the workspace does not hold answers as the layer's own not-found, whether the id is another workspace's, is retired or never existed: the caller cannot tell.
-    private async Task<IGenericResult<HeldDocument>> Find(IWorkspaceImplementationConfiguration workspace, Guid documentId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<HeldDocument>> Find(IWorkspaceImplementationConfiguration workspace, Guid documentId, CancellationToken cancellationToken)
     {
         var records = await _records.For(workspace.OrganizationId, cancellationToken).ConfigureAwait(false);
-        if (records.IsFailure || records.Value is not { } store)
-            return records.ToNewResult<HeldDocument>();
+        if (!records.HasSucceeded(out var recordsValue) || recordsValue is not { } store)
+            return records.PassUp<HeldDocument>();
 
         var linked = await store.Links.From(workspace.OrganizationId, documentId, cancellationToken).ConfigureAwait(false);
-        if (linked.IsFailure || linked.Value is not { } links)
-            return linked.ToNewResult<HeldDocument>();
+        if (!linked.HasSucceeded(out var linkedValue) || linkedValue is not { } links)
+            return linked.PassUp<HeldDocument>();
 
         if (!links.Any(link => IsKind(link.LinkKind, _settings.WorkspaceLinkKind) && link.TargetId == workspace.Id))
-            return NotFound(workspace.OrganizationId, "WorkspaceDocument", documentId).ToNewResult<HeldDocument>();
+            return NotFound(workspace.OrganizationId, "WorkspaceDocument", documentId).PassUp<HeldDocument>();
 
         return await Held(store, workspace, documentId, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<HeldDocument>> Held(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<HeldDocument>> Held(
         IDocumentRecordStore store, IWorkspaceImplementationConfiguration workspace, Guid documentId, CancellationToken cancellationToken)
     {
         var record = await store.Records.Get(workspace.OrganizationId, documentId, cancellationToken).ConfigureAwait(false);
-        if (record.IsFailure || record.Value is not { } document)
-            return record.ToNewResult<HeldDocument>();
+        if (!record.HasSucceeded(out var recordValue) || recordValue is not { } document)
+            return record.PassUp<HeldDocument>();
 
         if (IsKind(document.State, _settings.RemovedDocumentState))
-            return NotFound(workspace.OrganizationId, "WorkspaceDocument", documentId).ToNewResult<HeldDocument>();
+            return NotFound(workspace.OrganizationId, "WorkspaceDocument", documentId).PassUp<HeldDocument>();
 
         var media = await Media(store, document, cancellationToken).ConfigureAwait(false);
-        if (media.IsFailure || media.Value is not { } file)
-            return media.ToNewResult<HeldDocument>();
+        if (!media.HasSucceeded(out var mediaValue) || mediaValue is not { } file)
+            return media.PassUp<HeldDocument>();
 
         var files = await _files.Stored(workspace.OrganizationId, file.StoredUnder, cancellationToken).ConfigureAwait(false);
-        return files.IsFailure || files.Value is not { } fileStore
-            ? files.ToNewResult<HeldDocument>()
-            : GenericResult<HeldDocument>.Success(new HeldDocument(store, fileStore, document, file));
+        return !files.HasSucceeded(out var filesValue) || filesValue is not { } fileStore
+
+            ? files.PassUp<HeldDocument>()
+            : Result<HeldDocument>.Succeeded(new HeldDocument(store, fileStore, document, file));
     }
 
-    private IGenericResult NotFound(Guid organizationId, string entity, Guid id) =>
-        GenericResult.Failure(
+    [ReturnsResultCodes(30451)]
+    private Result NotFound(Guid organizationId, string entity, Guid id) =>
+        Failure.From(
             DocumentRecordResultCodes.ByName("DocumentRecordNotFound"), _logger,
             ResultDetails.Create("OrganizationId", organizationId, "Entity", entity, "Id", id));
 

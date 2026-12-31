@@ -92,7 +92,7 @@ internal sealed class XlsxWorkbook
                 && string.Equals(xml.GetAttribute("Id"), relationshipId, StringComparison.Ordinal))
             {
                 var target = Required(xml, "Target");
-                return target.StartsWith('/') ? target[1..] : "xl/" + target;
+                return target is ['/', ..] ? target[1..] : "xl/" + target;
             }
         }
 

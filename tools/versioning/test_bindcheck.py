@@ -50,6 +50,16 @@ class CheckTests(unittest.TestCase):
         new = rec("net10.0", "DEF", "Fdw.Types.Abstractions", "1.5.1.0") + rec("netstandard2.0", "DEF", "Fdw.Types.Abstractions", "1.4.0.0")
         self.assertEqual(len(bindcheck.check({"a.txt": new}, {"b.txt": HELD}, {})), 1)
 
+    def test_a_package_built_for_net10_and_net11_binds_when_both_builds_carry_the_version(self):
+        new = NEW + rec("net11.0", "DEF", "Fdw.Types.Abstractions", "1.5.1.0")
+        held = HELD + rec("net11.0", "REF", "Fdw.Results->Fdw.Types.Abstractions", "1.5.1.0")
+        self.assertEqual(bindcheck.check({"a.txt": new}, {"b.txt": held}, FLOORS), [])
+
+    def test_a_net11_build_lower_than_a_held_demand_is_named(self):
+        new = NEW + rec("net11.0", "DEF", "Fdw.Types.Abstractions", "1.4.0.0")
+        held = HELD + rec("net11.0", "REF", "Fdw.Results->Fdw.Types.Abstractions", "1.5.1.0")
+        self.assertEqual(len(bindcheck.check({"a.txt": new}, {"b.txt": held}, {})), 1)
+
     def test_a_reference_to_an_assembly_that_is_not_built_is_not_checked(self):
         held = rec("net10.0", "REF", "Fdw.Results->Fdw.Other", "9.0.0.0")
         self.assertEqual(bindcheck.check({"a.txt": NEW}, {"b.txt": held}, FLOORS), [])
@@ -61,6 +71,11 @@ class CheckTests(unittest.TestCase):
 
 
 class FloorsTests(unittest.TestCase):
+    def test_an_assembly_built_for_net10_and_net11_has_one_floor(self):
+        a = rec("net10.0", "DEF", "A", "2.0.0.0") + rec("net11.0", "DEF", "A", "2.0.0.0")
+        b = rec("net11.0", "DEF", "B", "2.0.0.0") + rec("net11.0", "REF", "B->A", "2.0.0.0")
+        self.assertEqual(bindcheck.floors({"a.txt": a, "b.txt": b}), {"A": "2.0.0.0", "B": "2.0.0.0"})
+
     def test_each_assembly_floor_is_the_higher_of_what_it_carries_and_what_the_release_asks_for_it_at(self):
         a = rec("net10.0", "DEF", "A", "1.5.4.0") + rec("net10.0", "REF", "A->System.Runtime", "10.0.0.0")
         b = rec("net10.0", "DEF", "B", "1.5.1.0") + rec("net10.0", "REF", "B->A", "1.5.4.0") + rec("net10.0", "REF", "B->Newtonsoft.Json", "13.0.0.0")

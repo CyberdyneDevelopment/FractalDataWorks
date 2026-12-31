@@ -36,13 +36,13 @@ public sealed class OrganizationAdminEndpointTests
     private static readonly Guid Jo = new("22222222-0000-0000-0000-000000000001");
 
     private sealed class Create(IOrganizationWriter writer, IOrganizationConfigurationProvider organizations, IAdministrativeAudit audit)
-        : CreateOrganizationEndpointBase(NullLogger.Instance, writer, organizations, audit)
+        : CreateOrganizationEndpointBase(NullLogger<CreateOrganizationEndpointBase>.Instance, writer, organizations, audit)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class Update(IOrganizationWriter writer, IOrganizationConfigurationProvider organizations, IAdministrativeAudit audit, ISystemRoleConfiguration roles)
-        : UpdateOrganizationEndpointBase(NullLogger.Instance, writer, organizations, audit, roles)
+        : UpdateOrganizationEndpointBase(NullLogger<UpdateOrganizationEndpointBase>.Instance, writer, organizations, audit, roles)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
@@ -53,12 +53,12 @@ public sealed class OrganizationAdminEndpointTests
             ctx.User = new ClaimsPrincipal(new ClaimsIdentity(tenantId is { } id ? [new Claim(ClaimDefinitions.tenantId.Name, id.ToString())] : [], "test"));
             var revocations = new Mock<ITokenRevocationStore>();
             revocations.Setup(r => r.RevokeAll(It.IsAny<Guid>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result.Succeeded());
             var members = new Mock<ITenantMembers>();
             members.Setup(p => p.OfTenant(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<Guid>>.Success([]));
+                .ReturnsAsync(Result<IReadOnlyList<Guid>>.Succeeded([]));
             members.Setup(p => p.OfOrganization(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<Guid>>.Success([]));
+                .ReturnsAsync(Result<IReadOnlyList<Guid>>.Succeeded([]));
             ctx.AddTestServices(services =>
             {
                 services.AddSingleton(revocations.Object);
@@ -78,15 +78,14 @@ public sealed class OrganizationAdminEndpointTests
         var audit = new Mock<IAdministrativeAudit>();
         audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>()))
             .Callback((AdministrativeChangeEntry entry, CancellationToken _) => recorded?.Add(entry))
-            .ReturnsAsync(succeeds ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the audit store is down")));
+            .ReturnsAsync(succeeds ? Result.Succeeded() : Failure.From(new GenericMessage("the audit store is down")));
         return audit;
     }
 
     private static Mock<IOrganizationConfigurationProvider> Organizations(bool isActive = true, bool isDefault = false)
     {
         var organizations = new Mock<IOrganizationConfigurationProvider>();
-        organizations.Setup(o => o.Get(Legal, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(
-            new OrganizationImplementationConfiguration { Id = Legal, TenantId = Tenant, Name = "Legal", Slug = "legal", IsActive = isActive, IsDefault = isDefault }));
+        organizations.Setup(o => o.Get(Legal, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IOrganizationImplementationConfiguration>.Succeeded(new OrganizationImplementationConfiguration { Id = Legal, TenantId = Tenant, Name = "Legal", Slug = "legal", IsActive = isActive, IsDefault = isDefault }));
         return organizations;
     }
 
@@ -102,7 +101,7 @@ public sealed class OrganizationAdminEndpointTests
         writer.Setup(f => f.Create(
                 It.Is<NewOrganization>(o => o.TenantId == Tenant && o.Slug == "legal" && o.Administrator == new NewOrganizationAdministrator(Jo, "Administrator", Finance) && o.DefaultWorkspace == new NewOrganizationWorkspace(Jo, null)),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Guid>.Success(Legal));
+            .ReturnsAsync(Result<Guid>.Succeeded(Legal));
         var endpoint = Factory.Create<Create>(ActingIn(Tenant), writer.Object, Organizations().Object, Audit(recorded).Object);
 
         await endpoint.HandleAsync(MakeLegal(), CancellationToken.None);
@@ -120,7 +119,7 @@ public sealed class OrganizationAdminEndpointTests
     public async Task ARequestThatNamesAWorkspaceTemplateGetsAWorkspaceMadeFromItThatTheFirstAdministratorOwns()
     {
         var writer = new Mock<IOrganizationWriter>();
-        writer.Setup(f => f.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Legal));
+        writer.Setup(f => f.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Legal));
         var endpoint = Factory.Create<Create>(ActingIn(Tenant), writer.Object, Organizations().Object, Audit().Object);
         var request = MakeLegal();
         request.DefaultWorkspaceTemplate = "Content";
@@ -151,7 +150,7 @@ public sealed class OrganizationAdminEndpointTests
         var recorded = new List<AdministrativeChangeEntry>();
         var writer = new Mock<IOrganizationWriter>();
         writer.Setup(f => f.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Guid>.Failure(new GenericMessage("the person has no account")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the person has no account")));
         var endpoint = Factory.Create<Create>(ActingIn(Tenant), writer.Object, Organizations().Object, Audit(recorded).Object);
 
         await endpoint.HandleAsync(MakeLegal(), CancellationToken.None);
@@ -166,7 +165,7 @@ public sealed class OrganizationAdminEndpointTests
     {
         var writer = new Mock<IOrganizationWriter>();
         writer.Setup(f => f.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Guid>.Success(Legal));
+            .ReturnsAsync(Result<Guid>.Succeeded(Legal));
         var endpoint = Factory.Create<Create>(ActingIn(Tenant), writer.Object, Organizations().Object, Audit(succeeds: false).Object);
 
         await endpoint.HandleAsync(MakeLegal(), CancellationToken.None);
@@ -180,7 +179,7 @@ public sealed class OrganizationAdminEndpointTests
     {
         var recorded = new List<AdministrativeChangeEntry>();
         var writer = new Mock<IOrganizationWriter>();
-        writer.Setup(w => w.Update(Legal, It.IsAny<OrganizationChange>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        writer.Setup(w => w.Update(Legal, It.IsAny<OrganizationChange>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var endpoint = Factory.Create<Update>(ActingIn(Tenant), writer.Object, Organizations().Object, Audit(recorded).Object, Roles(false));
 
         await endpoint.HandleAsync(new UpdateOrganizationRequest { OrganizationId = Legal, Name = "Legal Affairs", IsActive = false }, CancellationToken.None);
@@ -200,7 +199,7 @@ public sealed class OrganizationAdminEndpointTests
     {
         var recorded = new List<AdministrativeChangeEntry>();
         var writer = new Mock<IOrganizationWriter>();
-        writer.Setup(w => w.Update(Legal, It.IsAny<OrganizationChange>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        writer.Setup(w => w.Update(Legal, It.IsAny<OrganizationChange>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var endpoint = Factory.Create<Update>(ActingIn(Tenant), writer.Object, Organizations().Object, Audit(recorded).Object, Roles(false));
 
         await endpoint.HandleAsync(new UpdateOrganizationRequest { OrganizationId = Legal, Name = "Legal", IsActive = true }, CancellationToken.None);
@@ -214,7 +213,7 @@ public sealed class OrganizationAdminEndpointTests
     public async Task AnotherTenantsCallerCannotChangeTheOrganizationButAPlatformAdministratorCan()
     {
         var writer = new Mock<IOrganizationWriter>();
-        writer.Setup(w => w.Update(Legal, It.IsAny<OrganizationChange>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        writer.Setup(w => w.Update(Legal, It.IsAny<OrganizationChange>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var refused = Factory.Create<Update>(ActingIn(OtherTenant), writer.Object, Organizations().Object, Audit().Object, Roles(false));
         var allowed = Factory.Create<Update>(ActingIn(OtherTenant), writer.Object, Organizations().Object, Audit().Object, Roles(true));
 
@@ -233,7 +232,7 @@ public sealed class OrganizationAdminEndpointTests
         var recorded = new List<AdministrativeChangeEntry>();
         var writer = new Mock<IOrganizationWriter>();
         writer.Setup(w => w.Update(Legal, It.IsAny<OrganizationChange>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new GenericMessage("the default organization cannot be disabled")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the default organization cannot be disabled")));
         var endpoint = Factory.Create<Update>(ActingIn(Tenant), writer.Object, Organizations(isDefault: true).Object, Audit(recorded).Object, Roles(false));
 
         await endpoint.HandleAsync(new UpdateOrganizationRequest { OrganizationId = Legal, IsActive = false }, CancellationToken.None);
@@ -249,7 +248,7 @@ public sealed class OrganizationAdminEndpointTests
         var writer = new Mock<IOrganizationWriter>();
         var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations.Setup(o => o.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IOrganizationImplementationConfiguration>.NoValue());
         var endpoint = Factory.Create<Update>(ActingIn(Tenant), writer.Object, organizations.Object, Audit().Object, Roles(true));
 
         await endpoint.HandleAsync(new UpdateOrganizationRequest { OrganizationId = Guid.NewGuid(), IsActive = false }, CancellationToken.None);

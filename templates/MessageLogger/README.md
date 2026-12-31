@@ -64,7 +64,7 @@ public class MyService
         _logger = logger;
     }
 
-    public IGenericResult<Connection> Connect(string server, int port)
+    public Result<Connection> Connect(string server, int port)
     {
         try
         {
@@ -73,20 +73,20 @@ public class MyService
             if (!connected)
             {
                 // Logs the error AND returns IGenericMessage for Result
-                return GenericResult<Connection>.Failure(
-                    ServiceLogger.ConnectionFailed(_logger, server, port)
+                return Failure.From(
+                    ServiceLogger<MyService>.ConnectionFailed(_logger, server, port)
                 );
             }
 
-            return GenericResult<Connection>.Success(
+            return Result<Connection>.Succeeded(
                 connection,
-                ServiceLogger.ServiceStarted(_logger, server)
+                ServiceLogger<MyService>.ServiceStarted(_logger, server)
             );
         }
         catch (Exception ex)
         {
-            return GenericResult<Connection>.Failure(
-                ServiceLogger.UnexpectedError(_logger, ex, "Connect")
+            return Failure.From(
+                ServiceLogger<MyService>.UnexpectedError(_logger, ex, "Connect")
             );
         }
     }
@@ -119,14 +119,14 @@ public class MyService
        Level = LogLevel.Error,
        Message = "Failed to process {operation}")]
    public static partial IGenericMessage OperationFailed(
-       ILogger logger,
+       ILogger<T> logger,
        Exception exception,
        string operation);
    ```
 
 5. **MessageSeverity vs LogLevel**:
    - `LogLevel` is for the logging infrastructure
-   - `MessageSeverity` is for your `IGenericMessage` / `IGenericResult` system
+   - `MessageSeverity` is for your `IGenericMessage` / `Result` system
    - Use `AutoMapSeverity = false` when you need different severities
 
 ## Source Generator Requirements

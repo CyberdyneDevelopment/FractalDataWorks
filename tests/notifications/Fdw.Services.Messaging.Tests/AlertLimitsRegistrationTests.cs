@@ -11,11 +11,11 @@ namespace Fdw.Services.Messaging.Tests;
 /// default, a host changes it with <see cref="ServiceTypeDefaults.Override"/> before registering, and a value its configuration states under <see cref="DefaultMessagingServiceType.AlertsSection"/> wins; a value that is not a whole number of at least
 /// one refuses registration. An override is process-wide, so these tests share the UI comment limits' collection and never run beside them.
 /// </summary>
-[Collection("DefaultMessagingServiceType.UiFeedbackLimits")]
+[Collection(MessagingDeclaredDefaultsCollection.Name)]
 [Trait("Category", "Configuration")]
 public sealed class AlertLimitsRegistrationTests
 {
-    private static (HostApplicationBuilder Builder, Fdw.Results.IGenericResult<IHostApplicationBuilder> Registered) Register(string? maxAlerts)
+    private static (HostApplicationBuilder Builder, Fdw.Results.Result<IHostApplicationBuilder> Registered) Register(string? maxAlerts)
     {
         var builder = Host.CreateApplicationBuilder();
         if (maxAlerts is not null)
@@ -36,7 +36,7 @@ public sealed class AlertLimitsRegistrationTests
     {
         var (builder, registered) = Register(null);
 
-        registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+        registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
         new DefaultMessagingServiceType().DeclaredDefaults["MaxAlerts"].ShouldBe(100);
         Registered(builder).MaxAlerts.ShouldBe(MessagingDefaults.Of("MaxAlerts"));
     }
@@ -47,7 +47,7 @@ public sealed class AlertLimitsRegistrationTests
     {
         var (builder, registered) = Register("250");
 
-        registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+        registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
         Registered(builder).MaxAlerts.ShouldBe(250);
     }
 
@@ -60,7 +60,7 @@ public sealed class AlertLimitsRegistrationTests
             ServiceTypeDefaults.Override(new DefaultMessagingServiceType(), "MaxAlerts", 40);
             var (builder, registered) = Register(null);
 
-            registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
+            registered.HasSucceeded(out _).ShouldBeTrue(registered.CurrentMessage);
             Registered(builder).MaxAlerts.ShouldBe(40);
         }
         finally

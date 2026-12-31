@@ -31,7 +31,7 @@ public sealed class QualityChecks : IQualityChecks
     private readonly IDataSetConfigurationProvider _dataSets;
     private readonly IEvaluationServiceProvider _evaluators;
     private readonly IEvaluations<DataSetRead> _runner;
-    private readonly ILogger _logger;
+    private readonly ILogger<QualityChecks> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="QualityChecks"/> class.</summary>
     /// <param name="evaluations">The evaluations.</param>
@@ -57,23 +57,25 @@ public sealed class QualityChecks : IQualityChecks
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<QualityCheckTarget>>> OnDataSet(Guid dataSetId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<QualityCheckTarget>>> OnDataSet(Guid dataSetId, CancellationToken cancellationToken = default)
     {
         var dataSet = await _dataSets.Get(dataSetId, cancellationToken).ConfigureAwait(false);
-        if (dataSet.IsFailure)
+        if (!dataSet.HasSucceeded(out var dataSetValue))
         {
-            return dataSet.ToNewResult<IReadOnlyList<QualityCheckTarget>>();
+            return dataSet.PassUp<IReadOnlyList<QualityCheckTarget>>();
         }
 
-        if (dataSet.Value is not { } found)
+        if (dataSetValue is not { } found)
         {
-            return GenericResult<IReadOnlyList<QualityCheckTarget>>.Failure(QualityCheckLog.DataSetNotFound(_logger, dataSetId));
+            return Failure.From(QualityCheckLog<QualityChecks>.DataSetNotFound(_logger, dataSetId));
         }
 
         var attached = await _links.EvaluationsOf(DataSetKind, dataSetId, cancellationToken).ConfigureAwait(false);
-        if (attached.IsFailure || attached.Value is not { } evaluations)
+        if (!attached.HasSucceeded(out var attachedValue) || attachedValue is not { } evaluations)
         {
-            return attached.ToNewResult<IReadOnlyList<QualityCheckTarget>>();
+            return attached.PassUp<IReadOnlyList<QualityCheckTarget>>();
         }
 
         return Read([.. evaluations.Select(Own).OfType<(IQualityEvaluationConfiguration Configuration, IQualityEvaluationType Type)>()
@@ -81,60 +83,66 @@ public sealed class QualityChecks : IQualityChecks
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<QualityCheckTarget>>> OfEvaluation(Guid evaluationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<QualityCheckTarget>>> OfEvaluation(Guid evaluationId, CancellationToken cancellationToken = default)
     {
         var stored = await _evaluations.Get(evaluationId, cancellationToken).ConfigureAwait(false);
-        if (stored.IsFailure)
+        if (!stored.HasSucceeded(out var storedValue))
         {
-            return stored.ToNewResult<IReadOnlyList<QualityCheckTarget>>();
+            return stored.PassUp<IReadOnlyList<QualityCheckTarget>>();
         }
 
-        if (stored.Value is not { } evaluation)
+        if (storedValue is not { } evaluation)
         {
-            return GenericResult<IReadOnlyList<QualityCheckTarget>>.Failure(QualityCheckLog.EvaluationNotFound(_logger, evaluationId));
+            return Failure.From(QualityCheckLog<QualityChecks>.EvaluationNotFound(_logger, evaluationId));
         }
 
         if (Own(evaluation) is not { } own)
         {
-            return GenericResult<IReadOnlyList<QualityCheckTarget>>.Failure(QualityCheckLog.TypeNotRun(_logger, evaluation.Name, evaluation.Implementation));
+            return Failure.From(QualityCheckLog<QualityChecks>.TypeNotRun(_logger, evaluation.Name, evaluation.Implementation));
         }
 
         var targets = await Targets([own], cancellationToken).ConfigureAwait(false);
-        return targets.IsSuccess && targets.Value is { Count: 0 }
-            ? GenericResult<IReadOnlyList<QualityCheckTarget>>.Failure(QualityCheckLog.OnNoDataSet(_logger, evaluation.Name))
+        return targets.HasSucceeded(out var targetsValue) && targetsValue is { Count: 0 }
+            ? Failure.From(QualityCheckLog<QualityChecks>.OnNoDataSet(_logger, evaluation.Name))
             : targets;
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<QualityCheckTarget>>> Every(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<QualityCheckTarget>>> Every(CancellationToken cancellationToken = default)
     {
         var stored = await _evaluations.ReadEvery([], null, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, cancellationToken).ConfigureAwait(false);
-        return stored.IsFailure || stored.Value is not { } every
-            ? stored.ToNewResult<IReadOnlyList<QualityCheckTarget>>()
+        return !stored.HasSucceeded(out var storedValue) || storedValue is not { } every
+            ? stored.PassUp<IReadOnlyList<QualityCheckTarget>>()
             : await Targets([.. every.Select(Own).OfType<(IQualityEvaluationConfiguration Configuration, IQualityEvaluationType Type)>()], cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<QualityCheck>>> Check(DataSetRead subject, IReadOnlyList<QualityCheckTarget> targets, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<QualityCheck>>> Check(DataSetRead subject, IReadOnlyList<QualityCheckTarget> targets, CancellationToken cancellationToken = default)
     {
         var checks = new List<QualityCheck>();
         foreach (var target in targets)
         {
             var built = await _evaluators.Get(target.Configuration, cancellationToken).ConfigureAwait(false);
-            if (built.IsFailure || built.Value is null)
+            if (!built.HasSucceeded(out var builtValue) || builtValue is null)
             {
-                return built.ToNewResult<IReadOnlyList<QualityCheck>>();
+                return built.PassUp<IReadOnlyList<QualityCheck>>();
             }
 
-            if (built.Value is not IQualityEvaluator evaluator)
+            if (builtValue is not IQualityEvaluator evaluator)
             {
-                return GenericResult<IReadOnlyList<QualityCheck>>.Failure(QualityCheckLog.EvaluatorNotQuality(_logger, target.Configuration.Name, built.Value.GetType().Name));
+                return Failure.From(QualityCheckLog<QualityChecks>.EvaluatorNotQuality(_logger, target.Configuration.Name, builtValue.GetType().Name));
             }
 
             var judged = EvaluationDefinitions.Rules(target.Type.Name, target.Type.Fields, target.Configuration, _logger);
-            if (judged.IsFailure || judged.Value is null)
+            if (!judged.HasSucceeded(out var judgedValue) || judgedValue is null)
             {
-                return judged.ToNewResult<IReadOnlyList<QualityCheck>>();
+                return judged.PassUp<IReadOnlyList<QualityCheck>>();
             }
 
             var clock = Stopwatch.StartNew();
@@ -145,20 +153,22 @@ public sealed class QualityChecks : IQualityChecks
                 verdict,
                 clock.ElapsedMilliseconds,
                 new Evaluation<DataSetRead>(
-                    target.Configuration.Id, target.Configuration.Name, target.Type, target.Configuration.IsEnabled, target.Configuration.FiresOnEntry, judged.Value, evaluator)));
+                    target.Configuration.Id, target.Configuration.Name, target.Type, target.Configuration.IsEnabled, target.Configuration.FiresOnEntry, judgedValue, evaluator)));
         }
 
-        return GenericResult<IReadOnlyList<QualityCheck>>.Success(checks);
+        return Result<IReadOnlyList<QualityCheck>>.Succeeded(checks);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<EvaluationReport>> Fire(DataSetRead subject, IReadOnlyList<QualityCheck> checks, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<EvaluationReport>> Fire(DataSetRead subject, IReadOnlyList<QualityCheck> checks, CancellationToken cancellationToken = default)
     {
         IReadOnlyList<Evaluation<DataSetRead>> withRules = [.. checks.Select(check => check.Evaluation).Where(evaluation => evaluation.Rules.Count > 0)];
         var report = await _runner.Judge(subject, withRules, cancellationToken).ConfigureAwait(false);
-        if (report.IsSuccess && report.Value is { } judged)
+        if (report.HasSucceeded(out var reportValue) && reportValue is { } judged)
         {
-            QualityCheckLog.RulesJudged(_logger, subject.Name, withRules.Count, judged.Fired.Count);
+            QualityCheckLog<QualityChecks>.RulesJudged(_logger, subject.Name, withRules.Count, judged.Fired.Count);
         }
 
         return report;
@@ -171,7 +181,9 @@ public sealed class QualityChecks : IQualityChecks
             : null;
 
     // Each evaluation on each data set it is attached to. One on no data set is in none of them.
-    private async Task<IGenericResult<IReadOnlyList<QualityCheckTarget>>> Targets(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<QualityCheckTarget>>> Targets(
         IReadOnlyList<(IQualityEvaluationConfiguration Configuration, IQualityEvaluationType Type)> checks, CancellationToken cancellationToken)
     {
         var targets = new List<QualityCheckTarget>();
@@ -179,9 +191,9 @@ public sealed class QualityChecks : IQualityChecks
         foreach (var check in checks)
         {
             var subjects = await _links.SubjectsOf(DataSetKind, check.Configuration.Id, cancellationToken).ConfigureAwait(false);
-            if (subjects.IsFailure || subjects.Value is not { } dataSetIds)
+            if (!subjects.HasSucceeded(out var subjectsValue) || subjectsValue is not { } dataSetIds)
             {
-                return subjects.ToNewResult<IReadOnlyList<QualityCheckTarget>>();
+                return subjects.PassUp<IReadOnlyList<QualityCheckTarget>>();
             }
 
             foreach (var dataSetId in dataSetIds)
@@ -189,15 +201,15 @@ public sealed class QualityChecks : IQualityChecks
                 if (!names.TryGetValue(dataSetId, out var name))
                 {
                     var dataSet = await _dataSets.Get(dataSetId, cancellationToken).ConfigureAwait(false);
-                    if (dataSet.IsFailure)
+                    if (!dataSet.HasSucceeded(out var dataSetValue))
                     {
-                        return dataSet.ToNewResult<IReadOnlyList<QualityCheckTarget>>();
+                        return dataSet.PassUp<IReadOnlyList<QualityCheckTarget>>();
                     }
 
-                    if (dataSet.Value is not { } found)
+                    if (dataSetValue is not { } found)
                     {
-                        return GenericResult<IReadOnlyList<QualityCheckTarget>>.Failure(
-                            QualityCheckLog.DataSetOfEvaluationNotFound(_logger, check.Configuration.Name, dataSetId));
+                        return Failure.From(
+                            QualityCheckLog<QualityChecks>.DataSetOfEvaluationNotFound(_logger, check.Configuration.Name, dataSetId));
                     }
 
                     name = found.Name;
@@ -211,9 +223,10 @@ public sealed class QualityChecks : IQualityChecks
         return Read(targets);
     }
 
-    private IGenericResult<IReadOnlyList<QualityCheckTarget>> Read(List<QualityCheckTarget> targets)
+    [ReturnsResultCodes]
+    private Result<IReadOnlyList<QualityCheckTarget>> Read(List<QualityCheckTarget> targets)
     {
-        QualityCheckLog.ChecksRead(_logger, targets.Count);
-        return GenericResult<IReadOnlyList<QualityCheckTarget>>.Success(targets);
+        QualityCheckLog<QualityChecks>.ChecksRead(_logger, targets.Count);
+        return Result<IReadOnlyList<QualityCheckTarget>>.Succeeded(targets);
     }
 }

@@ -1,11 +1,13 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.ServiceTypes;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Fdw.Services.Identity.Abstractions;
 using Fdw.Services.Identity.Endpoints.Logging;
 using FastEndpoints;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 
 namespace Fdw.Services.Identity.Endpoints;
@@ -70,7 +72,7 @@ public abstract class VerifyIdentityEndpointBase : Endpoint<VerifyIdentityReques
     {
         if (req.Name is not { Length: > 0 })
         {
-            IdentityEndpointLog.VerifyRequestIncomplete(Logger, nameof(req.Name));
+            IdentityEndpointLog<VerifyIdentityEndpointBase>.VerifyRequestIncomplete(Logger.ForOwner<VerifyIdentityEndpointBase>(), nameof(req.Name));
             await Send.ResponseAsync(Failed(req, nameof(req.Name)), 400, ct).ConfigureAwait(false);
             return;
         }
@@ -79,26 +81,26 @@ public abstract class VerifyIdentityEndpointBase : Endpoint<VerifyIdentityReques
         {
             // NO FALLBACKS: an audience is what bounds the token, so there is nothing sensible to
             // assume when one is not supplied.
-            IdentityEndpointLog.VerifyRequestIncomplete(Logger, nameof(req.Audience));
+            IdentityEndpointLog<VerifyIdentityEndpointBase>.VerifyRequestIncomplete(Logger.ForOwner<VerifyIdentityEndpointBase>(), nameof(req.Audience));
             await Send.ResponseAsync(Failed(req, nameof(req.Audience)), 400, ct).ConfigureAwait(false);
             return;
         }
 
-        IdentityEndpointLog.VerifyingIdentity(Logger, req.Name, req.Audience);
+        IdentityEndpointLog<VerifyIdentityEndpointBase>.VerifyingIdentity(Logger.ForOwner<VerifyIdentityEndpointBase>(), req.Name, req.Audience);
 
         // The identity is looked for among the tenants the caller reaches (FDW-9266): one of another tenant answers as a name that is not here, and
         // its credential is not used. The service is then composed from the row found, so a name two tenants hold cannot pick the other's.
-        var reach = await IdentityReach.Of(HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
-        if (reach.IsFailure)
+        var reach = await IdentityReach.Of(HttpContext.RequestServices, Logger.ForOwner<VerifyIdentityEndpointBase>(), ct).ConfigureAwait(false);
+        if (!reach.HasSucceeded(out var reachValue))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(reach, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(reach.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var held = await reach.Value!.Find(req.Name, ct).ConfigureAwait(false);
-        if (held.IsSuccess && held.Value is null)
+        var held = await reachValue!.Find(req.Name, ct).ConfigureAwait(false);
+        if (held.IsNone)
         {
-            var absent = IdentityEndpointLog.IdentityNotInReach(Logger, req.Name);
+            var absent = IdentityEndpointLog<VerifyIdentityEndpointBase>.IdentityNotInReach(Logger.ForOwner<VerifyIdentityEndpointBase>(), req.Name);
             await Send.ResponseAsync(
                 new VerifyIdentityResponse
                 {
@@ -111,10 +113,10 @@ public abstract class VerifyIdentityEndpointBase : Endpoint<VerifyIdentityReques
             return;
         }
 
-        var identity = held.IsFailure ? held.ToNewResult<IIdentityService>() : await Identities.Get(held.Value!.Id, ct).ConfigureAwait(false);
-        if (!identity.IsSuccess || identity.Value is not { } service)
+        var identity = held.HasSucceeded(out var heldValue) ? await Identities.Get(heldValue!.Id, ct).ConfigureAwait(false) : held.PassUp<IIdentityService>();
+        if (!identity.HasSucceeded(out var identityValue) || identityValue is not { } service)
         {
-            IdentityEndpointLog.IdentityVerificationFailed(Logger, req.Name, req.Audience, identity.CurrentMessage);
+            IdentityEndpointLog<VerifyIdentityEndpointBase>.IdentityVerificationFailed(Logger.ForOwner<VerifyIdentityEndpointBase>(), req.Name, req.Audience, identity.CurrentMessage);
             await Send.ResponseAsync(
                 new VerifyIdentityResponse
                 {
@@ -123,7 +125,7 @@ public abstract class VerifyIdentityEndpointBase : Endpoint<VerifyIdentityReques
                     Audience = req.Audience,
                     Failure = identity.CurrentMessage,
                 },
-                404, ct).ConfigureAwait(false);
+                identity.IsNone ? StatusCodes.Status404NotFound : ResultHttpStatusMapper.Map(identity, HttpContext).StatusCode, ct).ConfigureAwait(false);
             return;
         }
 
@@ -131,26 +133,20 @@ public abstract class VerifyIdentityEndpointBase : Endpoint<VerifyIdentityReques
             .Acquire(new IdentityTokenRequest(req.Audience, SplitScopes(req.Scopes)), ct)
             .ConfigureAwait(false);
 
-        if (!acquired.IsSuccess || acquired.Value is not { } token)
+        if (!acquired.HasSucceeded(out var acquiredValue) || acquiredValue is not { } token)
         {
             // Why 200 and not a 5xx: this is a diagnostic, and "the provider refused" is its answer, not
             // a fault of this server. A 502 is also replaced by the gateway in front of the API with its own
             // body, so the failure text this endpoint exists to deliver would never reach the caller.
-            IdentityEndpointLog.IdentityVerificationFailed(Logger, req.Name, req.Audience, acquired.CurrentMessage);
-            await Send.OkAsync(
-                new VerifyIdentityResponse
-                {
-                    Succeeded = false,
-                    Name = req.Name,
-                    Mechanism = service.ServiceType,
-                    Audience = req.Audience,
-                    Failure = acquired.CurrentMessage,
-                },
-                ct).ConfigureAwait(false);
+            if (!acquired.IsNone)
+                acquired.LogAndEnd(reason => IdentityEndpointLog<VerifyIdentityEndpointBase>.IdentityVerificationFailed(Logger.ForOwner<VerifyIdentityEndpointBase>(), req.Name, req.Audience, reason.Message));
+            else
+                IdentityEndpointLog<VerifyIdentityEndpointBase>.IdentityVerificationFailed(Logger.ForOwner<VerifyIdentityEndpointBase>(), req.Name, req.Audience, acquired.CurrentMessage);
+            await Send.OkAsync(Unverified(req, service.ServiceType, acquired.CurrentMessage), ct).ConfigureAwait(false);
             return;
         }
 
-        IdentityEndpointLog.IdentityVerified(Logger, req.Name, token.Issuer, token.Audience);
+        IdentityEndpointLog<VerifyIdentityEndpointBase>.IdentityVerified(Logger.ForOwner<VerifyIdentityEndpointBase>(), req.Name, token.Issuer, token.Audience);
 
         // token.Value is deliberately not read here.
         await Send.OkAsync(
@@ -174,6 +170,16 @@ public abstract class VerifyIdentityEndpointBase : Endpoint<VerifyIdentityReques
             Name = req.Name,
             Audience = req.Audience,
             Failure = $"Required value '{missing}' was not provided.",
+        };
+
+    private static VerifyIdentityResponse Unverified(VerifyIdentityRequest req, string mechanism, string? reason)
+        => new()
+        {
+            Succeeded = false,
+            Name = req.Name,
+            Mechanism = mechanism,
+            Audience = req.Audience,
+            Failure = reason,
         };
 
     private static string[] SplitScopes(string? scopes)

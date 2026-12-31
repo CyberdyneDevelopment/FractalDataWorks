@@ -16,11 +16,12 @@ public sealed class GenerateFunctionTranslator : SqlCommandTranslatorBase<Genera
 {
     public GenerateFunctionTranslator() : base("GenerateFunction", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(GenerateFunctionCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(GenerateFunctionCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<GenerateFunctionTranslator>.Instance;
-        GenerateFunctionTranslatorLog.Translating(logger, nameof(GenerateFunctionCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(GenerateFunctionTranslatorLog.NotYetImplemented(logger, nameof(GenerateFunctionCommand))));
+        GenerateFunctionTranslatorLog<GenerateFunctionTranslator>.Translating(logger, nameof(GenerateFunctionCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(GenerateFunctionTranslatorLog<GenerateFunctionTranslator>.NotYetImplemented(logger, nameof(GenerateFunctionCommand))));
     }
 }

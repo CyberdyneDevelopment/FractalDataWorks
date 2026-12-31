@@ -35,7 +35,7 @@ internal sealed class HclLclEvaluationSteps
     private readonly Guid _subjectId = Guid.NewGuid();
     private HclLclSettings _settings = new(DeclaredKept);
     private string _json = string.Empty;
-    private IGenericResult? _refused;
+    private Result? _refused;
     private HclLclSettings? _registered;
 
     /// <summary>Initializes a new instance of the <see cref="HclLclEvaluationSteps"/> class.</summary>
@@ -58,7 +58,7 @@ internal sealed class HclLclEvaluationSteps
         using var document = JsonDocument.Parse(_json);
         var read = Type.ReadConfiguration(Evaluation, document.RootElement, NullLogger.Instance);
         Assert.True(read.IsSuccess, read.CurrentMessage);
-        var configuration = Assert.IsType<HclLclEvaluationConfiguration>(read.Value);
+        var configuration = Assert.IsType<HclLclEvaluationConfiguration>(read.ShouldHaveSucceeded());
         configuration.Name = Evaluation;
         configuration.Id = Guid.Parse("0193e5a0-0000-7000-8000-000000009501");
         return configuration;
@@ -97,9 +97,9 @@ internal sealed class HclLclEvaluationSteps
         Assert.True(check.IsSuccess, check.CurrentMessage);
         var built = new HclLclEvaluatorFactory(_samples, _settings, NullLogger<HclLclEvaluatorFactory>.Instance).Create(configuration);
         Assert.True(built.IsSuccess, built.CurrentMessage);
-        var measured = await Assert.IsType<HclLclEvaluator>(built.Value).Measure(subject, TestContext.Current.CancellationToken);
+        var measured = await Assert.IsType<HclLclEvaluator>(built.ShouldHaveSucceeded()).Measure(subject, TestContext.Current.CancellationToken);
         Assert.True(measured.IsSuccess, measured.CurrentMessage);
-        _measured.Add(Assert.IsType<Measurement>(measured.Value));
+        _measured.Add(Assert.IsType<Measurement>(measured.ShouldHaveSucceeded()));
     }
 
     [When("the HCL-LCL configuration is read and checked")]
@@ -107,9 +107,9 @@ internal sealed class HclLclEvaluationSteps
     {
         using var document = JsonDocument.Parse(_json);
         var read = Type.ReadConfiguration(Evaluation, document.RootElement, NullLogger.Instance);
-        if (read.IsFailure || read.Value is not { } configuration)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } configuration)
         {
-            _refused = read;
+            _refused = read.WithoutValue();
             return;
         }
 
@@ -217,7 +217,7 @@ internal sealed class HclLclEvaluationSteps
     [Then("the HCL-LCL configuration is refused with {string}")]
     public void ItIsRefusedWith(string code)
     {
-        var refused = Assert.IsAssignableFrom<IGenericResult>(_refused);
+        var refused = Assert.IsAssignableFrom<Result>(_refused);
         Assert.True(refused.IsFailure, $"the HCL-LCL configuration {_json} was not refused");
         Assert.Equal(code, Assert.IsAssignableFrom<Fdw.Results.Abstractions.IResultCode>(refused.Code).Name);
     }

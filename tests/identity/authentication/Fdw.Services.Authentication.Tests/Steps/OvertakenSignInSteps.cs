@@ -72,7 +72,7 @@ internal sealed class OvertakenSignInSteps
     public Task WhenActing(string role) => _scenario.ActWith(role, TestContext.Current.CancellationToken);
 
     [Then("the sign-in is refused as overtaken")]
-    public void ThenOvertaken() => ShouldBeOvertaken(_scenario.Outcome.ShouldNotBeNull());
+    public void ThenOvertaken() => ShouldBeOvertaken(_scenario.Outcome.ShouldNotBeNull().WithoutValue());
 
     [Then("no sign-in is recorded")]
     public void ThenNoSignInIsRecorded() => _scenario.SignInsRecorded.ShouldBe(0);
@@ -81,8 +81,8 @@ internal sealed class OvertakenSignInSteps
     public void ThenItSucceeds(string access)
     {
         var outcome = _scenario.Outcome.ShouldNotBeNull();
-        outcome.IsSuccess.ShouldBeTrue(outcome.CurrentMessage);
-        outcome.Value.ShouldBeOfType<FlowResult.Completed>();
+        outcome.HasSucceeded(out var outcomeValue).ShouldBeTrue(outcome.CurrentMessage);
+        outcomeValue.ShouldBeOfType<FlowResult.Completed>();
         _scenario.TokenAccess().ShouldBe([access]);
     }
 
@@ -101,22 +101,27 @@ internal sealed class OvertakenSignInSteps
         var outcome = _scenario.Outcome.ShouldNotBeNull();
         outcome.IsSuccess.ShouldBeFalse();
         outcome.CodeChain.ShouldContain(AuthenticationResultCodes.ByName("IssuanceFailed"));
-        Messages(outcome).ShouldContain(message => string.Equals(message.Code, code, StringComparison.Ordinal));
+        Messages(outcome.WithoutValue()).ShouldContain(message => string.Equals(message.Code, code, StringComparison.Ordinal));
     }
 
     [Then("the sign-in is refused because the moment its access was read is not recorded")]
     public void ThenNotRecorded()
     {
         var outcome = _scenario.Outcome.ShouldNotBeNull();
-        ShouldBeOvertaken(outcome);
-        Messages(outcome).ShouldContain(message => string.Equals(message.Code, "AUTHENTICATION-41007", StringComparison.Ordinal));
+        ShouldBeOvertaken(outcome.WithoutValue());
+        Messages(outcome.WithoutValue()).ShouldContain(message => string.Equals(message.Code, "AUTHENTICATION-41007", StringComparison.Ordinal));
     }
 
     [Then("a token is forwarded")]
-    public void ThenATokenIsForwarded() => _scenario.Forwarded.ShouldNotBeNull();
+    public void ThenATokenIsForwarded()
+    {
+        var forwarded = _scenario.Forwarded.ShouldNotBeNull();
+        forwarded.HasSucceeded(out var token).ShouldBeTrue(forwarded.CurrentMessage);
+        token.ShouldNotBeNullOrEmpty();
+    }
 
-    [Then("no token is forwarded")]
-    public void ThenNoTokenIsForwarded() => _scenario.Forwarded.ShouldBeNull();
+    [Then("no token is forwarded, because the sign-in was overtaken")]
+    public void ThenNoTokenIsForwarded() => ShouldBeOvertaken(_scenario.Forwarded.ShouldNotBeNull().WithoutValue());
 
     [Then("the role session is started")]
     public void ThenTheRoleSessionStarts()
@@ -132,18 +137,21 @@ internal sealed class OvertakenSignInSteps
     [Then("no cookie is set")]
     public void ThenNoCookieIsSet() => _scenario.CookiesSet.ShouldBe(0);
 
-    private static void ShouldBeOvertaken(IGenericResult outcome)
+    private static void ShouldBeOvertaken(Result outcome)
     {
         outcome.IsSuccess.ShouldBeFalse();
         outcome.CodeChain.ShouldContain(AuthenticationResultCodes.ByName("SignInOvertaken"));
     }
 
     // Every message of the failure and of each failure it wraps.
-    private static IEnumerable<IGenericMessage> Messages(IGenericResult result)
+    private static IEnumerable<IGenericMessage> Messages(Result result)
     {
-        for (var current = result; current is not null; current = current.InnerResult)
+        if (result is not Failure failure)
+            yield break;
+
+        for (Unsuccessful? link = failure; link.HasValue; link = link.GetValueOrDefault().Cause)
         {
-            foreach (var message in current.Messages)
+            foreach (var message in link.GetValueOrDefault().Messages)
                 yield return message;
         }
     }

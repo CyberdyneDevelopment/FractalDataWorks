@@ -66,7 +66,7 @@ public abstract class DataVaultCommandBase<TResult> : DataCommandBase<TResult>, 
     protected DataVaultCommandBase(string commandType, string containerName)
         : base(commandType, containerName) { }
 
-    public abstract Task<IGenericResult<TResult>> Execute(
+    public abstract Task<Result<TResult>> Execute(
         DataVaultExecutionContext context,
         CancellationToken cancellationToken = default);
 }
@@ -78,8 +78,8 @@ public abstract class DataVaultCommandBase<TResult> : DataCommandBase<TResult>, 
 
 ```csharp
 // Accepts ONLY vault commands — a general IGenericCommand is rejected
-Task<IGenericResult<TResult>> Execute<TResult>(IDataVaultCommand<TResult> command, CancellationToken ct);
-Task<IGenericResult>           Execute(IDataVaultCommand command, CancellationToken ct);
+Task<Result<TResult>> Execute<TResult>(IDataVaultCommand<TResult> command, CancellationToken ct);
+Task<Result>           Execute(IDataVaultCommand command, CancellationToken ct);
 ```
 
 Passing a plain `IGenericCommand` to `IDataVault` returns a `Failure` result without executing — this is what closes the command surface.
@@ -252,7 +252,7 @@ internal sealed class ValidateMySecretCommand
         _plaintext = plaintext;
     }
 
-    public override async Task<IGenericResult<MyValidationResult>> Execute(
+    public override async Task<Result<MyValidationResult>> Execute(
         DataVaultExecutionContext context, CancellationToken cancellationToken)
     {
         // query record via context.Connection
@@ -275,7 +275,7 @@ services.TryAddScoped<IMySecretService, MySecretService>();
 ```csharp
 var vaultName = _options.Value.MySecretVaultName;
 if (string.IsNullOrWhiteSpace(vaultName))
-    return GenericResult<T>.Failure(MyLog.VaultNameMissing(_logger));
+    return Failure.From(MyLog<MySecretService>.VaultNameMissing(_logger));
 
 var vaultResult = await _vaultProvider
     .Get(new DataVaultRequest(null, vaultName), cancellationToken)

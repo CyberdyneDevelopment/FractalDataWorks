@@ -29,7 +29,9 @@ internal static class WorkspaceMemberSubjects
     /// <param name="logger">The logger.</param>
     /// <param name="ct">A token to cancel the operation.</param>
     /// <returns>Success when the subject resolves; a refusal naming it when it does not.</returns>
-    internal static async Task<IGenericResult> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> Resolve(
         string workspaceName, string subjectType, Guid subjectId,
         IUserConfigurationProvider users, IRoleConfigurationProvider roles, ILogger logger, CancellationToken ct)
     {
@@ -37,22 +39,21 @@ internal static class WorkspaceMemberSubjects
         if (ReferenceEquals(kind, WorkspaceSubjectTypes.User))
         {
             var user = await users.Get(subjectId, ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
-            return user.IsFailure ? user : Found(user.Value is not null, workspaceName, subjectType, subjectId, logger);
+            return !user.HasSucceeded(out var userValue) ? user.PassUp() : Found(userValue is not null, workspaceName, subjectType, subjectId, logger);
         }
 
         if (ReferenceEquals(kind, WorkspaceSubjectTypes.Role))
         {
             var role = await roles.Get(subjectId, ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
-            return role.IsFailure ? role : Found(role.Value is not null, workspaceName, subjectType, subjectId, logger);
+            return !role.HasSucceeded(out var roleValue) ? role.PassUp() : Found(roleValue is not null, workspaceName, subjectType, subjectId, logger);
         }
 
         return Found(false, workspaceName, subjectType, subjectId, logger);
     }
 
-    private static IGenericResult Found(bool found, string workspaceName, string subjectType, Guid subjectId, ILogger logger) =>
+    [ReturnsResultCodes(20008)]
+    private static Result Found(bool found, string workspaceName, string subjectType, Guid subjectId, ILogger logger) =>
         found
-            ? GenericResult.Success()
-            : GenericResult.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceMemberSubjectUnknown"), logger,
-                ResultDetails.Create("name", workspaceName, "subjectType", subjectType, "subjectId", subjectId.ToString("D")));
+            ? Result.Succeeded()
+            : Failure.From(WorkspacesResultCodes.ByName("WorkspaceMemberSubjectUnknown"), logger, ResultDetails.Create("name", workspaceName, "subjectType", subjectType, "subjectId", subjectId.ToString("D")));
 }

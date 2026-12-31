@@ -58,7 +58,7 @@ public sealed class DataSetOwnerSteps
     {
         var moved = DataSetKindMove.To(_stored!, kind, NullLogger.Instance);
         moved.IsSuccess.ShouldBeTrue(moved.CurrentMessage);
-        _moved = moved.Value;
+        _moved = moved.ShouldHaveSucceeded();
     }
 
     [When("^its owner is stated as a (Workspace)$")]

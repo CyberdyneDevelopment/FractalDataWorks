@@ -44,17 +44,17 @@ public abstract class RemoveDocumentDefinitionEndpointBase : Endpoint<RemoveDocu
     public override async Task HandleAsync(RemoveDocumentDefinitionRequest req, CancellationToken ct)
     {
         var found = await _stores.For(req.OrganizationId, ct).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is null)
+        if (!found.HasSucceeded(out var foundValue) || foundValue is null)
         {
-            await Send.ResultAsync(DocumentRecordsProblem.Of(found, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(DocumentRecordsProblem.Of(found.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var store = found.Value;
+        var store = foundValue;
         var kind = ((DocumentDefinitionKindBase)DocumentDefinitionKinds.ByName(req.Kind));
         if (ReferenceEquals(kind, DocumentDefinitionKinds.NotFound))
         {
-            var unknown = GenericResult.Failure(
+            var unknown = Failure.From(
                 Abstractions.Results.DocumentRecordResultCodes.ByName("DocumentDefinitionKindUnknown"),
                 EndpointLogger,
                 ResultDetails.Create("Kind", req.Kind, "Kinds", string.Join(", ", DocumentDefinitionKinds.All().Select(option => option.Name))));
@@ -63,7 +63,7 @@ public abstract class RemoveDocumentDefinitionEndpointBase : Endpoint<RemoveDocu
         }
 
         var removed = await kind.Remove(store, req.AtTenant, req.DefinitionId, ct).ConfigureAwait(false);
-        if (removed.IsFailure)
+        if (!removed.IsSuccess)
         {
             await Send.ResultAsync(DocumentRecordsProblem.Of(removed, HttpContext)).ConfigureAwait(false);
             return;

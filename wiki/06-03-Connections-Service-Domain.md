@@ -109,7 +109,7 @@ public abstract class MsSqlAuthenticationProcessorBase
     {
     }
 
-    public override IGenericResult Validate(MsSqlProcessorContext context)
+    public override Result Validate(MsSqlProcessorContext context)
     {
         // Validates Server, Database, and authentication-specific required properties
     }
@@ -151,14 +151,14 @@ public sealed class SqlAuthProcessor : MsSqlAuthenticationProcessorBase
     {
     }
 
-    public override IGenericResult<StringBuilder> Process(
+    public override Result<StringBuilder> Process(
         StringBuilder command,
         MsSqlProcessorContext context)
     {
         var validationResult = Validate(context);
         if (!validationResult.IsSuccess)
         {
-            return GenericResult<StringBuilder>.Failure(validationResult.CurrentMessage);
+            return validationResult.PassUp<StringBuilder>();
         }
 
         context.Configuration.AdditionalProperties.TryGetValue("Username", out var username);
@@ -169,7 +169,7 @@ public sealed class SqlAuthProcessor : MsSqlAuthenticationProcessorBase
             command.Append($"Password={context.ResolvedPassword};");
         }
 
-        return GenericResult<StringBuilder>.Success(command);
+        return Result<StringBuilder>.Succeeded(command);
     }
 }
 ```
@@ -186,19 +186,19 @@ public sealed class WindowsAuthProcessor : MsSqlAuthenticationProcessorBase
     {
     }
 
-    public override IGenericResult<StringBuilder> Process(
+    public override Result<StringBuilder> Process(
         StringBuilder command,
         MsSqlProcessorContext context)
     {
         var validationResult = Validate(context);
         if (!validationResult.IsSuccess)
         {
-            return GenericResult<StringBuilder>.Failure(validationResult.CurrentMessage);
+            return validationResult.PassUp<StringBuilder>();
         }
 
         command.Append("Integrated Security=True;");
 
-        return GenericResult<StringBuilder>.Success(command);
+        return Result<StringBuilder>.Succeeded(command);
     }
 }
 ```
@@ -224,7 +224,7 @@ public class MsSqlConnectionFactory : IMsSqlConnectionFactory
         _secretManagerProvider = secretManagerProvider;
     }
 
-    public IGenericResult<IGenericConnection> Create(MsSqlConnectionConfiguration configuration)
+    public Result<IGenericConnection> Create(MsSqlConnectionConfiguration configuration)
     {
         // 1. Resolve password from secret manager if needed
         string? resolvedPassword = null;
@@ -232,7 +232,7 @@ public class MsSqlConnectionFactory : IMsSqlConnectionFactory
         {
             var secretManagerName = configuration.Authentication.SecretManagerName ?? "Default";
             var secretResult = _secretManagerProvider?.Get(secretManagerName);
-            if (secretResult?.IsSuccess == true && secretResult.Value != null)
+            if (secretResult is { } found && found.HasSucceeded(out var secretManager))
             {
                 // Use secret manager to resolve password
                 // ...
@@ -245,8 +245,8 @@ public class MsSqlConnectionFactory : IMsSqlConnectionFactory
 
         if (processor.IsEmpty)
         {
-            return GenericResult<IGenericConnection>.Failure(
-                $"Unknown authentication type: {configuration.Authentication?.Type}");
+            return Failure.From(
+                MsSqlConnectionLogger.UnknownAuthenticationType(logger, configuration.AuthenticationType));
         }
 
         // 3. Build base connection string
@@ -260,7 +260,7 @@ public class MsSqlConnectionFactory : IMsSqlConnectionFactory
 
         if (!result.IsSuccess)
         {
-            return GenericResult<IGenericConnection>.Failure(result.CurrentMessage);
+            return result.PassUp<IGenericConnection>();
         }
 
         // 5. Create SqlConnection - connection string goes out of scope immediately
@@ -270,7 +270,7 @@ public class MsSqlConnectionFactory : IMsSqlConnectionFactory
         // 6. Create MsSqlConnection with config and SqlConnection
         var connection = new MsSqlConnection(logger, configuration, sqlConnection);
 
-        return GenericResult<IGenericConnection>.Success(connection);
+        return Result<IGenericConnection>.Succeeded(connection);
     }
 }
 ```
@@ -396,20 +396,20 @@ To add a new authentication method:
        {
        }
 
-       public override IGenericResult<StringBuilder> Process(
+       public override Result<StringBuilder> Process(
            StringBuilder command,
            MsSqlProcessorContext context)
        {
            var validationResult = Validate(context);
            if (!validationResult.IsSuccess)
            {
-               return GenericResult<StringBuilder>.Failure(validationResult.CurrentMessage);
+               return validationResult.PassUp<StringBuilder>();
            }
 
            // Add custom authentication parameters
            command.Append("Custom Parameters Here;");
 
-           return GenericResult<StringBuilder>.Success(command);
+           return Result<StringBuilder>.Succeeded(command);
        }
    }
    ```
@@ -536,17 +536,15 @@ public class MyService
         _connectionProvider = connectionProvider;
     }
 
-    public async Task<IGenericResult> DoWork()
+    public async Task<Result> DoWork()
     {
         // Create connection by name from configuration
         var connectionResult = _connectionProvider.Create("OrdersDb");
 
-        if (!connectionResult.IsSuccess)
+        if (!connectionResult.HasSucceeded(out var connection))
         {
-            return GenericResult.Failure(connectionResult.CurrentMessage);
+            return connectionResult.WithoutValue();
         }
-
-        var connection = connectionResult.Value;
 
         // Use the connection
         // ...

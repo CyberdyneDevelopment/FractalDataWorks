@@ -49,16 +49,16 @@ public sealed class DefaultPlaceServiceType : PlaceServiceTypeBase
         {
             var maxVersions = DeclaredSetting.ConfiguredCount(builder, ConfigurationKey, this, nameof(PlaceVersionLimits.MaxVersions),
                 (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultPlaceServiceType>());
-            if (!maxVersions.IsSuccess)
-                return maxVersions.ToNewResult<IHostApplicationBuilder>();
+            if (!maxVersions.HasSucceeded(out var maxVersionsValue))
+                return maxVersions.PassUp<IHostApplicationBuilder>();
 
-            builder.Services.TryAddSingleton(new PlaceVersionLimits(maxVersions.Value));
+            builder.Services.TryAddSingleton(new PlaceVersionLimits(maxVersionsValue));
             builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IPlaceParentSource, TenantPlaceParentSource>());
             builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IPlaceParentSource, OrganizationPlaceParentSource>());
             builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IPlaceParentSource, WorkspacePlaceParentSource>());
             builder.Services.TryAddScoped<IPlaceAncestry, PlaceAncestry>();
             builder.Services.TryAddScoped<IPlaceNames, PlaceNames>();
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

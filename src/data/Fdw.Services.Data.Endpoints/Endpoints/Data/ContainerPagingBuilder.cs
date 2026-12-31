@@ -30,39 +30,44 @@ internal static class ContainerPagingBuilder
     /// <param name="containerId">The container's durable id.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The container and its store; success with none when the store has no such container; or a structured failure.</returns>
-    internal static async Task<IGenericResult<ContainerLocation?>> Locate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<ContainerLocation?>> Locate(
         IDataStoreConfigurationProvider stores, string dataStoreName, Guid containerId, CancellationToken ct)
     {
         var store = await PermittedDataStore.Find(stores, dataStoreName, ct).ConfigureAwait(false);
-        if (store.IsFailure)
-            return store.ToNewResult<ContainerLocation?>();
+        if (!store.HasSucceeded(out var storeValue))
+            return store.PassUp<ContainerLocation?>();
 
-        var container = store.Value?.Paths.SelectMany(path => path.Containers).FirstOrDefault(candidate => candidate.Id == containerId);
-        return GenericResult<ContainerLocation?>.Success(store.Value is null || container is null ? null : new ContainerLocation(store.Value, container));
+        var container = storeValue?.Paths.SelectMany(path => path.Containers).FirstOrDefault(candidate => candidate.Id == containerId);
+        return storeValue is null || container is null ? Result<ContainerLocation?>.NoValue() : Result<ContainerLocation?>.Succeeded(new ContainerLocation(storeValue, container));
     }
 
     /// <summary>Reports what a container states for its own paging and the paging it reads with.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="stores">The data store provider.</param>
     /// <param name="connections">The connection provider.</param>
     /// <param name="found">The container and its store.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The report, or a structured failure.</returns>
-    internal static async Task<IGenericResult<DataStoreContainerPagingDto>> Report(
-        IDataStoreConfigurationProvider stores, IConnectionConfigurationProvider connections, ContainerLocation found, ILogger logger, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<DataStoreContainerPagingDto>> Report<TOwner>(
+        IDataStoreConfigurationProvider stores, IConnectionConfigurationProvider connections, ContainerLocation found, ILogger<TOwner> logger, CancellationToken ct)
     {
         var paging = await Detail(stores, connections, found.Store, found.Container, logger, ct).ConfigureAwait(false);
-        if (paging.IsFailure)
-            return paging.ToNewResult<DataStoreContainerPagingDto>();
+        if (!paging.HasSucceeded(out var pagingValue))
+            return paging.PassUp<DataStoreContainerPagingDto>();
 
-        return GenericResult<DataStoreContainerPagingDto>.Success(new DataStoreContainerPagingDto
+        return Result<DataStoreContainerPagingDto>.Succeeded(new DataStoreContainerPagingDto
         {
             ContainerId = found.Container.Id,
             ContainerName = found.Container.Name,
             HasPagingOverride = !string.IsNullOrWhiteSpace(found.Container.PagingStyle),
             PagingStyle = found.Container.PagingStyle,
             PagingSettings = Own(found.Container),
-            Paging = paging.Value,
+            Paging = pagingValue,
         });
     }
 
@@ -108,8 +113,11 @@ internal static class ContainerPagingBuilder
     /// <param name="style">The style the container names, or null.</param>
     /// <param name="settings">The settings the container states.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
-    /// <returns>The refusal; null when the container states no paging, or states paging that is valid.</returns>
-    internal static IGenericResult? Refusal(
+    /// <returns>The refusal; a success when the container states no paging, or states paging that is valid.</returns>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result Refusal(
         IDataStoreType storeType,
         IConnectionImplementationConfiguration? connection,
         string containerName,
@@ -118,18 +126,15 @@ internal static class ContainerPagingBuilder
         ILogger logger)
     {
         if (style is null && settings.Count == 0)
-            return null;
+            return Result.Succeeded();
 
         // A store with no connection (an abstract one, FDW-8723) pages nothing: its type declares no paging, and paging is judged against a connection.
         if (storeType.ContainerPaging is not { } rules || connection is null)
         {
-            return GenericResult.Failure(
-                DataServiceResultCodes.ByName("ContainerPagingNotForStore"), logger,
-                ResultDetails.Create("container", containerName, "storeType", storeType.Name));
+            return Failure.From(DataServiceResultCodes.ByName("ContainerPagingNotForStore"), logger, ResultDetails.Create("container", containerName, "storeType", storeType.Name));
         }
 
-        var result = rules.Check(connection, containerName, style, settings, logger);
-        return result.IsFailure ? result : null;
+        return rules.Check(connection, containerName, style, settings, logger);
     }
 
     /// <summary>Gives a container the paging a request states, replacing what it stated before and keeping the identity of a setting it states again.</summary>
@@ -161,17 +166,20 @@ internal static class ContainerPagingBuilder
     /// <param name="containerId">The container's durable id.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The settings, or a structured failure.</returns>
-    internal static async Task<IGenericResult<List<DataContainerPagingSettingConfiguration>>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<List<DataContainerPagingSettingConfiguration>>> Read(
         IDataStoreConfigurationProvider provider, string dataStoreName, Guid containerId, CancellationToken ct)
     {
         var settings = await provider.Get<DataContainerConfiguration, DataContainerPagingSettingConfiguration>(
             dataStoreName, containerId, ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
-        return settings.IsFailure
-            ? settings.ToNewResult<List<DataContainerPagingSettingConfiguration>>()
-            : GenericResult<List<DataContainerPagingSettingConfiguration>>.Success([.. settings.Value!]);
+        return !settings.HasSucceeded(out var settingsValue)
+            ? settings.PassUp<List<DataContainerPagingSettingConfiguration>>()
+            : Result<List<DataContainerPagingSettingConfiguration>>.Succeeded([.. settingsValue!]);
     }
 
     /// <summary>Works out the paging a container of a data store reads with, for the container's detail: reads the container's settings and its store's connection.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="stores">The data store provider.</param>
     /// <param name="connections">The connection provider.</param>
     /// <param name="store">The container's data store, read as a record.</param>
@@ -179,32 +187,37 @@ internal static class ContainerPagingBuilder
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The paging with where each value came from; success with none when the store's containers do not page or no style is stated at either level; or a structured failure.</returns>
-    internal static async Task<IGenericResult<ContainerPagingDto?>> Detail(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<ContainerPagingDto?>> Detail<TOwner>(
         IDataStoreConfigurationProvider stores,
         IConnectionConfigurationProvider connections,
         IDataStoreImplementationConfiguration store,
         DataContainerConfiguration container,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken ct)
     {
         var storeType = DataStoreTypes.ByName(store.Implementation);
         if (storeType.ContainerPaging is null)
-            return GenericResult<ContainerPagingDto?>.Success(null);
+            return Result<ContainerPagingDto?>.NoValue();
 
         var connectionId = DataStoreConnection.Of(store.Name, store.ConnectionId, store.Implementation, logger);
-        if (connectionId.IsFailure)
-            return connectionId.ToNewResult<ContainerPagingDto?>();
+        if (!connectionId.HasSucceeded(out var connectionIdValue))
+            return connectionId.PassUp<ContainerPagingDto?>();
 
-        var connection = await connections.Get(connectionId.Value, ct).ConfigureAwait(false);
-        if (connection.IsFailure || connection.Value is null)
-            return GenericResult<ContainerPagingDto?>.Failure(DataStoreEndpointLog.ConnectionNameUnresolved(logger, connectionId.Value, store.Name));
+        var connection = await connections.Get(connectionIdValue, ct).ConfigureAwait(false);
+        if (!connection.HasSucceeded(out var connectionValue))
+            return connection.Caused(DataStoreEndpointLog<TOwner>.ConnectionNameUnresolved(logger, store.ConnectionId, store.Name)).WithoutValue().PassUp<ContainerPagingDto?>();
+
+        if (connectionValue is null)
+            return Failure.From(DataStoreEndpointLog<TOwner>.ConnectionNameUnresolved(logger, connectionIdValue, store.Name));
 
         var settings = await Read(stores, store.Name, container.Id, ct).ConfigureAwait(false);
-        if (settings.IsFailure)
-            return settings.ToNewResult<ContainerPagingDto?>();
+        if (!settings.HasSucceeded(out var settingsValue))
+            return settings.PassUp<ContainerPagingDto?>();
 
-        container.PagingSettings = settings.Value!;
-        return View(storeType, connection.Value, container, logger);
+        container.PagingSettings = settingsValue!;
+        return View(storeType, connectionValue, container, logger);
     }
 
     /// <summary>Works out the paging a container reads with, for the container's detail.</summary>
@@ -213,20 +226,23 @@ internal static class ContainerPagingBuilder
     /// <param name="container">The container, with its paging settings read.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The paging with where each value came from; success with none when the store does not page its containers or no style is stated at either level.</returns>
-    internal static IGenericResult<ContainerPagingDto?> View(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result<ContainerPagingDto?> View(
         IDataStoreType storeType, IConnectionImplementationConfiguration connection, DataContainerConfiguration container, ILogger logger)
     {
         if (storeType.ContainerPaging is not { } rules)
-            return GenericResult<ContainerPagingDto?>.Success(null);
+            return Result<ContainerPagingDto?>.NoValue();
 
         var resolved = rules.Resolve(connection, container.Name, container.PagingStyle, Own(container), logger);
-        if (resolved.IsFailure)
-            return resolved.ToNewResult<ContainerPagingDto?>();
+        if (!resolved.HasSucceeded(out var resolvedValue))
+            return resolved.PassUp<ContainerPagingDto?>();
 
-        if (resolved.Value is not { } view)
-            return GenericResult<ContainerPagingDto?>.Success(null);
+        if (resolvedValue is not { } view)
+            return Result<ContainerPagingDto?>.NoValue();
 
-        return GenericResult<ContainerPagingDto?>.Success(new ContainerPagingDto
+        return Result<ContainerPagingDto?>.Succeeded(new ContainerPagingDto
         {
             Style = view.Style,
             StyleSource = view.StyleSource,

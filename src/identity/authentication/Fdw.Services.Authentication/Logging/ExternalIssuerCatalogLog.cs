@@ -8,8 +8,9 @@ namespace Fdw.Services.Authentication.Logging;
 /// <summary>
 /// MessageLogging for reading the issuers this deployment can resolve.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("AUTHENTICATION")]
-internal static partial class ExternalIssuerCatalogLog
+internal static partial class ExternalIssuerCatalogLog<T>
 {
     /// <summary>An authority could not state the issuer it hands callers to.</summary>
     /// <param name="logger">The logger.</param>
@@ -23,5 +24,5 @@ internal static partial class ExternalIssuerCatalogLog
     [MessageLogging(EventId = 91252, Level = LogLevel.Warning,
         Message = "The federating step '{step}' could not state its issuer ({reason}): bindings naming an unrecognised issuer cannot be refused until it can")]
     internal static partial IGenericMessage IssuerUnreadable(
-        ILogger<ExternalIssuerCatalog> logger, string step, string reason);
+        ILogger<T> logger, string step, string reason);
 }

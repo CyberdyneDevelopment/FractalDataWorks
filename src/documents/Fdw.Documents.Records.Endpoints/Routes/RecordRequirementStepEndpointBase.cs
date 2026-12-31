@@ -47,13 +47,12 @@ public abstract class RecordRequirementStepEndpointBase : Endpoint<RecordRequire
     public override async Task HandleAsync(RecordRequirementStepRequest req, CancellationToken ct)
     {
         var found = await _stores.For(req.OrganizationId, ct).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is null)
+        if (!found.HasSucceeded(out var store) || store is null)
         {
             await Send.ResultAsync(DocumentRecordsProblem.Of(found, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var store = found.Value;
         if (_caller.Current is not { IsAuthenticated: true } caller)
         {
             await Send.UnauthorizedAsync(ct).ConfigureAwait(false);
@@ -64,7 +63,7 @@ public abstract class RecordRequirementStepEndpointBase : Endpoint<RecordRequire
             Guid.CreateVersion7(), req.RequirementId, req.Outcome, DateTimeOffset.UtcNow, caller.Username,
             Guid.TryParse(caller.UserId, out var userId) ? userId : null, req.Comment);
         var recorded = await store.RequirementHistory.Record(req.OrganizationId, step, ct).ConfigureAwait(false);
-        if (recorded.IsFailure)
+        if (!recorded.IsSuccess)
         {
             await Send.ResultAsync(DocumentRecordsProblem.Of(recorded, HttpContext)).ConfigureAwait(false);
             return;

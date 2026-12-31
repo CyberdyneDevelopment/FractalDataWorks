@@ -27,8 +27,8 @@ public sealed class SchemaImporterOutboundAddressTests
         policy
             .Setup(p => p.Check(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Uri address, CancellationToken _) => allowed
-                ? GenericResult.Success()
-                : GenericResult.Failure(
+                ? Result.Succeeded()
+                : Failure.From(
                     ServicesResultCodes.ByName("OutboundAddressNotAllowed"),
                     ResultDetails.Create("address", address.ToString(), "setting", "AllowedOutboundAddresses")));
         return policy;
@@ -78,8 +78,8 @@ public sealed class SchemaImporterOutboundAddressTests
         var check = await importer.Validate(address, TestContext.Current.CancellationToken);
         var imported = await importer.Import(address, NoFilters, TestContext.Current.CancellationToken);
 
-        check.IsSuccess.ShouldBeTrue();
-        check.Value.ShouldBeTrue();
+        check.HasSucceeded(out var checkValue).ShouldBeTrue();
+        checkValue.ShouldBeTrue();
         imported.Messages.ShouldNotContain(m => m.Code == Refused);
         source.Requests.ShouldBe(2);
     }
@@ -144,8 +144,8 @@ public sealed class SchemaImporterOutboundAddressTests
         var check = await importer.Validate(address, TestContext.Current.CancellationToken);
         var imported = await importer.Import(address, NoFilters, TestContext.Current.CancellationToken);
 
-        check.IsSuccess.ShouldBeTrue();
-        check.Value.ShouldBeTrue();
+        check.HasSucceeded(out var checkValue).ShouldBeTrue();
+        checkValue.ShouldBeTrue();
         imported.Messages.ShouldNotContain(m => m.Code == Refused);
         source.Requests.ShouldBe(2);
     }

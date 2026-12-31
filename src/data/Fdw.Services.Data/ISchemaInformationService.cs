@@ -33,6 +33,8 @@ namespace Fdw.Services.Data;
 /// include/exclude lists.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISchemaInformationService
 {
     /// <summary>
@@ -46,7 +48,7 @@ public interface ISchemaInformationService
     /// A success result containing <see cref="SchemaInformation"/>, or a failure result if the
     /// connection cannot be resolved or, having no store, cannot discover.
     /// </returns>
-    Task<IGenericResult<SchemaInformation>> GetSchema(
+    Task<Result<SchemaInformation>> GetSchema(
         string connectionName,
         DataStoreDiscoveryOptions options,
         CancellationToken cancellationToken = default);
@@ -61,7 +63,7 @@ public interface ISchemaInformationService
     /// A success result containing <see cref="SchemaInformation"/>, or a failure result if the
     /// connection cannot be resolved or cannot discover.
     /// </returns>
-    Task<IGenericResult<SchemaInformation>> RefreshSchema(
+    Task<Result<SchemaInformation>> RefreshSchema(
         string connectionName,
         DataStoreDiscoveryOptions options,
         CancellationToken cancellationToken = default);
@@ -74,7 +76,7 @@ public interface ISchemaInformationService
     /// <param name="options">Which schemas and object kinds to include.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The discovered containers, or a failure saying why the connection cannot discover.</returns>
-    Task<IGenericResult<IReadOnlyList<IStorageContainer>>> DiscoverContainers(
+    Task<Result<IReadOnlyList<IStorageContainer>>> DiscoverContainers(
         string connectionName,
         DataStoreDiscoveryOptions options,
         CancellationToken cancellationToken = default);
@@ -89,7 +91,7 @@ public interface ISchemaInformationService
     /// <param name="refresh">Whether containers the store already has also gain the fields they lack.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>What was found and added, or a failure saying why the connection cannot discover.</returns>
-    Task<IGenericResult<DataStoreSchemaImportResult>> DiscoverInto(
+    Task<Result<DataStoreSchemaImportResult>> DiscoverInto(
         IDataStoreImplementationConfiguration store,
         DataStoreDiscoveryOptions options,
         bool refresh,

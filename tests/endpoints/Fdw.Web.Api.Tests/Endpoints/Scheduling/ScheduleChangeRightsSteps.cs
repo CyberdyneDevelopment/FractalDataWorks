@@ -19,7 +19,7 @@ internal sealed class ScheduleChangeRightsSteps
     private readonly ScheduleChangeRightsTests _schedules = new();
     private readonly WebhookNewSecretRightsTests _webhooks = new();
     private ScheduleImplementationConfiguration? _stored;
-    private IGenericResult<ScheduleDetailDto>? _updated;
+    private Result<ScheduleDetailDto>? _updated;
     private int _status;
 
     [Given("the schedule {string} runs {string} as person A")]
@@ -38,7 +38,7 @@ internal sealed class ScheduleChangeRightsSteps
 
     [When("person B changes its time and switches it off")]
     public async Task PersonBChangesTheTime() =>
-        _updated = await _schedules.Update(_stored.ShouldNotBeNull(), PersonB, new UpdateScheduleRequest { CronExpression = "0 0 4 * * ?", IsEnabled = false });
+        _updated = await _schedules.Update(_stored.ShouldNotBeNull(), PersonB, new UpdateScheduleRequest { CronExpression = "0 4 * * *", IsEnabled = false });
 
     [Then("the schedule change is refused because it uses another person's rights")]
     public void RefusedForAnotherPerson() => Refused("ENDPOINTS10-101006");

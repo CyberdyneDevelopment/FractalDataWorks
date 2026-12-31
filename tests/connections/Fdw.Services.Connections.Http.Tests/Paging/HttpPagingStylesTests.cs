@@ -72,10 +72,10 @@ public sealed class HttpPagingStylesTests
         var plan = HttpPaging.PlanFor("OffsetLimit", Settings(
             [(HttpPagingProperties.OffsetParameter, "offset"), (HttpPagingProperties.LimitParameter, "limit")]), HttpReadWindow.All);
 
-        plan.IsSuccess.ShouldBeTrue(plan.CurrentMessage);
+        plan.HasSucceeded(out var planValue).ShouldBeTrue(plan.CurrentMessage);
         ServiceTypeDefaults.TryResolve(HttpPagingStyles.OffsetLimit, HttpPagingProperties.PageSize, out var declared).ShouldBeTrue();
-        plan.Value!.PageSize.ShouldBe((int)declared!);
-        plan.Value.FirstPage(new Uri("items?filter=open", UriKind.Relative)).OriginalString
+        planValue!.PageSize.ShouldBe((int)declared!);
+        planValue.FirstPage(new Uri("items?filter=open", UriKind.Relative)).OriginalString
             .ShouldBe($"items?filter=open&offset=0&limit={declared}");
     }
 
@@ -92,8 +92,8 @@ public sealed class HttpPagingStylesTests
         var window = HttpPaging.WindowFor("OffsetLimit", Settings(
             [(HttpPagingProperties.OffsetParameter, "$skip"), (HttpPagingProperties.LimitParameter, "$top")]), 40, 20);
 
-        window.IsSuccess.ShouldBeTrue(window.CurrentMessage);
-        window.Value!.Parameters.ShouldBe(new[] { ("$skip", "40"), ("$top", "20") });
+        window.HasSucceeded(out var windowValue).ShouldBeTrue(window.CurrentMessage);
+        windowValue!.Parameters.ShouldBe(new[] { ("$skip", "40"), ("$top", "20") });
     }
 
     [Fact]
@@ -101,8 +101,8 @@ public sealed class HttpPagingStylesTests
     {
         var window = HttpPaging.WindowFor("PageNumber", PageNumberSettings(), 50, 25);
 
-        window.IsSuccess.ShouldBeTrue(window.CurrentMessage);
-        window.Value!.Parameters.ShouldBe(new[] { ("page[number]", "3"), ("page[size]", "25") });
+        window.HasSucceeded(out var windowValue).ShouldBeTrue(window.CurrentMessage);
+        windowValue!.Parameters.ShouldBe(new[] { ("page[number]", "3"), ("page[size]", "25") });
     }
 
     [Fact]
@@ -142,10 +142,10 @@ public sealed class HttpPagingStylesTests
     {
         var window = HttpPaging.WindowFor("SingleResponse", Settings([]), 10, 5);
 
-        window.IsSuccess.ShouldBeTrue(window.CurrentMessage);
-        window.Value!.Parameters.ShouldBeEmpty();
-        window.Value.SkipHere.ShouldBe(10);
-        window.Value.Take.ShouldBe(5);
+        window.HasSucceeded(out var windowValue).ShouldBeTrue(window.CurrentMessage);
+        windowValue!.Parameters.ShouldBeEmpty();
+        windowValue.SkipHere.ShouldBe(10);
+        windowValue.Take.ShouldBe(5);
     }
 
     [Theory]
@@ -190,7 +190,7 @@ public sealed class HttpPagingStylesTests
     {
         var settings = new Dictionary<string, string?>(PageNumberSettings().Values, StringComparer.OrdinalIgnoreCase) { [property] = value };
 
-        var plan = HttpPaging.PlanFor("PageNumber", new HttpPagingSettings("Remote", settings, NullLogger.Instance), HttpReadWindow.All);
+        var plan = HttpPaging.PlanFor("PageNumber", new HttpPagingSettings("Remote", settings, NullLogger<HttpPagingSettings>.Instance), HttpReadWindow.All);
 
         plan.IsFailure.ShouldBeTrue();
         plan.CurrentMessage!.ShouldContain($"'{value}' for '{property}'");
@@ -206,8 +206,8 @@ public sealed class HttpPagingStylesTests
     {
         var next = PlanOf(style).Next(Outcome(body));
 
-        next.IsSuccess.ShouldBeTrue(next.CurrentMessage);
-        next.Value.ShouldBeNull();
+        next.HasSucceeded(out var nextValue).ShouldBeTrue(next.CurrentMessage);
+        nextValue.ShouldBeNull();
     }
 
     [Theory]
@@ -220,8 +220,8 @@ public sealed class HttpPagingStylesTests
 
         var next = PlanOf("LinkHeader").Next(new HttpPageOutcome(1, new Uri("https://remote.test/api/items"), 7, response.Headers, ReadOnlyMemory<byte>.Empty));
 
-        next.IsSuccess.ShouldBeTrue(next.CurrentMessage);
-        next.Value.ShouldBeNull();
+        next.HasSucceeded(out var nextValue).ShouldBeTrue(next.CurrentMessage);
+        nextValue.ShouldBeNull();
     }
 
     [Fact]
@@ -235,10 +235,10 @@ public sealed class HttpPagingStylesTests
         var third = plan.Next(Outcome(body));
         var past = plan.Next(Outcome(body));
 
-        Unescaped(second.Value!).ShouldContain("page[number]=2");
-        Unescaped(third.Value!).ShouldContain("page[number]=3");
-        past.IsSuccess.ShouldBeTrue(past.CurrentMessage);
-        past.Value.ShouldBeNull();
+        Unescaped(second.ShouldHaveSucceeded()!).ShouldContain("page[number]=2");
+        Unescaped(third.ShouldHaveSucceeded()!).ShouldContain("page[number]=3");
+        past.HasSucceeded(out var pastValue).ShouldBeTrue(past.CurrentMessage);
+        pastValue.ShouldBeNull();
     }
 
     [Fact]
@@ -246,8 +246,8 @@ public sealed class HttpPagingStylesTests
     {
         var next = PageNumberPlanWithTotal("meta.total_pages").Next(Outcome("""{"meta": {"total_pages": 1}}"""));
 
-        next.IsSuccess.ShouldBeTrue(next.CurrentMessage);
-        next.Value.ShouldBeNull();
+        next.HasSucceeded(out var nextValue).ShouldBeTrue(next.CurrentMessage);
+        nextValue.ShouldBeNull();
     }
 
     [Theory]
@@ -267,10 +267,10 @@ public sealed class HttpPagingStylesTests
     [Fact]
     public void APageNumberReadWithNoTotalPagesPathStillAsksForTheNextPageUntilOneIsEmpty()
     {
-        var plan = HttpPaging.PlanFor("PageNumber", PageNumberSettings(), HttpReadWindow.All).Value!;
+        var plan = HttpPaging.PlanFor("PageNumber", PageNumberSettings(), HttpReadWindow.All).ShouldHaveSucceeded()!;
 
         plan.ReadsBody.ShouldBeFalse();
-        Unescaped(plan.Next(Outcome("""{"metadata": {"totalPages": 1}}""")).Value!).ShouldContain("page[number]=2");
+        Unescaped(plan.Next(Outcome("""{"metadata": {"totalPages": 1}}""")).ShouldHaveSucceeded()!).ShouldContain("page[number]=2");
     }
 
     private static HttpPagingSettings SettingsFor(string style) => style switch
@@ -284,8 +284,8 @@ public sealed class HttpPagingStylesTests
     {
         var plan = HttpPaging.PlanFor(style, Settings(
             [(HttpPagingProperties.NextLinkPath, "next"), (HttpPagingProperties.TokenPath, "token"), (HttpPagingProperties.TokenParameter, "cursor")]), HttpReadWindow.All);
-        plan.IsSuccess.ShouldBeTrue(plan.CurrentMessage);
-        return plan.Value!;
+        plan.HasSucceeded(out var planValue).ShouldBeTrue(plan.CurrentMessage);
+        return planValue!;
     }
 
     private static HttpPageOutcome Outcome(string body)
@@ -299,9 +299,9 @@ public sealed class HttpPagingStylesTests
         var plan = HttpPaging.PlanFor("PageNumber", Settings(
             [(HttpPagingProperties.PageNumberParameter, "page[number]"), (HttpPagingProperties.PageSizeParameter, "page[size]"), (HttpPagingProperties.FirstPageNumber, "1"), (HttpPagingProperties.TotalPagesPath, path)]),
             HttpReadWindow.All);
-        plan.IsSuccess.ShouldBeTrue(plan.CurrentMessage);
-        plan.Value!.ReadsBody.ShouldBeTrue();
-        return plan.Value;
+        plan.HasSucceeded(out var planValue).ShouldBeTrue(plan.CurrentMessage);
+        planValue!.ReadsBody.ShouldBeTrue();
+        return planValue;
     }
 
     private static string Unescaped(Uri address) => Uri.UnescapeDataString(address.Query);
@@ -310,5 +310,5 @@ public sealed class HttpPagingStylesTests
         [(HttpPagingProperties.PageNumberParameter, "page[number]"), (HttpPagingProperties.PageSizeParameter, "page[size]"), (HttpPagingProperties.FirstPageNumber, "1")]);
 
     private static HttpPagingSettings Settings((string Name, string Value)[] values)
-        => new("Remote", values.ToDictionary(v => v.Name, v => (string?)v.Value, StringComparer.OrdinalIgnoreCase), NullLogger.Instance);
+        => new("Remote", values.ToDictionary(v => v.Name, v => (string?)v.Value, StringComparer.OrdinalIgnoreCase), NullLogger<HttpPagingSettings>.Instance);
 }

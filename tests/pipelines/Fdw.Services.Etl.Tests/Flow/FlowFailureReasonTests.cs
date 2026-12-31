@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Generic;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Etl.Flow;
@@ -37,9 +37,9 @@ public class FlowFailureReasonTests
     public void OfTakesTheFirstFailureMessageAndRecordsNothing()
     {
         var logger = EnabledLogger();
-        IGenericResult failed = GenericResult.Failure(Coded("MSSQL-81010", "timed out on connection 'Main'"), Coded("MSSQL-81001", "SQL query timeout"));
+        Result failed = Failure.From([Coded("MSSQL-81010", "timed out on connection 'Main'"), Coded("MSSQL-81001", "SQL query timeout")]);
 
-        var reason = FlowFailureReason.Of(failed, logger.Object, "purge", "Warehouse");
+        var reason = FlowFailureReason.Of(failed, logger.Object.ForOwner<Etl.Graphs.Building.FlowBuildContext>(), "purge", "Warehouse");
 
         reason.ShouldBe("timed out on connection 'Main'");
         VerifyNoCodedMessageEvents(logger, Times.Never());
@@ -51,9 +51,12 @@ public class FlowFailureReasonTests
     public void OfSaysSoAndListsTheMessagesWhenNoneIsInAFailureCategoryAndRecordsIt()
     {
         var logger = EnabledLogger();
-        IGenericResult failed = GenericResult.Failure(new GenericMessage("script refused"), Coded("FDW-11036", "starting"));
 
-        var reason = FlowFailureReason.Of(failed, logger.Object, "purge", "Warehouse");
+        // Why Caused (FDW-6067, FDW-8212): Failure.From refuses messages with no failure number when one carries a number below 20000, so such a
+        // failure is one built from the unnumbered message and given the numbered one as its context, which Caused adds unchecked.
+        Result failed = Failure.From(new GenericMessage("script refused")).Caused(Coded("FDW-11036", "starting"));
+
+        var reason = FlowFailureReason.Of(failed, logger.Object.ForOwner<Etl.Graphs.Building.FlowBuildContext>(), "purge", "Warehouse");
 
         reason.ShouldContain("no coded failure message");
         reason.ShouldContain("no code: script refused");
@@ -64,18 +67,16 @@ public class FlowFailureReasonTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Etl")]
-    public void OfSaysSoWhenTheFailureCarriedNoMessagesAtAll()
+    public void OfGivesTheUnstatedFailureWhenAFailureIsBuiltWithNoMessages()
     {
+        // FDW-8212: a failure always carries a message; one built with none carries UnstatedFailure's, a coded failure message, so the 1.x case of a
+        // failure with no messages at all cannot arise, and the reason is that message.
         var logger = EnabledLogger();
-        var failedResult = new Mock<IGenericResult>();
-        failedResult.SetupGet(r => r.IsSuccess).Returns(false);
-        failedResult.SetupGet(r => r.Messages).Returns(new System.Collections.Generic.List<Fdw.Messages.IGenericMessage>());
-        IGenericResult failed = failedResult.Object;
+        Result failed = Failure.From(System.Array.Empty<Fdw.Messages.IGenericMessage>());
 
-        var reason = FlowFailureReason.Of(failed, logger.Object, "purge", "Warehouse");
+        var reason = FlowFailureReason.Of(failed, logger.Object.ForOwner<Etl.Graphs.Building.FlowBuildContext>(), "purge", "Warehouse");
 
-        reason.ShouldContain("no coded failure message");
-        reason.ShouldContain("no messages");
-        VerifyNoCodedMessageEvents(logger, Times.Once());
+        reason.ShouldContain("built without a message");
+        VerifyNoCodedMessageEvents(logger, Times.Never());
     }
 }

@@ -32,7 +32,7 @@ public class LineageGraphTests
         var graph = LineageProjection.Of(
             [NewDataSet(1, "Prices"), NewDataSet(2, "Revenue"), NewDataSet(3, "Orders"), NewStore(1, "Warehouse")],
             [intended, DerivedFrom(DataSetId(2), DataSetId(3)), StoredIn(DataSetId(2), StoreId(1))],
-            null, NullLogger.Instance).Value!;
+            null, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         var walk = graph.Neighbourhood(DataSetId(2), LineageDirections.Up, 1, KindsOf("DataSet,DataStore"), LineageLimitsForTests.MaxNodes);
 
@@ -89,7 +89,7 @@ public class LineageGraphTests
                 Reads(DataSetId(1), PipelineId(1)), Reads(DataSetId(2), PipelineId(1)),
                 Writes(PipelineId(1), DataSetId(3)), Writes(PipelineId(1), DataSetId(4)),
             ],
-            null, NullLogger.Instance).Value!;
+            null, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         var walk = graph.Neighbourhood(DataSetId(3), LineageDirections.Up, 1, KindsOf("DataSet,Pipeline"), LineageLimitsForTests.MaxNodes);
 
@@ -103,7 +103,7 @@ public class LineageGraphTests
         var graph = LineageProjection.Of(
             [NewDataSet(1, "Landing"), NewStore(1, "Sink")],
             [StoredIn(DataSetId(1), StoreId(1))],
-            null, NullLogger.Instance).Value!;
+            null, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         Ids(graph.Neighbourhood(DataSetId(1), LineageDirections.Up, 1, KindsOf("DataSet"), LineageLimitsForTests.MaxNodes)).ShouldBe(new[] { DataSetId(1) });
         Ids(graph.Neighbourhood(DataSetId(1), LineageDirections.Up, 1, KindsOf("DataSet,DataStore"), LineageLimitsForTests.MaxNodes)).Count.ShouldBe(2);
@@ -113,7 +113,7 @@ public class LineageGraphTests
     public void ADerivedDataSetIsDownstreamOfItsOrigin()
     {
         var graph = LineageProjection.Of(
-            [NewDataSet(1, "Origin"), NewDataSet(2, "Derived")], [DerivedFrom(DataSetId(2), DataSetId(1))], null, NullLogger.Instance).Value!;
+            [NewDataSet(1, "Origin"), NewDataSet(2, "Derived")], [DerivedFrom(DataSetId(2), DataSetId(1))], null, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         var walk = graph.Neighbourhood(DataSetId(1), LineageDirections.Down, 1, KindsOf("DataSet"), LineageLimitsForTests.MaxNodes);
 
@@ -132,7 +132,7 @@ public class LineageGraphTests
             edges.Add(DerivedFrom(DataSetId(n), DataSetId(0)));
         }
 
-        var walk = LineageProjection.Of(nodes, edges, null, NullLogger.Instance).Value!.Neighbourhood(DataSetId(0), LineageDirections.Down, 1, KindsOf("DataSet"), LineageLimitsForTests.MaxNodes);
+        var walk = LineageProjection.Of(nodes, edges, null, NullLogger.Instance).ShouldHaveSucceeded()!.Neighbourhood(DataSetId(0), LineageDirections.Down, 1, KindsOf("DataSet"), LineageLimitsForTests.MaxNodes);
 
         walk.Truncated.ShouldBeTrue();
         walk.Nodes.Count.ShouldBe(LineageLimitsForTests.MaxNodes);
@@ -159,7 +159,7 @@ public class LineageGraphTests
     public void SearchFindsNamesIgnoringCaseWithTheClosestFirst()
     {
         var graph = LineageProjection.Of(
-            [NewDataSet(1, "Order lines"), NewDataSet(2, "Orders"), NewDataSet(3, "Backorders"), NewPipeline(1, "Orders load")], [], null, NullLogger.Instance).Value!;
+            [NewDataSet(1, "Order lines"), NewDataSet(2, "Orders"), NewDataSet(3, "Backorders"), NewPipeline(1, "Orders load")], [], null, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         var hits = graph.Search("orders", KindsOf("DataSet,Pipeline", pipelinesAreNodes: true), 10);
 
@@ -169,7 +169,7 @@ public class LineageGraphTests
     [Fact]
     public void ASearchHonoursTheKindsAndTheCount()
     {
-        var graph = LineageProjection.Of([NewDataSet(1, "Orders"), NewDataSet(2, "Orders 2"), NewPipeline(1, "Orders load")], [], null, NullLogger.Instance).Value!;
+        var graph = LineageProjection.Of([NewDataSet(1, "Orders"), NewDataSet(2, "Orders 2"), NewPipeline(1, "Orders load")], [], null, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         graph.Search("orders", KindsOf("DataSet"), 1).ShouldHaveSingleItem().Kind.ShouldBe(MapKinds.DataSet);
     }
@@ -178,7 +178,7 @@ public class LineageGraphTests
     public void ANodeThePipelineReachCannotSeeIsAbsentSoItsStepsAreToo()
     {
         var graph = LineageProjection.Of(
-            [NewDataSet(1, "Visible"), NewPipeline(1, "Load")], [Reads(DataSetId(1), PipelineId(1)), Writes(PipelineId(1), DataSetId(2))], null, NullLogger.Instance).Value!;
+            [NewDataSet(1, "Visible"), NewPipeline(1, "Load")], [Reads(DataSetId(1), PipelineId(1)), Writes(PipelineId(1), DataSetId(2))], null, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         graph.Node(DataSetId(2)).ShouldBeNull();
         graph.Neighbourhood(DataSetId(1), LineageDirections.Down, 5, KindsOf("DataSet"), LineageLimitsForTests.MaxNodes).Flows.ShouldBeEmpty();
@@ -187,8 +187,8 @@ public class LineageGraphTests
     [Fact]
     public void AScopedWorkspaceNamesItselfOnEveryNodeAndAnUnscopedOneDoesNot()
     {
-        var scoped = LineageProjection.Of([NewDataSet(1, "Orders")], [], "Sales", NullLogger.Instance).Value!;
-        var unscoped = LineageProjection.Of([NewDataSet(1, "Orders")], [], null, NullLogger.Instance).Value!;
+        var scoped = LineageProjection.Of([NewDataSet(1, "Orders")], [], "Sales", NullLogger.Instance).ShouldHaveSucceeded()!;
+        var unscoped = LineageProjection.Of([NewDataSet(1, "Orders")], [], null, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         scoped.Node(DataSetId(1))!.Workspace.ShouldBe("Sales");
         unscoped.Node(DataSetId(1))!.Workspace.ShouldBeNull();
@@ -197,7 +197,7 @@ public class LineageGraphTests
     [Fact]
     public void ThePipelineCanEditOnlyWhenTheMapSaidTheCallerMayEditPipelines()
     {
-        var graph = LineageProjection.Of([NewDataSet(1, "A"), NewPipeline(1, "Load", canEdit: false)], [], null, NullLogger.Instance).Value!;
+        var graph = LineageProjection.Of([NewDataSet(1, "A"), NewPipeline(1, "Load", canEdit: false)], [], null, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         graph.Pipeline(PipelineId(1))!.CanEdit.ShouldBeFalse();
         graph.Pipeline(PipelineId(1))!.IsEnabled.ShouldBe(true);

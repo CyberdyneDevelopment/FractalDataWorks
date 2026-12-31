@@ -10,7 +10,7 @@ namespace Fdw.Collections.SourceGenerators.Shared;
 /// </summary>
 /// <remarks>
 /// Why here and not in TC008's lookup-value loop: that loop reads the value from a constructor parameter named after the property,
-/// and skipped Id as "validated separately". The separate check (TC001) compares a hash of the option's type name, never the Id the
+/// and skipped Id as "validated separately". The separate check (TC017) compares a hash of the option's type name, never the Id the
 /// constructor passes, so two result codes sharing 20010 were caught only when the collection froze at its first use.
 /// </remarks>
 internal static class DeclaredIdValidation

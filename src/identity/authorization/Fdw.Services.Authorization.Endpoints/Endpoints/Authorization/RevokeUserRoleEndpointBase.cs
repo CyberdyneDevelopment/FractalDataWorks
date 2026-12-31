@@ -40,7 +40,7 @@ public abstract class RevokeUserRoleEndpointBase : Endpoint<RevokeRoleRequest, U
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<RevokeUserRoleEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="RevokeUserRoleEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
@@ -51,7 +51,7 @@ public abstract class RevokeUserRoleEndpointBase : Endpoint<RevokeRoleRequest, U
     /// Ends the user's live sessions once the role is gone: their tokens carry the role's permissions
     /// until they expire, so removing the assignment alone would not take effect until then.
     /// </param>
-    protected RevokeUserRoleEndpointBase(ILogger logger, IRoleConfigurationProvider roleProvider,
+    protected RevokeUserRoleEndpointBase(ILogger<RevokeUserRoleEndpointBase> logger, IRoleConfigurationProvider roleProvider,
         IUserRoleConfigurationProvider userRoleProvider,
         IUserConfigurationProvider userProvider,
         ITokenRevocationStore revocations)
@@ -95,31 +95,31 @@ public abstract class RevokeUserRoleEndpointBase : Endpoint<RevokeRoleRequest, U
         var userResult = Guid.TryParse(req.IdOrName, out var parsedUserId)
             ? await _userProvider.Get(parsedUserId, ct).ConfigureAwait(false)
             : await _userProvider.Get(req.IdOrName, ct).ConfigureAwait(false);
-        if (userResult.IsFailure)
+        if (!userResult.HasSucceeded(out var user))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(userResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (userResult.Value is null)
+        if (user is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.RevokeUserRoleUserNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.RevokeUserRoleUserNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var userId = userResult.Value.Id;
+        var userId = user.Id;
         var userIdString = userId.ToString();
 
         // A role is held per tenant (FDW-825); revoking acts in the tenant the caller is acting in, and
         // leaves the same role held in any other tenant untouched.
         if (!Guid.TryParse(User.FindFirst(ClaimDefinitions.tenantId.Name)?.Value, out var tenantId))
         {
-            AuthorizationEndpointLog.RoleChangeWithoutTenant(EndpointLogger, userIdString);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.RevokeUserRoleForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.RoleChangeWithoutTenant(EndpointLogger, userIdString);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.RevokeUserRoleForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        AuthorizationEndpointLog.RevokingUserRole(EndpointLogger, req.RoleName, userIdString);
+        AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.RevokingUserRole(EndpointLogger, req.RoleName, userIdString);
 
         try
         {
@@ -127,8 +127,8 @@ public abstract class RevokeUserRoleEndpointBase : Endpoint<RevokeRoleRequest, U
         }
         catch (Exception ex)
         {
-            AuthorizationEndpointLog.OperationFailed(EndpointLogger, ex, "revoke role", userIdString);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.RevokeUserRoleFaulted(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.OperationFailed(EndpointLogger, ex, "revoke role", userIdString);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.RevokeUserRoleFaulted(EndpointLogger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
@@ -137,23 +137,29 @@ public abstract class RevokeUserRoleEndpointBase : Endpoint<RevokeRoleRequest, U
     private async Task RevokeRole(string roleName, Guid userId, Guid tenantId, CancellationToken ct)
     {
         var roleResult = await _roleProvider.Get(roleName, ct).ConfigureAwait(false);
-        if (!roleResult.IsSuccess)
+        if (!roleResult.HasSucceeded(out var roleResultValue))
         {
-            AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, roleName,
+            AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.AuthorizationReadFailed(EndpointLogger, roleName,
                 roleResult.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(roleResult, HttpContext)).ConfigureAwait(false);
             return;
         }
-        if (roleResult.Value is null)
+        if (roleResultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.RevokeUserRoleRoleNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.RevokeUserRoleRoleNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
-        var role = roleResult.Value;
+        var role = roleResultValue;
 
         // Why the same rule as giving: taking Admin from an administrator is as strong as giving it, so a caller
         // may take away only a role whose rights they hold themselves (FDW-1577).
         var allowed = await Resolve<IGrantRule>().CanGive([role.Name], tenantId, ct).ConfigureAwait(false);
+        if (allowed.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(allowed, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         if (allowed.IsFailure)
         {
             await Send.ResultAsync(RoleChangeRefusal.Of(allowed, HttpContext)).ConfigureAwait(false);
@@ -167,19 +173,19 @@ public abstract class RevokeUserRoleEndpointBase : Endpoint<RevokeRoleRequest, U
                 // sides are parsed and compared as the Guids they are (FDW-532).
                 ur => Guid.TryParse(ur.UserId, out var assigned) && assigned == userId, ct)
             .ConfigureAwait(false);
-        if (userRolesResult.IsFailure)
+        if (!userRolesResult.HasSucceeded(out var userRoles))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(userRolesResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (userRolesResult.Value is null)
+        if (userRoles is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.RevokeUserRoleUserRolesReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.RevokeUserRoleUserRolesReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var existing = userRolesResult.Value.FirstOrDefault(ur => ur.RoleId == role.Id && ur.TenantId == tenantId);
+        var existing = userRoles.FirstOrDefault(ur => ur.RoleId == role.Id && ur.TenantId == tenantId);
 
         if (existing is null)
         {
@@ -188,6 +194,12 @@ public abstract class RevokeUserRoleEndpointBase : Endpoint<RevokeRoleRequest, U
         }
 
         var kept = await Resolve<IPlatformAdministratorGuard>().CanRemove(userId, role.Name, tenantId, ct).ConfigureAwait(false);
+        if (kept.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(kept, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         if (kept.IsFailure)
         {
             await Send.ResultAsync(RoleChangeRefusal.Of(kept, HttpContext)).ConfigureAwait(false);
@@ -202,24 +214,24 @@ public abstract class RevokeUserRoleEndpointBase : Endpoint<RevokeRoleRequest, U
     private async Task EndAbsent(string roleName, Guid userId, CancellationToken ct)
     {
         var userIdString = userId.ToString();
-        AuthorizationEndpointLog.AbsentRoleEndingSessions(EndpointLogger, roleName, userIdString);
+        AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.AbsentRoleEndingSessions(EndpointLogger, roleName, userIdString);
 
         var ended = await _revocations.RevokeAll(userId, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
-        if (ended.IsFailure)
+        if (!ended.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                GenericResult.Caused(ended, AuthorizationEndpointLog.AbsentRoleSessionsNotEnded(EndpointLogger, roleName, userIdString)),
+                ended.Caused(AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.AbsentRoleSessionsNotEnded(EndpointLogger, roleName, userIdString)),
                 HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // The sign-ins were ended for a person, by a caller, with no role change to say so: recorded as what it is (FDW-8504).
         var audited = await RoleChangeAudit.RecordUserRole(Resolve<IAdministrativeAudit>(), User, "UserSignInsEnded", userId,
-            roleName, null, null, ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+            roleName, null, null).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                GenericResult.Caused(audited, AuthorizationEndpointLog.AbsentRoleSessionsEndedNotAudited(EndpointLogger, roleName, userIdString, audited.CurrentMessage)),
+                audited.Caused(AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.AbsentRoleSessionsEndedNotAudited(EndpointLogger, roleName, userIdString, audited.CurrentMessage)),
                 HttpContext)).ConfigureAwait(false);
             return;
         }
@@ -238,7 +250,7 @@ public abstract class RevokeUserRoleEndpointBase : Endpoint<RevokeRoleRequest, U
         var revokeResult = await _userRoleProvider.Delete(assignmentId, ct).ConfigureAwait(false);
         if (!revokeResult.IsSuccess)
         {
-            AuthorizationEndpointLog.AtomicRoleChangeFailed(EndpointLogger, userIdString,
+            AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.AtomicRoleChangeFailed(EndpointLogger, userIdString,
                 revokeResult.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(revokeResult, HttpContext)).ConfigureAwait(false);
             return;
@@ -251,24 +263,25 @@ public abstract class RevokeUserRoleEndpointBase : Endpoint<RevokeRoleRequest, U
 
         // Recorded even when they are not ended: the assignment is gone, and the request sent again finds nothing to record.
         var audited = await RoleChangeAudit.RecordUserRole(Resolve<IAdministrativeAudit>(), User, "RoleRevoked", userId,
-            roleName, roleName, null, ct).ConfigureAwait(false);
-        if (ended.IsFailure)
+            roleName, roleName, null).ConfigureAwait(false);
+        if (!ended.IsSuccess)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Caused(ended, audited.IsFailure
-                ? AuthorizationEndpointLog.RoleRevokedSessionsNotEndedNorAudited(EndpointLogger, requestedRoleName, userIdString, audited.CurrentMessage)
-                : AuthorizationEndpointLog.RoleRevokedSessionsNotEnded(EndpointLogger, requestedRoleName, userIdString)), HttpContext)).ConfigureAwait(false);
+            Result answer = audited.IsSuccess
+                ? ended.Caused(AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.RoleRevokedSessionsNotEnded(EndpointLogger, requestedRoleName, userIdString))
+                : Failure.Combine([ended, audited.Caused(AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.RoleRevokedSessionsNotEndedNorAudited(EndpointLogger, requestedRoleName, userIdString, audited.CurrentMessage))]);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(answer, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (audited.IsFailure)
+        if (!audited.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                GenericResult.Caused(audited, AuthorizationEndpointLog.RoleRevokedNotAudited(EndpointLogger, requestedRoleName, userIdString, audited.CurrentMessage)),
+                audited.Caused(AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.RoleRevokedNotAudited(EndpointLogger, requestedRoleName, userIdString, audited.CurrentMessage)),
                 HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        AuthorizationEndpointLog.UserRoleRevoked(EndpointLogger, requestedRoleName, userIdString);
+        AuthorizationEndpointLog<RevokeUserRoleEndpointBase>.UserRoleRevoked(EndpointLogger, requestedRoleName, userIdString);
         await Send.NoContentAsync(ct).ConfigureAwait(false);
     }
 }

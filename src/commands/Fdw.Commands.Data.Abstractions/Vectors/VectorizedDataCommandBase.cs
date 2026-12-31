@@ -22,7 +22,7 @@ public abstract class VectorizedDataCommandBase : IVectorizedDataCommand
         CommandType = commandType;
         Metadata = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
-        VectorizedDataCommandBaseLog.CommandCreated(NullLogger<VectorizedDataCommandBase>.Instance, CommandId, CommandType);
+        VectorizedDataCommandBaseLog<VectorizedDataCommandBase>.CommandCreated(NullLogger<VectorizedDataCommandBase>.Instance, CommandId, CommandType);
     }
 
     /// <inheritdoc/>

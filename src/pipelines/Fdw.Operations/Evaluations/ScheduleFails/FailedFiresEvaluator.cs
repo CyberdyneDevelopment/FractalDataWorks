@@ -30,13 +30,14 @@ public sealed class FailedFiresEvaluator<TConfiguration> : EvaluatorBase<Schedul
     /// <summary>Initializes a new instance of the <see cref="FailedFiresEvaluator{TConfiguration}"/> class.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger.</param>
-    public FailedFiresEvaluator(TConfiguration configuration, ILogger logger)
+    public FailedFiresEvaluator(TConfiguration configuration, ILogger<FailedFiresEvaluator<TConfiguration>> logger)
         : base(configuration, logger)
     {
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<Measurement>> Measure(ScheduleFireAttempt subject, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<Measurement>.Success(
+    [ReturnsResultCodes]
+    public override Task<Result<Measurement>> Measure(ScheduleFireAttempt subject, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<Measurement>.Succeeded(
             Measurement.Of(new Dictionary<string, object?>(StringComparer.Ordinal) { [ConsecutiveFailures] = subject.ConsecutiveFailures })));
 }

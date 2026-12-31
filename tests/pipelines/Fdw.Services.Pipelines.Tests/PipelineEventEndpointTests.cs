@@ -28,7 +28,7 @@ public sealed class PipelineEventEndpointTests
     private static readonly Guid OtherTaskId = new("cccccccc-0000-0000-0000-000000000002");
 
     private sealed class Door(IPipelineStatusBroadcaster broadcaster)
-        : PipelineEventEndpointBase(broadcaster, NullLogger.Instance)
+        : PipelineEventEndpointBase(broadcaster, NullLogger<PipelineEventEndpointBase>.Instance)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }

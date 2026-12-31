@@ -55,8 +55,8 @@ public sealed class BuiltTransformationSetStorageTests
     {
         var read = BuiltTransformationSetReader.ToDefinition(Stored(), Limits, NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var set = read.Value!;
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        var set = readValue!;
         set.TableInputs.Select(table => table.Name).ShouldBe(new[] { "Trades", "Rates" });
         set.TableInputs[1].Columns.Select(column => $"{column.Name}:{column.ValueType}").ShouldBe(new[] { "Region:Text", "Rate:Number" });
         set.Derived.Select(value => $"{value.Kind}:{value.Name}:{value.Table}:{value.Column}").ShouldBe(new[] { "Sum:totalNotional:Trades:Notional", "Lookup:rate:Rates:Rate" });
@@ -68,7 +68,7 @@ public sealed class BuiltTransformationSetStorageTests
     [Fact]
     public void EveryRowSourceKeepsWhatItNeeds()
     {
-        var set = BuiltTransformationSetReader.ToDefinition(Stored(), Limits, NullLogger.Instance).Value!;
+        var set = BuiltTransformationSetReader.ToDefinition(Stored(), Limits, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         set.Outputs[0].Rows.TableName.ShouldBe("Trades");
         set.Outputs[0].Rows.Condition!.Op.ShouldBe("GreaterOrEqual");
@@ -81,7 +81,7 @@ public sealed class BuiltTransformationSetStorageTests
     [Fact]
     public void EveryColumnKindKeepsItsValueAndItsType()
     {
-        var set = BuiltTransformationSetReader.ToDefinition(Stored(), Limits, NullLogger.Instance).Value!;
+        var set = BuiltTransformationSetReader.ToDefinition(Stored(), Limits, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         var settled = set.Outputs[0].Columns;
         settled.Select(column => column.Kind).ShouldBe(new[] { "Copy", "Literal", "Formula" });
@@ -103,7 +103,7 @@ public sealed class BuiltTransformationSetStorageTests
             [],
             [new TableOutputDefinition("O", new EachRowSource("T"), [new CopyColumn("A", "A")])]), NullLogger.Instance);
 
-        var set = BuiltTransformationSetReader.ToDefinition(built, Limits, NullLogger.Instance).Value!;
+        var set = BuiltTransformationSetReader.ToDefinition(built, Limits, NullLogger.Instance).ShouldHaveSucceeded()!;
 
         set.Outputs[0].Rows.Condition.ShouldBeNull();
         built.TableOutputNodes.ShouldBeEmpty();

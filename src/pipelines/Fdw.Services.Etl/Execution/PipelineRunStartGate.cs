@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Services.Data.Abstractions;
@@ -15,22 +16,24 @@ internal static class PipelineRunStartGate
     private const string Actor = "EtlServer";
 
     /// <summary>Asks whether to run the run.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="role">The slot role.</param>
     /// <param name="tracker">The execution tracker.</param>
     /// <param name="request">The run's request.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The answer.</returns>
     /// <remarks>Takes no cancellation token: a cancelled move may still have been made.</remarks>
-    public static async Task<PipelineRunGateAnswer> Ask(ISlotRole role, IExecutionTracker tracker, PipelineExecutionRequest request, ILogger logger)
+    [RunsToCompletion("A cancelled move may still have been made; a stop would leave the run's state wrong.")]
+    public static async Task<PipelineRunGateAnswer> Ask<TOwner>(ISlotRole role, IExecutionTracker tracker, PipelineExecutionRequest request, ILogger<TOwner> logger)
     {
         if (!request.IsStored)
         {
             return PipelineRunGateAnswer.Run;
         }
 
-        if (request.StartsOnLiveCopy && role.BackgroundWorkMayRun() is not { IsSuccess: true, Value: true })
+        if (request.StartsOnLiveCopy && !(role.BackgroundWorkMayRun().HasSucceeded(out var isLive) && isLive))
         {
-            PipelineRunRecoveryLog.RunLeftForLiveCopy(logger, request.ExecutionId, request.PipelineName);
+            PipelineRunRecoveryLog<TOwner>.RunLeftForLiveCopy(logger, request.ExecutionId, request.PipelineName);
             return PipelineRunGateAnswer.Leave;
         }
 
@@ -41,13 +44,20 @@ internal static class PipelineRunStartGate
         }
 
         var item = await tracker.GetItem(request.ExecutionId, CancellationToken.None).ConfigureAwait(false);
-        if (item.IsFailure || item.Value is not { } run || IsWaiting(run))
+        if (!item.HasSucceeded(out var run))
         {
-            PipelineRunRecoveryLog.RunNotMovedYet(logger, request.ExecutionId, request.PipelineName, moved.CurrentMessage);
+            // The run stays stored, and the next pass asks again.
+            item.LogAndEnd(reason => PipelineRunRecoveryLog<TOwner>.RunRecordUnreadable(logger, request.ExecutionId, reason.Message));
+        }
+
+        if (run is null || IsWaiting(run))
+        {
+            // The run stays stored, and the next pass asks again.
+            moved.LogAndEnd(reason => PipelineRunRecoveryLog<TOwner>.RunNotMovedYet(logger, request.ExecutionId, request.PipelineName, reason.Message));
             return PipelineRunGateAnswer.Leave;
         }
 
-        PipelineRunRecoveryLog.RunStartedElsewhere(logger, request.ExecutionId, request.PipelineName, run.State.Name);
+        PipelineRunRecoveryLog<TOwner>.RunStartedElsewhere(logger, request.ExecutionId, request.PipelineName, run.State.Name);
         return run.State.IsTerminal ? PipelineRunGateAnswer.Leave : PipelineRunGateAnswer.RunsElsewhere;
     }
 

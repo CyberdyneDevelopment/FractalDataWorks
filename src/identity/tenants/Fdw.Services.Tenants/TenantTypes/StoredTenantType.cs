@@ -34,26 +34,30 @@ public abstract class StoredTenantType<TConfiguration> : TenantType
     /// <summary>Registers the provider of this type's rows.</summary>
     /// <param name="builder">The host builder.</param>
     /// <returns>The builder.</returns>
-    protected IGenericResult<IHostApplicationBuilder> RegisterRows(IHostApplicationBuilder builder)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected Result<IHostApplicationBuilder> RegisterRows(IHostApplicationBuilder builder)
     {
         builder.Services.TryAddSingleton<TenantImplementationConfigurationProvider<TConfiguration>>(sp => new TenantImplementationConfigurationProvider<TConfiguration>(
             sp.GetRequiredService<ILogger<TenantImplementationConfigurationProvider<TConfiguration>>>(),
             sp.GetRequiredService<IConfigurationGatewayProvider>(), sp.GetRequiredService<TenantStore>().Place, Container));
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     /// <summary>Attaches the provider of this type's rows to the tenant domain under the type's name.</summary>
     /// <param name="host">The built host.</param>
     /// <param name="loggerFactory">The logger factory of the phase, when the host has one.</param>
     /// <returns>The host, or the refused attach that stops it.</returns>
-    protected IGenericResult<IHost> AttachRows(IHost host, ILoggerFactory? loggerFactory)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected Result<IHost> AttachRows(IHost host, ILoggerFactory? loggerFactory)
     {
         var attached = host.Services.GetRequiredService<TenantConfigurationProvider>()
             .Register(Name, host.Services.GetRequiredService<TenantImplementationConfigurationProvider<TConfiguration>>());
-        if (attached.IsFailure)
-            return attached.ToNewResult<IHost>();
+        if (!attached.IsSuccess)
+            return attached.PassUp<IHost>();
 
-        TenantRegistrationLog.TypeAttached(loggerFactory?.CreateLogger<TenantTypes>() ?? NullLogger<TenantTypes>.Instance, Name, Container);
-        return GenericResult<IHost>.Success(host);
+        TenantRegistrationLog<TenantTypes>.TypeAttached(loggerFactory?.CreateLogger<TenantTypes>() ?? NullLogger<TenantTypes>.Instance, Name, Container);
+        return Result<IHost>.Succeeded(host);
     }
 }

@@ -158,7 +158,7 @@ public sealed class DestinationTargetKindTests
         graph.Components[1].Columns.Add(new PipelineComponentColumnConfiguration { SettingName = "writeColumns", Ordinal = 0, ColumnName = "Name" });
         graph.Components[2].SplitField = "Team";
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance).Select(problem => string.Join("/", problem.Path)).ToList();
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<DestinationTargetKindTests>.Instance).Select(problem => string.Join("/", problem.Path)).ToList();
 
         problems.ShouldContain(path => path.Contains("players", StringComparison.Ordinal) && path.EndsWith("splitField", StringComparison.Ordinal));
         problems.ShouldContain(path => path.Contains("other", StringComparison.Ordinal) && path.EndsWith("splitField", StringComparison.Ordinal));

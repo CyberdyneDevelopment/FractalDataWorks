@@ -42,6 +42,6 @@ internal static class TestRunOrigins
     {
         public string? SlotName => name;
 
-        public IGenericResult<bool> BackgroundWorkMayRun() => GenericResult<bool>.Success(true);
+        public Result<bool> BackgroundWorkMayRun() => Result<bool>.Succeeded(true);
     }
 }

@@ -34,19 +34,21 @@ public sealed class PipelineRunStartJudgment : IPipelineRunStartJudgment
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Judge(PipelineRunStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Judge(PipelineRunStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken = default)
     {
         if (pipeline is not GraphPipelineConfiguration graph)
-            return GenericResult.Failure(PipelineRunStartLog.PipelineReachNotReadable(_logger, pipeline.Name));
+            return Failure.From(PipelineRunStartLog<PipelineRunStartJudgment>.PipelineReachNotReadable(_logger, pipeline.Name));
 
         var values = PipelineRunParameterValues.Resolve((pipeline as IDeclaresRunParameters)?.DeclaredRunParameters, start.Parameters, _logger);
-        if (values.IsFailure || values.Value is null)
-            return values;
+        if (!values.HasSucceeded(out var valuesValue) || valuesValue is null)
+            return values.PassUp();
 
-        var reach = PipelineReach.Of(graph, values.Value, _logger);
-        if (reach.IsFailure || reach.Value is null)
-            return reach;
+        var reach = PipelineReach.Of(graph, valuesValue, _logger);
+        if (!reach.HasSucceeded(out var reachValue) || reachValue is null)
+            return reach.PassUp();
 
-        return await _authority.AuthorizeScheduled(reach.Value, start.RunRoles, start.TenantId, start.PersonId, _logger, cancellationToken).ConfigureAwait(false);
+        return await _authority.AuthorizeScheduled(reachValue, start.RunRoles, start.TenantId, start.PersonId, _logger, cancellationToken).ConfigureAwait(false);
     }
 }

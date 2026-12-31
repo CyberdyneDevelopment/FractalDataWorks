@@ -58,30 +58,33 @@ public abstract class GetWorkspaceMapEndpointBase : CrudGetEndpointBase<Workspac
     protected override string GetResourceIdentifier(WorkspaceNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<WorkspaceMapResponse?>> FindByIdentifier(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<WorkspaceMapResponse?>> FindByIdentifier(
         WorkspaceNameRequest request, CancellationToken ct)
     {
         var result = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        if (result.IsFailure) return result.ToNewResult<WorkspaceMapResponse?>();
+        if (!result.HasSucceeded(out var resultValue)) return result.PassUp<WorkspaceMapResponse?>();
 
         // Null is a real answer here -- no workspace by that name -- and the base turns it into a
         // 404. A workspace that exists with nothing attached is a different answer: an empty map,
         // which is a working screen with nothing on it rather than a missing one.
-        if (result.Value is null) return GenericResult<WorkspaceMapResponse?>.Success(null);
+        if (resultValue is null) return Result<WorkspaceMapResponse?>.NoValue();
 
         // Hidden answers as absent; an undetermined decision is passed on (see GetWorkspaceEndpointBase).
-        var permitted = await _access.ItemAccess(result.Value, ct).ConfigureAwait(false);
-        if (permitted.IsFailure || permitted.Value is not { } access)
+        var permitted = await _access.ItemAccess(resultValue, ct).ConfigureAwait(false);
+        if (permitted.IsCancelled) return permitted.PassUp<WorkspaceMapResponse?>();
+        if (!permitted.HasSucceeded(out var permittedValue) || permittedValue is not { } access)
         {
             return WorkspaceAccessRefusals.Hides(permitted)
-                ? GenericResult<WorkspaceMapResponse?>.Success(null)
-                : permitted.ToNewResult<WorkspaceMapResponse?>();
+                ? Result<WorkspaceMapResponse?>.NoValue()
+                : permitted.PassUp<WorkspaceMapResponse?>();
         }
 
-        var owned = await DataSetVariationQueries.OwnedBy(_variations, result.Value.Id, ct).ConfigureAwait(false);
-        return owned.IsFailure
-            ? owned.ToNewResult<WorkspaceMapResponse?>()
-            : GenericResult<WorkspaceMapResponse?>.Success(ToMap(result.Value, access, MapVariationCounts.Of(owned.Value!), owned.Value!));
+        var owned = await DataSetVariationQueries.OwnedBy(_variations, resultValue.Id, ct).ConfigureAwait(false);
+        return !owned.HasSucceeded(out var ownedValue)
+            ? owned.PassUp<WorkspaceMapResponse?>()
+            : Result<WorkspaceMapResponse?>.Succeeded(ToMap(resultValue, access, MapVariationCounts.Of(ownedValue!), ownedValue!));
     }
 
     /// <summary>Projects a workspace onto its graph shape.</summary>

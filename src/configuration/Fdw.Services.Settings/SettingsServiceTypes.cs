@@ -34,6 +34,6 @@ public partial class SettingsServiceTypes : ServiceTypeCollectionBase<SettingsSe
     {
         // The server setting provider writes each setting's description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this collection
         // without the Descriptions service type is refused here with a coded message, never given a provider that fails on its first save.
-        Requires<Fdw.Services.Descriptions.IDescriptionWriter>(Logging.SettingsDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
+        Requires<Fdw.Services.Descriptions.IDescriptionWriter>(Logging.SettingsDescriptionsRegistrationLog<Abstractions.ServiceRequirement>.DescriptionWriterNotRegistered);
     }
 }

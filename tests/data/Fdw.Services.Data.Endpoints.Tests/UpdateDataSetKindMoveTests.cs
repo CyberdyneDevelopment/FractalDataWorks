@@ -35,7 +35,7 @@ public sealed class UpdateDataSetKindMoveTests
     private sealed class Route(IDataSetConfigurationProvider dataSets, ICategoryConfigurationProvider categories, IDataStoreConfigurationProvider stores)
         : UpdateDataSetEndpointBase(NullLogger<UpdateDataSetEndpointBase>.Instance, dataSets, categories, stores)
     {
-        public Task<IGenericResult<DataSetDetailResponse>> Patch(UpdateDataSetRequest request) => SaveUpdatedDataSet(request, CancellationToken.None);
+        public Task<Result<DataSetDetailResponse>> Patch(UpdateDataSetRequest request) => SaveUpdatedDataSet(request, CancellationToken.None);
     }
 
     [Theory]
@@ -50,7 +50,7 @@ public sealed class UpdateDataSetKindMoveTests
 
         var patched = await Patch(dataSet, new UpdateDataSetRequest { Name = "Sales", Sources = [Kept("Orders", "Sales")], SourceCombination = string.Empty });
 
-        patched.IsSuccess.ShouldBeTrue(patched.CurrentMessage);
+        patched.HasSucceeded(out _).ShouldBeTrue(patched.CurrentMessage);
         var simple = _saved.ShouldBeOfType<SimpleDataSetConfiguration>();
         simple.Id.ShouldBe(DataSetId);
         simple.Sources.ShouldHaveSingleItem().SourceName.ShouldBe("Orders");
@@ -85,7 +85,7 @@ public sealed class UpdateDataSetKindMoveTests
                 FederationOptions = [],
             });
 
-        patched.IsSuccess.ShouldBeTrue(patched.CurrentMessage);
+        patched.HasSucceeded(out _).ShouldBeTrue(patched.CurrentMessage);
         var compound = _saved.ShouldBeOfType<CompoundDataSetConfiguration>();
         compound.SourceCombination.ShouldBe("Union");
         compound.Sources.Select(source => source.SourceName).ShouldBe(["Orders", "Customers"]);
@@ -117,7 +117,7 @@ public sealed class UpdateDataSetKindMoveTests
 
         var patched = await Patch(dataSet, new UpdateDataSetRequest { Name = "Sales", Sources = [Kept("Orders", "Sales"), Kept("Customers", store)] });
 
-        patched.IsSuccess.ShouldBeTrue(patched.CurrentMessage);
+        patched.HasSucceeded(out _).ShouldBeTrue(patched.CurrentMessage);
         var saved = _saved.ShouldNotBeNull();
         saved.Implementation.ShouldBe(expected);
         saved.Id.ShouldBe(DataSetId);
@@ -140,7 +140,7 @@ public sealed class UpdateDataSetKindMoveTests
             FederationOptions = [],
         });
 
-        patched.IsSuccess.ShouldBeTrue(patched.CurrentMessage);
+        patched.HasSucceeded(out _).ShouldBeTrue(patched.CurrentMessage);
         _saved.ShouldBeOfType<SimpleDataSetConfiguration>().Sources.ShouldHaveSingleItem().SourceName.ShouldBe("Orders");
     }
 
@@ -180,7 +180,7 @@ public sealed class UpdateDataSetKindMoveTests
             SourceCombination = "Union",
         });
 
-        patched.IsSuccess.ShouldBeTrue(patched.CurrentMessage);
+        patched.HasSucceeded(out _).ShouldBeTrue(patched.CurrentMessage);
         var saved = _saved.ShouldNotBeNull();
         saved.Implementation.ShouldBe(expected);
         saved.Id.ShouldBe(DataSetId);
@@ -209,7 +209,7 @@ public sealed class UpdateDataSetKindMoveTests
         request.Aggregates = [];
         var patched = await Patch(stored, request);
 
-        patched.IsSuccess.ShouldBeTrue(patched.CurrentMessage);
+        patched.HasSucceeded(out _).ShouldBeTrue(patched.CurrentMessage);
         _saved.ShouldBeOfType<CompoundDataSetConfiguration>();
     }
 
@@ -239,15 +239,15 @@ public sealed class UpdateDataSetKindMoveTests
         Sources = [Source("Orders", "Sales")],
     };
 
-    private Task<IGenericResult<DataSetDetailResponse>> Patch(IDataSetImplementationConfiguration stored, UpdateDataSetRequest request)
+    private Task<Result<DataSetDetailResponse>> Patch(IDataSetImplementationConfiguration stored, UpdateDataSetRequest request)
     {
         _dataSets
             .Setup(p => p.Get(stored.Name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(stored));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(stored));
         _dataSets
             .Setup(p => p.Update(It.IsAny<IDataSetImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback<IDataSetImplementationConfiguration, string, string, string, CancellationToken>((saved, _, _, _, _) => _saved = saved)
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return new Route(_dataSets.Object, NoCategories(), Stores()).Patch(request);
     }
 
@@ -301,7 +301,7 @@ public sealed class UpdateDataSetKindMoveTests
         foreach (var (name, id) in new[] { ("Sales", SalesId), ("Crm", CrmId) })
         {
             stores.Setup(s => s.Get(name, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(Mock.Of<IDataStoreImplementationConfiguration>(c => c.Id == id)));
+                .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(Mock.Of<IDataStoreImplementationConfiguration>(c => c.Id == id)));
         }
 
         return stores.Object;
@@ -312,8 +312,7 @@ public sealed class UpdateDataSetKindMoveTests
         var categories = new Mock<ICategoryConfigurationProvider>();
         categories
             .Setup(c => c.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<CategoryDomainConfiguration>>.Success(
-                new ConfigurationPage<CategoryDomainConfiguration>(query.Skip, query.Take, false, _ => NoRows())));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<CategoryDomainConfiguration>>.Succeeded(new ConfigurationPage<CategoryDomainConfiguration>(query.Skip, query.Take, false, _ => NoRows())));
         return categories.Object;
     }
 

@@ -47,7 +47,9 @@ public sealed class NotifyPolicyType : PolicyTypeOptionBase<NotifyPolicy, Notify
 
     /// <summary>Refuses a Notify policy that sends a notification rule that does not exist (FDW-9493): a rule is referred to by its Id.</summary>
     /// <inheritdoc/>
-    public override async Task<IGenericResult> Check(IPolicyImplementationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Check(IPolicyImplementationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (configuration is not NotifyPolicyConfiguration notify)
         {
@@ -56,7 +58,7 @@ public sealed class NotifyPolicyType : PolicyTypeOptionBase<NotifyPolicy, Notify
 
         if (services.GetService<INotificationRuleConfigurationProvider>() is not { } rules)
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 OperationsResultCodes.ByName("PolicyServiceMissing"),
                 logger,
                 ResultDetails.Create().With("Service", nameof(INotificationRuleConfigurationProvider)).With("PolicyType", Name).With("Policy", configuration.Name));
@@ -64,22 +66,23 @@ public sealed class NotifyPolicyType : PolicyTypeOptionBase<NotifyPolicy, Notify
 
         foreach (var rule in notify.Rules)
         {
-            var found = await rules.Get(rule.NotificationRuleId, cancellationToken).ConfigureAwait(false);
-            if (found.IsFailure && !FailureCategory.IsMissing(found))
+            var found = (await rules.Get(rule.NotificationRuleId, cancellationToken).ConfigureAwait(false)).NoValueWhenMissing();
+            if (!found.HasSucceeded(out var foundValue))
             {
-                return found;
+                return found.PassUp();
             }
 
-            if (found.IsFailure || found.Value is null)
+            if (foundValue is null)
             {
                 return Invalid(configuration, $"its notification rule {rule.NotificationRuleId:D} (ordinal {rule.Ordinal}) does not exist", logger);
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private static IGenericResult Invalid(IPolicyImplementationConfiguration configuration, string reason, ILogger logger)
-        => GenericResult.Failure(
+    [ReturnsResultCodes(20024)]
+    private static Result Invalid(IPolicyImplementationConfiguration configuration, string reason, ILogger logger)
+        => Failure.From(
             OperationsResultCodes.ByName("PolicyConfigurationInvalid"), logger, ResultDetails.Create().With("Policy", configuration.Name).With("Reason", reason));
 }

@@ -42,21 +42,19 @@ public sealed class WorkspaceListSelectionTests
     {
         // The domain table holds alpha, beta and the damaged one, in name order; only alpha and beta have an implementation row.
         _provider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Success(Page<DomainConfiguration>(
+            .ReturnsAsync(Result<ConfigurationPage<DomainConfiguration>>.Succeeded(Page<DomainConfiguration>(
                 [Row(Alpha, "alpha"), Row(Beta, "beta"), Row(Damaged, "zz-damaged")])));
         _provider.Setup(p => p.Get(It.IsAny<IReadOnlyCollection<Guid>>(), ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) =>
-                GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success(
-                    [.. ids.Where(id => id != Damaged && !_deleted.Contains(id)).Select(Workspace)]));
+                Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Succeeded([.. ids.Where(id => id != Damaged && !_deleted.Contains(id)).Select(Workspace)]));
         _provider.Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DomainQuery query, int _, ConfigurationReadOptions _, CancellationToken _) =>
             {
                 var window = ((IEnumerable<object?>)((FilterCondition)query.Filter!.Root!).Value!).Cast<Guid>().ToList();
                 _composed.Add(window);
                 return window.Contains(Damaged)
-                    ? GenericResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>.Failure(new GenericMessage("SERVICES-91006 the damaged workspace has no implementation row"))
-                    : GenericResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>.Success(
-                        Page<IWorkspaceImplementationConfiguration>([.. window.Where(id => !_deleted.Contains(id)).Select(Workspace)]));
+                    ? Failure.From(new GenericMessage("SERVICES-91006 the damaged workspace has no implementation row"))
+                    : Result<ConfigurationPage<IWorkspaceImplementationConfiguration>>.Succeeded(Page<IWorkspaceImplementationConfiguration>([.. window.Where(id => !_deleted.Contains(id)).Select(Workspace)]));
             });
     }
 
@@ -78,11 +76,11 @@ public sealed class WorkspaceListSelectionTests
     private void TheCallerMayViewTheDamagedOne(bool views)
         => _access.Setup(a => a.MayView(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == Damaged), It.IsAny<CancellationToken>()))
             .ReturnsAsync(views
-                ? GenericResult.Success()
-                : GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance, ResultDetails.Create("name", "zz-damaged")));
+                ? Result.Succeeded()
+                : Failure.From(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance, ResultDetails.Create("name", "zz-damaged")));
 
     private WorkspaceListSelection Selection(bool admitsTheWellFormed = true)
-        => new(_provider.Object, _access.Object, (_, _) => ValueTask.FromResult(GenericResult<bool>.Success(admitsTheWellFormed)), NullLogger.Instance);
+        => new(_provider.Object, _access.Object, (_, _) => ValueTask.FromResult(Result<bool>.Succeeded(admitsTheWellFormed)), NullLogger<WorkspaceListSelection>.Instance);
 
     private static async Task<List<IWorkspaceImplementationConfiguration>> Items(ConfigurationPage<IWorkspaceImplementationConfiguration> page)
     {
@@ -100,9 +98,9 @@ public sealed class WorkspaceListSelectionTests
 
         var page = await Selection().Page(null, new DomainSearch("a", FilterOperators.ByName("Contains")), 0, 5, true, ConfigurationLevels.Children, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        (await Items(page.Value!)).Select(w => w.Id).ShouldBe([Alpha, Beta]);
-        page.Value!.Total.ShouldBe(2);
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        (await Items(pageValue!)).Select(w => w.Id).ShouldBe([Alpha, Beta]);
+        pageValue!.Total.ShouldBe(2);
         _composed.ShouldHaveSingleItem().ShouldBe([Alpha, Beta]);
     }
 
@@ -126,10 +124,10 @@ public sealed class WorkspaceListSelectionTests
 
         var page = await Selection().Page(null, null, 0, 2, true, ConfigurationLevels.Children, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        (await Items(page.Value!)).Select(w => w.Id).ShouldBe([Alpha, Beta]);
-        page.Value!.HasMore.ShouldBeTrue();
-        page.Value.Total.ShouldBe(3);
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        (await Items(pageValue!)).Select(w => w.Id).ShouldBe([Alpha, Beta]);
+        pageValue!.HasMore.ShouldBeTrue();
+        pageValue.Total.ShouldBe(3);
         _composed.ShouldHaveSingleItem().ShouldBe([Alpha, Beta]);
     }
 
@@ -141,9 +139,9 @@ public sealed class WorkspaceListSelectionTests
 
         var page = await Selection(admitsTheWellFormed: false).Page(null, null, 0, 5, true, ConfigurationLevels.Children, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        (await Items(page.Value!)).ShouldBeEmpty();
-        page.Value!.Total.ShouldBe(0);
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        (await Items(pageValue!)).ShouldBeEmpty();
+        pageValue!.Total.ShouldBe(0);
         _composed.ShouldBeEmpty();
     }
 
@@ -153,14 +151,28 @@ public sealed class WorkspaceListSelectionTests
     {
         TheCallerMayViewTheDamagedOne(false);
         _access.Setup(a => a.MayView(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == Beta), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _deleted.Add(Beta);
 
         var page = await Selection().Page(null, null, 0, 5, true, ConfigurationLevels.Children, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        (await Items(page.Value!)).Select(w => w.Id).ShouldBe([Alpha]);
-        page.Value!.Total.ShouldBe(1);
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        (await Items(pageValue!)).Select(w => w.Id).ShouldBe([Alpha]);
+        pageValue!.Total.ShouldBe(1);
+    }
+
+    // FDW-7475: a cancelled view check carries no undetermined code, so reading anything but that code as "no" left the workspace out of the list.
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task ACancelledViewCheckOfAWorkspaceWithNoImplementationRowPassesUpAndIsNotAShorterList()
+    {
+        _access.Setup(a => a.MayView(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == Damaged), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult());
+
+        var page = await Selection().Page(null, null, 0, 5, true, ConfigurationLevels.Children, TestContext.Current.CancellationToken);
+
+        page.IsCancelled.ShouldBeTrue();
+        _composed.ShouldBeEmpty();
     }
 
     [Fact]
@@ -168,7 +180,7 @@ public sealed class WorkspaceListSelectionTests
     public async Task AnAccessDecisionThatCannotBeMadeEndsTheRequest()
     {
         _access.Setup(a => a.MayView(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == Damaged), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance, ResultDetails.Create("name", "zz-damaged")));
+            .ReturnsAsync(Failure.From(WorkspacesResultCodes.ByName("WorkspaceAccessUndetermined"), NullLogger.Instance, ResultDetails.Create("name", "zz-damaged")));
 
         var page = await Selection().Page(null, null, 0, 5, true, ConfigurationLevels.Children, TestContext.Current.CancellationToken);
 

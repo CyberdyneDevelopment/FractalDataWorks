@@ -60,9 +60,9 @@ public abstract class GetWorkspaceDocumentContentEndpointBase : Endpoint<Workspa
     public override async Task HandleAsync(WorkspaceDocumentRouteRequest req, CancellationToken ct)
     {
         var read = await Read(req, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } content)
+        if (!read.HasSucceeded(out var content) || content is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(read, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(read.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -72,23 +72,27 @@ public abstract class GetWorkspaceDocumentContentEndpointBase : Endpoint<Workspa
         }
     }
 
-    private async Task<IGenericResult<WorkspaceDocumentContent>> Read(WorkspaceDocumentRouteRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<WorkspaceDocumentContent>> Read(WorkspaceDocumentRouteRequest request, CancellationToken ct)
     {
         var workspace = await WorkspaceDocumentAccess.ToRead(_workspaces, _access, request.Name, Logger, ct).ConfigureAwait(false);
-        if (workspace.IsFailure || workspace.Value is not { } readable)
-            return workspace.ToNewResult<WorkspaceDocumentContent>();
+        if (!workspace.HasSucceeded(out var readable) || readable is null)
+            return workspace.PassUp<WorkspaceDocumentContent>();
 
         var range = await AskedRange(readable, request, ct).ConfigureAwait(false);
-        return range.IsFailure
-            ? range.ToNewResult<WorkspaceDocumentContent>()
-            : await Resolve<IWorkspaceDocuments>().Content(readable, request.Id, range.Value, ct).ConfigureAwait(false);
+        return range.HasSucceeded(out var rangeValue)
+            ? await Resolve<IWorkspaceDocuments>().Content(readable, request.Id, rangeValue, ct).ConfigureAwait(false)
+            : range.PassUp<WorkspaceDocumentContent>();
     }
 
     // The range the caller asked for, or none. Only one range of bytes is served: a header of several, or of another unit, is refused rather than answered with the whole file.
-    private async Task<IGenericResult<DocumentRange?>> AskedRange(IWorkspaceImplementationConfiguration workspace, WorkspaceDocumentRouteRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DocumentRange?>> AskedRange(IWorkspaceImplementationConfiguration workspace, WorkspaceDocumentRouteRequest request, CancellationToken ct)
     {
         if (!HttpContext.Request.Headers.TryGetValue(HeaderNames.Range, out var header) || header.Count == 0)
-            return GenericResult<DocumentRange?>.Success(null);
+            return Result<DocumentRange?>.NoValue();
 
         if (!RangeHeaderValue.TryParse(header.ToString(), out var parsed)
             || !string.Equals(parsed.Unit.Value, "bytes", StringComparison.OrdinalIgnoreCase)
@@ -99,35 +103,36 @@ public abstract class GetWorkspaceDocumentContentEndpointBase : Endpoint<Workspa
 
         var item = parsed.Ranges.Single();
         if (item.From is { } from && item.To is { } to)
-            return to >= from ? GenericResult<DocumentRange?>.Success(new DocumentRange(from, to - from + 1)) : Invalid(workspace.Name, "the range ends before it starts");
+            return to >= from ? Result<DocumentRange?>.Succeeded(new DocumentRange(from, to - from + 1)) : Invalid(workspace.Name, "the range ends before it starts");
 
         return await OpenEnded(workspace, request, item, ct).ConfigureAwait(false);
     }
 
     // "bytes=first-" and "bytes=-count" need the file's size to become an offset and a length, and the size is known from the document's own listing.
-    private async Task<IGenericResult<DocumentRange?>> OpenEnded(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DocumentRange?>> OpenEnded(
         IWorkspaceImplementationConfiguration workspace, WorkspaceDocumentRouteRequest request, RangeItemHeaderValue item, CancellationToken ct)
     {
         var listed = await Resolve<IWorkspaceDocuments>().List([workspace], null, ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is not { } documents)
-            return listed.ToNewResult<DocumentRange?>();
+        if (!listed.HasSucceeded(out var documents) || documents is null)
+            return listed.PassUp<DocumentRange?>();
 
         var length = documents.Where(document => document.Id == request.Id).Select(document => (long?)document.Length).SingleOrDefault();
         if (length is not { } total)
         {
             // A document the workspace does not list is answered as the document layer answers one it has none of, whatever the range was.
-            return GenericResult.Failure(
+            return Failure.From(
                     DocumentRecordResultCodes.ByName("DocumentRecordNotFound"), Logger,
-                    ResultDetails.Create("OrganizationId", workspace.OrganizationId, "Entity", "WorkspaceDocument", "Id", request.Id))
-                .ToNewResult<DocumentRange?>();
+                    ResultDetails.Create("OrganizationId", workspace.OrganizationId, "Entity", "WorkspaceDocument", "Id", request.Id));
         }
 
         return WorkspaceDocumentRanges.OpenEnded(workspace.Name, item.From, item.To, total, Logger);
     }
 
-    private IGenericResult<DocumentRange?> Invalid(string workspace, string reason) =>
-        GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceDocumentInvalid"), Logger, ResultDetails.Create("name", workspace, "reason", reason))
-            .ToNewResult<DocumentRange?>();
+    [ReturnsResultCodes(20051)]
+    private Result<DocumentRange?> Invalid(string workspace, string reason) =>
+        Failure.From(WorkspacesResultCodes.ByName("WorkspaceDocumentInvalid"), Logger, ResultDetails.Create("name", workspace, "reason", reason));
 
     private async Task Stream(WorkspaceDocumentContent content, CancellationToken ct)
     {

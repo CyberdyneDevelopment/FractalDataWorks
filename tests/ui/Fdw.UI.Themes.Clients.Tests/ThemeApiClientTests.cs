@@ -34,10 +34,10 @@ public sealed class ThemeApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/themes");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(1);
-        result.Value[0].Name.ShouldBe("dark");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(1);
+        resultValue[0].Name.ShouldBe("dark");
     }
 
     [Fact]
@@ -57,9 +57,9 @@ public sealed class ThemeApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/themes/fractal");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("fractal");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("fractal");
     }
 
     [Fact]
@@ -79,9 +79,9 @@ public sealed class ThemeApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/themes/default");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.IsDefault.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.IsDefault.ShouldBeTrue();
     }
 
     [Fact]
@@ -102,9 +102,9 @@ public sealed class ThemeApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/themes");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Post);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("new-theme");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("new-theme");
     }
 
     [Fact]
@@ -125,9 +125,9 @@ public sealed class ThemeApiClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/themes/my-theme");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Patch);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("my-theme");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("my-theme");
     }
 
     [Fact]

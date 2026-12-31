@@ -44,7 +44,7 @@ public sealed class SqlTranslatorBaseSoftDeleteTests
         SoftDeleteOptions options, IStorageContainer container, string? filter = null)
     {
         var parameters = new Dictionary<string, object?>(StringComparer.Ordinal);
-        var sql = SqlTranslatorProxy.ExposeSoftDeleteUpdate("\"authz\".\"Role\"", Dialect, options, container, "now()", filter, (n, v) => parameters[n] = v, NullLogger.Instance);
+        var sql = SqlTranslatorProxy.ExposeSoftDeleteUpdate("\"authz\".\"Role\"", Dialect, options, container, "now()", filter, (n, v) => parameters[n] = v, NullLogger<SqlTranslatorProxy>.Instance);
         return (sql, parameters);
     }
 
@@ -100,6 +100,11 @@ public sealed class SqlTranslatorBaseSoftDeleteTests
         parameters["fdw_sd_match0"].ShouldBe("gone");
     }
 
+    // FDW-6952: each reason the options cannot be used here answers its own coded message, which the translator returns whole; before, the reason was
+    // the text of an exception, and the caller saw only DeleteTranslationFailed.
+    private static string? ProblemCode(SoftDeleteOptions options, IStorageContainer container)
+        => SqlTranslatorProxy.ExposeSoftDeleteProblem(options, container, Dialect).ShouldNotBeNull().Code;
+
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
@@ -111,9 +116,7 @@ public sealed class SqlTranslatorBaseSoftDeleteTests
             FlagValue = true,
         };
 
-        var thrown = Should.Throw<InvalidOperationException>(() => Build(options, Standard().Object));
-
-        thrown.Message.ShouldContain("absent from a source set");
+        ProblemCode(options, Standard().Object).ShouldBe("CMDDATA-22100");
     }
 
     [Fact]
@@ -121,10 +124,11 @@ public sealed class SqlTranslatorBaseSoftDeleteTests
     [Trait("Category", "DataIntegrity")]
     public void AColumnTheContainerDoesNotDeclareIsRefused()
     {
-        var thrown = Should.Throw<InvalidOperationException>(
-            () => Build(new SoftDeleteOptions("NoSuchFlag", SoftDeleteModes.FilterMatches) { FlagValue = true }, Standard().Object));
+        var problem = SqlTranslatorProxy.ExposeSoftDeleteProblem(
+            new SoftDeleteOptions("NoSuchFlag", SoftDeleteModes.FilterMatches) { FlagValue = true }, Standard().Object, Dialect).ShouldNotBeNull();
 
-        thrown.Message.ShouldContain("NoSuchFlag");
+        problem.Code.ShouldBe("CMDDATA-22096");
+        problem.Message.ShouldContain("NoSuchFlag");
     }
 
     [Fact]
@@ -134,10 +138,8 @@ public sealed class SqlTranslatorBaseSoftDeleteTests
     {
         var container = Container(("IsDeleted", false, false), ("ModifyDate", false, true));
 
-        var thrown = Should.Throw<InvalidOperationException>(
-            () => Build(new SoftDeleteOptions("IsDeleted", SoftDeleteModes.FilterMatches) { DeletedAtColumn = "ModifyDate", FlagValue = true }, container.Object));
-
-        thrown.Message.ShouldContain("computed");
+        ProblemCode(new SoftDeleteOptions("IsDeleted", SoftDeleteModes.FilterMatches) { DeletedAtColumn = "ModifyDate", FlagValue = true }, container.Object)
+            .ShouldBe("CMDDATA-22097");
     }
 
     [Fact]
@@ -147,10 +149,31 @@ public sealed class SqlTranslatorBaseSoftDeleteTests
     {
         var container = Container(("IsDeleted", true, false));
 
-        var thrown = Should.Throw<InvalidOperationException>(
-            () => Build(new SoftDeleteOptions("IsDeleted", SoftDeleteModes.FilterMatches) { FlagValue = true }, container.Object));
+        ProblemCode(new SoftDeleteOptions("IsDeleted", SoftDeleteModes.FilterMatches) { FlagValue = true }, container.Object).ShouldBe("CMDDATA-22098");
+    }
 
-        thrown.Message.ShouldContain("identity");
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public void TheOptionsOwnProblemComesFirst() =>
+        ProblemCode(new SoftDeleteOptions(" ", SoftDeleteModes.FilterMatches) { FlagValue = true }, Standard().Object).ShouldBe("CMDDATA-22080");
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public void UsableOptionsHaveNoProblem() =>
+        SqlTranslatorProxy.ExposeSoftDeleteProblem(new SoftDeleteOptions("IsDeleted", SoftDeleteModes.FilterMatches) { FlagValue = true }, Standard().Object, Dialect)
+            .ShouldBeNull();
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public void TheStatementIsNeverBuiltFromOptionsTheCheckRefuses()
+    {
+        var thrown = Should.Throw<InvalidOperationException>(
+            () => Build(new SoftDeleteOptions("NoSuchFlag", SoftDeleteModes.FilterMatches) { FlagValue = true }, Standard().Object));
+
+        thrown.Message.ShouldContain("CMDDATA-22096");
     }
 
     [Fact]

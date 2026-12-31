@@ -48,12 +48,12 @@ public sealed class PooledDictionaryMapper : IEtlRowMapper
     {
         var sw = Stopwatch.StartNew();
 
-        EtlRowMapperLog.MapperInitializing(_logger, "Pooled", container.Schema.Fields.Count);
+        EtlRowMapperLog<PooledDictionaryMapper>.MapperInitializing(_logger, "Pooled", container.Schema.Fields.Count);
 
         _context = RowMappingContext.Create(reader, container);
 
         sw.Stop();
-        EtlRowMapperLog.MapperCompiled(_logger, "Pooled", sw.Elapsed.TotalMilliseconds);
+        EtlRowMapperLog<PooledDictionaryMapper>.MapperCompiled(_logger, "Pooled", sw.Elapsed.TotalMilliseconds);
     }
 
     /// <inheritdoc />

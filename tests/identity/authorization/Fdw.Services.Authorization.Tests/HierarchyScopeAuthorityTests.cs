@@ -138,7 +138,7 @@ public sealed class HierarchyScopeAuthorityTests
         var permissions = new Mock<IUserPermissions>();
         permissions
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<EffectiveAuthorization>.Failure(new GenericMessage("roles unavailable")));
+            .ReturnsAsync(Failure.From(new GenericMessage("roles unavailable")));
         var rule = new HierarchyScopeAuthority(Accessor(Session([Right])), permissions.Object, SystemRoles(), NullLogger<HierarchyScopeAuthority>.Instance);
 
         var result = await rule.May(Right, new ThingScope(Tenant, null), TestContext.Current.CancellationToken);
@@ -224,7 +224,7 @@ public sealed class HierarchyScopeAuthorityTests
         // Acting as a role makes that role the session's Roles (FDW-2282): the admin role is gone, so nothing is widened.
         var permissions = new Mock<IUserPermissions>();
         permissions.Setup(p => p.Get(It.IsAny<string>(), Tenant, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization([], [], null)));
+            .ReturnsAsync(Result<EffectiveAuthorization>.Succeeded(new EffectiveAuthorization([], [], null)));
         var rule = new HierarchyScopeAuthority(Accessor(Acting(Tenant, [Right], ["viewer"], globalClaim: true)), permissions.Object, SystemRoles(), NullLogger<HierarchyScopeAuthority>.Instance);
 
         (await rule.May(Right, new ThingScope(Tenant, null), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeFalse();
@@ -239,7 +239,7 @@ public sealed class HierarchyScopeAuthorityTests
         // The token for a tenant other than the global one carries the roles held there and no globalTenant claim (FDW-825).
         var permissions = new Mock<IUserPermissions>();
         permissions.Setup(p => p.Get(It.IsAny<string>(), Tenant, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization([], [], null)));
+            .ReturnsAsync(Result<EffectiveAuthorization>.Succeeded(new EffectiveAuthorization([], [], null)));
         var switched = Acting(Tenant, [Right], [AdminRole], globalClaim: false);
         var rule = new HierarchyScopeAuthority(Accessor(switched), permissions.Object, SystemRoles(), NullLogger<HierarchyScopeAuthority>.Instance);
 
@@ -269,7 +269,7 @@ public sealed class HierarchyScopeAuthorityTests
         {
             permissions
                 .Setup(p => p.Get(It.IsAny<string>(), Tenant, organization, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(rights, [], null)));
+                .ReturnsAsync(Result<EffectiveAuthorization>.Succeeded(new EffectiveAuthorization(rights, [], null)));
         }
 
         return new HierarchyScopeAuthority(Accessor(caller), permissions.Object, SystemRoles(), NullLogger<HierarchyScopeAuthority>.Instance);

@@ -55,14 +55,15 @@ public sealed class RoundFieldTransformer : FieldTransformationBase
         + "When omitted, AwayFromZero is used.";
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         if (!context.Parameters.TryGetValue("precision", out var precisionText)
@@ -85,6 +86,6 @@ public sealed class RoundFieldTransformer : FieldTransformationBase
         }
 
         var value = NumericInputKinds.ToDecimal(input, "Round");
-        return Task.FromResult(GenericResult<object?>.Success(mode.Round(value, precision)));
+        return Task.FromResult(Result<object?>.Succeeded(mode.Round(value, precision)));
     }
 }

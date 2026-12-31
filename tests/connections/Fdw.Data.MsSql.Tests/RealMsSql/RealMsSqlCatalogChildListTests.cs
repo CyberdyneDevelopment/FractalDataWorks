@@ -26,11 +26,11 @@ public sealed class RealMsSqlCatalogChildListTests(CatalogDatabaseFixture fixtur
     [InlineData(typeof(DataSetAnnotationImplementationConfiguration), "DataSetAnnotation")]
     public void WritesBothChildListsOfACatalogRecord(Type implementation, string domain)
     {
-        var lists = ConfigurationChildCommands.Check(implementation, domain, domain, NullLogger.Instance);
+        var lists = ConfigurationChildCommands.Check(implementation, domain, domain, NullLogger<RealMsSqlCatalogChildListTests>.Instance);
 
         lists.IsSuccess.ShouldBeTrue(lists.CurrentMessage);
         // A list the mapper does not take as child records is not walked, and its rows would never be written.
-        lists.Value.ShouldNotBeNull().Count.ShouldBe(2);
+        lists.ShouldHaveSucceeded().ShouldNotBeNull().Count.ShouldBe(2);
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class RealMsSqlCatalogChildListTests(CatalogDatabaseFixture fixtur
         saved.IsSuccess.ShouldBeTrue(saved.CurrentMessage);
         var read = await Terms(gateway).Get(name, TestContext.Current.CancellationToken);
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var term = read.Value.ShouldBeOfType<GlossaryTermImplementationConfiguration>();
+        var term = read.ShouldHaveSucceeded().ShouldBeOfType<GlossaryTermImplementationConfiguration>();
         term.RelatedTerms.ShouldHaveSingleItem().RelatedTermName.ShouldBe("Retention");
         term.RelatedTerms[0].RelationType.ShouldBe("Antonym");
         term.LinkedDataSets.ShouldHaveSingleItem().DataSetName.ShouldBe("Customers");
@@ -92,7 +92,7 @@ public sealed class RealMsSqlCatalogChildListTests(CatalogDatabaseFixture fixtur
         saved.IsSuccess.ShouldBeTrue(saved.CurrentMessage);
         var read = await Annotations(gateway, held).Get(name, TestContext.Current.CancellationToken);
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var annotation = read.Value.ShouldBeOfType<DataSetAnnotationImplementationConfiguration>();
+        var annotation = read.ShouldHaveSucceeded().ShouldBeOfType<DataSetAnnotationImplementationConfiguration>();
         annotation.FieldBusinessNames.ShouldHaveSingleItem().BusinessName.ShouldBe("Order value");
         var description = annotation.FieldDescriptions.ShouldHaveSingleItem();
         description.FieldName.ShouldBe("Total");
@@ -121,7 +121,7 @@ public sealed class RealMsSqlCatalogChildListTests(CatalogDatabaseFixture fixtur
         var writer = new Mock<IDescriptionWriter>();
         writer
             .Setup(w => w.Describe(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         writer
             .Setup(w => w.DescribeOwned(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DescriptionOwner>(), It.IsAny<IReadOnlyList<OwnedDescription>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback((string type, string subType, DescriptionOwner owner, IReadOnlyList<OwnedDescription> things, ConfigurationWriteScope _, CancellationToken _) =>
@@ -129,17 +129,17 @@ public sealed class RealMsSqlCatalogChildListTests(CatalogDatabaseFixture fixtur
                 foreach (var thing in things)
                     held[thing.ThingId] = new DescriptionEntry(new DescriptionKey(type, subType, thing.ThingId, "en"), thing.ThingName, owner, thing.Text ?? string.Empty);
             })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var reader = new Mock<IDescriptionReader>();
         reader
             .Setup(r => r.ReadOwnedBy(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(held));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(held));
 
         var queries = new Mock<IDescriptionQueries>();
         queries
             .Setup(q => q.OwnTexts(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string>()));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(new Dictionary<Guid, string>()));
 
         var annotations = new DataSetAnnotationConfigurationProvider(
             NullLogger<DataSetAnnotationConfigurationProvider>.Instance, gateway, CatalogDatabaseFixture.StoreName, CatalogDatabaseFixture.Schema, "DataSetAnnotation",

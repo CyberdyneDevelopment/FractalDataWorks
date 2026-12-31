@@ -24,7 +24,7 @@ public abstract class GetPipelineExecutionEndpointBase : Endpoint<GetPipelineExe
         private readonly IDataGatewayProvider _dataGateways;
 
     /// <summary>Initializes a new instance of the <see cref="GetPipelineExecutionEndpointBase"/> class.</summary>
-    protected GetPipelineExecutionEndpointBase(ILogger logger, IDataGatewayProvider dataGateways)
+    protected GetPipelineExecutionEndpointBase(ILogger<GetPipelineExecutionEndpointBase> logger, IDataGatewayProvider dataGateways)
     {
         EndpointLogger = logger;
         _dataGateways = dataGateways;
@@ -37,7 +37,7 @@ public abstract class GetPipelineExecutionEndpointBase : Endpoint<GetPipelineExe
     private IDataGateway DataGateway => _dataGateways.ByName(DataGatewayNames.HostServices);
 
     /// <summary>Gets the logger instance. Resolved during HandleAsync.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetPipelineExecutionEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -61,7 +61,7 @@ public abstract class GetPipelineExecutionEndpointBase : Endpoint<GetPipelineExe
         OnFetchingExecutionRecord(req.ExecutionId);
 
         var reach = await PipelineExecutionHistory.ReachOf(HttpContext.RequestServices, EndpointLogger, ct).ConfigureAwait(false);
-        if (reach.IsFailure || reach.Value is not { } scope)
+        if (!reach.HasSucceeded(out var reachValue) || reachValue is not { } scope)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(reach, HttpContext)).ConfigureAwait(false);
             return;
@@ -70,14 +70,20 @@ public abstract class GetPipelineExecutionEndpointBase : Endpoint<GetPipelineExe
         // A run of a tenant the caller does not reach answers as a run that does not exist.
         var result = await PipelineExecutionHistory.ById(DataGateway, Resolve<IHostPipelineRuns>(), EndpointLogger, scope, req.ExecutionId, ct).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (result.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (!result.HasSucceeded(out var resultValue))
         {
             OnExecutionHistoryFetchFailed(result.FailureReason().Message);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var dbRecord = result.Value;
+        var dbRecord = resultValue;
         if (dbRecord == null)
         {
             OnExecutionRecordNotFound(req.ExecutionId);

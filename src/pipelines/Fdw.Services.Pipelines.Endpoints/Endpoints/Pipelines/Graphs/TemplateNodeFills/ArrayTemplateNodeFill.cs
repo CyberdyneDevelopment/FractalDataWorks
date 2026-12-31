@@ -21,20 +21,22 @@ public sealed class ArrayTemplateNodeFill : TemplateNodeFillBase
     public override bool Matches(JsonNode? node) => node is JsonArray;
 
     /// <inheritdoc />
-    public override IGenericResult Fill(JsonNode node, Func<JsonNode?, IGenericResult<JsonNode?>> fillChild)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Result Fill(JsonNode node, Func<JsonNode?, Result<JsonNode?>> fillChild)
     {
         var items = (JsonArray)node;
         for (var index = 0; index < items.Count; index++)
         {
             var replaced = fillChild(items[index]);
-            if (replaced.IsFailure)
+            if (!replaced.HasSucceeded(out var replacedValue))
             {
-                return replaced;
+                return replaced.PassUp();
             }
 
-            items[index] = replaced.Value;
+            items[index] = replacedValue;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

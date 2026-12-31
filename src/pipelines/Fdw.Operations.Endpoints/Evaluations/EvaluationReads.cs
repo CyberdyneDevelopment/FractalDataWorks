@@ -14,43 +14,48 @@ public static class EvaluationReads
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <param name="ct">Cancels the call.</param>
     /// <returns>The payload; a null value when no evaluation has that name; a failure when it cannot be read.</returns>
-    public static async Task<IGenericResult<EvaluationPayload?>> Find(IEvaluationConfigurationProvider evaluations, string name, ILogger logger, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<EvaluationPayload?>> Find(IEvaluationConfigurationProvider evaluations, string name, ILogger logger, CancellationToken ct)
     {
         var stored = await evaluations.Get(name, ct).ConfigureAwait(false);
-        if (stored.IsFailure)
+        if (!stored.HasSucceeded(out var storedValue))
         {
-            return stored.ToNewResult<EvaluationPayload?>();
+            return stored.PassUp<EvaluationPayload?>();
         }
 
-        if (stored.Value is null)
+        if (storedValue is null)
         {
-            return GenericResult<EvaluationPayload?>.Success(null);
+            return Result<EvaluationPayload?>.NoValue();
         }
 
-        var payload = EvaluationMapper.ToPayload(stored.Value, logger);
-        return payload.IsFailure ? payload.ToNewResult<EvaluationPayload?>() : GenericResult<EvaluationPayload?>.Success(payload.Value);
+        var payload = EvaluationMapper.ToPayload(storedValue, logger);
+        return !payload.HasSucceeded(out var payloadValue) ? payload.PassUp<EvaluationPayload?>() : payloadValue is null ? Result<EvaluationPayload?>.NoValue() : Result<EvaluationPayload?>.Succeeded(payloadValue);
     }
 
     /// <summary>Reads an evaluation that has just been written; one that is not there is an error, not a null.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="evaluations">The evaluation provider.</param>
     /// <param name="name">The evaluation's name.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="ct">Cancels the call.</param>
     /// <returns>The payload; a failure when it cannot be read back.</returns>
-    public static async Task<IGenericResult<EvaluationPayload>> Read(IEvaluationConfigurationProvider evaluations, string name, ILogger logger, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<EvaluationPayload>> Read<TOwner>(IEvaluationConfigurationProvider evaluations, string name, ILogger<TOwner> logger, CancellationToken ct)
     {
         var found = await Find(evaluations, name, logger, ct).ConfigureAwait(false);
-        if (found.IsFailure)
+        if (!found.HasSucceeded(out var foundValue))
         {
-            return found.ToNewResult<EvaluationPayload>();
+            return found.PassUp<EvaluationPayload>();
         }
 
-        if (found.Value is null)
+        if (foundValue is null)
         {
-            EvaluationEndpointLog.SavedButUnreadable(logger, name);
+            EvaluationEndpointLog<TOwner>.SavedButUnreadable(logger, name);
             return EvaluationRefusal.Of<EvaluationPayload>(name, "it was saved and cannot be read back", logger);
         }
 
-        return GenericResult<EvaluationPayload>.Success(found.Value);
+        return Result<EvaluationPayload>.Succeeded(foundValue);
     }
 }

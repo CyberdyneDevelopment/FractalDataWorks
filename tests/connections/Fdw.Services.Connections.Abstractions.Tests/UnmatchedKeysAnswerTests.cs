@@ -38,23 +38,23 @@ public sealed class UnmatchedKeysAnswerTests
     [Fact]
     public async Task AReportingCommandIsAnsweredFromItsResultSets()
     {
-        var answer = await UnmatchedKeysAnswer.Execute<BulkWriteAnswer>(
-            Reporting(5), NullLogger.Instance, () => Task.FromResult(GenericResult<IReadOnlyList<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>.Success(Sets(1, "A"))));
+        var answer = await UnmatchedKeysAnswer.Execute<BulkWriteAnswer, UnmatchedKeysAnswerTests>(
+            Reporting(5), NullLogger<UnmatchedKeysAnswerTests>.Instance, _ => Task.FromResult(Result<IReadOnlyList<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>.Succeeded(Sets(1, "A"))), TestContext.Current.CancellationToken);
 
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        answer.Value!.UnmatchedKeys.ShouldBe(1L);
-        answer.Value.UnmatchedSample.Count.ShouldBe(1);
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
+        answerValue!.UnmatchedKeys.ShouldBe(1L);
+        answerValue.UnmatchedSample.Count.ShouldBe(1);
     }
 
     [Fact]
     public async Task AnAnswerAskedOfACommandThatDoesNotReportIsRefusedWithoutRunningIt()
     {
         var ran = false;
-        var answer = await UnmatchedKeysAnswer.Execute<BulkWriteAnswer>(Reporting(null), NullLogger.Instance, () =>
+        var answer = await UnmatchedKeysAnswer.Execute<BulkWriteAnswer, UnmatchedKeysAnswerTests>(Reporting(null), NullLogger<UnmatchedKeysAnswerTests>.Instance, _ =>
         {
             ran = true;
-            return Task.FromResult(GenericResult<IReadOnlyList<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>.Success(Sets(0)));
-        });
+            return Task.FromResult(Result<IReadOnlyList<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>.Succeeded(Sets(0)));
+        }, TestContext.Current.CancellationToken);
 
         answer.IsFailure.ShouldBeTrue();
         answer.CurrentMessage.ShouldNotBeNull().ShouldContain("does not report");
@@ -64,8 +64,8 @@ public sealed class UnmatchedKeysAnswerTests
     [Fact]
     public async Task AReportingCommandRunForACountIsRefused()
     {
-        var answer = await UnmatchedKeysAnswer.Execute<int>(
-            Reporting(5), NullLogger.Instance, () => Task.FromResult(GenericResult<IReadOnlyList<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>.Success(Sets(0))));
+        var answer = await UnmatchedKeysAnswer.Execute<int, UnmatchedKeysAnswerTests>(
+            Reporting(5), NullLogger<UnmatchedKeysAnswerTests>.Instance, _ => Task.FromResult(Result<IReadOnlyList<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>.Succeeded(Sets(0))), TestContext.Current.CancellationToken);
 
         answer.IsFailure.ShouldBeTrue();
         answer.CurrentMessage.ShouldNotBeNull().ShouldContain("BulkWriteAnswer");
@@ -74,8 +74,8 @@ public sealed class UnmatchedKeysAnswerTests
     [Fact]
     public async Task AFailureReadingTheSetsIsCarried()
     {
-        var answer = await UnmatchedKeysAnswer.Execute<BulkWriteAnswer>(
-            Reporting(5), NullLogger.Instance, () => Task.FromResult(GenericResult<IReadOnlyList<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>.Failure(new GenericMessage("the server refused"))));
+        var answer = await UnmatchedKeysAnswer.Execute<BulkWriteAnswer, UnmatchedKeysAnswerTests>(
+            Reporting(5), NullLogger<UnmatchedKeysAnswerTests>.Instance, _ => Task.FromResult<Result<IReadOnlyList<IReadOnlyList<IReadOnlyDictionary<string, object?>>>>>(Failure.From(new GenericMessage("the server refused"))), TestContext.Current.CancellationToken);
 
         answer.CurrentMessage.ShouldBe("the server refused");
     }

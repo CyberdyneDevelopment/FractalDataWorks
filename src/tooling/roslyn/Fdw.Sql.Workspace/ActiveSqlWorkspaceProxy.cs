@@ -40,8 +40,12 @@ public sealed class ActiveSqlWorkspaceProxy : ISqlWorkspace
     public string? GetScriptText(string path) => _active.GetScriptText(path);
     public void UpdateScript(string path, string newText) => _active.UpdateScript(path, newText);
     public string CreateSnapshot(string name, string description) => _active.CreateSnapshot(name, description);
-    public IGenericResult<TSqlModel> RestoreSnapshot(string snapshotId) => _active.RestoreSnapshot(snapshotId);
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<TSqlModel> RestoreSnapshot(string snapshotId) => _active.RestoreSnapshot(snapshotId);
     public void SetBaseline() => _active.SetBaseline();
     public int RevertToBaseline() => _active.RevertToBaseline();
-    public Task<IGenericResult<IReadOnlyList<string>>> ApplyChanges(CancellationToken cancellationToken = default) => _active.ApplyChanges(cancellationToken);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<string>>> ApplyChanges(CancellationToken cancellationToken = default) => _active.ApplyChanges(cancellationToken);
 }

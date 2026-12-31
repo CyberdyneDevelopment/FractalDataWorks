@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Claims.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Methods;
 using Fdw.Services.Authentication.Logging;
+using Fdw.Services.Authentication.Validation;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -22,11 +24,12 @@ internal static class ApiKeyKindServices
     /// <param name="services">The request's services.</param>
     /// <param name="kind">The kind's name, for the message.</param>
     /// <returns>The service.</returns>
-    public static IGenericResult<TService> Of<TService>(IServiceProvider services, string kind)
+    [ReturnsResultCodes(71126)]
+    public static Result<TService> Of<TService>(IServiceProvider services, string kind)
         where TService : class
         => services.GetService(typeof(TService)) is TService service
-            ? GenericResult<TService>.Success(service)
-            : GenericResult<TService>.Failure(AuthenticationValidationLog.CredentialServiceNotRegistered(Logger(services), typeof(TService).Name, $"{kind} API key"));
+            ? Result<TService>.Succeeded(service)
+            : Failure.From(AuthenticationValidationLog<ApiKeyAuthenticationType>.CredentialServiceNotRegistered(Logger(services), typeof(TService).Name, $"{kind} API key"));
 
     /// <summary>
     /// The authorization details a key was created with (FDW-9649), which its validation carries so the handler can narrow them to the owner's
@@ -47,25 +50,27 @@ internal static class ApiKeyKindServices
     /// The key's details, none for a key that states none; or the failure that refuses the key: its details could not be read, or it states
     /// details and none are stored.
     /// </returns>
-    public static async Task<IGenericResult<IReadOnlyList<AuthorizationDetail>>> Details(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<AuthorizationDetail>>> Details(
         IServiceProvider services, string kind, bool isValid, bool statesDetails, Guid keyId, CancellationToken cancellationToken = default)
     {
         if (!isValid)
-            return GenericResult<IReadOnlyList<AuthorizationDetail>>.Success([]);
+            return Result<IReadOnlyList<AuthorizationDetail>>.Succeeded([]);
 
         var store = Of<IApiKeyAuthorizationDetailStore>(services, kind);
-        if (store.IsFailure)
-            return store.ToNewResult<IReadOnlyList<AuthorizationDetail>>();
+        if (!store.HasSucceeded(out var storeValue))
+            return store.PassUp<IReadOnlyList<AuthorizationDetail>>();
 
-        var details = await store.Value!.Read(keyId, cancellationToken).ConfigureAwait(false);
-        return details.IsSuccess && statesDetails && details.Value!.Count == 0
-            ? GenericResult<IReadOnlyList<AuthorizationDetail>>.Failure(ApiKeyAuthorizationDetailsLog.StatedDetailsMissing(Logger(services), kind, keyId))
+        var details = await storeValue!.Read(keyId, cancellationToken).ConfigureAwait(false);
+        return details.HasSucceeded(out var detailList) && statesDetails && detailList!.Count == 0
+            ? Failure.From(ApiKeyAuthorizationDetailsLog<ApiKeyAuthenticationType>.StatedDetailsMissing(Logger(services), kind, keyId))
             : details;
     }
 
     /// <summary>The logger the kinds' messages go to.</summary>
     /// <param name="services">The request's services.</param>
     /// <returns>The logger, or the null logger when the host registered no logger factory.</returns>
-    public static ILogger Logger(IServiceProvider services)
-        => (services.GetService(typeof(ILoggerFactory)) as ILoggerFactory)?.CreateLogger("Fdw.Services.Authentication.ApiKeys") ?? NullLogger.Instance;
+    public static ILogger<ApiKeyAuthenticationType> Logger(IServiceProvider services)
+        => (services.GetService(typeof(ILoggerFactory)) as ILoggerFactory)?.CreateLogger("Fdw.Services.Authentication.ApiKeys").ForOwner<ApiKeyAuthenticationType>() ?? NullLogger<ApiKeyAuthenticationType>.Instance;
 }

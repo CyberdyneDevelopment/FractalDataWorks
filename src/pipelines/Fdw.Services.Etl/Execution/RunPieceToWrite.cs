@@ -18,7 +18,9 @@ internal sealed record RunPieceToWrite(FlowRunIdentity Identity, string Kind, st
     /// <param name="stream">The stream.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>The stream's answer.</returns>
-    public Task<IGenericResult> To(IRunStream stream, CancellationToken cancellationToken) => ForPersonAlone
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> To(IRunStream stream, CancellationToken cancellationToken) => ForPersonAlone
         ? stream.WriteForPersonAlone(Identity, Kind, Step, Text, cancellationToken)
         : stream.Write(Identity, Kind, Step, Text, cancellationToken);
 }

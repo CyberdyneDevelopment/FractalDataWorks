@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections;
 using Fdw.Configuration;
+using Fdw.MessageLogging;
 using Fdw.Services.Abstractions;
 using Fdw.Services.TokenManagers.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
@@ -62,8 +63,9 @@ public static class TokenManagerTypes
     /// <param name="loggerFactory">Unused.</param>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
-    public static IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
-        => GenericResult<IHostApplicationBuilder>.Success(builder);
+    [ReturnsResultCodes]
+    public static Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+        => Result<IHostApplicationBuilder>.Succeeded(builder);
 
     /// <summary>
     /// Registers issuance (<see cref="ITokenIssuer"/>/<see cref="ISigningCredentialProvider"/> via
@@ -76,12 +78,13 @@ public static class TokenManagerTypes
     /// <param name="loggerFactory">Optional logger factory for registration logging.</param>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
-    public static IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+    [ReturnsResultCodes]
+    public static Result<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
         // Why: defer is the host claiming this phase to run at a position it chooses.
         // Stateless, so there is no flag to set - returning is the whole of it.
         if (defer)
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
 
             builder.Services.AddSingleton<ITokenManagerConfigurationProvider, TokenManagerConfigurationProvider>(sp => new TokenManagerConfigurationProvider(sp.GetRequiredService<ILogger<TokenManagerConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), TokenManagerTypes.ConfigurationConnection, "auth", "TokenManager", sp.GetRequiredService<Fdw.Services.Descriptions.IDescriptionWriter>()));
 
@@ -103,9 +106,9 @@ public static class TokenManagerTypes
         // ASP.NET's authentication-handler convention, so scoped costs nothing here.
         builder.Services.TryAddScoped<ITokenRevocationStore, TokenRevocationStore>();
 
-        TokenManagerTypesLog.Registered(loggerFactory?.CreateLogger("Fdw.Services.TokenManagers.TokenManagerTypes") ?? NullLogger.Instance);
+        TokenManagerTypesLog<JwtIssuanceResolver>.Registered(loggerFactory?.CreateLogger("Fdw.Services.TokenManagers.TokenManagerTypes").ForOwner<JwtIssuanceResolver>() ?? NullLogger<JwtIssuanceResolver>.Instance);
 
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     /// <summary>
@@ -123,23 +126,25 @@ public static class TokenManagerTypes
     /// <param name="loggerFactory">Unused.</param>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
-    public static IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
         if (defer)
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
 
-        var logger = loggerFactory?.CreateLogger("Fdw.Services.TokenManagers.TokenManagerTypes") ?? NullLogger.Instance;
+        var logger = loggerFactory?.CreateLogger("Fdw.Services.TokenManagers.TokenManagerTypes").ForOwner<JwtIssuanceResolver>() ?? NullLogger<JwtIssuanceResolver>.Instance;
 
         var registered = host.Services.GetRequiredService<ITokenManagerConfigurationProvider>()
             .Register(JwtImplementation, host.Services.GetRequiredService<IJwtTokenManagerConfigurationProvider>());
 
-        if (registered.IsFailure)
+        if (!registered.IsSuccess)
         {
-            TokenManagerTypesLog.ImplementationConnectFailed(logger, JwtImplementation, registered.CurrentMessage);
-            return registered.ToNewResult<IHost>();
+            TokenManagerTypesLog<JwtIssuanceResolver>.ImplementationConnectFailed(logger, JwtImplementation, registered.CurrentMessage);
+            return registered.PassUp<IHost>();
         }
 
-        TokenManagerTypesLog.ImplementationConnected(logger, JwtImplementation);
-        return GenericResult<IHost>.Success(host);
+        TokenManagerTypesLog<JwtIssuanceResolver>.ImplementationConnected(logger, JwtImplementation);
+        return Result<IHost>.Succeeded(host);
     }
 }

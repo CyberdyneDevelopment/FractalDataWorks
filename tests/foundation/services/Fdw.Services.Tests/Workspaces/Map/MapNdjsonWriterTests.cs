@@ -139,7 +139,10 @@ public class MapNdjsonWriterTests
         public override async IAsyncEnumerable<MapNodeDto> Nodes([EnumeratorCancellation] CancellationToken ct = default)
         {
             foreach (var node in nodes)
+            {
+                ct.ThrowIfCancellationRequested();
                 yield return node;
+            }
 
             await Task.CompletedTask.ConfigureAwait(false);
         }
@@ -147,6 +150,6 @@ public class MapNdjsonWriterTests
         public override IEnumerable<MapEdgeDto> Edges() => edges;
 
         private static MapEditing NoEditing()
-            => MapEditing.Resolve(MapEditingTests.Authorization().Object, MapEditingTests.Caller, false, CancellationToken.None).GetAwaiter().GetResult().Value!;
+            => MapEditing.Resolve(MapEditingTests.Authorization().Object, MapEditingTests.Caller, false, CancellationToken.None).GetAwaiter().GetResult().ShouldHaveSucceeded()!;
     }
 }

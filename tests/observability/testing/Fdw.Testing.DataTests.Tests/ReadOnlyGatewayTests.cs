@@ -62,14 +62,20 @@ public sealed class ReadOnlyGatewayTests
     public async Task AQueryGoesToTheRunsGateway()
     {
         var query = new QueryCommand<Dictionary<string, object?>>();
-        _gateway.Setup(gateway => gateway.Execute<int>(query, Orders, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<int>.Success(3));
-        _gateway.Setup(gateway => gateway.Execute<int>(query, OrdersTable, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<int>.Success(4));
+        _gateway.Setup(gateway => gateway.Execute<int>(query, Orders, It.IsAny<CancellationToken>())).ReturnsAsync(Result<int>.Succeeded(3));
+        _gateway.Setup(gateway => gateway.Execute<int>(query, OrdersTable, It.IsAny<CancellationToken>())).ReturnsAsync(Result<int>.Succeeded(4));
 
-        (await Given().Execute<int>(query, Orders, TestContext.Current.CancellationToken)).Value.ShouldBe(3);
-        (await Given().Execute<int>(query, OrdersTable, TestContext.Current.CancellationToken)).Value.ShouldBe(4);
+        (await Given().Execute<int>(query, Orders, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBe(3);
+        (await Given().Execute<int>(query, OrdersTable, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBe(4);
     }
 
-    private static void Refused(IGenericResult result, string target)
+    private static void Refused(Result result, string target)
+    {
+        result.IsFailure.ShouldBeTrue();
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("it would write to " + target);
+    }
+
+    private static void Refused<T>(Result<T> result, string target)
     {
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("it would write to " + target);

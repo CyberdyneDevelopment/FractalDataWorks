@@ -21,7 +21,9 @@ public static class VsCodeShellServiceCollectionExtensions
     /// commands. This call registers their handlers and projects the manifest from the collection.
     /// </remarks>
     /// <returns>The builder on success; a failure carrying the reason otherwise.</returns>
-    public static IGenericResult<IHostApplicationBuilder> AddVsCodeShell(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<IHostApplicationBuilder> AddVsCodeShell(
         this IHostApplicationBuilder builder,
         Action<VsCodeShellOptions> configureOptions,
         ILoggerFactory? loggerFactory = null)
@@ -40,12 +42,12 @@ public static class VsCodeShellServiceCollectionExtensions
         }
 
         var registered = VsCodeCommandTypes.Register(builder, loggerFactory);
-        if (registered.IsFailure)
+        if (!registered.HasSucceeded(out _))
             return registered;
 
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton<IVsCodeManifest>(VsCodeManifestFactory.Create(options));
 
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 }

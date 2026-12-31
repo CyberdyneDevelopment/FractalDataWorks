@@ -37,44 +37,48 @@ internal static class DataSetSourceColumns
     /// <param name="logger">The logger the refusals are written to.</param>
     /// <param name="cancellationToken">A token to cancel the reads.</param>
     /// <returns>Success when every column is in its container and every judged pair is alike; otherwise the refusal, or the failure of a store read.</returns>
-    internal static async Task<IGenericResult> Check(
-        IDataSetImplementationConfiguration dataSet, IDataStoreConfigurationProvider stores, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> Check(
+        IDataSetImplementationConfiguration dataSet, IDataStoreConfigurationProvider stores, ILogger<DataSetConfigurationProvider> logger, CancellationToken cancellationToken = default)
     {
         var containers = await Containers(dataSet, stores, logger, cancellationToken).ConfigureAwait(false);
-        if (containers.IsFailure) return containers;
+        if (!containers.HasSucceeded(out var containersValue)) return containers.PassUp();
 
-        var columns = MissingColumn(dataSet, containers.Value!, logger);
-        if (columns.IsFailure) return columns;
+        var columns = MissingColumn(dataSet, containersValue!, logger);
+        if (!columns.IsSuccess) return columns;
 
-        var pairs = UnlikePair(dataSet, containers.Value!, logger);
-        if (pairs.IsFailure) return pairs;
+        var pairs = UnlikePair(dataSet, containersValue!, logger);
+        if (!pairs.IsSuccess) return pairs;
 
-        DataSetSourceColumnsLog.Checked(logger, dataSet.Name);
+        DataSetSourceColumnsLog<DataSetConfigurationProvider>.Checked(logger, dataSet.Name);
         return pairs;
     }
 
     // The container each source that states a data store and a container reads, by source name: one read of each store, narrowed to the containers its
     // sources state. A store that is not there, and a path or container it does not have, leave the source out; any other failed read is passed up.
-    private static async Task<IGenericResult<IReadOnlyDictionary<string, DataContainerConfiguration>>> Containers(
-        IDataSetImplementationConfiguration dataSet, IDataStoreConfigurationProvider stores, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyDictionary<string, DataContainerConfiguration>>> Containers(
+        IDataSetImplementationConfiguration dataSet, IDataStoreConfigurationProvider stores, ILogger<DataSetConfigurationProvider> logger, CancellationToken cancellationToken)
     {
         var byStore = dataSet.Sources
             .Where(source => !string.IsNullOrWhiteSpace(source.DataStoreName) && !string.IsNullOrWhiteSpace(source.ContainerName))
             .GroupBy(source => source.DataStoreName, StringComparer.Ordinal)
             .ToList();
-        DataSetSourceColumnsLog.Checking(logger, dataSet.Name, byStore.Count);
+        DataSetSourceColumnsLog<DataSetConfigurationProvider>.Checking(logger, dataSet.Name, byStore.Count);
 
         var containers = new Dictionary<string, DataContainerConfiguration>(StringComparer.Ordinal);
         foreach (var store in byStore)
         {
-            var found = await stores.Get(
+            var found = (await stores.Get(
                 store.Key, ConfigurationLevels.WholeAggregate,
                 new ChildNarrowing(typeof(DataContainerConfiguration), nameof(DataContainerConfiguration.Name),
                     [.. store.Select(source => source.ContainerName).Distinct(StringComparer.Ordinal)]),
-                cancellationToken).ConfigureAwait(false);
-            if (found.IsFailure && !FailureCategory.IsMissing(found))
-                return found.ToNewResult<IReadOnlyDictionary<string, DataContainerConfiguration>>();
-            if (!found.IsSuccess || found.Value is not { } stored)
+                cancellationToken).ConfigureAwait(false)).NoValueWhenMissing();
+            if (!found.HasSucceeded(out var stored))
+                return found.PassUp<IReadOnlyDictionary<string, DataContainerConfiguration>>();
+            if (stored is null)
                 continue;
 
             foreach (var source in store)
@@ -84,7 +88,7 @@ internal static class DataSetSourceColumns
             }
         }
 
-        return GenericResult<IReadOnlyDictionary<string, DataContainerConfiguration>>.Success(containers);
+        return Result<IReadOnlyDictionary<string, DataContainerConfiguration>>.Succeeded(containers);
     }
 
     // The container a read of this source opens: the path its PathValue states and the container its ContainerName states, matched as the read matches them.
@@ -95,7 +99,8 @@ internal static class DataSetSourceColumns
             .FirstOrDefault(candidate => string.Equals(candidate.Name, source.ContainerName, StringComparison.Ordinal));
 
     // The refusal of the first field a source maps to a column its container does not have; success when every mapped column is there.
-    private static IGenericResult MissingColumn(
+    [ReturnsResultCodes(20049)]
+    private static Result MissingColumn(
         IDataSetImplementationConfiguration dataSet, IReadOnlyDictionary<string, DataContainerConfiguration> containers, ILogger logger)
     {
         foreach (var source in dataSet.Sources.Where(source => containers.ContainsKey(source.SourceName)))
@@ -104,19 +109,18 @@ internal static class DataSetSourceColumns
             foreach (var (field, column) in source.FieldMappings.OrderBy(mapping => mapping.Key, StringComparer.Ordinal))
             {
                 if (Column(container, column) is null)
-                    return GenericResult.Failure(
-                        DataSetsResultCodes.ByName("SourceColumnNotInContainer"), logger,
-                        ResultDetails.Create("name", dataSet.Name, "source", source.SourceName, "column", column)
+                    return Failure.From(DataSetsResultCodes.ByName("SourceColumnNotInContainer"), logger, ResultDetails.Create("name", dataSet.Name, "source", source.SourceName, "column", column)
                             .With("field", field).With("container", container.Name).With("dataStore", source.DataStoreName));
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The refusal of the first join column pair whose two columns have different portable types; a pair a side of which is not judged is logged and passed.
-    private static IGenericResult UnlikePair(
-        IDataSetImplementationConfiguration dataSet, IReadOnlyDictionary<string, DataContainerConfiguration> containers, ILogger logger)
+    [ReturnsResultCodes(20050)]
+    private static Result UnlikePair(
+        IDataSetImplementationConfiguration dataSet, IReadOnlyDictionary<string, DataContainerConfiguration> containers, ILogger<DataSetConfigurationProvider> logger)
     {
         foreach (var join in dataSet.JoinsOrNone())
         {
@@ -125,18 +129,16 @@ internal static class DataSetSourceColumns
                 var leftType = PortableType(dataSet, containers, join.LeftSourceName, pair.LeftFieldName);
                 var rightType = PortableType(dataSet, containers, join.RightSourceName, pair.RightFieldName);
                 if (leftType is null || rightType is null)
-                    DataSetSourceColumnsLog.PairNotJudged(logger, dataSet.Name, join.Ordinal, pair.Ordinal);
+                    DataSetSourceColumnsLog<DataSetConfigurationProvider>.PairNotJudged(logger, dataSet.Name, join.Ordinal, pair.Ordinal);
                 else if (!string.Equals(leftType, rightType, StringComparison.Ordinal))
-                    return GenericResult.Failure(
-                        DataSetsResultCodes.ByName("JoinColumnTypesUnlike"), logger,
-                        ResultDetails.Create("name", dataSet.Name, "ordinal", join.Ordinal, "left", join.LeftSourceName)
+                    return Failure.From(DataSetsResultCodes.ByName("JoinColumnTypesUnlike"), logger, ResultDetails.Create("name", dataSet.Name, "ordinal", join.Ordinal, "left", join.LeftSourceName)
                             .With("right", join.RightSourceName).With("pair", pair.Ordinal)
                             .With("leftField", pair.LeftFieldName).With("leftType", leftType)
                             .With("rightField", pair.RightFieldName).With("rightType", rightType));
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The container column of this name, matched as a read matches it; null when the container does not have it.

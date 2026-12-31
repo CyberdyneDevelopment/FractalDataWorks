@@ -45,119 +45,131 @@ public abstract class UpdateScheduleEndpointBase<TConfig> : CrudUpdateEndpointBa
     protected override string GetResourceIdentifier(UpdateScheduleRequest request) => request.Name;
 
     /// <summary>Finds the existing schedule to update, returning null if not found.</summary>
-    protected override async Task<IGenericResult<ScheduleDetailDto?>> FindForUpdate(UpdateScheduleRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ScheduleDetailDto?>> FindForUpdate(UpdateScheduleRequest request, CancellationToken ct)
     {
         var existingResult = await _provider.Get(request.Name, ct).ConfigureAwait(false);
 
         // A read that fails is passed up with its own code, never answered as not found (FDW-8360).
-        if (existingResult.IsFailure)
+        if (!existingResult.HasSucceeded(out var existing))
         {
-            return existingResult.ToNewResult<ScheduleDetailDto?>();
+            return existingResult.PassUp<ScheduleDetailDto?>();
         }
 
-        if (existingResult.Value == null)
+        if (existing == null)
         {
-            return GenericResult<ScheduleDetailDto?>.Success((ScheduleDetailDto?)null);
+            return Result<ScheduleDetailDto?>.NoValue();
         }
 
-        var detail = MapExistingToDetail((TConfig)existingResult.Value);
-        return GenericResult<ScheduleDetailDto?>.Success((ScheduleDetailDto?)detail);
+        var detail = MapExistingToDetail((TConfig)existing);
+        return ((ScheduleDetailDto?)detail) is { } found ? Result<ScheduleDetailDto?>.Succeeded(found) : Result<ScheduleDetailDto?>.NoValue();
     }
 
     /// <summary>Merges the update request with the existing configuration and persists the changes via the DataGateway.</summary>
-    protected override async Task<IGenericResult<ScheduleDetailDto>> Update(UpdateScheduleRequest request, ScheduleDetailDto existing, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ScheduleDetailDto>> Update(UpdateScheduleRequest request, ScheduleDetailDto existing, CancellationToken ct)
     {
         var originalResult = await _provider.Get(request.Name, ct).ConfigureAwait(false);
 
-        if (originalResult.IsFailure)
+        if (!originalResult.HasSucceeded(out var original))
         {
-            return originalResult.ToNewResult<ScheduleDetailDto>();
+            return originalResult.PassUp<ScheduleDetailDto>();
         }
 
-        if (originalResult.Value is null)
+        if (original is null)
         {
-            return GenericResult<ScheduleDetailDto>.Failure(
-                ScheduleEndpointLog.ScheduleNotFound(Logger, request.Name));
+            return Failure.From(ScheduleEndpointLog<CrudUpdateEndpointBase<UpdateScheduleRequest, ScheduleDetailDto>>.ScheduleNotFound(Logger, request.Name));
         }
 
         // A scheduler type other than the stored one is refused, not accepted and ignored (FDW-1171): the type is the implementation
         // the row is saved under, so an update cannot change it. One the body does not state, or states as the stored one, is not judged.
-        var type = UpdateScheduleChanges.CheckType(request, originalResult.Value.Implementation, Logger);
-        if (type.IsFailure)
+        var type = UpdateScheduleChanges.CheckType(request, original.Implementation, Logger);
+        if (!type.IsSuccess)
         {
-            return type.ToNewResult<ScheduleDetailDto>();
+            return type.PassUp<ScheduleDetailDto>();
         }
 
         // A zone the server cannot resolve is refused before anything is stored (FDW-1170); one the body does not state is not judged.
         var zone = ScheduleTimeZone.Check(request.TimeZoneId, Logger);
-        if (zone.IsFailure)
+        if (!zone.IsSuccess)
         {
-            return zone.ToNewResult<ScheduleDetailDto>();
+            return zone.PassUp<ScheduleDetailDto>();
+        }
+
+        // A changed cron expression is refused before anything is stored (FDW-11155); the one the schedule holds is not judged again.
+        var cron = UpdateScheduleChanges.CheckCron(request, original, Logger);
+        if (!cron.IsSuccess)
+        {
+            return cron.PassUp<ScheduleDetailDto>();
         }
 
         // Judged against the stored schedule before the update is applied to it, and before any grant is issued: what the schedule runs is changed only with rights the
         // caller has (FDW-11056), and stated run roles replace the recorded ones only with roles the caller holds (FDW-1161).
         var rights = await _changeRights.Judge(
-            new ClaimsPrincipalAuthenticationContext(User), request, originalResult.Value, Logger, ct).ConfigureAwait(false);
-        if (rights.IsFailure)
+            new ClaimsPrincipalAuthenticationContext(User), request, original, Logger, ct).ConfigureAwait(false);
+        if (!rights.HasSucceeded(out var roles))
         {
-            return rights.ToNewResult<ScheduleDetailDto>();
+            return rights.PassUp<ScheduleDetailDto>();
         }
 
-        var previousGrant = originalResult.Value.RunGrantId;
-        var updatedConfig = MergeUpdate(request, (TConfig)originalResult.Value, rights.Value);
+        var previousGrant = original.RunGrantId;
+        var updatedConfig = MergeUpdate(request, (TConfig)original, roles);
 
         // The grant a request states replaces the schedule's grant, and a request that removes it ends it (FDW-6144); the previous grant is revoked once the schedule no longer stores it.
         var runAs = await ChangeRunAs(request, updatedConfig, ct).ConfigureAwait(false);
-        if (runAs.IsFailure)
+        if (!runAs.IsSuccess)
         {
-            return runAs.ToNewResult<ScheduleDetailDto>();
+            return runAs.PassUp<ScheduleDetailDto>();
         }
 
         var saveResult = await _provider.Update(updatedConfig, "Schedule", updatedConfig.Implementation, updatedConfig.Name, ct).ConfigureAwait(false);
-        if (saveResult.IsFailure)
+        if (!saveResult.IsSuccess)
         {
             await _runAs.Revoke(updatedConfig.RunGrantId != previousGrant ? updatedConfig.RunGrantId : null, ct).ConfigureAwait(false);
-            return saveResult.ToNewResult<ScheduleDetailDto>();
+            return saveResult.PassUp<ScheduleDetailDto>();
         }
 
         await _runAs.Revoke(updatedConfig.RunGrantId != previousGrant ? previousGrant : null, ct).ConfigureAwait(false);
 
-        return GenericResult<ScheduleDetailDto>.Success(MapUpdatedToDetail(updatedConfig, updatedConfig));
+        return Result<ScheduleDetailDto>.Succeeded(MapUpdatedToDetail(updatedConfig, updatedConfig));
     }
 
     // Changes the grant the schedule stores as the request states: a new grant for the caller replaces it, a removal clears it, and no RunAs leaves it standing.
-    private async Task<IGenericResult> ChangeRunAs(UpdateScheduleRequest request, TConfig config, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> ChangeRunAs(UpdateScheduleRequest request, TConfig config, CancellationToken ct)
     {
         if (request.RunAs is not { } runAs)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         if (runAs.Remove)
         {
             if (runAs.Permissions is not null || runAs.ExpiresAt is not null)
             {
-                return GenericResult.Failure(ScheduleEndpointLog.RunAsRemoveAndStated(Logger, request.Name));
+                return Failure.From(ScheduleEndpointLog<CrudUpdateEndpointBase<UpdateScheduleRequest, ScheduleDetailDto>>.RunAsRemoveAndStated(Logger, request.Name));
             }
 
             if (config.RunGrantId is null)
             {
-                return GenericResult.Failure(ScheduleEndpointLog.RunAsNothingToRemove(Logger, request.Name));
+                return Failure.From(ScheduleEndpointLog<CrudUpdateEndpointBase<UpdateScheduleRequest, ScheduleDetailDto>>.RunAsNothingToRemove(Logger, request.Name));
             }
 
             config.RunGrantId = null;
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var issued = await _runAs.Issue(new ClaimsPrincipalAuthenticationContext(User), request.Name, runAs, config.RunRoleNames, Logger, ct).ConfigureAwait(false);
-        if (issued.IsFailure || issued.Value is not { } grant)
+        if (!issued.HasSucceeded(out var issuedValue) || issuedValue is not { } grant)
         {
-            return issued;
+            return issued.PassUp();
         }
 
         config.RunGrantId = grant.Id;
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>Maps an existing configuration to a detail DTO for the find phase. Override for type-specific fields.</summary>

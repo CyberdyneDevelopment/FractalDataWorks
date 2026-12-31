@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Threading.RateLimiting;
 using System.Threading.Tasks;
 using Fdw.Claims.Abstractions;
+using Fdw.Results;
 using Fdw.Services.RateLimiting.Abstractions;
 using Fdw.Services.RateLimiting.Extensions;
 using Fdw.Services.Settings;
@@ -164,7 +165,7 @@ public sealed class RateLimitPartitionForTests
 
         var context = await Ready(RateLimitPolicies.Authenticated.Name, CallerAt("any", "10.0.0.1"));
 
-        var fault = Should.Throw<InvalidOperationException>(() => RateLimitingServiceExtensions.PartitionFor(RateLimitPolicies.Authenticated, context));
+        var fault = Should.Throw<UnsuccessfulResultException>(() => RateLimitingServiceExtensions.PartitionFor(RateLimitPolicies.Authenticated, context));
 
         fault.Message.ShouldContain("RateLimit.Authenticated.WindowSeconds");
     }

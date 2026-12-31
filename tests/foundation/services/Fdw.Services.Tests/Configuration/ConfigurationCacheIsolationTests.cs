@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
@@ -49,7 +50,7 @@ public sealed class ConfigurationCacheIsolationTests
         PocoMapperCollection.RegisterMember(new DataPathConfigurationPocoMapper());
         PocoMapperCollection.RegisterMember(new DataContainerConfigurationPocoMapper());
         var store = new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "AuthDb" };
-        var path = new DataPathConfiguration { Id = Guid.NewGuid(), Name = "auth" };
+        var path = new DataPathConfiguration { Id = Guid.NewGuid(), Name = "auth", PathValue = "auth" };
         var container = new DataContainerConfiguration { Id = Guid.NewGuid(), Name = "RevokedAccessToken" };
 
         // FDW-4254: a read by durable id is the set read of one, so the store answers with rows as columns, a physical RowId on each, and a
@@ -73,20 +74,20 @@ public sealed class ConfigurationCacheIsolationTests
         domain.Register("MsSql", provider);
         var implementationId = store.Id;
         var first = await domain.Get("AuthDb", TestContext.Current.CancellationToken);
-        first.IsSuccess.ShouldBeTrue(first.CurrentMessage?.ToString());
-        first.Value!.Paths.Count.ShouldBe(1);
+        first.HasSucceeded(out var firstValue).ShouldBeTrue(first.CurrentMessage?.ToString());
+        firstValue!.Paths.Count.ShouldBe(1);
         store.Id.ShouldBe(implementationId);
-        first.Value.ShouldNotBeSameAs(store);
-        first.Value.LastDiscoveredAt.ShouldBeNull();
+        firstValue.ShouldNotBeSameAs(store);
+        firstValue.LastDiscoveredAt.ShouldBeNull();
         var result = await domain.Get("AuthDb", TestContext.Current.CancellationToken);
 
         // Assert — the FULL aggregate composed: DataStore → Paths(1) → Containers(1).
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Paths.ShouldHaveSingleItem();
-        result.Value.Paths[0].Name.ShouldBe("auth");
-        result.Value.Paths[0].Containers.ShouldHaveSingleItem();
-        result.Value.Paths[0].Containers[0].Name.ShouldBe("RevokedAccessToken");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Paths.ShouldHaveSingleItem();
+        resultValue.Paths[0].Name.ShouldBe("auth");
+        resultValue.Paths[0].Containers.ShouldHaveSingleItem();
+        resultValue.Paths[0].Containers[0].Name.ShouldBe("RevokedAccessToken");
 
         // Assert — the cascade read each owner level's children by the physical keys of the rows above (one read of each table,
         // however many rows), and the second read built its own records from the rows, not the rows themselves.
@@ -95,6 +96,57 @@ public sealed class ConfigurationCacheIsolationTests
         gateway.RowReads.Count(read => read == "DataPath").ShouldBe(2);
     }
 
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Cascade")]
+    public async Task ACancelledChildReadPassesUpAsCancelled()
+    {
+        // FDW-6830: a child level whose read is cancelled is not a child that failed to load; the read answers cancelled.
+        PocoMapperCollection.RegisterMember(new DataStoreImplementationConfigurationPocoMapper());
+        PocoMapperCollection.RegisterMember(new global::Fdw.Services.Data.Configuration.DataStoreDomainConfigurationPocoMapper());
+        PocoMapperCollection.RegisterMember(new DataPathConfigurationPocoMapper());
+        PocoMapperCollection.RegisterMember(new DataContainerConfigurationPocoMapper());
+        var store = new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "AuthDb" };
+        var gateway = new ComposingReadGateway(store, cacheRows: false) { CancelledRead = "DataPath" };
+        gateway.SeedRows("DataStore", Row(1, ("Id", store.Id), ("Name", "AuthDb")));
+        gateway.SeedRows("DataStoreConfiguration", Row(11, ("DataStoreRowId", 1), ("Id", Guid.NewGuid()), ("Name", "AuthDb")));
+        var provider = new DataStoreImplementationConfigurationProvider(
+            NullLogger<DataStoreImplementationConfigurationProvider>.Instance,
+            GatewayProviderFor(gateway),
+            "ConfigurationDb", "data", "DataStoreConfiguration");
+        var domain = new DataStoreConfigurationProvider(NullLogger<DataStoreConfigurationProvider>.Instance, GatewayProviderFor(gateway), "ConfigurationDb", "data", "DataStore", new UnavailablePlacement(), Moq.Mock.Of<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(), Moq.Mock.Of<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(),
+            new Moq.Mock<Fdw.Services.Descriptions.IDescriptionWriter>(Moq.MockBehavior.Strict).Object, NoDescriptions(), NoQueries(), new System.Lazy<Fdw.Services.Abstractions.ICitedConfigurations>(() => Moq.Mock.Of<Fdw.Services.Abstractions.ICitedConfigurations>()), new System.Lazy<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(() => Moq.Mock.Of<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>()));
+        domain.Register("MsSql", provider);
+
+        var result = await domain.Get("AuthDb", TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeFalse();
+        result.ResultCode().ShouldBe(CancelledResult.ResultCode);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Cascade")]
+    public async Task AFailedChildReadKeepsItsOwnNumber()
+    {
+        // FDW-10131: it was answered as SERVICES-61028, a Configuration failure, so a child read that failed on a deadlock could not be retried.
+        PocoMapperCollection.RegisterMember(new DataStoreImplementationConfigurationPocoMapper());
+        PocoMapperCollection.RegisterMember(new DataPathConfigurationPocoMapper());
+        PocoMapperCollection.RegisterMember(new DataContainerConfigurationPocoMapper());
+        PocoMapperCollection.RegisterMember(new global::Fdw.Services.Data.Configuration.DataStoreDomainConfigurationPocoMapper());
+        var store = new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "AuthDb" };
+        var gateway = new ComposingReadGateway(store, cacheRows: false) { DeadlockedRead = "DataPath" };
+        gateway.SeedRows("DataStore", Row(1, ("Id", store.Id), ("Name", "AuthDb")));
+        gateway.SeedRows("DataStoreConfiguration", Row(11, ("DataStoreRowId", 1), ("Id", Guid.NewGuid()), ("Name", "AuthDb")));
+        var domain = new DataStoreConfigurationProvider(NullLogger<DataStoreConfigurationProvider>.Instance, GatewayProviderFor(gateway), "ConfigurationDb", "data", "DataStore", new UnavailablePlacement(), Moq.Mock.Of<Fdw.Services.Authentication.Abstractions.Security.IAuthenticationContextAccessor>(), Moq.Mock.Of<Fdw.Services.Multitenancy.Abstractions.ICrossTenantChangePolicy>(),
+            new Moq.Mock<Fdw.Services.Descriptions.IDescriptionWriter>(Moq.MockBehavior.Strict).Object, NoDescriptions(), NoQueries(), new System.Lazy<Fdw.Services.Abstractions.ICitedConfigurations>(() => Moq.Mock.Of<Fdw.Services.Abstractions.ICitedConfigurations>()), new System.Lazy<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>(() => Moq.Mock.Of<Fdw.Services.Connections.Abstractions.IConnectionPurposeGate>()));
+        domain.Register("MsSql", new DataStoreImplementationConfigurationProvider(
+            NullLogger<DataStoreImplementationConfigurationProvider>.Instance,
+            GatewayProviderFor(gateway),
+            "ConfigurationDb", "data", "DataStoreConfiguration"));
+
+        (await domain.Get("AuthDb", TestContext.Current.CancellationToken)).FailureResultCode().ShouldBe(81000);
+    }
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -110,8 +162,8 @@ public sealed class ConfigurationCacheIsolationTests
         var page = await categories.Get(new DomainQuery(null, null, 0, 10, false, null), TestContext.Current.CancellationToken);
 
         // Assert -- the page shows the text, the cached row never does.
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage?.ToString());
-        var shown = await Rows(page.Value!);
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage?.ToString());
+        var shown = await Rows(pageValue!);
         shown.ShouldHaveSingleItem().Description.ShouldBe("the stored text");
         shown[0].ShouldNotBeSameAs(cached);
         shown[0].Id.ShouldBe(cached.Id);
@@ -129,12 +181,12 @@ public sealed class ConfigurationCacheIsolationTests
         var cached = new CategoryDomainConfiguration { Id = Guid.NewGuid(), Name = "Premiums", Implementation = "DataSet" };
         var descriptions = new HeldDescriptions { Text = "the stored text" };
         var categories = CategoriesWith(descriptions, cached);
-        var first = await Rows((await categories.Get(new DomainQuery(null, null, 0, 10, false, null), TestContext.Current.CancellationToken)).Value!);
+        var first = await Rows((await categories.Get(new DomainQuery(null, null, 0, 10, false, null), TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!);
         first.ShouldHaveSingleItem().Description.ShouldBe("the stored text");
 
         // Act
         descriptions.Text = null;
-        var second = await Rows((await categories.Get(new DomainQuery(null, null, 0, 10, false, null), TestContext.Current.CancellationToken)).Value!);
+        var second = await Rows((await categories.Get(new DomainQuery(null, null, 0, 10, false, null), TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!);
 
         // Assert
         second.ShouldHaveSingleItem().Description.ShouldBeNull();
@@ -160,8 +212,8 @@ public sealed class ConfigurationCacheIsolationTests
         // Assert -- each read is what it stated, whatever the other did before it.
         first.IsSuccess.ShouldBeTrue(first.CurrentMessage?.ToString());
         second.IsSuccess.ShouldBeTrue(second.CurrentMessage?.ToString());
-        (wholeFirst ? first : second).Value!.Description.ShouldBe("the stored text");
-        (wholeFirst ? second : first).Value!.Description.ShouldBeNull();
+        (wholeFirst ? first : second).ShouldHaveSucceeded()!.Description.ShouldBe("the stored text");
+        (wholeFirst ? second : first).ShouldHaveSucceeded()!.Description.ShouldBeNull();
         descriptions.Fills.ShouldBe(1);
     }
 
@@ -175,7 +227,7 @@ public sealed class ConfigurationCacheIsolationTests
         var (domain, gateway) = DataStoreWith(descriptions);
         using var services = new ServiceCollection().AddSingleton(domain).BuildServiceProvider();
 
-        var loaded = await ConfigurationGatewayDataStoreProvider.LoadStores(services, NullLogger<ConfigurationGatewayDataStoreProvider>.Instance);
+        var loaded = await ConfigurationGatewayDataStoreProvider.LoadStores(services, NullLogger<ConfigurationGatewayDataStoreProvider>.Instance, TestContext.Current.CancellationToken);
 
         loaded.IsSuccess.ShouldBeTrue(loaded.CurrentMessage);
         gateway.RowReads.ShouldContain("DataContainer");
@@ -194,7 +246,7 @@ public sealed class ConfigurationCacheIsolationTests
         byName.IsFailure.ShouldBeTrue("two stores have the name, so a read by name is refused");
         gateway.RowReads.Clear();
 
-        var loaded = await ConfigurationGatewayDataStoreProvider.LoadStores(services, NullLogger<ConfigurationGatewayDataStoreProvider>.Instance);
+        var loaded = await ConfigurationGatewayDataStoreProvider.LoadStores(services, NullLogger<ConfigurationGatewayDataStoreProvider>.Instance, TestContext.Current.CancellationToken);
 
         loaded.IsSuccess.ShouldBeTrue(loaded.CurrentMessage);
         gateway.RowReads.ShouldContain("DataContainer");
@@ -208,14 +260,14 @@ public sealed class ConfigurationCacheIsolationTests
         // Arrange
         var descriptions = new HeldDescriptions { Text = "the stored text" };
         var (domain, _) = DataStoreWith(descriptions);
-        (await domain.Get("AuthDb", TestContext.Current.CancellationToken)).Value!.Description.ShouldBe("the stored text");
+        (await domain.Get("AuthDb", TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.Description.ShouldBe("the stored text");
 
         // Act
         descriptions.Text = null;
         var next = await domain.Get("AuthDb", TestContext.Current.CancellationToken);
 
         // Assert
-        next.Value!.Description.ShouldBeNull();
+        next.ShouldHaveSucceeded()!.Description.ShouldBeNull();
     }
 
     [Fact]
@@ -231,15 +283,15 @@ public sealed class ConfigurationCacheIsolationTests
 
         // Act -- every read that can state it: one by name, by id, the whole list and the flat list.
         var byName = await domain.Get("AuthDb", ConfigurationLevels.WholeAggregate, lean, token);
-        var byId = await domain.Get(byName.Value!.Id, ConfigurationLevels.WholeAggregate, lean, token);
+        var byId = await domain.Get(byName.ShouldHaveSucceeded()!.Id, ConfigurationLevels.WholeAggregate, lean, token);
         var all = await domain.Get(ConfigurationLevels.WholeAggregate, lean, token);
         var flat = await domain.GetFlat(ConfigurationLevels.WholeAggregate, lean, token);
 
         // Assert
-        byName.Value!.Description.ShouldBeNull();
-        byId.Value!.Description.ShouldBeNull();
-        all.Value!.ShouldAllBe(member => member.Description == null);
-        flat.Value!.ShouldAllBe(member => member.Description == null);
+        byName.ShouldHaveSucceeded()!.Description.ShouldBeNull();
+        byId.ShouldHaveSucceeded()!.Description.ShouldBeNull();
+        all.ShouldHaveSucceeded()!.ShouldAllBe(member => member.Description == null);
+        flat.ShouldHaveSucceeded()!.ShouldAllBe(member => member.Description == null);
         descriptions.Fills.ShouldBe(0);
     }
 
@@ -256,7 +308,7 @@ public sealed class ConfigurationCacheIsolationTests
         var descriptions = new HeldDescriptions { Text = "the stored text" };
         var (domain, _) = DataStoreWith(descriptions);
         var lean = await domain.Get("AuthDb", ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, TestContext.Current.CancellationToken);
-        var record = lean.Value!;
+        var record = lean.ShouldHaveSucceeded()!;
 
         // Act -- the unit overloads refuse before they touch the unit, so none is opened here.
         var refused = write switch
@@ -283,9 +335,9 @@ public sealed class ConfigurationCacheIsolationTests
         var descriptions = new HeldDescriptions { Text = "the stored text" };
         var (domain, _) = DataStoreWith(descriptions);
         var page = await domain.Get(0, 10, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, TestContext.Current.CancellationToken);
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage?.ToString());
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage?.ToString());
         var members = new List<IDataStoreImplementationConfiguration>();
-        await foreach (var member in page.Value!.Items) members.Add(member);
+        await foreach (var member in pageValue!.Items) members.Add(member);
         members.ShouldHaveSingleItem().Description.ShouldBeNull();
 
         // Act
@@ -307,14 +359,14 @@ public sealed class ConfigurationCacheIsolationTests
         var (domain, _) = DataStoreWith(descriptions);
         var lean = await domain.Get("AuthDb", ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, TestContext.Current.CancellationToken);
         var whole = await domain.Get("AuthDb", TestContext.Current.CancellationToken);
-        whole.Value!.Description.ShouldBe("the stored text");
-        whole.Value.ShouldNotBeSameAs(lean.Value);
+        whole.ShouldHaveSucceeded()!.Description.ShouldBe("the stored text");
+        whole.ShouldHaveSucceeded().ShouldNotBeSameAs(lean.ShouldHaveSucceeded());
 
         // Act -- this gateway opens no unit of work, which is the first thing a save that was not refused asks for, so it ends in that failure or in a thrown one.
-        IGenericResult? answer = null;
+        Result? answer = null;
         try
         {
-            answer = await domain.Update(whole.Value, "DataStore", "MsSql", "AuthDb", TestContext.Current.CancellationToken);
+            answer = await domain.Update(whole.ShouldHaveSucceeded(), "DataStore", "MsSql", "AuthDb", TestContext.Current.CancellationToken);
         }
         catch (NotSupportedException)
         {
@@ -322,7 +374,7 @@ public sealed class ConfigurationCacheIsolationTests
         }
 
         // Assert
-        (answer is null || answer.Messages.All(message => !(message.Code ?? string.Empty).EndsWith("-21082", StringComparison.Ordinal))).ShouldBeTrue();
+        (answer is not { } answered || answered.Messages.All(message => !(message.Code ?? string.Empty).EndsWith("-21082", StringComparison.Ordinal))).ShouldBeTrue();
     }
 
     // The data stores domain over a gateway that holds one store with a path and a container, as the first test builds it; the descriptions are the ones the test holds.
@@ -390,7 +442,7 @@ public sealed class ConfigurationCacheIsolationTests
                         if (Text is { } text)
                             foreach (var thing in things) fill(thing, text);
                     })
-                .Returns(Task.FromResult<IGenericResult>(GenericResult.Success()));
+                .Returns(Task.FromResult<Result>(Result.Succeeded()));
             _reader
                 .Setup(r => r.Fill(Fdw.Services.Descriptions.Abstractions.CategoryDescriptionType.OptionName, Fdw.Services.Descriptions.Abstractions.DescriptionTextSubType.OptionName, Moq.It.IsAny<IReadOnlyList<CategoryDomainConfiguration>>(),
                     Moq.It.IsAny<Func<CategoryDomainConfiguration, Guid>>(), Moq.It.IsAny<Action<CategoryDomainConfiguration, string>>(), Moq.It.IsAny<CancellationToken>()))
@@ -400,12 +452,12 @@ public sealed class ConfigurationCacheIsolationTests
                         if (Text is { } text)
                             foreach (var thing in things) fill(thing, text);
                     })
-                .Returns(Task.FromResult<IGenericResult>(GenericResult.Success()));
+                .Returns(Task.FromResult<Result>(Result.Succeeded()));
             // The store read has a path and a container: their descriptions are read for the set too, and none is held.
             _reader
                 .Setup(r => r.ReadOwnedBy(Moq.It.IsAny<string>(), Fdw.Services.Descriptions.Abstractions.DescriptionTextSubType.OptionName, Moq.It.IsAny<IReadOnlyCollection<Guid>>(), Moq.It.IsAny<CancellationToken>()))
-                .Returns(Task.FromResult<IGenericResult<IReadOnlyDictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>>>(
-                    GenericResult<IReadOnlyDictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>>.Success(new Dictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>())));
+                .Returns(Task.FromResult<Result<IReadOnlyDictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>>>(
+                    Result<IReadOnlyDictionary<Guid, Descriptions.Abstractions.DescriptionEntry>>.Succeeded(new Dictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>())));
         }
 
         /// <summary>Gets or sets the text the reader fills onto every thing it is given, or none.</summary>
@@ -432,12 +484,12 @@ public sealed class ConfigurationCacheIsolationTests
         reader
             .Setup(r => r.Fill(Fdw.Services.Descriptions.Abstractions.DataStoreDescriptionType.OptionName, Fdw.Services.Descriptions.Abstractions.DescriptionTextSubType.OptionName, Moq.It.IsAny<IReadOnlyList<IDataStoreImplementationConfiguration>>(),
                 Moq.It.IsAny<Func<IDataStoreImplementationConfiguration, Guid>>(), Moq.It.IsAny<Action<IDataStoreImplementationConfiguration, string>>(), Moq.It.IsAny<CancellationToken>()))
-            .Returns(Task.FromResult<IGenericResult>(GenericResult.Success()));
+            .Returns(Task.FromResult<Result>(Result.Succeeded()));
         // The store read here has a path and a container: their descriptions are read for the set too (FDW-6589), and none is held.
         reader
             .Setup(r => r.ReadOwnedBy(Moq.It.IsAny<string>(), Fdw.Services.Descriptions.Abstractions.DescriptionTextSubType.OptionName, Moq.It.IsAny<IReadOnlyCollection<Guid>>(), Moq.It.IsAny<CancellationToken>()))
-            .Returns(Task.FromResult<IGenericResult<IReadOnlyDictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>>>(
-                GenericResult<IReadOnlyDictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>>.Success(new Dictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>())));
+            .Returns(Task.FromResult<Result<IReadOnlyDictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>>>(
+                Result<IReadOnlyDictionary<Guid, Descriptions.Abstractions.DescriptionEntry>>.Succeeded(new Dictionary<Guid, Fdw.Services.Descriptions.Abstractions.DescriptionEntry>())));
         return reader.Object;
     }
 
@@ -491,6 +543,12 @@ public sealed class ConfigurationCacheIsolationTests
         /// <summary>The containers read as rows, one entry per statement, in order.</summary>
         public List<string> RowReads { get; } = [];
 
+        /// <summary>The container whose row read answers cancelled; <see langword="null"/> answers every read (FDW-6830).</summary>
+        public string? CancelledRead { get; set; }
+
+        /// <summary>The container whose row read answers a deadlock; <see langword="null"/> answers every read (FDW-10131).</summary>
+        public string? DeadlockedRead { get; set; }
+
         private readonly Dictionary<string, List<Dictionary<string, object?>>> _rows = new(StringComparer.Ordinal);
 
         /// <summary>Holds the rows a container answers a read with, selected by the <c>In</c> conditions the read carries.</summary>
@@ -506,45 +564,50 @@ public sealed class ConfigurationCacheIsolationTests
 
         public void Seed(Type rowType, params object[] rows) => _childrenByType[rowType] = rows.ToList();
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
             => Execute<T>(command, default(DataStoreTarget)!, cancellationToken);
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
             // Why: test double — useCache not exercised in compose-read tests; delegates to existing implementation.
             => Execute<T>(command, target, cancellationToken);
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         {
-            if (typeof(T) == typeof(IEnumerable<DomainConfiguration>)) return Task.FromResult(GenericResult<T>.Success((T)(object)new[] { new DomainConfiguration { Id = _originalId, Name = "AuthDb", Implementation = "MsSql" } }));
+            if (typeof(T) == typeof(IEnumerable<DomainConfiguration>)) return Task.FromResult(Result<T>.Succeeded((T)(object)new[] { new DomainConfiguration { Id = _originalId, Name = "AuthDb", Implementation = "MsSql" } }));
 
             // The data stores domain reads its rows as its own record, which carries the fields its list shows
             // (FDW-1003); a double that answered only the plain domain record would answer this read with no row.
             // A shared category row is handed back as the same object on every read, as the gateway's cache does.
             if (typeof(T) == typeof(IEnumerable<CategoryDomainConfiguration>) && SharedCategoryRow is not null)
-                return Task.FromResult(GenericResult<T>.Success((T)(object)new[] { SharedCategoryRow }));
+                return Task.FromResult(Result<T>.Succeeded((T)(object)new[] { SharedCategoryRow }));
 
             if (typeof(T) == typeof(IEnumerable<global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration>))
-                return Task.FromResult(GenericResult<T>.Success((T)(object)StoreIds(command)
+                return Task.FromResult(Result<T>.Succeeded((T)(object)StoreIds(command)
                     .Select(id => new global::Fdw.Services.Data.Configuration.DataStoreDomainConfiguration { Id = id, Name = "AuthDb", Implementation = "MsSql" }).ToArray()));
 
             if (typeof(T) == typeof(IEnumerable<DataStoreImplementationConfiguration>))
-                return Task.FromResult(GenericResult<T>.Success((T)(object)new List<DataStoreImplementationConfiguration> { _cacheRows ? _header : new DataStoreImplementationConfiguration { Id = _originalId, Name = _header.Name } }));
+                return Task.FromResult(Result<T>.Succeeded((T)(object)new List<DataStoreImplementationConfiguration> { _cacheRows ? _header : new DataStoreImplementationConfiguration { Id = _originalId, Name = _header.Name } }));
 
             // A set read: rows as columns. With cacheRows the same row objects are handed back on every read, as the gateway's cache does;
             // without, a copy of each.
             if (typeof(T) == typeof(IEnumerable<Dictionary<string, object?>>))
             {
                 RowReads.Add(target.Container);
+                if (string.Equals(target.Container, CancelledRead, StringComparison.Ordinal))
+                    return Task.FromResult(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<T>());
+                if (string.Equals(target.Container, DeadlockedRead, StringComparison.Ordinal))
+                    return Task.FromResult<Result<T>>(Failure.From(new GenericMessage(MessageSeverity.Error, "deadlock victim", "MSSQL-81000", null, 81000)));
+
                 var held = _rows.GetValueOrDefault(target.Container) ?? [];
                 var selected = held.Where(row => Selected(command, row)).ToList();
-                return Task.FromResult(GenericResult<T>.Success((T)(object)selected
+                return Task.FromResult(Result<T>.Succeeded((T)(object)selected
                     .Select(row => _cacheRows ? row : new Dictionary<string, object?>(row, StringComparer.Ordinal)).ToList()));
             }
 
             if (typeof(T).IsGenericType && typeof(T).GetGenericTypeDefinition() == typeof(IEnumerable<>))
-                return Task.FromResult(GenericResult<T>.Success((T)(object)Array.CreateInstance(typeof(T).GetGenericArguments()[0], 0)));
+                return Task.FromResult(Result<T>.Succeeded((T)(object)Array.CreateInstance(typeof(T).GetGenericArguments()[0], 0)));
 
-            return Task.FromResult(GenericResult<T>.Success(default!));
+            return Task.FromResult(Result<T>.NoValue());
         }
 
         // The stores a read of the domain rows selects: the one store, or with a namesake both, narrowed to the Id the read asks for.
@@ -588,33 +651,33 @@ public sealed class ConfigurationCacheIsolationTests
             }
         }
 
-        public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult>(GenericResult.Success());
+        public Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result>(Result.Succeeded());
 
         // The typed-list child read — record the requested row-type and return the seeded rows, regardless of
         // the JOIN filter (the new cascade joins on owner.Id rather than a single materialized RowId value).
-        public Task<IGenericResult<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
+        public Task<Result<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
         {
             ChildReads.Add(rowType);
-            if (rowType == typeof(DataPathConfiguration) && !HasOwnerId(((QueryCommand<object>)command).Filter?.Root, _originalId)) return Task.FromResult(GenericResult<IEnumerable<object>>.Success(Array.Empty<object>()));
+            if (rowType == typeof(DataPathConfiguration) && !HasOwnerId(((QueryCommand<object>)command).Filter?.Root, _originalId)) return Task.FromResult(Result<IEnumerable<object>>.Succeeded(Array.Empty<object>()));
             var rows = _childrenByType.TryGetValue(rowType, out var list) ? list : [];
-            return Task.FromResult(GenericResult<IEnumerable<object>>.Success(rows));
+            return Task.FromResult(Result<IEnumerable<object>>.Succeeded(rows));
         }
 
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
             => throw new NotSupportedException("This fixture only routes container commands.");
 
         // Why: streaming record-source cursor is not exercised by this test double.
-        public Task<IGenericResult<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
-        public Task<IGenericResult<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
 
-        public Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
+        public Task<Result<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
             => throw new NotSupportedException("Transactions are not used by configuration reads.");
 
-        public Task<IGenericResult<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
             => throw new NotSupportedException("Vectorized commands are not used by configuration reads.");
 
         // Why: the schema tree mirrors ConfigurationDb's data.* schema. Each OWNER container (DataStore,
@@ -678,7 +741,7 @@ public sealed class ConfigurationCacheIsolationTests
             path.Setup(p => p.Container(It.IsAny<string>())).Returns((string n) =>
             {
                 var c = containers.FirstOrDefault(x => string.Equals(x.Name, n, StringComparison.Ordinal));
-                return c is null ? GenericResult<IDataContainer>.Failure(Fdw.Services.Configuration.Logging.DefaultConfigurationProviderLog.ContainerNotFoundInStore(NullLogger.Instance, "Test", n, "ConfigurationDb")) : GenericResult<IDataContainer>.Success(c);
+                return c is null ? Failure.From(Fdw.Services.Configuration.Logging.DefaultConfigurationProviderLog<ComposingReadGateway>.ContainerNotFoundInStore(NullLogger<ComposingReadGateway>.Instance, "Test", n, "ConfigurationDb")) : Result<IDataContainer>.Succeeded(c);
             });
             foreach (var c in containers)
                 Mock.Get(c).Setup(x => x.Parent).Returns(path.Object);
@@ -688,8 +751,8 @@ public sealed class ConfigurationCacheIsolationTests
             store.Setup(s => s.Paths).Returns(new List<IDataNodePath> { path.Object });
             store.Setup(s => s.Path(It.IsAny<string>())).Returns((string n) =>
                 string.Equals(n, "data", StringComparison.Ordinal)
-                    ? GenericResult<IDataNodePath>.Success(path.Object)
-                    : GenericResult<IDataNodePath>.Failure(Fdw.Services.Configuration.Logging.DefaultConfigurationProviderLog.ContainerNotFoundInStore(NullLogger.Instance, "Test", n, "ConfigurationDb")));
+                    ? Result<IDataNodePath>.Succeeded(path.Object)
+                    : Failure.From(Fdw.Services.Configuration.Logging.DefaultConfigurationProviderLog<ComposingReadGateway>.ContainerNotFoundInStore(NullLogger<ComposingReadGateway>.Instance, "Test", n, "ConfigurationDb")));
             return store.Object;
         }
 
@@ -701,7 +764,7 @@ public sealed class ConfigurationCacheIsolationTests
             c.Setup(x => x.Keys).Returns(keys ?? new List<IContainerKey>());
             c.Setup(x => x.Nodes).Returns(new List<IDataNode>());
             c.Setup(x => x.ReferencingKeys).Returns(
-                GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success(referencing));
+                Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded(referencing));
             return c.Object;
         }
 
@@ -753,10 +816,10 @@ public sealed class ConfigurationCacheIsolationTests
 
         bool IPlatformService.IsAvailable => true;
 
-        Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
             => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
 
-        Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
             => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
     }
 
@@ -771,9 +834,9 @@ public sealed class ConfigurationCacheIsolationTests
         public AnyConnectionGateways(IConfigurationGateway gateway) => _gateway = gateway;
         public int KeyChunkSize => 1000;
 
-        public IGenericResult<IConfigurationGateway> Get(string connectionName)
-            => GenericResult<IConfigurationGateway>.Success(_gateway);
-        public IGenericResult Register(IConfigurationGateway gateway) => GenericResult.Success();
+        public Result<IConfigurationGateway> Get(string connectionName)
+            => Result<IConfigurationGateway>.Succeeded(_gateway);
+        public Result Register(IConfigurationGateway gateway) => Result.Succeeded();
     }
 
 }

@@ -27,7 +27,7 @@ public abstract class UpdateUserPreferencesEndpointBase : Endpoint<UpdateUserPre
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<UpdateUserPreferencesEndpointBase> Logger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -54,14 +54,14 @@ public abstract class UpdateUserPreferencesEndpointBase : Endpoint<UpdateUserPre
 
             var saved = await SavePreferences(req.UserId, req.Preferences, ct).ConfigureAwait(false);
 
-            NotificationEndpointLog.UpdatedUserPreferences(Logger, userId);
+            NotificationEndpointLog<UpdateUserPreferencesEndpointBase>.UpdatedUserPreferences(Logger, userId);
 
             await Send.OkAsync(saved, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            EndpointLogger.EndpointError(Logger, ex, GetType().Name);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(NotificationEndpointLog.UpdateUserPreferencesFaulted(Logger)), HttpContext)).ConfigureAwait(false);
+            EndpointLogger<UpdateUserPreferencesEndpointBase>.EndpointError(Logger, ex, GetType().Name);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(NotificationEndpointLog<UpdateUserPreferencesEndpointBase>.UpdateUserPreferencesFaulted(Logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 

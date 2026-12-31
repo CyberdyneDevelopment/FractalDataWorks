@@ -37,8 +37,10 @@ public abstract class ListWorkspaceItemTypesEndpointBase : CrudListEndpointBase<
     protected override string EndpointDescription => "Returns every type of item this server's packages let a workspace hold.";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<List<WorkspaceItemTypeDto>>> LoadItems(CancellationToken ct)
-        => Task.FromResult<IGenericResult<List<WorkspaceItemTypeDto>>>(GenericResult<List<WorkspaceItemTypeDto>>.Success(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<WorkspaceItemTypeDto>>> LoadItems(CancellationToken ct)
+        => Task.FromResult<Result<List<WorkspaceItemTypeDto>>>(Result<List<WorkspaceItemTypeDto>>.Succeeded(
             [.. WorkspaceItemTypes.All()
                 .Where(itemType => itemType.Listing.PartOf is null)
                 .OrderBy(itemType => itemType.Name, StringComparer.Ordinal)

@@ -43,12 +43,14 @@ public class ConnectionDisablingOption : ITypeOption, IDeclaresDefaults
     public virtual IReadOnlyDictionary<string, object> DeclaredDefaults => Declared;
 
     /// <summary>Resolves whether a rule owned by the global tenant may disable a connection another tenant owns.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The answer: the host's override, else the declared default; a failure when neither gives a boolean.</returns>
-    public IGenericResult<bool> GlobalRulesMayDisableOthers(ILogger logger)
+    [ReturnsResultCodes(60001)]
+    public Result<bool> GlobalRulesMayDisableOthers<TOwner>(ILogger<TOwner> logger)
     {
         return ServiceTypeDefaults.TryResolve(this, GlobalRulesMayDisableOtherTenantsConnections, out var value) && value is bool answer
-            ? GenericResult<bool>.Success(answer)
-            : GenericResult<bool>.Failure(ConnectionDisabledLog.DefaultNotDeclared(logger, GlobalRulesMayDisableOtherTenantsConnections));
+            ? Result<bool>.Succeeded(answer)
+            : Failure.From(ConnectionDisabledLog<TOwner>.DefaultNotDeclared(logger, GlobalRulesMayDisableOtherTenantsConnections));
     }
 }

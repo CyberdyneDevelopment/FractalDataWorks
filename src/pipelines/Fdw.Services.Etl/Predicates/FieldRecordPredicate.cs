@@ -9,5 +9,6 @@ internal sealed class FieldRecordPredicate(string fieldName) : IRecordPredicate
 {
     public bool Evaluate(IDictionary<string, object?> record) => RecordValues.IsTrue(record, fieldName);
 
-    public IGenericResult? Refusal(IDictionary<string, object?> record, ILogger logger) => null;
+    [ReturnsResultCodes]
+    public Result Refusal(IDictionary<string, object?> record, ILogger logger) => Result.Succeeded();
 }

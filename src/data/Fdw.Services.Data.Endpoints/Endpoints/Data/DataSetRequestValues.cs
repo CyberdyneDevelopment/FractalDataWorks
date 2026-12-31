@@ -41,9 +41,10 @@ internal sealed class DataSetRequestValues
     /// <param name="partName">The name of what it belongs to.</param>
     /// <param name="field">The value's name, as the request spells it.</param>
     /// <returns>The value, or <c>ValueRequired</c>.</returns>
-    internal IGenericResult<T> Required<T>(T? stated, string part, string partName, string field)
+    [ReturnsResultCodes(20017)]
+    internal Result<T> Required<T>(T? stated, string part, string partName, string field)
         where T : struct =>
-        stated is { } value ? GenericResult<T>.Success(value) : GenericResult<T>.Failure(DataSetsResultCodes.ValueRequired, _logger, Missing(part, partName, field));
+        stated is { } value ? Result<T>.Succeeded(value) : Failure.From(DataSetsResultCodes.ValueRequired, _logger, Missing(part, partName, field));
 
     /// <summary>Text the caller chooses: the stated text, not blank, else a refusal naming it.</summary>
     /// <param name="stated">The text the request states.</param>
@@ -51,10 +52,11 @@ internal sealed class DataSetRequestValues
     /// <param name="partName">The name of what it belongs to.</param>
     /// <param name="field">The value's name, as the request spells it.</param>
     /// <returns>The text, or <c>ValueRequired</c>.</returns>
-    internal IGenericResult<string> RequiredText(string? stated, string part, string partName, string field) =>
+    [ReturnsResultCodes(20017)]
+    internal Result<string> RequiredText(string? stated, string part, string partName, string field) =>
         string.IsNullOrWhiteSpace(stated)
-            ? GenericResult<string>.Failure(DataSetsResultCodes.ValueRequired, _logger, Missing(part, partName, field))
-            : GenericResult<string>.Success(stated);
+            ? Failure.From(DataSetsResultCodes.ValueRequired, _logger, Missing(part, partName, field))
+            : Result<string>.Succeeded(stated);
 
     /// <summary>
     /// A tuning value: the stated one, else the value the data set kind declares (or a host's override of it), else a refusal naming it.
@@ -65,13 +67,14 @@ internal sealed class DataSetRequestValues
     /// <param name="key">The declared default's key, one of <see cref="DataSetDeclaredDefaults"/>.</param>
     /// <param name="field">The value's name, as the request spells it.</param>
     /// <returns>The value, or <c>ValueRequired</c> when the kind declares none.</returns>
-    internal IGenericResult<T> Declared<T>(T? stated, string implementation, string key, string field)
+    [ReturnsResultCodes(20017)]
+    internal Result<T> Declared<T>(T? stated, string implementation, string key, string field)
         where T : struct =>
         stated is { } value
-            ? GenericResult<T>.Success(value)
+            ? Result<T>.Succeeded(value)
             : ServiceTypeDefaults.TryResolve(DataSetTypes.ByName(implementation), key, out var declared) && declared is T typed
-                ? GenericResult<T>.Success(typed)
-                : GenericResult<T>.Failure(DataSetsResultCodes.ValueRequired, _logger, Missing("data set", _dataSetName, field));
+                ? Result<T>.Succeeded(typed)
+                : Failure.From(DataSetsResultCodes.ValueRequired, _logger, Missing("data set", _dataSetName, field));
 
     /// <summary>Tuning text: the stated text, not blank, else the value the data set kind declares, else a refusal naming it.</summary>
     /// <param name="stated">The text the request states.</param>
@@ -79,21 +82,24 @@ internal sealed class DataSetRequestValues
     /// <param name="key">The declared default's key, one of <see cref="DataSetDeclaredDefaults"/>.</param>
     /// <param name="field">The value's name, as the request spells it.</param>
     /// <returns>The text, or <c>ValueRequired</c> when the kind declares none.</returns>
-    internal IGenericResult<string> DeclaredText(string? stated, string implementation, string key, string field) =>
+    [ReturnsResultCodes(20017)]
+    internal Result<string> DeclaredText(string? stated, string implementation, string key, string field) =>
         !string.IsNullOrWhiteSpace(stated)
-            ? GenericResult<string>.Success(stated)
+            ? Result<string>.Succeeded(stated)
             : ServiceTypeDefaults.TryResolve(DataSetTypes.ByName(implementation), key, out var declared) && declared is string { Length: > 0 } text
-                ? GenericResult<string>.Success(text)
-                : GenericResult<string>.Failure(DataSetsResultCodes.ValueRequired, _logger, Missing("data set", _dataSetName, field));
+                ? Result<string>.Succeeded(text)
+                : Failure.From(DataSetsResultCodes.ValueRequired, _logger, Missing("data set", _dataSetName, field));
 
     /// <summary>A value the caller chooses: sent; on an item the data set already has, else the stored one; a new item states it.</summary>
-    internal IGenericResult<T> Chosen<T>(T? stated, bool isNew, T kept, string part, string partName, string field)
+    [ReturnsResultCodes(20017)]
+    internal Result<T> Chosen<T>(T? stated, bool isNew, T kept, string part, string partName, string field)
         where T : struct =>
-        stated is null && !isNew ? GenericResult<T>.Success(kept) : Required(stated, part, partName, field);
+        stated is null && !isNew ? Result<T>.Succeeded(kept) : Required(stated, part, partName, field);
 
     /// <summary>Text the caller chooses, by the same rule as <see cref="Chosen{T}"/>.</summary>
-    internal IGenericResult<string> ChosenText(string? stated, bool isNew, string kept, string part, string partName, string field) =>
-        stated is null && !isNew ? GenericResult<string>.Success(kept) : RequiredText(stated, part, partName, field);
+    [ReturnsResultCodes(20017)]
+    internal Result<string> ChosenText(string? stated, bool isNew, string kept, string part, string partName, string field) =>
+        stated is null && !isNew ? Result<string>.Succeeded(kept) : RequiredText(stated, part, partName, field);
 
     /// <summary>An item's clear list states only members the item can clear, and none it also sends (FDW-8005).</summary>
     /// <param name="part">What the item is: "field" or "source".</param>
@@ -102,18 +108,17 @@ internal sealed class DataSetRequestValues
     /// <param name="clearable">The members the item can clear.</param>
     /// <param name="sent">The clearable members the request also sends.</param>
     /// <returns>Success, <c>ClearMemberNotClearable</c> or <c>ClearMemberAlsoSent</c>.</returns>
-    internal IGenericResult Clears(string part, string partName, IList<string>? clear, IReadOnlyList<string> clearable, IEnumerable<string> sent)
+    [ReturnsResultCodeRange(20046, 20047)]
+    internal Result Clears(string part, string partName, IList<string>? clear, IReadOnlyList<string> clearable, IEnumerable<string> sent)
     {
-        if (clear is null) return GenericResult.Success();
+        if (clear is null) return Result.Succeeded();
 
         if (clear.FirstOrDefault(member => !clearable.Contains(member, StringComparer.OrdinalIgnoreCase)) is { } unknown)
-            return GenericResult.Failure(
-                DataSetsResultCodes.ByName("ClearMemberNotClearable"), _logger,
-                Missing(part, partName, unknown).With("clearable", string.Join(", ", clearable)));
+            return Failure.From(DataSetsResultCodes.ByName("ClearMemberNotClearable"), _logger, Missing(part, partName, unknown).With("clearable", string.Join(", ", clearable)));
 
         return clear.FirstOrDefault(member => sent.Contains(member, StringComparer.OrdinalIgnoreCase)) is { } both
-            ? GenericResult.Failure(DataSetsResultCodes.ByName("ClearMemberAlsoSent"), _logger, Missing(part, partName, both))
-            : GenericResult.Success();
+            ? Failure.From(DataSetsResultCodes.ByName("ClearMemberAlsoSent"), _logger, Missing(part, partName, both))
+            : Result.Succeeded();
     }
 
     /// <summary>
@@ -122,12 +127,11 @@ internal sealed class DataSetRequestValues
     /// <param name="keyName">The key's field.</param>
     /// <param name="stated">The key type the request states; null when it states none.</param>
     /// <returns>The option's name, or <c>DataSetKeyTypeNotAllowed</c> listing the types that are allowed.</returns>
-    internal IGenericResult<string> KeyType(string keyName, string? stated) =>
+    [ReturnsResultCodes(20048)]
+    internal Result<string> KeyType(string keyName, string? stated) =>
         !string.IsNullOrWhiteSpace(stated) && KeyTypes.ByName(stated) is { AllowsDataSetKey: true } type
-            ? GenericResult<string>.Success(type.Name)
-            : GenericResult<string>.Failure(
-                DataSetsResultCodes.ByName("DataSetKeyTypeNotAllowed"), _logger,
-                ResultDetails.Create("name", _dataSetName, "keyName", keyName, "keyType", stated ?? string.Empty)
+            ? Result<string>.Succeeded(type.Name)
+            : Failure.From(DataSetsResultCodes.ByName("DataSetKeyTypeNotAllowed"), _logger, ResultDetails.Create("name", _dataSetName, "keyName", keyName, "keyType", stated ?? string.Empty)
                     .With("allowed", AllowedDataSetKeyTypes.Listed()));
 
     private ResultDetails Missing(string part, string partName, string field) =>

@@ -11,6 +11,8 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Etl.Evaluations;
 
 /// <summary>A kind of owner a wait evaluation level can have: the server, a pipeline or a schedule.</summary>
+[ReturnsResultCodeRange(20000, 39999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IWaitEvaluationOwnerKind : ITypeOption<int, WaitEvaluationOwnerKindBase>
 {
     /// <summary>Tells whether the owner a stored level names exists.</summary>
@@ -29,5 +31,5 @@ public interface IWaitEvaluationOwnerKind : ITypeOption<int, WaitEvaluationOwner
     /// <param name="at">When the subject is judged.</param>
     /// <param name="logger">The logger a run that cannot be judged as this kind is logged to.</param>
     /// <returns>The subject; a failure when the run does not carry what this kind needs.</returns>
-    IGenericResult<RunQueue> Queue(PipelineExecutionRequest request, Guid tenantId, IReadOnlyList<PipelineRunIdentity> waiting, DateTimeOffset at, ILogger logger);
+    Result<RunQueue> Queue(PipelineExecutionRequest request, Guid tenantId, IReadOnlyList<PipelineRunIdentity> waiting, DateTimeOffset at, ILogger logger);
 }

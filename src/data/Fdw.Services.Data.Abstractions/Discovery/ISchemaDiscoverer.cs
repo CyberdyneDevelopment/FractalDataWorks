@@ -11,14 +11,16 @@ namespace Fdw.Services.Data.Abstractions.Discovery;
 /// <see cref="IGenericConnection"/>, list the tables/views (and optionally their
 /// columns) the underlying store exposes.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISchemaDiscoverer
 {
     /// <summary>
     /// Discovers the containers (tables/views/endpoints) reachable through the
     /// supplied connection. Implementations should not throw — failures roll up
-    /// as <see cref="IGenericResult{T}"/> failures.
+    /// as <see cref="Result{T}"/> failures.
     /// </summary>
-    Task<IGenericResult<IReadOnlyList<IDiscoveredContainer>>> DiscoverContainers(
+    Task<Result<IReadOnlyList<IDiscoveredContainer>>> DiscoverContainers(
         IGenericConnection connection,
         CancellationToken cancellationToken = default);
 }

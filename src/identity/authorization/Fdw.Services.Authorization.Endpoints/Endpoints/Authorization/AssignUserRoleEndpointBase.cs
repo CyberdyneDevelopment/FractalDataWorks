@@ -31,10 +31,10 @@ public abstract class AssignUserRoleEndpointBase : Endpoint<AssignRoleRequest, U
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<AssignUserRoleEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="AssignUserRoleEndpointBase"/> class.</summary>
-    protected AssignUserRoleEndpointBase(ILogger logger, IRoleConfigurationProvider roleProvider,
+    protected AssignUserRoleEndpointBase(ILogger<AssignUserRoleEndpointBase> logger, IRoleConfigurationProvider roleProvider,
         IUserRoleConfigurationProvider userRoleProvider,
         IUserConfigurationProvider userProvider)
     {
@@ -81,19 +81,19 @@ public abstract class AssignUserRoleEndpointBase : Endpoint<AssignRoleRequest, U
         var lookup = Guid.TryParse(req.IdOrName, out var parsedUserId)
             ? await _userProvider.Get(parsedUserId, ct).ConfigureAwait(false)
             : await _userProvider.Get(req.IdOrName, ct).ConfigureAwait(false);
-        if (lookup.IsFailure)
+        if (!lookup.HasSucceeded(out var lookupValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(lookup, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (lookup.Value is null)
+        if (lookupValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.AssignUserRoleUserNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<AssignUserRoleEndpointBase>.AssignUserRoleUserNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var userId = lookup.Value.Id;
+        var userId = lookupValue.Id;
         var userIdString = userId.ToString();
 
         // A role is held per tenant (FDW-825) and is granted in the tenant the caller is acting in --
@@ -101,12 +101,12 @@ public abstract class AssignUserRoleEndpointBase : Endpoint<AssignRoleRequest, U
         // admin cannot put a row in any other tenant.
         if (!Guid.TryParse(User.FindFirst(ClaimDefinitions.tenantId.Name)?.Value, out var tenantId))
         {
-            AuthorizationEndpointLog.RoleChangeWithoutTenant(EndpointLogger, userIdString);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.AssignUserRoleForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            AuthorizationEndpointLog<AssignUserRoleEndpointBase>.RoleChangeWithoutTenant(EndpointLogger, userIdString);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<AssignUserRoleEndpointBase>.AssignUserRoleForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        AuthorizationEndpointLog.AssigningUserRole(EndpointLogger, req.RoleName, userIdString);
+        AuthorizationEndpointLog<AssignUserRoleEndpointBase>.AssigningUserRole(EndpointLogger, req.RoleName, userIdString);
 
         try
         {
@@ -114,8 +114,8 @@ public abstract class AssignUserRoleEndpointBase : Endpoint<AssignRoleRequest, U
         }
         catch (Exception ex)
         {
-            AuthorizationEndpointLog.OperationFailed(EndpointLogger, ex, "assign role", userIdString);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.AssignUserRoleFaulted(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            AuthorizationEndpointLog<AssignUserRoleEndpointBase>.OperationFailed(EndpointLogger, ex, "assign role", userIdString);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<AssignUserRoleEndpointBase>.AssignUserRoleFaulted(EndpointLogger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
@@ -123,23 +123,29 @@ public abstract class AssignUserRoleEndpointBase : Endpoint<AssignRoleRequest, U
     private async Task AssignRole(string roleName, Guid userId, Guid tenantId, CancellationToken ct)
     {
         var roleResult = await _roleProvider.Get(roleName, ct).ConfigureAwait(false);
-        if (!roleResult.IsSuccess)
+        if (!roleResult.HasSucceeded(out var roleResultValue))
         {
-            AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, roleName,
+            AuthorizationEndpointLog<AssignUserRoleEndpointBase>.AuthorizationReadFailed(EndpointLogger, roleName,
                 roleResult.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(roleResult, HttpContext)).ConfigureAwait(false);
             return;
         }
-        if (roleResult.Value is null)
+        if (roleResultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.AssignUserRoleRoleNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<AssignUserRoleEndpointBase>.AssignUserRoleRoleNotFound(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
-        var role = roleResult.Value;
+        var role = roleResultValue;
 
         // Why before anything is written: the caller may give only what they hold themselves (FDW-1577), and a
         // refusal must leave the user's roles untouched.
         var allowed = await Resolve<IGrantRule>().CanGive([role.Name], tenantId, ct).ConfigureAwait(false);
+        if (allowed.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(allowed, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         if (allowed.IsFailure)
         {
             await Send.ResultAsync(RoleChangeRefusal.Of(allowed, HttpContext)).ConfigureAwait(false);
@@ -147,6 +153,12 @@ public abstract class AssignUserRoleEndpointBase : Endpoint<AssignRoleRequest, U
         }
 
         var granted = await Resolve<IUserRoleAssignment>().Assign(userId, role.Name, tenantId, ct).ConfigureAwait(false);
+        if (granted.IsCancelled)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(granted, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
         if (granted.IsFailure)
         {
             await Send.ResultAsync(RoleChangeRefusal.Of(granted, HttpContext)).ConfigureAwait(false);
@@ -161,22 +173,22 @@ public abstract class AssignUserRoleEndpointBase : Endpoint<AssignRoleRequest, U
     {
         var userIdString = userId.ToString();
         var allRolesResult = await _roleProvider.Get(ct).ConfigureAwait(false);
-        if (allRolesResult.IsFailure)
+        if (!allRolesResult.HasSucceeded(out var allRolesResultValue))
         {
-            AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, userIdString,
+            AuthorizationEndpointLog<AssignUserRoleEndpointBase>.AuthorizationReadFailed(EndpointLogger, userIdString,
                 allRolesResult.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(allRolesResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (allRolesResult.Value is null)
+        if (allRolesResultValue is null)
         {
-            AuthorizationEndpointLog.AuthorizationReadFailed(EndpointLogger, userIdString,
+            AuthorizationEndpointLog<AssignUserRoleEndpointBase>.AuthorizationReadFailed(EndpointLogger, userIdString,
                 allRolesResult.CurrentMessage);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.AssignUserRoleAllRolesReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<AssignUserRoleEndpointBase>.AssignUserRoleAllRolesReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
-        var allRoles = allRolesResult.Value;
+        var allRoles = allRolesResultValue;
         var userRolesResult = await _userRoleProvider
             .Find<UserRoleImplementationConfiguration>(
                 // authz.UserRoleConfiguration.UserId is a Guid stored as VARCHAR, so comparing
@@ -186,34 +198,34 @@ public abstract class AssignUserRoleEndpointBase : Endpoint<AssignRoleRequest, U
                 // tenant's assignments, and a role held elsewhere is not one this change affected.
                 ur => Guid.TryParse(ur.UserId, out var assigned) && assigned == userId && ur.TenantId == tenantId, ct)
             .ConfigureAwait(false);
-        if (userRolesResult.IsFailure)
+        if (!userRolesResult.HasSucceeded(out var userRoles))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(userRolesResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (userRolesResult.Value is null)
+        if (userRoles is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthorizationEndpointLog.AssignUserRoleUserRolesReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthorizationEndpointLog<AssignUserRoleEndpointBase>.AssignUserRoleUserRolesReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var roles = userRolesResult.Value
+        var roles = userRoles
             .Select(ur => allRoles.FirstOrDefault(r => r.Id == ur.RoleId)?.Name)
             .Where(name => name is not null)
             .ToList();
 
         var audited = await RoleChangeAudit.RecordUserRole(Resolve<IAdministrativeAudit>(), User, "RoleAssigned", userId,
-            roleName, null, roleName, ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+            roleName, null, roleName).ConfigureAwait(false);
+        if (!audited.IsSuccess)
         {
-            AuthorizationEndpointLog.RoleChangeNotAudited(EndpointLogger, "assignment", roleName, userIdString,
+            AuthorizationEndpointLog<AssignUserRoleEndpointBase>.RoleChangeNotAudited(EndpointLogger, "assignment", roleName, userIdString,
                 audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        AuthorizationEndpointLog.UserRoleAssigned(EndpointLogger, requestedRoleName, userIdString);
+        AuthorizationEndpointLog<AssignUserRoleEndpointBase>.UserRoleAssigned(EndpointLogger, requestedRoleName, userIdString);
 
         await Send.OkAsync(new UserRolesResponse
         {

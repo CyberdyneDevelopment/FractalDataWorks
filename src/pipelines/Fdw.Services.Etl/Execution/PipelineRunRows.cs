@@ -22,13 +22,17 @@ internal static class PipelineRunRows
     /// <param name="ended">The end of the run.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success, or the failed write.</returns>
-    public static async Task<IGenericResult> End(IDataGatewayTransaction unit, string store, Guid executionId, ExecutionUpdateRecord ended, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> End(IDataGatewayTransaction unit, string store, Guid executionId, ExecutionUpdateRecord ended, CancellationToken cancellationToken)
     {
         var history = await unit.Execute<int>(
             Update.In<ExecutionUpdateRecord>(HistoryContainer).DataStore(store).Path(PathName).Where("Id", executionId).Value(ended), cancellationToken).ConfigureAwait(false);
-        return history.IsFailure
-            ? history
-            : await unit.Execute<int>(
-                Delete.From(RequestContainer).DataStore(store).Path(PathName).Where("ExecutionId", executionId).Build(), cancellationToken).ConfigureAwait(false);
+        if (!history.IsSuccess)
+            return history.PassUp();
+
+        var request = await unit.Execute<int>(
+            Delete.From(RequestContainer).DataStore(store).Path(PathName).Where("ExecutionId", executionId).Build(), cancellationToken).ConfigureAwait(false);
+        return request.WithoutValue();
     }
 }

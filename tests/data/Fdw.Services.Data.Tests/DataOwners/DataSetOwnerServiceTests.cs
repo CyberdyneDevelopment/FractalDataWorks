@@ -8,6 +8,7 @@ using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.DataOwners;
 using Fdw.Services.Data.Logging;
+using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Workspaces;
 using Fdw.Services.Workspaces.Results;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -21,10 +22,12 @@ namespace Fdw.Services.Data.Tests.DataOwners;
 public sealed class DataSetOwnerServiceTests
 {
     private static readonly Guid Caller = Guid.NewGuid();
+    private static readonly Guid Tenant = Guid.NewGuid();
 
     private readonly Mock<IWorkspaceConfigurationProvider> _workspaces = new(MockBehavior.Strict);
     private readonly Mock<IWorkspaceAccessPolicy> _access = new(MockBehavior.Strict);
     private readonly Mock<IUserNames> _users = new(MockBehavior.Strict);
+    private readonly Mock<IOrganizationConfigurationProvider> _organizations = new(MockBehavior.Strict);
     private string[] _permissions = ["datasets:write"];
 
     private DataSetOwnerService Service(bool signedIn = true)
@@ -32,14 +35,24 @@ public sealed class DataSetOwnerServiceTests
         var context = new Mock<IAuthenticationContext>(MockBehavior.Strict);
         context.Setup(c => c.UserId).Returns(Caller.ToString("D"));
         context.SetupGet(c => c.Permissions).Returns(() => _permissions);
+        context.SetupGet(c => c.ActiveTenantId).Returns(Tenant);
         var auth = new Mock<IAuthenticationContextAccessor>(MockBehavior.Strict);
         auth.SetupGet(a => a.Current).Returns(signedIn ? context.Object : null);
-        return new DataSetOwnerService(NullLogger<DataSetOwnerService>.Instance, _workspaces.Object, _access.Object, _users.Object, auth.Object);
+        return new DataSetOwnerService(NullLogger<DataSetOwnerService>.Instance, _workspaces.Object, _access.Object, _users.Object, auth.Object, _organizations.Object,
+            Mock.Of<IWorkspaceResourceOwners>(MockBehavior.Strict));
     }
 
     private void WorkspaceExists(Guid id)
         => _workspaces.Setup(w => w.Get(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(new WorkspaceConfiguration { Id = id, Name = "Scouting" }));
+            .ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.Succeeded(new WorkspaceConfiguration { Id = id, Name = "Scouting" }));
+
+    private DataSetOwner OrganizationOf(Guid tenant)
+    {
+        var id = Guid.NewGuid();
+        _organizations.Setup(o => o.Get(id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IOrganizationImplementationConfiguration>.Succeeded(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == id && o.TenantId == tenant)));
+        return new DataSetOwner("Organization", id);
+    }
 
     [Fact]
     public async Task AKindNoDataSetAcceptsIsRefusedWithTheOwnerKindCodeAndNothingIsRead()
@@ -77,7 +90,7 @@ public sealed class DataSetOwnerServiceTests
     {
         var user = Guid.NewGuid();
         _users.Setup(u => u.Get(user, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<string>.Failure(DataOptionRulesLog.OwnerNotFound(NullLogger.Instance, "User", user.ToString("D"))));
+            .ReturnsAsync(Failure.From(DataOptionRulesLog<DataSetOwnerServiceTests>.OwnerNotFound(NullLogger<DataSetOwnerServiceTests>.Instance, "User", user.ToString("D"))));
 
         var result = await Service().Check("Sales", DataSetOwner.OfUser(user), null, TestContext.Current.CancellationToken);
 
@@ -89,7 +102,7 @@ public sealed class DataSetOwnerServiceTests
     public async Task AUserWithAnAccountPassesWithoutTouchingAWorkspace()
     {
         var user = Guid.NewGuid();
-        _users.Setup(u => u.Get(user, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success("ann"));
+        _users.Setup(u => u.Get(user, It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded("ann"));
 
         var result = await Service().Check("Sales", DataSetOwner.OfUser(user), DataSetOwner.OfUser(Guid.NewGuid()), TestContext.Current.CancellationToken);
 
@@ -102,7 +115,7 @@ public sealed class DataSetOwnerServiceTests
     {
         var workspace = Guid.NewGuid();
         _workspaces.Setup(w => w.Get(workspace, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.NoValue());
 
         var result = await Service().Check("Sales", new DataSetOwner("Workspace", workspace), null, TestContext.Current.CancellationToken);
 
@@ -116,7 +129,7 @@ public sealed class DataSetOwnerServiceTests
     {
         var workspace = Guid.NewGuid();
         _workspaces.Setup(w => w.Get(workspace, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
 
         var result = await Service().Check("Sales", new DataSetOwner("Workspace", workspace), null, TestContext.Current.CancellationToken);
 
@@ -131,7 +144,7 @@ public sealed class DataSetOwnerServiceTests
         var workspace = Guid.NewGuid();
         WorkspaceExists(workspace);
         _access.Setup(a => a.MayView(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance));
+            .ReturnsAsync(Failure.From(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance));
 
         var result = await Service().Check("Sales", new DataSetOwner("Workspace", workspace), null, TestContext.Current.CancellationToken);
 
@@ -145,9 +158,9 @@ public sealed class DataSetOwnerServiceTests
     {
         var workspace = Guid.NewGuid();
         WorkspaceExists(workspace);
-        _access.Setup(a => a.MayView(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _access.Setup(a => a.MayView(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         _access.Setup(a => a.MayAddItems(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataSet", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance));
+            .ReturnsAsync(Failure.From(WorkspacesResultCodes.ByName("WorkspaceNotVisible"), NullLogger.Instance));
 
         var result = await Service().Check("Sales", new DataSetOwner("Workspace", workspace), null, TestContext.Current.CancellationToken);
 
@@ -160,8 +173,8 @@ public sealed class DataSetOwnerServiceTests
     {
         var workspace = Guid.NewGuid();
         WorkspaceExists(workspace);
-        _access.Setup(a => a.MayView(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        _access.Setup(a => a.MayAddItems(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataSet", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _access.Setup(a => a.MayView(It.IsAny<IWorkspaceImplementationConfiguration>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        _access.Setup(a => a.MayAddItems(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataSet", It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         var result = await Service().Check("Sales", new DataSetOwner("Workspace", workspace), null, TestContext.Current.CancellationToken);
 
@@ -169,17 +182,47 @@ public sealed class DataSetOwnerServiceTests
     }
 
     [Fact]
-    public async Task AnOrganizationWithAnIdPassesWithNoLookup()
+    public async Task AnOrganizationOfTheCallersTenantPasses()
     {
-        var result = await Service().Check("Sales", new DataSetOwner("Organization", Guid.NewGuid()), null, TestContext.Current.CancellationToken);
+        var result = await Service().Check("Sales", OrganizationOf(Tenant), null, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
         _workspaces.VerifyNoOtherCalls();
         _users.VerifyNoOtherCalls();
     }
 
+    // FDW-11068: one answer for both, so the refusal does not tell which organizations other tenants hold.
+    [Fact]
+    public async Task AnOrganizationThatIsNotThereAndOneOfAnotherTenantGetTheSameRefusal()
+    {
+        var missing = new DataSetOwner("Organization", Guid.NewGuid());
+        _organizations.Setup(o => o.Get(missing.Id, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IOrganizationImplementationConfiguration>.NoValue());
+
+        var absent = await Service().Check("Sales", missing, null, TestContext.Current.CancellationToken);
+        var foreign = await Service().Check("Sales", OrganizationOf(Guid.NewGuid()), null, TestContext.Current.CancellationToken);
+
+        absent.IsFailure.ShouldBeTrue();
+        foreign.IsFailure.ShouldBeTrue();
+        absent.Messages.Select(message => message.Code).ShouldBe(["DATA-31688"]);
+        foreign.Messages.Select(message => message.Code).ShouldBe(["DATA-31688"]);
+    }
+
+    [Fact]
+    public async Task AnOrganizationThatCannotBeReadIsRefusedWithTheReadsOwnCode()
+    {
+        var owner = new DataSetOwner("Organization", Guid.NewGuid());
+        _organizations.Setup(o => o.Get(owner.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+
+        var result = await Service().Check("Sales", owner, null, TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Messages.ShouldContain(message => message.Code == "FDW-90021");
+        result.Messages.ShouldNotContain(message => message.Code == "DATA-31688");
+    }
+
     // FDW-11065: the data set's present workspace decides who may give it another owner.
-    private DataSetOwner StoredIn(Guid workspace, IGenericResult manages)
+    private DataSetOwner StoredIn(Guid workspace, Result manages)
     {
         WorkspaceExists(workspace);
         _access.Setup(a => a.MayManageItems(It.Is<IWorkspaceImplementationConfiguration>(w => w.Id == workspace), "DataSet", It.IsAny<CancellationToken>()))
@@ -190,7 +233,7 @@ public sealed class DataSetOwnerServiceTests
     [Fact]
     public async Task ACallerWhoMayNotManageThePresentWorkspaceCannotGiveTheDataSetAnotherOwner()
     {
-        var stored = StoredIn(Guid.NewGuid(), GenericResult.Failure(WorkspacesResultCodes.ByName("DataSetGrantNotPermitted"), NullLogger.Instance));
+        var stored = StoredIn(Guid.NewGuid(), Failure.From(WorkspacesResultCodes.ByName("DataSetGrantNotPermitted"), NullLogger.Instance));
 
         var result = await Service().Check("Sales", new DataSetOwner("Organization", Guid.NewGuid()), stored, TestContext.Current.CancellationToken);
 
@@ -201,7 +244,7 @@ public sealed class DataSetOwnerServiceTests
     [Fact]
     public async Task APresentWorkspaceTheCallerCannotSeeIsNotNamedInTheRefusal()
     {
-        var stored = StoredIn(Guid.NewGuid(), WorkspaceAccessRefusals.Absent<bool>("Scouting", NullLogger.Instance));
+        var stored = StoredIn(Guid.NewGuid(), WorkspaceAccessRefusals.Absent<bool>("Scouting", NullLogger.Instance).PassUp());
 
         var result = await Service().Check("Sales", new DataSetOwner("Organization", Guid.NewGuid()), stored, TestContext.Current.CancellationToken);
 
@@ -213,9 +256,9 @@ public sealed class DataSetOwnerServiceTests
     [Fact]
     public async Task ACallerWhoMayManageThePresentWorkspaceGivesTheDataSetAnotherOwner()
     {
-        var stored = StoredIn(Guid.NewGuid(), GenericResult.Success());
+        var stored = StoredIn(Guid.NewGuid(), Result.Succeeded());
 
-        var result = await Service().Check("Sales", new DataSetOwner("Organization", Guid.NewGuid()), stored, TestContext.Current.CancellationToken);
+        var result = await Service().Check("Sales", OrganizationOf(Tenant), stored, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -225,7 +268,7 @@ public sealed class DataSetOwnerServiceTests
     {
         var workspace = Guid.NewGuid();
         _workspaces.Setup(w => w.Get(workspace, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")));
 
         var result = await Service().Check(
             "Sales", new DataSetOwner("Organization", Guid.NewGuid()), new DataSetOwner("Workspace", workspace), TestContext.Current.CancellationToken);
@@ -242,10 +285,10 @@ public sealed class DataSetOwnerServiceTests
         var workspace = Guid.NewGuid();
         _permissions = [permission];
         _workspaces.Setup(w => w.Get(workspace, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.NoValue());
 
         var result = await Service().Check(
-            "Sales", new DataSetOwner("Organization", Guid.NewGuid()), new DataSetOwner("Workspace", workspace), TestContext.Current.CancellationToken);
+            "Sales", OrganizationOf(Tenant), new DataSetOwner("Workspace", workspace), TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBe(passes);
         result.Messages.Any(message => message.Code == "DATA-101772").ShouldBe(!passes);

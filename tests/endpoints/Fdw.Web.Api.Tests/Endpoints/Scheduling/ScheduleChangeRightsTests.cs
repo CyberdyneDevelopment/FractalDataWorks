@@ -54,12 +54,12 @@ public sealed class ScheduleChangeRightsTests
     public ScheduleChangeRightsTests()
     {
         _roleGrants.Setup(r => r.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(["pipelines:execute"]));
+            .ReturnsAsync(Result<IReadOnlyCollection<string>>.Succeeded(["pipelines:execute"]));
         _grants.Setup(g => g.Read(GrantId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<RunGrant>.Success(new RunGrant { Id = GrantId, PersonId = PersonA, ExpiresAt = Ends, Permissions = ["pipelines:execute"] }));
+            .ReturnsAsync(Result<RunGrant>.Succeeded(new RunGrant { Id = GrantId, PersonId = PersonA, ExpiresAt = Ends, Permissions = ["pipelines:execute"] }));
         _grants.Setup(g => g.Issue(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<RunGrant>.Success(new RunGrant { Id = NewGrantId, PersonId = PersonB, ExpiresAt = Ends, Permissions = ["pipelines:execute"] }));
-        _grants.Setup(g => g.Revoke(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result<RunGrant>.Succeeded(new RunGrant { Id = NewGrantId, PersonId = PersonB, ExpiresAt = Ends, Permissions = ["pipelines:execute"] }));
+        _grants.Setup(g => g.Revoke(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class ScheduleChangeRightsTests
     [Trait("Priority", "P0")]
     public async Task AGrantThatCannotBeReadRefusesTheChange()
     {
-        _grants.Setup(g => g.Read(GrantId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<RunGrant>.Failure(new GenericMessage("the grant store did not answer")));
+        _grants.Setup(g => g.Read(GrantId, It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new GenericMessage("the grant store did not answer")));
 
         var updated = await Update(Stored(GrantId), PersonA, new UpdateScheduleRequest { PipelineId = OtherPipeline, PipelineName = "Ledger" });
 
@@ -133,7 +133,7 @@ public sealed class ScheduleChangeRightsTests
     [Trait("Priority", "P0")]
     public async Task AnotherPersonStillChangesWhenTheScheduleRunsAndSwitchesItOff()
     {
-        var updated = await Update(Stored(GrantId), PersonB, new UpdateScheduleRequest { CronExpression = "0 0 4 * * ?", IsEnabled = false });
+        var updated = await Update(Stored(GrantId), PersonB, new UpdateScheduleRequest { CronExpression = "0 4 * * *", IsEnabled = false });
 
         updated.IsSuccess.ShouldBeTrue(updated.CurrentMessage);
         _saved.ShouldHaveSingleItem().RunGrantId.ShouldBe(GrantId);
@@ -235,7 +235,7 @@ public sealed class ScheduleChangeRightsTests
         return stored;
     }
 
-    private void Refused(IGenericResult result, string code)
+    private void Refused(Result<ScheduleDetailDto> result, string code)
     {
         _saved.Select(saved => saved.RunGrantId).ShouldBeEmpty("the update was saved, with these grants");
         result.IsFailure.ShouldBeTrue();
@@ -243,7 +243,7 @@ public sealed class ScheduleChangeRightsTests
         _grants.Verify(g => g.Issue(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    internal async Task<IGenericResult<ScheduleDetailDto>> Update(
+    internal async Task<Result<ScheduleDetailDto>> Update(
         ScheduleImplementationConfiguration stored, Guid person, UpdateScheduleRequest request, params string[] roles)
     {
         request.Name = Name;
@@ -270,20 +270,20 @@ public sealed class ScheduleChangeRightsTests
         var writer = new Mock<IDescriptionWriter>();
         writer.Setup(w => w.Describe(
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var queries = new Mock<IDescriptionQueries>();
         queries.Setup(q => q.OwnTexts(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string>()));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(new Dictionary<Guid, string>()));
 
         var implementation = new Mock<IConfigurationWriteParticipant<IScheduleImplementationConfiguration>>();
         implementation.SetupGet(p => p.ConfigurationType).Returns(typeof(ScheduleImplementationConfiguration));
         implementation.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IScheduleImplementationConfiguration>.Success(Copy(stored)));
+            .ReturnsAsync(() => Result<IScheduleImplementationConfiguration>.Succeeded(Copy(stored)));
         implementation.Setup(p => p.Save(
                 It.IsAny<IScheduleImplementationConfiguration>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(),
                 It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback((IScheduleImplementationConfiguration record, IDataContainer _, IReadOnlyDictionary<string, object?> _, ConfigurationWriteScope _, CancellationToken _) => _saved.Add(record))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null)));
+            .ReturnsAsync(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null)));
 
         var provider = new ScheduleConfigurationProvider(
             NullLogger<ScheduleConfigurationProvider>.Instance, rows.Gateways, TenantRows<DomainConfiguration>.Store, TenantRows<DomainConfiguration>.Schema, "Schedule", writer.Object, queries.Object);
@@ -306,7 +306,7 @@ public sealed class ScheduleChangeRightsTests
             NullLogger<UpdateScheduleEndpointBase<IScheduleImplementationConfiguration>>.Instance, provider, grants, runGrants)
     {
         /// <summary>Runs the update.</summary>
-        public Task<IGenericResult<ScheduleDetailDto>> Run(UpdateScheduleRequest request, CancellationToken cancellationToken)
+        public Task<Result<ScheduleDetailDto>> Run(UpdateScheduleRequest request, CancellationToken cancellationToken)
             => Update(request, ScheduleDtoMapper.Detail(Stored(grant: null)), cancellationToken);
 
         /// <inheritdoc />

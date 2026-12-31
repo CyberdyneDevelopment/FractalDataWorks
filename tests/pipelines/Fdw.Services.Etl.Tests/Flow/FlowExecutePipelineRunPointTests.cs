@@ -50,7 +50,7 @@ public sealed class FlowExecutePipelineRunPointTests
         reached.IsSuccess.ShouldBeTrue(reached.CurrentMessage);
         starter.Started.ShouldBeEmpty();
 
-        var failed = await step.OnFailure(context, GenericResult.Failure(new Fdw.Messages.GenericMessage("the load failed")), TestContext.Current.CancellationToken);
+        var failed = await step.OnFailure(context, Failure.From(new Fdw.Messages.GenericMessage("the load failed")), TestContext.Current.CancellationToken);
 
         failed.IsSuccess.ShouldBeTrue(failed.CurrentMessage);
         var start = starter.Started.ShouldHaveSingleItem();
@@ -68,7 +68,7 @@ public sealed class FlowExecutePipelineRunPointTests
         var step = Step("AfterLoad");
 
         var reached = await step.Run(context, TestContext.Current.CancellationToken);
-        await step.OnFailure(context, GenericResult.Failure(new Fdw.Messages.GenericMessage("a later step failed")), TestContext.Current.CancellationToken);
+        await step.OnFailure(context, Failure.From(new Fdw.Messages.GenericMessage("a later step failed")), TestContext.Current.CancellationToken);
 
         reached.IsSuccess.ShouldBeTrue(reached.CurrentMessage);
         var start = starter.Started.ShouldHaveSingleItem();

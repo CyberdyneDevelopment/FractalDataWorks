@@ -39,11 +39,12 @@ public sealed class RunningAverageOperation : CalculationOperationBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<object>> Calculate(
+    [ReturnsResultCodes(91006)]
+    public override Task<Result<object>> Calculate(
         IReadOnlyDictionary<string, object?> parameters,
         CancellationToken cancellationToken = default)
     {
-        CalculationOperationLog.OperationExecutionStarted(_logger, Name, Category);
+        CalculationOperationLog<RunningAverageOperation>.OperationExecutionStarted(_logger, Name, Category);
 
         try
         {
@@ -55,7 +56,7 @@ public sealed class RunningAverageOperation : CalculationOperationBase
                 ? of.ToList()
                 : [];
 
-            CalculationOperationLog.WindowOperationStarted(_logger, Name, partitionFields.Count, orderFields.Count);
+            CalculationOperationLog<RunningAverageOperation>.WindowOperationStarted(_logger, Name, partitionFields.Count, orderFields.Count);
 
             var result = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
             {
@@ -65,13 +66,12 @@ public sealed class RunningAverageOperation : CalculationOperationBase
                 ["OrderBy"] = orderFields
             };
 
-            CalculationOperationLog.OperationExecutionSucceeded(_logger, Name);
-            return Task.FromResult(GenericResult<object>.Success((object)result));
+            CalculationOperationLog<RunningAverageOperation>.OperationExecutionSucceeded(_logger, Name);
+            return Task.FromResult(Result<object>.Succeeded((object)result));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<object>.Failure(
-                CalculationOperationLog.OperationExecutionFailed(_logger, ex, Name)));
+            return Task.FromResult<Result<object>>(Failure.From(CalculationOperationLog<RunningAverageOperation>.OperationExecutionFailed(_logger, ex, Name)));
         }
     }
 }

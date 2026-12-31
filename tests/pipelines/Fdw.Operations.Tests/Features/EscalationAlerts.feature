@@ -169,3 +169,36 @@ Feature: An evaluation that fires opens one alert on its Alert policy, and the p
     When "platform" acknowledges the alert of "the system tenant"
     Then that is refused
     And the alert of "the system tenant" is still firing
+
+  @Security
+  Scenario: A policy of the platform walks a tenant's alert
+    Given the escalation priority setting is "High"
+    And the policy "Ops" belongs to "the global tenant"
+    And "the global tenant" has the channel of the levels
+    When the evaluation "FailedRuns" fires on the policy "Ops"
+    And the alerts are advanced to 10 minutes after the start
+    Then the channel of "the global tenant" was sent 1 message
+
+  @Security
+  Scenario: A policy of another tenant opens nothing, and does not fail
+    Given the policy "Ops" belongs to "another tenant"
+    When the evaluation "FailedRuns" fires on the policy "Ops"
+    Then the answer is "OfAnotherTenant"
+    And no alert is stored
+
+  @Security
+  Scenario: An alert that is open on a policy of another tenant sends nothing
+    Given the escalation priority setting is "High"
+    And "another tenant" has the channel of the levels
+    When the evaluation "FailedRuns" fires on the policy "Ops"
+    Given the policy "Ops" belongs to "another tenant"
+    When the alerts are advanced to 10 minutes after the start
+    Then 0 levels are sent
+    And the channel of "another tenant" was sent 0 messages
+
+  @Security
+  Scenario: A policy whose tenant cannot be read opens nothing
+    Given the tenant of the policy "Ops" cannot be read
+    When the evaluation "FailedRuns" fires on the policy "Ops"
+    Then the open is refused with the message "the store refused the query"
+    And no alert is stored

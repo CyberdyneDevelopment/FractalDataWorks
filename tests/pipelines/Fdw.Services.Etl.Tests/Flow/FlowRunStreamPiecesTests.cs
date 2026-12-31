@@ -20,13 +20,13 @@ public sealed class FlowRunStreamPiecesTests
 {
     private static readonly Guid Person = Guid.Parse("66666666-0000-0000-0000-000000000006");
 
-    private sealed class Step(string name, IGenericResult answer) : IFlowStep
+    private sealed class Step(string name, Result answer) : IFlowStep
     {
         public int Ran { get; private set; }
 
         public string Name => name;
 
-        public Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+        public Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
         {
             Ran++;
             return Task.FromResult(answer);
@@ -39,21 +39,21 @@ public sealed class FlowRunStreamPiecesTests
 
         public string? FailsOn { get; set; }
 
-        public Task<IGenericResult> WriteForPersonAlone(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default) =>
+        public Task<Result> WriteForPersonAlone(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default) =>
             Write(identity, kind, step, text, cancellationToken);
 
-        public Task<IGenericResult> Write(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default)
+        public Task<Result> Write(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default)
         {
             if (kind == FailsOn)
             {
-                return Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("the store is down")));
+                return Task.FromResult<Result>(Failure.From(new GenericMessage("the store is down")));
             }
 
             Pieces.Add((kind, step, text));
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
 
-        public Task<IGenericResult<IReadOnlyList<RunStreamPiece>>> ReadAfter(Guid tenantId, Guid person, Guid claimRootId, long afterSequence, int? take, CancellationToken cancellationToken = default) =>
+        public Task<Result<IReadOnlyList<RunStreamPiece>>> ReadAfter(Guid tenantId, Guid person, Guid claimRootId, long afterSequence, int? take, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("the flow only writes");
     }
 
@@ -68,7 +68,7 @@ public sealed class FlowRunStreamPiecesTests
     {
         var stream = new Recorder();
 
-        var ran = await FlowSequence.Run([new Step("send", GenericResult.Success())], Context(stream), TestContext.Current.CancellationToken);
+        var ran = await FlowSequence.Run([new Step("send", Result.Succeeded())], Context(stream), TestContext.Current.CancellationToken);
 
         ran.IsSuccess.ShouldBeTrue(ran.CurrentMessage);
         stream.Pieces.ShouldBe([(RunStreamKinds.StepStarted, "send", (string?)null), (RunStreamKinds.StepEnded, "send", "Succeeded")]);
@@ -81,7 +81,7 @@ public sealed class FlowRunStreamPiecesTests
     {
         var stream = new Recorder();
 
-        var ran = await FlowSequence.Run([new Step("send", GenericResult.Failure(new GenericMessage("refused")))], Context(stream), TestContext.Current.CancellationToken);
+        var ran = await FlowSequence.Run([new Step("send", Failure.From(new GenericMessage("refused")))], Context(stream), TestContext.Current.CancellationToken);
 
         ran.IsFailure.ShouldBeTrue();
         ran.CurrentMessage.ShouldBe("refused");
@@ -94,7 +94,7 @@ public sealed class FlowRunStreamPiecesTests
     public async Task AStartThatCannotBeKeptFailsTheStepBeforeItActs()
     {
         var stream = new Recorder { FailsOn = RunStreamKinds.StepStarted };
-        var step = new Step("send", GenericResult.Success());
+        var step = new Step("send", Result.Succeeded());
 
         var ran = await FlowSequence.Run([step], Context(stream), TestContext.Current.CancellationToken);
 
@@ -108,7 +108,7 @@ public sealed class FlowRunStreamPiecesTests
     public async Task AnEndThatCannotBeKeptFailsTheStepThatActed()
     {
         var stream = new Recorder { FailsOn = RunStreamKinds.StepEnded };
-        var step = new Step("send", GenericResult.Success());
+        var step = new Step("send", Result.Succeeded());
 
         var ran = await FlowSequence.Run([step], Context(stream), TestContext.Current.CancellationToken);
 
@@ -119,9 +119,35 @@ public sealed class FlowRunStreamPiecesTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
+    public async Task AFailedStepWhoseEndCannotBeKeptHoldsBothFailuresItsOwnFirst()
+    {
+        var stream = new Recorder { FailsOn = RunStreamKinds.StepEnded };
+
+        var ran = await FlowSequence.Run([new Step("send", Failure.From(new GenericMessage("refused")))], Context(stream), TestContext.Current.CancellationToken);
+
+        ran.IsFailure.ShouldBeTrue();
+        ran.Messages.Select(message => message.Message).ShouldBe(["refused", "the store is down"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ACancelledStepWhoseEndCannotBeKeptStaysCancelled()
+    {
+        var stream = new Recorder { FailsOn = RunStreamKinds.StepEnded };
+
+        var ran = await FlowSequence.Run([new Step("send", Cancelled.From(new GenericMessage("stopped")))], Context(stream), TestContext.Current.CancellationToken);
+
+        ran.IsCancelled.ShouldBeTrue();
+        ran.Messages.Select(message => message.Message).ShouldBe(["stopped", "the store is down"]);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
     public async Task ARunThatKeepsNoStreamTakesItsStepsAsBefore()
     {
-        var step = new Step("send", GenericResult.Success());
+        var step = new Step("send", Result.Succeeded());
 
         var ran = await FlowSequence.Run([step], Context(null), TestContext.Current.CancellationToken);
 

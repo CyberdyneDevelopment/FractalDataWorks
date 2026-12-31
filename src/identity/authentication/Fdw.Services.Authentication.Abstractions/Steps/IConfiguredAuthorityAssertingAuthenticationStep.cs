@@ -16,11 +16,13 @@ namespace Fdw.Services.Authentication.Abstractions.Steps;
 /// authority-asserting step, through this member when the step implements it and through
 /// <see cref="IAuthorityAssertingAuthenticationStep.ProvableMethods(CancellationToken)"/> otherwise.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IConfiguredAuthorityAssertingAuthenticationStep : IAuthorityAssertingAuthenticationStep
 {
     /// <summary>Reads the authority the step's settings for one flow name and returns the methods it permits this step to assert.</summary>
     /// <param name="configuration">The step row's Configuration column; null when the row carries none.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The methods the authority permits, empty when it permits none, or a failure with its own coded message when the settings or the authority cannot be read.</returns>
-    Task<IGenericResult<IReadOnlyList<string>>> ProvableMethods(string? configuration, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<string>>> ProvableMethods(string? configuration, CancellationToken cancellationToken = default);
 }

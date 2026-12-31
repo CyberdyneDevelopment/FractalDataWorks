@@ -27,32 +27,34 @@ namespace Fdw.Services.Etl.Flow;
 public sealed class FlowStageStep : IFlowStep, IFlowFailureHook
 {
     private readonly FlowGraph _graph;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowStageStep"/> class.</summary>
     /// <param name="name">The stage's name.</param>
     /// <param name="graph">The stage's components and links.</param>
     /// <param name="logger">The logger.</param>
-    public FlowStageStep(string name, FlowGraph graph, ILogger? logger = null)
+    public FlowStageStep(string name, FlowGraph graph, ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         Name = name;
         _graph = graph;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
     }
 
     /// <inheritdoc />
     public string Name { get; }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
         foreach (var bound in _graph.Components.OfType<IFlowStepBound>())
         {
             bound.Bind(context);
         }
 
-        var records = context.Reporter is { } reporter ? new FlowStageRecords(reporter, context.ReportParent, () => StopOf(context, cancellationToken), _logger) : null;
+        var records = context.Reporter is { } reporter ? new FlowStageRecords(reporter, context.ReportParent, outcome => StopOf(context, outcome, cancellationToken), _logger) : null;
         if (records is not null)
         {
             foreach (var component in _graph.Components)
@@ -74,33 +76,36 @@ public sealed class FlowStageStep : IFlowStep, IFlowFailureHook
         // (FDW-9639); the end of the flow ends only a record still open, with the flow's end.
         if (records is not null && ran.Report is { } report)
         {
-            await records.Finish(report, ran.Result, DateTimeOffset.UtcNow, ran.Result.IsFailure ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
+            await records.Finish(report, ran.Result, DateTimeOffset.UtcNow, !ran.Result.IsSuccess ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
         }
 
-        if (ran.Result.IsFailure)
+        if (!ran.Result.IsSuccess)
         {
             return ran.Result;
         }
 
-        FlowLog.StepFinished(_logger, Name);
-        return GenericResult.Success();
+        FlowLog<Graphs.Building.FlowBuildContext>.StepFinished(_logger, Name);
+        return Result.Succeeded();
     }
 
     // Why the run's gate decides (FDW-3880): the run's token ends for a person's cancel and for a host shutdown alike, and the two close the records differently.
-    private static IFlowStopKind StopOf(FlowStepContext context, CancellationToken cancellationToken) =>
-        !cancellationToken.IsCancellationRequested ? FlowStopKinds.None
-        : context.PauseGate?.StoppedWithHost == true ? FlowStopKinds.HostStopped
-        : FlowStopKinds.Cancelled;
+    // Why the outcome too (FDW-6067): a run that ends cancelled closes its stage Cancelled whoever cancelled it, the caller's token or a component's cancel under
+    // a live token. A host stop is decided first and keeps its kind; a failure or a finish is None.
+    private static IFlowStopKind StopOf(FlowStepContext context, Result outcome, CancellationToken cancellationToken) =>
+        cancellationToken.IsCancellationRequested && context.PauseGate?.StoppedWithHost == true ? FlowStopKinds.HostStopped
+        : cancellationToken.IsCancellationRequested || (outcome.IsCancelled) ? FlowStopKinds.Cancelled
+        : FlowStopKinds.None;
 
     /// <inheritdoc />
     /// <remarks>The hooks of the actions this level holds directly; a loop's body is not reached, as a Notify on failure sits at the top of the pipeline.</remarks>
-    public async Task<IGenericResult> OnFailure(FlowStepContext context, IGenericResult failure, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public async Task<Result> OnFailure(FlowStepContext context, Result failure, CancellationToken cancellationToken = default)
     {
         foreach (var hook in _graph.Components.OfType<FlowActionComponent>().Select(action => action.Step).OfType<IFlowFailureHook>())
         {
             _ = await hook.OnFailure(context, failure, cancellationToken).ConfigureAwait(false);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

@@ -41,7 +41,7 @@ public interface IFlowReporter
     /// <param name="endedAt">When the step ended, taken by the caller as it ends (FDW-9639): the record is written later, and keeps this time as its end.</param>
     /// <param name="cancellationToken">Ends the caller's wait to report.</param>
     /// <returns>A task that completes when the outcome is reported.</returns>
-    Task StepFinished(Guid stage, IGenericResult outcome, DateTimeOffset endedAt, CancellationToken cancellationToken = default);
+    Task StepFinished(Guid stage, Result outcome, DateTimeOffset endedAt, CancellationToken cancellationToken = default);
 
     /// <summary>Records that a step was cancelled before it ended.</summary>
     /// <param name="stage">The step's id, as <see cref="StepStarting"/> stated it.</param>

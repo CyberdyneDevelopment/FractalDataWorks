@@ -44,7 +44,9 @@ public sealed class WorkspaceChildRetirement : IWorkspaceChildRetirement
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> RemoveMember(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> RemoveMember(
         IWorkspaceImplementationConfiguration workspace, WorkspaceMemberConfiguration member, CancellationToken cancellationToken = default)
     {
         var retired = await Retire(workspace.Name, MemberContainer, member.Id, cancellationToken).ConfigureAwait(false);
@@ -55,7 +57,9 @@ public sealed class WorkspaceChildRetirement : IWorkspaceChildRetirement
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> DetachRelationship(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> DetachRelationship(
         IWorkspaceImplementationConfiguration workspace, WorkspaceRelationshipConfiguration relationship, CancellationToken cancellationToken = default)
     {
         var retired = await Retire(workspace.Name, RelationshipContainer, relationship.Id, cancellationToken).ConfigureAwait(false);
@@ -66,7 +70,9 @@ public sealed class WorkspaceChildRetirement : IWorkspaceChildRetirement
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> DetachResource(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> DetachResource(
         IWorkspaceImplementationConfiguration workspace, WorkspaceResourceConfiguration resource, CancellationToken cancellationToken = default)
     {
         var retired = await Retire(workspace.Name, ResourceContainer, resource.Id, cancellationToken).ConfigureAwait(false);
@@ -78,62 +84,76 @@ public sealed class WorkspaceChildRetirement : IWorkspaceChildRetirement
 
     /// <inheritdoc />
     /// <remarks>The role first: once it is gone its rights give nobody anything, so a failure after that leaves rows that mean nothing and is still reported.</remarks>
-    public async Task<IGenericResult> RemoveRole(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> RemoveRole(
         IWorkspaceImplementationConfiguration workspace, WorkspaceRoleConfiguration role, CancellationToken cancellationToken = default)
     {
         var retired = await Retire(workspace.Name, RoleContainer, role.Id, cancellationToken).ConfigureAwait(false);
-        if (retired.IsFailure) return retired;
+        if (!retired.IsSuccess) return retired;
 
         workspace.Roles.Remove(role);
         foreach (var right in WorkspaceRoles.RightsOf(workspace, role.Name))
         {
             var removed = await RemoveRoleRight(workspace, right, cancellationToken).ConfigureAwait(false);
-            if (removed.IsFailure) return removed;
+            if (!removed.IsSuccess) return removed;
         }
 
         return retired;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> RemoveRoleRight(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> RemoveRoleRight(
         IWorkspaceImplementationConfiguration workspace, WorkspaceRoleRightConfiguration right, CancellationToken cancellationToken = default)
     {
         var retired = await Retire(workspace.Name, RoleRightContainer, right.Id, cancellationToken).ConfigureAwait(false);
-        if (retired.IsFailure) return retired;
+        if (!retired.IsSuccess) return retired;
 
         workspace.RoleRights.Remove(right);
         return retired;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> RemoveItemType(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> RemoveItemType(
         IWorkspaceImplementationConfiguration workspace, WorkspaceItemTypeConfiguration itemType, CancellationToken cancellationToken = default)
     {
         var retired = await Retire(workspace.Name, ItemTypeContainer, itemType.Id, cancellationToken).ConfigureAwait(false);
-        if (retired.IsFailure) return retired;
+        if (!retired.IsSuccess) return retired;
 
         workspace.ItemTypes.Remove(itemType);
         return retired;
     }
 
     // One row retired by its Logical key (its Id) on its own container, marked deleted.
-    private async Task<IGenericResult> Retire(string workspaceName, string container, Guid childId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Retire(string workspaceName, string container, Guid childId, CancellationToken cancellationToken)
     {
         if (_pathName.Length == 0)
-            return GenericResult.Failure(WorkspaceChildRetirementLog.PathNotDeclared(_logger, _dataStoreName, container));
+            return Failure.From(WorkspaceChildRetirementLog<WorkspaceChildRetirement>.PathNotDeclared(_logger, _dataStoreName, container));
 
         var childText = childId.ToString("D", CultureInfo.InvariantCulture);
         var gateway = _gateways.Get(_dataStoreName);
-        if (gateway.IsFailure)
-            return GenericResult.Failure(WorkspaceChildRetirementLog.RetireFailed(_logger, workspaceName, container, childText, gateway.FailureReason().Message));
+        if (gateway.IsCancelled)
+            return gateway.WithoutValue();
 
-        var retired = await gateway.Value!.Execute<ConfigurationWriteResult>(
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.Caused(WorkspaceChildRetirementLog<WorkspaceChildRetirement>.RetireFailed(_logger, workspaceName, container, childText, gateway.FailureReason().Message)).WithoutValue();
+
+        var retired = await gatewayValue!.Execute<ConfigurationWriteResult>(
             new ConfigurationRetireCommand((KeyTypeBase)KeyTypes.ByName("Logical"), [childId], markDeleted: true),
             new DataStoreTarget(_dataStoreName, _pathName, container), cancellationToken).ConfigureAwait(false);
-        if (retired.IsFailure)
-            return GenericResult.Failure(WorkspaceChildRetirementLog.RetireFailed(_logger, workspaceName, container, childText, retired.FailureReason().Message));
+        if (retired.IsCancelled)
+            return retired.WithoutValue();
 
-        WorkspaceChildRetirementLog.Retired(_logger, workspaceName, container, childText);
-        return GenericResult.Success();
+        if (retired.IsFailure)
+            return retired.Caused(WorkspaceChildRetirementLog<WorkspaceChildRetirement>.RetireFailed(_logger, workspaceName, container, childText, retired.FailureReason().Message)).WithoutValue();
+
+        WorkspaceChildRetirementLog<WorkspaceChildRetirement>.Retired(_logger, workspaceName, container, childText);
+        return Result.Succeeded();
     }
 }

@@ -28,13 +28,13 @@ public sealed class FlowMappedComponent : IFlowComponent, IFlowErrorOutputs
 {
     private readonly IFlowComponent _inner;
     private readonly IReadOnlyDictionary<string, IReadOnlyList<FlowFieldMap>> _mappings;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowMappedComponent"/> class.</summary>
     /// <param name="inner">The component that works on the mapped rows.</param>
     /// <param name="mappings">The mapping of each mapped input, by input node name; at least one input, each with at least one field and no target twice.</param>
     /// <param name="logger">The logger.</param>
-    public FlowMappedComponent(IFlowComponent inner, IReadOnlyDictionary<string, IReadOnlyList<FlowFieldMap>> mappings, ILogger? logger = null)
+    public FlowMappedComponent(IFlowComponent inner, IReadOnlyDictionary<string, IReadOnlyList<FlowFieldMap>> mappings, ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         if (mappings.Count == 0)
         {
@@ -61,7 +61,7 @@ public sealed class FlowMappedComponent : IFlowComponent, IFlowErrorOutputs
 
         _inner = inner;
         _mappings = new Dictionary<string, IReadOnlyList<FlowFieldMap>>(mappings, StringComparer.OrdinalIgnoreCase);
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
     }
 
     /// <inheritdoc />
@@ -77,10 +77,12 @@ public sealed class FlowMappedComponent : IFlowComponent, IFlowErrorOutputs
     public IReadOnlyList<string> ErrorOutputs => _inner is IFlowErrorOutputs errors ? errors.ErrorOutputs : [];
 
     /// <inheritdoc />
-    public Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default) =>
         _inner.Run(new MappedPorts(ports, _mappings, Name, _logger), cancellationToken);
 
-    private sealed class MappedPorts(IFlowPorts ports, IReadOnlyDictionary<string, IReadOnlyList<FlowFieldMap>> mappings, string component, ILogger logger) : IFlowPorts, IFlowHeldPorts
+    private sealed class MappedPorts(IFlowPorts ports, IReadOnlyDictionary<string, IReadOnlyList<FlowFieldMap>> mappings, string component, ILogger<Graphs.Building.FlowBuildContext> logger) : IFlowPorts, IFlowHeldPorts
     {
         // The mapped component holds on the gauge of the ports it wraps (FDW-5231).
         public FlowHeldGauge? Held => FlowHeld.Of(ports);
@@ -91,7 +93,7 @@ public sealed class FlowMappedComponent : IFlowComponent, IFlowErrorOutputs
         public IFlowOutput Output(string name) => ports.Output(name);
     }
 
-    private sealed class MappedInput(IFlowInput input, IReadOnlyList<FlowFieldMap> maps, string component, ILogger logger) : IFlowInput
+    private sealed class MappedInput(IFlowInput input, IReadOnlyList<FlowFieldMap> maps, string component, ILogger<Graphs.Building.FlowBuildContext> logger) : IFlowInput
     {
         public string Name => input.Name;
 
@@ -103,9 +105,9 @@ public sealed class FlowMappedComponent : IFlowComponent, IFlowErrorOutputs
             }
 
             var mapped = await FlowRowMapper.Apply(maps, batch, component, Name, logger, cancellationToken).ConfigureAwait(false);
-            return mapped.IsFailure
-                ? throw new FlowMappingRefusedException(mapped.CurrentMessage, mapped)
-                : mapped.Value;
+            return !mapped.HasSucceeded(out var mappedValue)
+                ? throw new FlowMappingRefusedException(mapped.CurrentMessage, mapped.PassUp())
+                : mappedValue;
         }
     }
 }

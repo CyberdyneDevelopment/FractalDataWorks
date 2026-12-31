@@ -29,7 +29,7 @@ public abstract class ExecuteCalculationEndpointBase : Endpoint<ExecuteCalculati
 
     /// <summary>Initializes a new instance of the <see cref="ExecuteCalculationEndpointBase"/> class.</summary>
     protected ExecuteCalculationEndpointBase(
-        ILogger logger,
+        ILogger<ExecuteCalculationEndpointBase> logger,
         IDataSetResolver resolver)
     {
         EndpointLogger = logger;
@@ -39,7 +39,7 @@ public abstract class ExecuteCalculationEndpointBase : Endpoint<ExecuteCalculati
     /// <summary>
     /// Gets the logger instance. Resolved during HandleAsync.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ExecuteCalculationEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -65,14 +65,14 @@ public abstract class ExecuteCalculationEndpointBase : Endpoint<ExecuteCalculati
         if (req.DataSetName.Length > 0)
         {
             var resolved = await _resolver.Resolve(req.DataSetName, ct).ConfigureAwait(false);
-            if (resolved.IsFailure)
+            if (!resolved.HasSucceeded(out var resolvedValue))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                    resolved.ToNewResult<ExecuteCalculationResponse>(), HttpContext)).ConfigureAwait(false);
+                    resolved.PassUp<ExecuteCalculationResponse>(), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (resolved.Value is null)
+            if (resolvedValue is null)
             {
                 await HttpContext.WriteNotFound("DataSet", req.DataSetName, ct).ConfigureAwait(false);
                 return;
@@ -83,10 +83,10 @@ public abstract class ExecuteCalculationEndpointBase : Endpoint<ExecuteCalculati
         if (values.Count == 0)
         {
             var projected = await ProjectFromDataSet(req, ct).ConfigureAwait(false);
-            if (!projected.IsSuccess || projected.Value is not { } read)
+            if (!projected.HasSucceeded(out var projectedValue) || projectedValue is not { } read)
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                    projected.ToNewResult<ExecuteCalculationResponse>(), HttpContext)).ConfigureAwait(false);
+                    projected.PassUp<ExecuteCalculationResponse>(), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
@@ -96,7 +96,7 @@ public abstract class ExecuteCalculationEndpointBase : Endpoint<ExecuteCalculati
         // Validator guarantees CalculationTypes.ByName(...) returns a real option.
         var calculationType = CalculationTypes.ByName(req.CalculationType);
         var dataSetName = GetDataSetName(req);
-        CalculationEndpointLog.ExecutingCalculation(EndpointLogger, dataSetName, req.CalculationType);
+        CalculationEndpointLog<ExecuteCalculationEndpointBase>.ExecutingCalculation(EndpointLogger, dataSetName, req.CalculationType);
 
         var sw = Stopwatch.StartNew();
 
@@ -106,7 +106,7 @@ public abstract class ExecuteCalculationEndpointBase : Endpoint<ExecuteCalculati
             var result = calculationType.Calculate(rows, "value");
             sw.Stop();
 
-            CalculationEndpointLog.CalculationExecuted(EndpointLogger, dataSetName, req.CalculationType, sw.ElapsedMilliseconds);
+            CalculationEndpointLog<ExecuteCalculationEndpointBase>.CalculationExecuted(EndpointLogger, dataSetName, req.CalculationType, sw.ElapsedMilliseconds);
 
             var response = new ExecuteCalculationResponse
             {
@@ -122,42 +122,44 @@ public abstract class ExecuteCalculationEndpointBase : Endpoint<ExecuteCalculati
         catch (Exception ex)
         {
             sw.Stop();
-            CalculationEndpointLog.CalculationFailed(EndpointLogger, ex, dataSetName, req.CalculationType);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CalculationEndpointLog.ExecuteCalculationFaulted(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            CalculationEndpointLog<ExecuteCalculationEndpointBase>.CalculationFailed(EndpointLogger, ex, dataSetName, req.CalculationType);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(CalculationEndpointLog<ExecuteCalculationEndpointBase>.ExecuteCalculationFaulted(EndpointLogger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
     // The values of a data set's field, read as the caller through the data set row reader, up to the cap /data uses for calculated reads.
     // A row with no value in the field is skipped, as an aggregate skips it; a value that is not a number is refused.
-    private async Task<IGenericResult<IReadOnlyList<decimal>>> ProjectFromDataSet(ExecuteCalculationRequest req, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<decimal>>> ProjectFromDataSet(ExecuteCalculationRequest req, CancellationToken ct)
     {
         var rowCap = await PaginationQuery.ResolveCalculatedRowCap(HttpContext, EndpointLogger, ct).ConfigureAwait(false);
-        if (rowCap.IsFailure)
-            return rowCap.ToNewResult<IReadOnlyList<decimal>>();
+        if (!rowCap.HasSucceeded(out var rowCapValue))
+            return rowCap.PassUp<IReadOnlyList<decimal>>();
 
         var services = HttpContext.RequestServices;
         if (services.GetService(typeof(IDataSetRowReader)) is not IDataSetRowReader reader
             || services.GetService(typeof(IDataGatewayProvider)) is not IDataGatewayProvider gateways)
-            return GenericResult<IReadOnlyList<decimal>>.Failure(CalculationEndpointLog.DataSetReaderUnavailable(EndpointLogger));
+            return Failure.From(CalculationEndpointLog<ExecuteCalculationEndpointBase>.DataSetReaderUnavailable(EndpointLogger));
 
-        var read = await reader.Read(gateways.ByName(DataGatewayNames.Main), req.DataSetName, rowCap.Value, ct).ConfigureAwait(false);
-        if (!read.IsSuccess || read.Value is not { } rows)
-            return read.ToNewResult<IReadOnlyList<decimal>>();
+        var read = await reader.Read(gateways.ByName(DataGatewayNames.Main), req.DataSetName, rowCapValue, ct).ConfigureAwait(false);
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } rows)
+            return read.PassUp<IReadOnlyList<decimal>>();
 
         return FieldValues(rows, req);
     }
 
     // The numbers in the request's field of the rows. Every row of one read carries the same columns, so the column is found once.
-    private IGenericResult<IReadOnlyList<decimal>> FieldValues(IReadOnlyList<Dictionary<string, object?>> rows, ExecuteCalculationRequest req)
+    [ReturnsResultCodeRange(21540, 21541)]
+    private Result<IReadOnlyList<decimal>> FieldValues(IReadOnlyList<Dictionary<string, object?>> rows, ExecuteCalculationRequest req)
     {
         var values = new List<decimal>(rows.Count);
         if (rows.Count == 0)
-            return GenericResult<IReadOnlyList<decimal>>.Success(values);
+            return Result<IReadOnlyList<decimal>>.Succeeded(values);
 
         var column = rows[0].Keys.FirstOrDefault(key => string.Equals(key, req.FieldName, StringComparison.OrdinalIgnoreCase));
         if (column is null)
-            return GenericResult<IReadOnlyList<decimal>>.Failure(
-                CalculationEndpointLog.FieldNotInDataSet(EndpointLogger, req.FieldName, req.DataSetName));
+            return Failure.From(CalculationEndpointLog<ExecuteCalculationEndpointBase>.FieldNotInDataSet(EndpointLogger, req.FieldName, req.DataSetName));
 
         foreach (var row in rows)
         {
@@ -165,13 +167,12 @@ public abstract class ExecuteCalculationEndpointBase : Endpoint<ExecuteCalculati
                 continue;
 
             if (!decimal.TryParse(Convert.ToString(raw, CultureInfo.InvariantCulture), NumberStyles.Number, CultureInfo.InvariantCulture, out var number))
-                return GenericResult<IReadOnlyList<decimal>>.Failure(
-                    CalculationEndpointLog.FieldValueNotNumber(EndpointLogger, req.FieldName, req.DataSetName));
+                return Failure.From(CalculationEndpointLog<ExecuteCalculationEndpointBase>.FieldValueNotNumber(EndpointLogger, req.FieldName, req.DataSetName));
 
             values.Add(number);
         }
 
-        return GenericResult<IReadOnlyList<decimal>>.Success(values);
+        return Result<IReadOnlyList<decimal>>.Succeeded(values);
     }
 
     /// <summary>

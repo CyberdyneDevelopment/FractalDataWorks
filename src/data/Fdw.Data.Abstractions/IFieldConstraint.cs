@@ -11,6 +11,8 @@ namespace Fdw.Data.Abstractions;
 /// Different constraint types provide different validation behaviors such as
 /// range checking, pattern matching, and custom validation logic.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IFieldConstraint
 {
     /// <summary>
@@ -41,5 +43,5 @@ public interface IFieldConstraint
     /// This method performs the actual constraint validation logic.
     /// The field name is provided for context in error messages.
     /// </remarks>
-    IGenericResult ValidateValue(object? value, string fieldName);
+    Result ValidateValue(object? value, string fieldName);
 }

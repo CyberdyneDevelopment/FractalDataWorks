@@ -50,21 +50,21 @@ public class DefaultServiceProviderExplicitInterfaceTests
         var testService = new TestService(NullLogger<TestService>.Instance, config);
 
         _mockConfigProvider.Setup(cp => cp.Get("MyService", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(config));
+            .ReturnsAsync(Result<TestConfiguration>.Succeeded(config));
         _mockConfigProvider.Setup(cp => cp.Get(config.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(config));
+            .ReturnsAsync(Result<TestConfiguration>.Succeeded(config));
 
         var mockFactory = new Mock<IImplementationServiceProvider<IGenericService, TestConfiguration>>();
         mockFactory.Setup(f => f.Create(It.IsAny<TestConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericService>.Success(testService));
+            .ReturnsAsync(Result<IGenericService>.Succeeded(testService));
 
         _provider.Register(_mockConfigProvider.Object);
         _provider.Register("TestType", () => mockFactory.Object);
 
         var result = await explicitProvider.Get<TestService>("MyService", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(testService);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(testService);
     }
 
     [Fact]
@@ -78,18 +78,18 @@ public class DefaultServiceProviderExplicitInterfaceTests
         var mockService = new Mock<IGenericService>();
 
         _mockConfigProvider.Setup(cp => cp.Get("MyService", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(config));
+            .ReturnsAsync(Result<TestConfiguration>.Succeeded(config));
         _mockConfigProvider.Setup(cp => cp.Get(config.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(config));
+            .ReturnsAsync(Result<TestConfiguration>.Succeeded(config));
         _mockFactory.Setup(f => f.Create(It.IsAny<TestConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericService>.Success(mockService.Object));
+            .ReturnsAsync(Result<IGenericService>.Succeeded(mockService.Object));
 
         _provider.Register(_mockConfigProvider.Object);
         _provider.Register("TestType", () => _mockFactory.Object);
 
         var result = await explicitProvider.Get<TestService>("MyService", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -100,14 +100,14 @@ public class DefaultServiceProviderExplicitInterfaceTests
         IDomainServiceProvider explicitProvider = _provider;
 
         _mockConfigProvider.Setup(cp => cp.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(default(TestConfiguration)!));
+            .ReturnsAsync(Result<TestConfiguration>.NoValue());
         _mockConfigProvider.Setup(cp => cp.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(default(TestConfiguration)!));
+            .ReturnsAsync(Result<TestConfiguration>.NoValue());
         _provider.Register(_mockConfigProvider.Object);
 
         var result = await explicitProvider.Get<TestService>("NonExistent", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -122,21 +122,21 @@ public class DefaultServiceProviderExplicitInterfaceTests
         var testService = new TestService(NullLogger<TestService>.Instance, config);
 
         _mockConfigProvider.Setup(cp => cp.Get(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(config));
+            .ReturnsAsync(Result<TestConfiguration>.Succeeded(config));
         _mockConfigProvider.Setup(cp => cp.Get("MyService", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(config));
+            .ReturnsAsync(Result<TestConfiguration>.Succeeded(config));
 
         var mockFactory = new Mock<IImplementationServiceProvider<IGenericService, TestConfiguration>>();
         mockFactory.Setup(f => f.Create(It.IsAny<TestConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericService>.Success(testService));
+            .ReturnsAsync(Result<IGenericService>.Succeeded(testService));
 
         _provider.Register(_mockConfigProvider.Object);
         _provider.Register("TestType", () => mockFactory.Object);
 
         var result = await explicitProvider.Get<TestService>(id, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(testService);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(testService);
     }
 
     [Fact]
@@ -151,18 +151,18 @@ public class DefaultServiceProviderExplicitInterfaceTests
         var mockService = new Mock<IGenericService>();
 
         _mockConfigProvider.Setup(cp => cp.Get(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(config));
+            .ReturnsAsync(Result<TestConfiguration>.Succeeded(config));
         _mockConfigProvider.Setup(cp => cp.Get("MyService", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(config));
+            .ReturnsAsync(Result<TestConfiguration>.Succeeded(config));
         _mockFactory.Setup(f => f.Create(It.IsAny<TestConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericService>.Success(mockService.Object));
+            .ReturnsAsync(Result<IGenericService>.Succeeded(mockService.Object));
 
         _provider.Register(_mockConfigProvider.Object);
         _provider.Register("TestType", () => _mockFactory.Object);
 
         var result = await explicitProvider.Get<TestService>(id, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -173,12 +173,12 @@ public class DefaultServiceProviderExplicitInterfaceTests
         IDomainServiceProvider explicitProvider = _provider;
 
         _mockConfigProvider.Setup(cp => cp.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(default(TestConfiguration)!));
+            .ReturnsAsync(Result<TestConfiguration>.NoValue());
         _provider.Register(_mockConfigProvider.Object);
 
         var result = await explicitProvider.Get<TestService>(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -192,18 +192,18 @@ public class DefaultServiceProviderExplicitInterfaceTests
         var mockService = new Mock<IGenericService>();
 
         _mockConfigProvider.Setup(cp => cp.Get(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(config));
+            .ReturnsAsync(Result<TestConfiguration>.Succeeded(config));
         _mockConfigProvider.Setup(cp => cp.Get(id.ToString(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(config));
+            .ReturnsAsync(Result<TestConfiguration>.Succeeded(config));
         _mockFactory.Setup(f => f.Create(It.IsAny<TestConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericService>.Success(mockService.Object));
+            .ReturnsAsync(Result<IGenericService>.Succeeded(mockService.Object));
 
         _provider.Register(_mockConfigProvider.Object);
         _provider.Register("TestType", () => _mockFactory.Object);
 
         var result = await _provider.Get(id, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -213,18 +213,18 @@ public class DefaultServiceProviderExplicitInterfaceTests
     {
         var config = new TestConfiguration { Id = Guid.NewGuid(), Name = "MyService", Implementation = "TestType" };
         _mockConfigProvider.Setup(cp => cp.Get("MyService", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(config));
+            .ReturnsAsync(Result<TestConfiguration>.Succeeded(config));
         _mockConfigProvider.Setup(cp => cp.Get(config.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(config));
+            .ReturnsAsync(Result<TestConfiguration>.Succeeded(config));
         _mockFactory.Setup(f => f.Create(It.IsAny<TestConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericService>.Failure(new GenericMessage("Creation failed due to X")));
+            .ReturnsAsync(Failure.From(new GenericMessage("Creation failed due to X")));
 
         _provider.Register(_mockConfigProvider.Object);
         _provider.Register("TestType", () => _mockFactory.Object);
 
         var result = await _provider.Get("MyService", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.IsFailure.ShouldBeTrue();
     }
 
@@ -236,18 +236,18 @@ public class DefaultServiceProviderExplicitInterfaceTests
         var id = Guid.NewGuid();
         var config = new TestConfiguration { Id = id, Name = "MyService", Implementation = "TestType" };
         _mockConfigProvider.Setup(cp => cp.Get(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(config));
+            .ReturnsAsync(Result<TestConfiguration>.Succeeded(config));
         _mockConfigProvider.Setup(cp => cp.Get("MyService", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(config));
+            .ReturnsAsync(Result<TestConfiguration>.Succeeded(config));
         _mockFactory.Setup(f => f.Create(It.IsAny<TestConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IGenericService>.Failure(new GenericMessage("Creation failed due to X")));
+            .ReturnsAsync(Failure.From(new GenericMessage("Creation failed due to X")));
 
         _provider.Register(_mockConfigProvider.Object);
         _provider.Register("TestType", () => _mockFactory.Object);
 
         var result = await _provider.Get(id, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -256,14 +256,14 @@ public class DefaultServiceProviderExplicitInterfaceTests
     public async Task GetTypedByNamePassesThroughFailureFromGet()
     {
         _mockConfigProvider.Setup(cp => cp.Get("Missing", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(default(TestConfiguration)!));
+            .ReturnsAsync(Result<TestConfiguration>.NoValue());
         _mockConfigProvider.Setup(cp => cp.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(default(TestConfiguration)!));
+            .ReturnsAsync(Result<TestConfiguration>.NoValue());
         _provider.Register(_mockConfigProvider.Object);
 
         var result = await ((IDomainServiceProvider)_provider).Get<TestService>("Missing", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -272,11 +272,11 @@ public class DefaultServiceProviderExplicitInterfaceTests
     public async Task GetTypedByIdPassesThroughFailureFromGet()
     {
         _mockConfigProvider.Setup(cp => cp.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TestConfiguration>.Success(default(TestConfiguration)!));
+            .ReturnsAsync(Result<TestConfiguration>.NoValue());
         _provider.Register(_mockConfigProvider.Object);
 
         var result = await ((IDomainServiceProvider)_provider).Get<TestService>(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 }

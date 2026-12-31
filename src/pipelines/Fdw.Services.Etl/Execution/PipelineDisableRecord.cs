@@ -21,7 +21,7 @@ public sealed class PipelineDisableRecord : IPipelineDisableRecord
     public const string Event = "pipeline.disabled";
 
     private readonly IExecutionTracker _tracker;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineDisableRecord> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineDisableRecord"/> class.</summary>
     public PipelineDisableRecord(IExecutionTracker tracker, ILogger<PipelineDisableRecord>? logger = null)
@@ -31,7 +31,9 @@ public sealed class PipelineDisableRecord : IPipelineDisableRecord
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Write(Guid runId, string pipelineName, int consecutiveFailures, string reason, IReadOnlyList<PipelineRunOutcome> failures, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Write(Guid runId, string pipelineName, int consecutiveFailures, string reason, IReadOnlyList<PipelineRunOutcome> failures, CancellationToken cancellationToken = default)
     {
         var data = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
@@ -42,29 +44,36 @@ public sealed class PipelineDisableRecord : IPipelineDisableRecord
         var recorded = await _tracker.RecordEvent(
             runId, Event, string.Create(CultureInfo.InvariantCulture, $"Pipeline '{pipelineName}' was disabled by its failure rule after {consecutiveFailures} failures in a row"), data,
             cancellationToken: cancellationToken).ConfigureAwait(false);
-        return recorded.IsFailure ? GenericResult.Failure(PipelineFailureRuleLog.DisableRecordNotWritten(_logger, runId, pipelineName, recorded.FailureReason().Message)) : GenericResult.Success();
+        if (recorded.IsCancelled)
+        {
+            return recorded.WithoutValue();
+        }
+
+        return recorded.IsFailure ? recorded.Caused(PipelineFailureRuleLog<PipelineDisableRecord>.DisableRecordNotWritten(_logger, runId, pipelineName, recorded.FailureReason().Message)).PassUp() : Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<PipelineDisableEvidence>> Read(Guid runId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<PipelineDisableEvidence>> Read(Guid runId, CancellationToken cancellationToken = default)
     {
         var events = await _tracker.GetEvents(runId, cancellationToken).ConfigureAwait(false);
-        if (events.IsFailure || events.Value is null)
+        if (!events.HasSucceeded(out var eventsValue) || eventsValue is null)
         {
-            return events.ToNewResult<PipelineDisableEvidence>();
+            return events.PassUp<PipelineDisableEvidence>();
         }
 
-        var recorded = events.Value.LastOrDefault(candidate => string.Equals(candidate.EventType, Event, StringComparison.Ordinal));
+        var recorded = eventsValue.LastOrDefault(candidate => string.Equals(candidate.EventType, Event, StringComparison.Ordinal));
         if (EventValues.Number(recorded?.Data, "consecutiveFailures") is not { } count
             || EventValues.Text(recorded?.Data, "reason") is not { } why
             || EventValues.Text(recorded?.Data, "failures") is not { } json)
         {
-            return GenericResult<PipelineDisableEvidence>.Failure(PipelineFailureRuleLog.DisableRecordMissing(_logger, runId));
+            return Failure.From(PipelineFailureRuleLog<PipelineDisableRecord>.DisableRecordMissing(_logger, runId));
         }
 
         var list = JsonSerializer.Deserialize<List<PipelineRunOutcome>>(json);
         return list is null
-            ? GenericResult<PipelineDisableEvidence>.Failure(PipelineFailureRuleLog.DisableRecordMissing(_logger, runId))
-            : GenericResult<PipelineDisableEvidence>.Success(new PipelineDisableEvidence(Convert.ToInt32(count), why, list));
+            ? Failure.From(PipelineFailureRuleLog<PipelineDisableRecord>.DisableRecordMissing(_logger, runId))
+            : Result<PipelineDisableEvidence>.Succeeded(new PipelineDisableEvidence(Convert.ToInt32(count), why, list));
     }
 }

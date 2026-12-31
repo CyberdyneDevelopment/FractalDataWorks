@@ -62,59 +62,59 @@ public sealed class GraphDataSetType : DataSetTypeBase, IShapesItsOwnRead, IKeep
 
     /// <inheritdoc/>
     /// <remarks>What the graph's components and stage tools name, and nothing it only intends to read (<see cref="GraphDataSetReads.Reach"/>).</remarks>
-    public override IGenericResult<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger)
+    [ReturnsResultCodes(60003)]
+    public override Result<DataSetReach> Reads(IGenericConfiguration dataSet, ILogger logger)
         => dataSet is IGraphDataSetConfiguration graph
-            ? GenericResult<DataSetReach>.Success(GraphDataSetReads.Reach(graph))
+            ? Result<DataSetReach>.Succeeded(GraphDataSetReads.Reach(graph))
             : DataSetExecutionHelpers.ReachKindMismatch(dataSet, Name, logger);
 
     /// <inheritdoc/>
     /// <remarks>A load writes a data set through its one source (<c>LoadTargetResolver.ForDataSet</c>), and a Graph data set has none.</remarks>
-    public override IGenericResult<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger)
-        => GenericResult<DataSetReach>.Success(DataSetReach.NotRun("a load writes a data set through its one source, and a Graph data set has none"));
+    [ReturnsResultCodes]
+    public override Result<DataSetReach> Writes(IGenericConfiguration dataSet, ILogger logger)
+        => Result<DataSetReach>.Succeeded(DataSetReach.NotRun("a load writes a data set through its one source, and a Graph data set has none"));
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<T>> Execute<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<T>> Execute<T>(
         IDataSetExecutionContext context, IDataCommand command, CancellationToken ct = default)
     {
         if (context is not DataSetExecutionContext ctx)
-            return GenericResult<T>.Failure(DataServiceResultCodes.ByName("DataSetConfigurationRequired"), context.Logger);
+            return Failure.From(DataServiceResultCodes.ByName("DataSetConfigurationRequired"), context.Logger);
 
         if (ctx.Config is not IGraphDataSetConfiguration graph)
             return DataSetExecutionHelpers.KindMismatch<T>(ctx, "Graph");
 
         // Why the abstract data set is answered before the run: a graph nothing feeds has no rows to read, and the run would only fail on it (FDW-5294).
         if (!graph.IsBound())
-            return GenericResult<T>.Failure(
-                DataServiceResultCodes.ByName("GraphDataSetNotBound"), ctx.Logger,
-                ResultDetails.Create("dataSet", graph.Name));
+            return Failure.From(DataServiceResultCodes.ByName("GraphDataSetNotBound"), ctx.Logger, ResultDetails.Create("dataSet", graph.Name));
 
         // Why a host with no runner is refused by name: it is miswired, and an empty answer would read as a data set with no rows.
         if (ctx.GraphRunner is not { } runner || ctx.Gateway is not { } gateway)
-            return GenericResult<T>.Failure(
-                DataServiceResultCodes.ByName("GraphDataSetRunnerMissing"), ctx.Logger,
-                ResultDetails.Create("dataSet", graph.Name));
+            return Failure.From(DataServiceResultCodes.ByName("GraphDataSetRunnerMissing"), ctx.Logger, ResultDetails.Create("dataSet", graph.Name));
 
         var filter = DataSetReadFilter.For(ctx, command);
-        if (filter.IsFailure)
-            return filter.ToNewResult<T>();
+        if (!filter.HasSucceeded(out var filterValue))
+            return filter.PassUp<T>();
 
         // Why the names are judged before the graph runs: a column that is not a field out would match no row and answer an empty page (FDW-8658).
-        var names = GraphFieldsOut.Names(graph, filter.Value, command, ctx.Logger);
-        if (names.IsFailure)
-            return names.ToNewResult<T>();
+        var names = GraphFieldsOut.Names(graph, filterValue, command, ctx.Logger);
+        if (!names.IsSuccess)
+            return names.PassUp<T>();
 
         var read = await runner.Read(gateway, graph, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } rows)
-            return read.ToNewResult<T>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } rows)
+            return read.PassUp<T>();
 
         // Why the fields out are laid out before the shaping: the filter, the order and the page name the data set's fields, and the output names its fields as the graph made them (FDW-8516).
         var laid = GraphFieldsOut.Apply(graph, rows, ctx.Logger);
-        if (laid.IsFailure || laid.Value is not { } fieldsOut)
-            return laid.ToNewResult<T>();
+        if (!laid.HasSucceeded(out var laidValue) || laidValue is not { } fieldsOut)
+            return laid.PassUp<T>();
 
-        var shaped = GraphReadShape.Apply(fieldsOut, filter.Value, command, ctx.Logger);
-        return shaped.IsFailure || shaped.Value is not { } kept
-            ? shaped.ToNewResult<T>()
+        var shaped = GraphReadShape.Apply(fieldsOut, filterValue, command, ctx.Logger);
+        return !shaped.HasSucceeded(out var kept) || kept is null
+            ? shaped.PassUp<T>()
             : DataSetExecutionHelpers.ConvertDictionariesToType<T>(ctx, kept);
     }
 }

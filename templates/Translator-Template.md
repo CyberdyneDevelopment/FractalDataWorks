@@ -72,6 +72,8 @@ using Fdw.Collections.Attributes;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Abstractions;
 using Fdw.Results;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using {NativeCommandNamespace};
 
 namespace Fdw.Data.{TypeSystem}.Translators;
@@ -82,12 +84,15 @@ namespace Fdw.Data.{TypeSystem}.Translators;
 [TypeOption(typeof({TypeSystem}DataCommandTranslators), "{TypeSystem}Query")]
 public sealed class {TypeSystem}QueryTranslator : {TypeSystem}DataCommandTranslatorBase
 {
-    public {TypeSystem}QueryTranslator()
+    private readonly ILogger<{TypeSystem}QueryTranslator> _logger;
+
+    public {TypeSystem}QueryTranslator(ILogger<{TypeSystem}QueryTranslator>? logger)
         : base(id: 1, name: "{TypeSystem}Query")
     {
+        _logger = logger ?? NullLogger<{TypeSystem}QueryTranslator>.Instance;
     }
 
-    public override Task<IGenericResult<{TCommand}>> Translate(
+    public override Task<Result<{TCommand}>> Translate(
         IDataCommand command,
         IStorageContainer container,
         CancellationToken cancellationToken = default)
@@ -97,19 +102,19 @@ public sealed class {TypeSystem}QueryTranslator : {TypeSystem}DataCommandTransla
             // 1. Validate container
             if (container == null)
             {
-                return Task.FromResult(
-                    GenericResult<{TCommand}>.Failure("Container cannot be null"));
+                return Task.FromResult<Result<{TCommand}>>(
+                    Failure.From({TypeSystem}TranslatorLog<{TypeSystem}QueryTranslator>.ContainerMissing(_logger)));
             }
 
             // 2. Build native query using container.Schema
             var nativeCommand = BuildSelectStatement(command, container);
 
-            return Task.FromResult(GenericResult<{TCommand}>.Success(nativeCommand));
+            return Task.FromResult(Result<{TCommand}>.Succeeded(nativeCommand));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(
-                GenericResult<{TCommand}>.Failure($"Translation failed: {ex.Message}"));
+            return Task.FromResult<Result<{TCommand}>>(
+                Failure.From({TypeSystem}TranslatorLog<{TypeSystem}QueryTranslator>.TranslationFailed(_logger, ex)));
         }
     }
 
@@ -182,10 +187,10 @@ query.Append("SELECT Id, Name, Email");  // Wrong!
 
 ```csharp
 // ✅ Success
-return GenericResult<SqlCommand>.Success(sqlCommand);
+return Result<SqlCommand>.Succeeded(sqlCommand);
 
-// ✅ Failure
-return GenericResult<SqlCommand>.Failure("Translation failed: ...");
+// ✅ Failure: from a logged message or a result code, never a plain string
+return Failure.From(MsSqlTranslatorLog<MsSqlQueryTranslator>.TranslationFailed(_logger, ex));
 
 // ❌ Exception
 throw new TranslationException();  // Don't throw!
@@ -214,7 +219,7 @@ var ordering = command.Metadata?.TryGetValue("Ordering", out var orderObj) == tr
 - [ ] Use container.Schema.Fields for SELECT clause
 - [ ] Use container.Path for FROM/endpoint
 - [ ] Handle Filter, Projection, Ordering, Paging from metadata
-- [ ] Return IGenericResult (never throw exceptions)
+- [ ] Return `Result<T>` (never throw exceptions)
 - [ ] Test: QueryCommand → translated command
 
 ---
@@ -254,9 +259,9 @@ public async Task ShouldTranslateSimpleQuery()
 
     var result = await translator.Translate(command, container, CancellationToken.None);
 
-    result.IsSuccess.ShouldBeTrue();
-    result.Value.CommandText.ShouldContain("SELECT");
-    result.Value.CommandText.ShouldContain("FROM");
+    result.HasSucceeded(out var translated).ShouldBeTrue();
+    translated.CommandText.ShouldContain("SELECT");
+    translated.CommandText.ShouldContain("FROM");
 }
 ```
 

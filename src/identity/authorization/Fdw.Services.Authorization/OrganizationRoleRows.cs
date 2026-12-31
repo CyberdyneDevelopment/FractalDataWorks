@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authorization.Abstractions;
@@ -19,25 +20,33 @@ internal sealed class OrganizationRoleRows
     private const string RoleDomain = "OrganizationRole";
 
     private readonly IOrganizationRoleConfigurationProvider _roles;
-    private readonly ILogger _logger;
+    private readonly ILogger<OrganizationRoleRows> _logger;
 
     internal OrganizationRoleRows(IOrganizationRoleConfigurationProvider roles, ILogger logger)
     {
         _roles = roles;
-        _logger = logger;
+        _logger = logger.ForOwner<OrganizationRoleRows>();
     }
 
-    internal async Task<IGenericResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>> Of(Guid organizationId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>> Of(Guid organizationId, CancellationToken cancellationToken)
     {
         var all = await _roles.Get(ConfigurationLevels.Children, cancellationToken).ConfigureAwait(false);
-        return all.IsSuccess && all.Value is { } roles
-            ? GenericResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>.Success(
+        // A cancel passes up whole, never as the failure below (FDW-6830).
+        if (all.IsCancelled)
+            return all.PassUp<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>();
+
+        return all.HasSucceeded(out var allValue) && allValue is { } roles
+            ? Result<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>.Succeeded(
                 [.. roles.Where(role => role.OrganizationId == organizationId && role.IsCurrent && !role.IsDeleted)])
-            : UpstreamFailure.Of(all, OrganizationAccessLog.ReadFailed(_logger, $"The roles of organization '{organizationId}'", all.CurrentMessage))
-                .ToNewResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>();
+            : UpstreamFailure.Of(all.WithoutValue(), OrganizationAccessLog<OrganizationRoleRows>.ReadFailed(_logger, $"The roles of organization '{organizationId}'", all.CurrentMessage))
+                .PassUp<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>();
     }
 
-    internal async Task<IGenericResult> Copy(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result> Copy(
         IReadOnlyList<IOrganizationRoleImplementationConfiguration> roles, Guid toOrganizationId, CancellationToken cancellationToken)
     {
         foreach (var role in roles)
@@ -54,33 +63,35 @@ internal sealed class OrganizationRoleRows
                     Permissions = [.. role.Permissions.Select(permission => new OrganizationRolePermissionConfiguration { PermissionName = permission.PermissionName })],
                 },
                 RoleDomain, RoleDomain, name, cancellationToken).ConfigureAwait(false);
-            if (saved.IsFailure)
+            if (!saved.IsSuccess)
             {
-                return GenericResult.Caused(saved, OrganizationAccessLog.WriteFailed(_logger, $"Role '{role.RoleName}' of organization '{toOrganizationId}'", saved.CurrentMessage));
+                return saved.Caused(OrganizationAccessLog<OrganizationRoleRows>.WriteFailed(_logger, $"Role '{role.RoleName}' of organization '{toOrganizationId}'", saved.CurrentMessage));
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    internal async Task<IGenericResult> Remove(Guid organizationId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result> Remove(Guid organizationId, CancellationToken cancellationToken)
     {
         var read = await Of(organizationId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } roles)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } roles)
         {
-            return read;
+            return read.PassUp();
         }
 
         foreach (var role in roles)
         {
             var removed = await _roles.Delete(NameOf(organizationId, role.RoleName), cancellationToken).ConfigureAwait(false);
-            if (removed.IsFailure)
+            if (!removed.IsSuccess)
             {
-                return GenericResult.Caused(removed, OrganizationAccessLog.WriteFailed(_logger, $"Role '{role.RoleName}' of organization '{organizationId}'", removed.CurrentMessage));
+                return removed.Caused(OrganizationAccessLog<OrganizationRoleRows>.WriteFailed(_logger, $"Role '{role.RoleName}' of organization '{organizationId}'", removed.CurrentMessage));
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private static string NameOf(Guid organizationId, string roleName) => $"{organizationId}:{roleName}";

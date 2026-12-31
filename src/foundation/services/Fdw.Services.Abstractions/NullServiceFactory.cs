@@ -32,26 +32,29 @@ public sealed class NullServiceFactory : IServiceFactory<NullService, IServiceCo
     }
 
     /// <inheritdoc />
-    public IGenericResult<NullService> Create(IServiceConfiguration configuration) => Failure<NullService>();
+    [ReturnsResultCodes(61015)]
+    public Result<NullService> Create(IServiceConfiguration configuration) => Failure<NullService>();
 
     /// <inheritdoc />
-    IGenericResult<NullService> IServiceFactory<NullService>.Create(IGenericConfiguration configuration)
+    [ReturnsResultCodes(61015)]
+    Result<NullService> IServiceFactory<NullService>.Create(IGenericConfiguration configuration)
         => Failure<NullService>();
 
     /// <inheritdoc />
-    public IGenericResult<T> Create<T>(IGenericConfiguration configuration)
+    [ReturnsResultCodes(61015)]
+    public Result<T> Create<T>(IGenericConfiguration configuration)
         where T : IGenericService
         => Failure<T>();
 
     /// <inheritdoc />
-    IGenericResult<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
+    [ReturnsResultCodes(61015)]
+    Result<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
         => Failure<IGenericService>();
 
-    private IGenericResult<T> Failure<T>()
+    [ReturnsResultCodes(61015)]
+    private Result<T> Failure<T>()
     {
-        return GenericResult<T>.Failure(
-            ServiceTypeResultCodes.ByName("NoServiceToExecute"),
-            _logger,
+        return Fdw.Results.Failure.From(ServiceTypeResultCodes.ByName("NoServiceToExecute"), _logger,
             ResultDetails.Create("CommandType", "Create")
                 .With("ServiceTypeName", nameof(NullServiceFactory)));
     }

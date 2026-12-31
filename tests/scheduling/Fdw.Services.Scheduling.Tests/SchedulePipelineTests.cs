@@ -21,7 +21,7 @@ public sealed class SchedulePipelineTests
 
     private readonly Mock<IPipelineClient> _pipelines = new();
 
-    private void Answers(IGenericResult<PipelineDetailResponse> result)
+    private void Answers(Result<PipelineDetailResponse> result)
         => _pipelines.Setup(p => p.Get(PipelineId, It.IsAny<CancellationToken>())).ReturnsAsync(result);
 
     [Fact]
@@ -29,13 +29,13 @@ public sealed class SchedulePipelineTests
     [Trait("Category", "Security")]
     public async Task APipelineTheCallerCanSeeIsResolvedById()
     {
-        Answers(GenericResult<PipelineDetailResponse>.Success(new PipelineDetailResponse { Id = PipelineId, Name = "Nightly", PipelineType = "Graph" }));
+        Answers(Result<PipelineDetailResponse>.Succeeded(new PipelineDetailResponse { Id = PipelineId, Name = "Nightly", PipelineType = "Graph" }));
 
         var result = await SchedulePipeline.Resolve(_pipelines.Object, "NightlyAt2", PipelineId,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<SchedulePipelineTests>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Name.ShouldBe("Nightly");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Name.ShouldBe("Nightly");
         _pipelines.Verify(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -50,12 +50,12 @@ public sealed class SchedulePipelineTests
         missing.SetupGet(c => c.Domain).Returns("Test");
         missing.SetupGet(c => c.Severity).Returns(ResultSeverities.ByName("Error"));
         missing.Setup(c => c.FormatMessage(It.IsAny<IResultDetails?>())).Returns("The pipeline was not found.");
-        Answers(GenericResult<PipelineDetailResponse>.Failure(missing.Object));
+        Answers(Failure.From(missing.Object));
 
         var result = await SchedulePipeline.Resolve(_pipelines.Object, "NightlyAt2", PipelineId,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<SchedulePipelineTests>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeSameAs(missing.Object);
     }
 
@@ -64,13 +64,13 @@ public sealed class SchedulePipelineTests
     [Trait("Category", "Security")]
     public async Task ALookupThatCouldNotBeMadeIsPassedOnAsItIs()
     {
-        var failed = GenericResult<PipelineDetailResponse>.Failure(Mock.Of<IGenericMessage>());
+        var failed = Failure.From(Mock.Of<IGenericMessage>());
         Answers(failed);
 
         var result = await SchedulePipeline.Resolve(_pipelines.Object, "NightlyAt2", PipelineId,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<SchedulePipelineTests>.Instance, TestContext.Current.CancellationToken);
 
-        result.ShouldBeSameAs(failed);
+        (result is Failure held ? held : null).ShouldBeSameAs(failed);
     }
 
     [Fact]
@@ -78,11 +78,11 @@ public sealed class SchedulePipelineTests
     [Trait("Category", "Security")]
     public async Task ALookupThatSucceedsWithNoPipelineIsAFailure()
     {
-        Answers(GenericResult<PipelineDetailResponse>.Success(null!));
+        Answers(Result<PipelineDetailResponse>.NoValue());
 
         var result = await SchedulePipeline.Resolve(_pipelines.Object, "NightlyAt2", PipelineId,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<SchedulePipelineTests>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 }

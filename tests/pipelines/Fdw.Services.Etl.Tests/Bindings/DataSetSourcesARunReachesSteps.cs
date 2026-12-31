@@ -40,9 +40,9 @@ internal sealed class DataSetSourcesARunReachesSteps(DataSetSourcesARunReachesSc
         var found = new Mock<IConnectionImplementationConfiguration>();
         found.SetupProperty(c => c.Name, connection);
         scenario.Connections.Setup(p => p.Get(scenario.IdOf(connection), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(found.Object));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(found.Object));
         scenario.Connections.Setup(p => p.Get(connection, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(found.Object));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(found.Object));
     }
 
     // How the connection provider says a connection is not there for the caller: a success that holds nothing.
@@ -50,15 +50,15 @@ internal sealed class DataSetSourcesARunReachesSteps(DataSetSourcesARunReachesSc
     public void GivenTheConnectionIsNotVisible(string connection)
     {
         scenario.Connections.Setup(p => p.Get(scenario.IdOf(connection), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.NoValue());
         scenario.Connections.Setup(p => p.Get(connection, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.NoValue());
     }
 
     [Given("the lookup of the connection {string} breaks")]
     public void GivenTheConnectionLookupBreaks(string connection)
         => scenario.Connections.Setup(p => p.Get(scenario.IdOf(connection), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the lookup broke")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the lookup broke")));
 
     [Given("the data set {string} has one source, {string}, that states the data store {string} and no connection")]
     public void GivenAStoreOnlySource(string dataSet, string source, string store) => DataSet(dataSet, source, store, string.Empty);
@@ -84,7 +84,7 @@ internal sealed class DataSetSourcesARunReachesSteps(DataSetSourcesARunReachesSc
     public void GivenTheServerStatesNoDescriptionLanguage()
         => scenario.DataSets
             .Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.Is<ConfigurationReadOptions>(o => o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Failure(
+            .ReturnsAsync(Failure.From(
                 new GenericMessage(MessageSeverity.Error, "a read that fills member text needs a DescriptionLanguage, which the server does not state")));
 
     [When("a run that reads the data set {string} is started")]
@@ -140,7 +140,7 @@ internal sealed class DataSetSourcesARunReachesSteps(DataSetSourcesARunReachesSc
     {
         scenario.StoreConnections[store] = connection;
         scenario.DataStores.Setup(p => p.GetReference(store, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreReference>.Success(new DataStoreReference(store, connection, false)));
+            .ReturnsAsync(Result<DataStoreReference>.Succeeded(new DataStoreReference(store, connection, false)));
     }
 
     private void DataSet(string name, string source, string store, string connection)
@@ -156,7 +156,7 @@ internal sealed class DataSetSourcesARunReachesSteps(DataSetSourcesARunReachesSc
 
     private void Carry(params string[] permissions)
         => scenario.Grants.Setup(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(permissions));
+            .ReturnsAsync(Result<IReadOnlyCollection<string>>.Succeeded(permissions));
 
     private Task Start(ReachedDataSet dataSet) => scenario.Start(new PipelineReach("Landing", [dataSet], []) { PipelineId = Guid.CreateVersion7() });
 

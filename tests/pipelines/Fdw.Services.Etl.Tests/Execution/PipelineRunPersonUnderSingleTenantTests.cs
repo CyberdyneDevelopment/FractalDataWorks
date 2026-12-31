@@ -67,21 +67,21 @@ public sealed class PipelineRunPersonUnderSingleTenantTests
     {
         var store = new Mock<IConfigurationGateway>();
         store.Setup(g => g.Execute<IEnumerable<UserTenantRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<UserTenantRow>>.Success(Select(_memberships, command)));
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Result<IEnumerable<UserTenantRow>>.Succeeded(Select(_memberships, command)));
         store.Setup(g => g.Execute<IEnumerable<TenantFeatureRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<TenantFeatureRow>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<TenantFeatureRow>>.Succeeded([]));
         store.Setup(g => g.Execute<IEnumerable<TenantRoleRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<TenantRoleRow>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<TenantRoleRow>>.Succeeded([]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(store.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(store.Object));
 
         var users = new Mock<IUserConfigurationProvider>();
         users.Setup(u => u.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
-            GenericResult<IUserImplementationConfiguration>.Success(new UserImplementationConfiguration { Id = id, TenantId = Tenant, IsActive = true }));
+            Result<IUserImplementationConfiguration>.Succeeded(new UserImplementationConfiguration { Id = id, TenantId = Tenant, IsActive = true }));
 
         var roles = new Mock<IRoleGrants>();
         roles.Setup(r => r.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(["datasets:read", "datastores:write"]));
+            .ReturnsAsync(Result<IReadOnlyCollection<string>>.Succeeded(["datasets:read", "datastores:write"]));
         var services = new ServiceCollection();
         var permissions = new Mock<IUserPermissions>();
         permissions.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<Guid?>(), null, It.IsAny<CancellationToken>()))
@@ -89,7 +89,7 @@ public sealed class PipelineRunPersonUnderSingleTenantTests
             {
                 _permissionReads.Add((_accessor.Current is { IsSystemContext: true }, tenant!.Value));
                 var held = _held.TryGetValue((Guid.Parse(person), tenant.Value), out var stated) ? stated : ["datasets:read", "datastores:write"];
-                return GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(held, held.Length == 0 ? [] : ["Analyst"], null));
+                return Result<EffectiveAuthorization>.Succeeded(new EffectiveAuthorization(held, held.Length == 0 ? [] : ["Analyst"], null));
             });
         services.AddSingleton<IAuthenticationContextAccessor>(_accessor);
 
@@ -98,11 +98,11 @@ public sealed class PipelineRunPersonUnderSingleTenantTests
         services.AddSingleton<IIssuanceEligibility>(new UserAccountEligibility(users.Object, new AuthenticationContextAccessor()));
         var tenants = new Mock<ITenantConfigurationProvider>();
         tenants.Setup(t => t.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
-            GenericResult<ITenantImplementationConfiguration>.Success(_tenants.Where(t => t.Id == id).Select(Record).SingleOrDefault()!));
+            (_tenants.Where(t => t.Id == id).Select(Record).SingleOrDefault() is { } found ? Result<ITenantImplementationConfiguration>.Succeeded(found) : Result<ITenantImplementationConfiguration>.NoValue()));
         tenants.Setup(t => t.Get(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
-            GenericResult<IReadOnlyList<ITenantImplementationConfiguration>>.Success([.. _tenants.Select(Record)]));
+            Result<IReadOnlyList<ITenantImplementationConfiguration>>.Succeeded([.. _tenants.Select(Record)]));
         tenants.Setup(t => t.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync((DomainQuery query, CancellationToken _) =>
-            GenericResult<ConfigurationPage<TenantDomainConfiguration>>.Success(
+            Result<ConfigurationPage<TenantDomainConfiguration>>.Succeeded(
                 new ConfigurationPage<TenantDomainConfiguration>(query.Skip, query.Take, false, _ => _tenants.ToAsyncEnumerable())));
         services.AddSingleton<ITenantProvider>(new TenantProvider(
             tenants.Object, gateways.Object, () => new TenantTables("PlatformConfiguration", "tenant", "TenantFeatures", "TenantRoles", "UserTenantsConfiguration"),
@@ -158,8 +158,8 @@ public sealed class PipelineRunPersonUnderSingleTenantTests
         PersonId = person
     };
 
-    private static Task<IGenericResult<IAuthenticationContext>> Judge(ServiceProvider services, PipelineExecutionRequest request)
-        => PipelineRequestProcessor.ResolveRunIdentity(services, request, NullLogger.Instance, TestContext.Current.CancellationToken);
+    private static Task<Result<IAuthenticationContext>> Judge(ServiceProvider services, PipelineExecutionRequest request)
+        => PipelineRequestProcessor.ResolveRunIdentity(services, request, NullLogger<PipelineRequestProcessor>.Instance, TestContext.Current.CancellationToken);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -170,8 +170,8 @@ public sealed class PipelineRunPersonUnderSingleTenantTests
 
         var result = await Judge(services, Request(Member));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().UserId.ShouldBe(Member.ToString());
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().UserId.ShouldBe(Member.ToString());
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed class PipelineRunPersonUnderSingleTenantTests
 
         var result = await Judge(services, Request(GlobalMember));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
     }
 
     [Fact]
@@ -199,7 +199,7 @@ public sealed class PipelineRunPersonUnderSingleTenantTests
         var result = await Judge(services, Request(GlobalMember));
 
         result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var context = result.Value.ShouldNotBeNull();
+        var context = result.ShouldHaveSucceeded().ShouldNotBeNull();
         context.ActiveTenantId.ShouldBe(Tenant);
         context.IsSystemContext.ShouldBeFalse();
         context.Permissions.OrderBy(p => p, StringComparer.Ordinal).ShouldBe(["datasets:read", "datastores:write"]);

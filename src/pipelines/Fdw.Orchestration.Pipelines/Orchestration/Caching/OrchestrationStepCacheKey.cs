@@ -33,30 +33,32 @@ public static class OrchestrationStepCacheKey
     /// <summary>
     /// Builds the key for a step of the execution a context stands for.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="context">The execution; its services state the active tenant and its orchestration states the orchestration id.</param>
     /// <param name="stepId">The step's id.</param>
     /// <param name="inputData">The input the step runs on.</param>
     /// <param name="logger">The logger the failure messages are written to.</param>
     /// <returns>The key; or a failure when no tenant is active or the input has no JSON form.</returns>
-    public static IGenericResult<string> Build(
+    [ReturnsResultCodeRange(21001, 21002)]
+    public static Result<string> Build<TOwner>(
         IOrchestrationContext context,
         string stepId,
         IReadOnlyDictionary<string, object?> inputData,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var tenantId = ActiveTenant(context);
         if (tenantId is null)
-            return GenericResult<string>.Failure(OrchestrationLogger.StepCacheKeyTenantNotStated(logger, context.ExecutionId.ToString(), stepId));
+            return Failure.From(OrchestrationLogger<TOwner>.StepCacheKeyTenantNotStated(logger, context.ExecutionId.ToString(), stepId));
 
         try
         {
             var content = JsonSerializer.SerializeToUtf8Bytes(
                 new object?[] { context.Orchestration.OrchestrationId, stepId, new SortedDictionary<string, object?>(CopyOf(inputData), StringComparer.Ordinal) });
-            return GenericResult<string>.Success($"orchestration:step:{tenantId.Value:N}:{Convert.ToHexString(SHA256.HashData(content))}");
+            return Result<string>.Succeeded($"orchestration:step:{tenantId.Value:N}:{Convert.ToHexString(SHA256.HashData(content))}");
         }
         catch (Exception ex) when (ex is NotSupportedException or JsonException or InvalidOperationException)
         {
-            return GenericResult<string>.Failure(OrchestrationLogger.StepCacheKeyInputNotKeyable(logger, ex, context.ExecutionId.ToString(), stepId, ex.Message));
+            return Failure.From(OrchestrationLogger<TOwner>.StepCacheKeyInputNotKeyable(logger, ex, context.ExecutionId.ToString(), stepId, ex.Message));
         }
     }
 

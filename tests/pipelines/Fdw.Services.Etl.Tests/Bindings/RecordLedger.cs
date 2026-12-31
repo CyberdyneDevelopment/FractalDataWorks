@@ -25,18 +25,21 @@ internal sealed class RecordLedger
     {
         Tracker.Setup(t => t.TransitionState(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Callback<Guid, IExecutionStateType, string?, string?, CancellationToken>((item, state, _, _, _) => Write(item, state.Name, state.Name))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         Tracker.Setup(t => t.RecordEvent(
                 It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<IReadOnlyDictionary<string, object?>?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Callback<Guid, string, string?, IReadOnlyDictionary<string, object?>?, string?, CancellationToken>((item, type, _, data, _, _) => Event(item, type, data))
-            .ReturnsAsync(GenericResult<IExecutionEvent>.Success(Mock.Of<IExecutionEvent>()));
+            .ReturnsAsync(Result<IExecutionEvent>.Succeeded(Mock.Of<IExecutionEvent>()));
         Tracker.Setup(t => t.Complete(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Callback<Guid, bool, string?, string?, CancellationToken>((item, success, _, _, _) => Write(item, "Complete", success ? "Succeeded" : "Failed"))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
+        Tracker.Setup(t => t.Close(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Callback<Guid, IExecutionStateType, string?, string?, CancellationToken>((item, end, _, _, _) => Write(item, "Complete", end.IsSuccess ? "Succeeded" : end.Name))
+            .ReturnsAsync(Result.Succeeded());
         Tracker.Setup(t => t.GetItem(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid item, CancellationToken _) => GenericResult<IExecutionItem>.Success(Item(StateOf(item))));
+            .ReturnsAsync((Guid item, CancellationToken _) => Result<IExecutionItem>.Succeeded(Item(StateOf(item))));
         Tracker.Setup(t => t.GetEvents(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid item, CancellationToken _) => GenericResult<IReadOnlyList<IExecutionEvent>>.Success(EventsOf(item)));
+            .ReturnsAsync((Guid item, CancellationToken _) => Result<IReadOnlyList<IExecutionEvent>>.Succeeded(EventsOf(item)));
     }
 
     /// <summary>Gets the tracker double.</summary>

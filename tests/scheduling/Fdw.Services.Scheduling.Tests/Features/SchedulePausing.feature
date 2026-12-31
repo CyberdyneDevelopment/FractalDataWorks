@@ -29,6 +29,12 @@ Feature: A PauseSchedule policy pauses the schedule its rule fired on
       | 0    |
       | 2    |
 
+  @P1 @FDW-10711
+  Scenario: A pause whose write the store refuses carries the store's reason
+    Given the store refuses the write because "the row is locked"
+    When a rule pauses the "Schedule" the firing is about
+    Then the pause is refused because "the row is locked", then with the code "SCHEDULEFAILS-70110"
+
   @P0
   Scenario: Enabling a paused schedule starts it afresh, and enabling a running one changes nothing
     Given a schedule paused after 3 failed fires

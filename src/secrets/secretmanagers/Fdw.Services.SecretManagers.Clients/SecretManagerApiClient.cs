@@ -29,7 +29,9 @@ public class SecretManagerApiClient : ApiClientBase
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the list of secret manager summaries.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<SecretManagerSummaryPayload>>> GetSecretManagers(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<SecretManagerSummaryPayload>>> GetSecretManagers(CancellationToken ct = default)
         => GetList<SecretManagerSummaryPayload>("secret-managers", ct);
 
     /// <summary>
@@ -37,7 +39,9 @@ public class SecretManagerApiClient : ApiClientBase
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the list of secret manager type summaries.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<SecretManagerTypeSummaryPayload>>> GetSecretManagerTypes(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<SecretManagerTypeSummaryPayload>>> GetSecretManagerTypes(CancellationToken ct = default)
         => GetList<SecretManagerTypeSummaryPayload>("secret-manager-types", ct);
 
     /// <summary>
@@ -46,7 +50,9 @@ public class SecretManagerApiClient : ApiClientBase
     /// <param name="name">The secret manager name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the secret manager details.</returns>
-    public virtual Task<IGenericResult<SecretManagerDetailPayload>> GetSecretManager(string name, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<SecretManagerDetailPayload>> GetSecretManager(string name, CancellationToken ct = default)
         => Get<SecretManagerDetailPayload>($"secret-managers/{name}", ct);
 
     /// <summary>
@@ -55,7 +61,9 @@ public class SecretManagerApiClient : ApiClientBase
     /// <param name="request">The create request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the created secret manager details.</returns>
-    public virtual Task<IGenericResult<SecretManagerDetailPayload>> CreateSecretManager(CreateSecretManagerPayload request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<SecretManagerDetailPayload>> CreateSecretManager(CreateSecretManagerPayload request, CancellationToken ct = default)
         => Post<CreateSecretManagerPayload, SecretManagerDetailPayload>("secret-managers", request, ct);
 
     /// <summary>
@@ -65,7 +73,9 @@ public class SecretManagerApiClient : ApiClientBase
     /// <param name="request">The update request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the updated secret manager details.</returns>
-    public virtual Task<IGenericResult<SecretManagerDetailPayload>> UpdateSecretManager(string name, UpdateSecretManagerPayload request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<SecretManagerDetailPayload>> UpdateSecretManager(string name, UpdateSecretManagerPayload request, CancellationToken ct = default)
         => Patch<UpdateSecretManagerPayload, SecretManagerDetailPayload>($"secret-managers/{name}", request, ct);
 
     /// <summary>
@@ -74,7 +84,9 @@ public class SecretManagerApiClient : ApiClientBase
     /// <param name="name">The secret manager name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result indicating whether the deletion succeeded.</returns>
-    public virtual Task<IGenericResult> DeleteSecretManager(string name, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> DeleteSecretManager(string name, CancellationToken ct = default)
         => Delete($"secret-managers/{name}", ct);
 
     /// <summary>
@@ -82,7 +94,9 @@ public class SecretManagerApiClient : ApiClientBase
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the list of manager names.</returns>
-    public virtual Task<IGenericResult<ListSecretManagersResponse>> GetManagers(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ListSecretManagersResponse>> GetManagers(CancellationToken ct = default)
         => Get<ListSecretManagersResponse>("secrets", ct);
 
     /// <summary>
@@ -93,7 +107,9 @@ public class SecretManagerApiClient : ApiClientBase
     /// <param name="value">The secret value to store.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the response with the stored key name and success status.</returns>
-    public virtual Task<IGenericResult<SetSecretResponse>> SetSecret(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<SetSecretResponse>> SetSecret(
         string managerName,
         string keyName,
         string value,

@@ -57,7 +57,7 @@ public sealed class DefaultWorkspaceOfOrganizationTests
             Authentication);
     }
 
-    private static IGenericResult Outcome(bool succeeds, string reason) => succeeds ? GenericResult.Success() : GenericResult.Failure(new GenericMessage(reason));
+    private static Result Outcome(bool succeeds, string reason) => succeeds ? Result.Succeeded() : Failure.From(new GenericMessage(reason));
 
     private static Fixture Holding(bool saves = true, bool permits = true, bool removes = true)
     {
@@ -75,7 +75,9 @@ public sealed class DefaultWorkspaceOfOrganizationTests
             })
             .ReturnsAsync(Outcome(saves, "the workspace could not be saved"));
         fixture.Workspaces.Setup(w => w.Get(Workspace, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IWorkspaceImplementationConfiguration>.Success(fixture.Saved!));
+            .ReturnsAsync(() => fixture.Saved is { } saved
+                ? Result<IWorkspaceImplementationConfiguration>.Succeeded(saved)
+                : Result<IWorkspaceImplementationConfiguration>.NoValue());
         fixture.Workspaces.Setup(w => w.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Outcome(removes, "the workspace could not be removed"));
         fixture.Permissions.Setup(p => p.Create(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Outcome(permits, "the permissions could not be made"));
         fixture.Permissions.Setup(p => p.Remove(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Outcome(removes, "the permissions could not be removed"));

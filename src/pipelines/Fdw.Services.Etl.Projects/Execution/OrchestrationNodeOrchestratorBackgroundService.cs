@@ -41,14 +41,14 @@ public sealed class OrchestrationNodeOrchestratorBackgroundService : BackgroundS
     /// <inheritdoc/>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        OrchestrationNodeOrchestratorLog.OrchestratorStarted(_logger);
+        OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestratorBackgroundService>.OrchestratorStarted(_logger);
 
         await foreach (var request in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
         {
             await ProcessRequest(request, stoppingToken).ConfigureAwait(false);
         }
 
-        OrchestrationNodeOrchestratorLog.OrchestratorStopping(_logger);
+        OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestratorBackgroundService>.OrchestratorStopping(_logger);
     }
 
     private async Task ProcessRequest(OrchestrationNodeExecutionRequest request, CancellationToken stoppingToken)
@@ -65,12 +65,12 @@ public sealed class OrchestrationNodeOrchestratorBackgroundService : BackgroundS
             }
             catch (OperationCanceledException ex) when (stoppingToken.IsCancellationRequested)
             {
-                OrchestrationNodeOrchestratorLog.OrchestratorCancelledDuringShutdown(
+                OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestratorBackgroundService>.OrchestratorCancelledDuringShutdown(
                     _logger, ex, request.RootNodeId.ToString("N"), request.ExecutionId);
             }
             catch (Exception ex)
             {
-                OrchestrationNodeOrchestratorLog.OrchestratorException(
+                OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestratorBackgroundService>.OrchestratorException(
                     _logger, ex, request.RootNodeId.ToString("N"), request.ExecutionId);
             }
             finally
@@ -102,6 +102,6 @@ public sealed class OrchestrationNodeOrchestratorBackgroundService : BackgroundS
         accessor.Current = request.TenantId is { } tenantId
             ? new SystemAuthenticationContext(tenantId)
             : new SystemAuthenticationContext();
-        OrchestrationNodeOrchestratorLog.ExecutionElevatedToSystemContext(_logger, request.ExecutionId, request.TenantId);
+        OrchestrationNodeOrchestratorLog<OrchestrationNodeOrchestratorBackgroundService>.ExecutionElevatedToSystemContext(_logger, request.ExecutionId, request.TenantId);
     }
 }

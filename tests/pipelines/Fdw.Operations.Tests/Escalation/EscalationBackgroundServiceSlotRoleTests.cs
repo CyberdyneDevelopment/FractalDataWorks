@@ -21,16 +21,13 @@ public sealed class EscalationBackgroundServiceSlotRoleTests
     private sealed class OneSecondSettings : IEffectiveSettingsProvider
     {
 
-        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
-
-        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
         {
-            return GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of((T)(object)1));
+            return Task.FromResult(Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Of((T)(object)1)));
         }
     }
 
-    private sealed class ScriptedRole(params IGenericResult<bool>[] answers) : ISlotRole
+    private sealed class ScriptedRole(params Result<bool>[] answers) : ISlotRole
     {
         public string? SlotName => null;
 
@@ -38,7 +35,7 @@ public sealed class EscalationBackgroundServiceSlotRoleTests
 
         public int Asked => _next;
 
-        public IGenericResult<bool> BackgroundWorkMayRun()
+        public Result<bool> BackgroundWorkMayRun()
         {
             var answer = answers[Math.Min(_next, answers.Length - 1)];
             _next++;
@@ -50,7 +47,7 @@ public sealed class EscalationBackgroundServiceSlotRoleTests
     {
         var alerts = new Mock<IEscalationAlerts>();
         alerts.Setup(a => a.Advance(It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<int>.Success(0));
+            .ReturnsAsync(Result<int>.Succeeded(0));
 
         var provider = new ServiceCollection()
             .AddSingleton<IAuthenticationContextAccessor>(new AuthenticationContextAccessor())
@@ -75,7 +72,7 @@ public sealed class EscalationBackgroundServiceSlotRoleTests
     [Trait("Category", "Slots")]
     public async Task ALiveCopyAdvancesTheOpenAlerts()
     {
-        var role = new ScriptedRole(GenericResult<bool>.Success(true));
+        var role = new ScriptedRole(Result<bool>.Succeeded(true));
         var (service, alerts) = Build(role);
 
         await service.StartAsync(TestContext.Current.CancellationToken);
@@ -90,7 +87,7 @@ public sealed class EscalationBackgroundServiceSlotRoleTests
     [Trait("Category", "Slots")]
     public async Task AStandbyCopyAdvancesNoAlertButKeepsAskingTheRole()
     {
-        var role = new ScriptedRole(GenericResult<bool>.Success(false));
+        var role = new ScriptedRole(Result<bool>.Succeeded(false));
         var (service, alerts) = Build(role);
 
         await service.StartAsync(TestContext.Current.CancellationToken);
@@ -106,7 +103,7 @@ public sealed class EscalationBackgroundServiceSlotRoleTests
     [Trait("Category", "Slots")]
     public async Task ASwapMakesTheNextPassAdvanceTheAlerts()
     {
-        var role = new ScriptedRole(GenericResult<bool>.Success(false), GenericResult<bool>.Success(true));
+        var role = new ScriptedRole(Result<bool>.Succeeded(false), Result<bool>.Succeeded(true));
         var (service, alerts) = Build(role);
 
         await service.StartAsync(TestContext.Current.CancellationToken);
@@ -122,7 +119,7 @@ public sealed class EscalationBackgroundServiceSlotRoleTests
     [Trait("Category", "Slots")]
     public async Task ACopyThatCannotReadItsRoleAdvancesNoAlert()
     {
-        var unknown = GenericResult<bool>.Failure(Fdw.Services.Data.Logging.SlotRoleLog.RoleFileUnreadable(NullLogger.Instance, "role", "gone"));
+        var unknown = Failure.From(Fdw.Services.Data.Logging.SlotRoleLog<EscalationBackgroundServiceSlotRoleTests>.RoleFileUnreadable(NullLogger<EscalationBackgroundServiceSlotRoleTests>.Instance, "role", "gone"));
         var role = new ScriptedRole(unknown);
         var (service, alerts) = Build(role);
 

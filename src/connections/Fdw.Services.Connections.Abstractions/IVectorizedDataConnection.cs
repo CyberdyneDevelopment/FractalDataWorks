@@ -27,5 +27,7 @@ public interface IVectorizedDataConnection : IDataConnection
     /// <param name="container">The container it runs against (provided by the DataGateway).</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>The command's answer, or why it failed.</returns>
-    Task<IGenericResult<T>> Execute<T>(IVectorizedDataCommand<T> command, IDataContainer container, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<T>> Execute<T>(IVectorizedDataCommand<T> command, IDataContainer container, CancellationToken cancellationToken = default);
 }

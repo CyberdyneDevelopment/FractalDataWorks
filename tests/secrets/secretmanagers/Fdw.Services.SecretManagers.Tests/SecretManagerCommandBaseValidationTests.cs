@@ -32,7 +32,7 @@ public sealed class SecretManagerCommandBaseValidationTests
             bool requiresKey = true,
             bool requiresContainer = true,
             IReadOnlyDictionary<string, object?>? parameters = null)
-            : base(commandType, container, secretKey, typeof(IGenericResult), parameters)
+            : base(commandType, container, secretKey, typeof(Result), parameters)
         {
             _isModifying = isModifying;
             _requiresKey = requiresKey;
@@ -350,7 +350,7 @@ public sealed class SecretManagerCommandBaseValidationTests
             string? container,
             string? secretKey,
             bool isModifying = false)
-            : base(commandType, container, secretKey, typeof(IGenericResult))
+            : base(commandType, container, secretKey, typeof(Result))
         {
             IsModifying = isModifying;
         }

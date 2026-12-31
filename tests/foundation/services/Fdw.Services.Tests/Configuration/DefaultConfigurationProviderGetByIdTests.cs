@@ -58,7 +58,7 @@ public class DefaultConfigurationProviderGetByIdTests
         var result = await provider.Get(domainConfigurationId, TestContext.Current.CancellationToken);
 
         // Assert: refused, and nothing was read for a container whose children could not be keyed.
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         fakeGateway.LastCommand.ShouldBeNull();
     }
 
@@ -141,33 +141,33 @@ public class DefaultConfigurationProviderGetByIdTests
 
         // The parent lists the keys referencing it; the child's owner key is found among them.
         mockParentContainer.Setup(c => c.ReferencingKeys).Returns(
-            GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success([new ReferencingKeyBinding(mockKey.Object, mockContainer.Object)]));
+            Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded([new ReferencingKeyBinding(mockKey.Object, mockContainer.Object)]));
 
-        // Build IDataNodePath with Container() lookup — returns IGenericResult<IDataContainer>.
+        // Build IDataNodePath with Container() lookup — returns Result<IDataContainer>.
         var mockPath = new Mock<IDataNodePath>();
         mockPath.Setup(p => p.Name).Returns(pathName);
         mockPath.Setup(p => p.Containers).Returns(new List<IDataContainer> { mockContainer.Object, mockParentContainer.Object });
         mockPath.Setup(p => p.Container(It.Is<string>(n =>
             string.Equals(n, containerName, StringComparison.Ordinal))))
-            .Returns(GenericResult<IDataContainer>.Success(mockContainer.Object));
+            .Returns(Result<IDataContainer>.Succeeded(mockContainer.Object));
         mockPath.Setup(p => p.Container(It.Is<string>(n =>
             string.Equals(n, parentName, StringComparison.Ordinal))))
-            .Returns(GenericResult<IDataContainer>.Success(mockParentContainer.Object));
+            .Returns(Result<IDataContainer>.Succeeded(mockParentContainer.Object));
         mockPath.Setup(p => p.Container(It.Is<string>(n =>
             !string.Equals(n, containerName, StringComparison.Ordinal) &&
             !string.Equals(n, parentName, StringComparison.Ordinal))))
-            .Returns(GenericResult<IDataContainer>.Failure(new GenericMessage("container not found")));
+            .Returns(Failure.From(new GenericMessage("container not found")));
 
-        // Build IDataStore with Path() lookup — returns IGenericResult<IDataNodePath>
+        // Build IDataStore with Path() lookup — returns Result<IDataNodePath>
         var mockStore = new Mock<IDataStore>();
         mockStore.Setup(s => s.Name).Returns(storeName);
         mockStore.Setup(s => s.Paths).Returns(new List<IDataNodePath> { mockPath.Object });
         mockStore.Setup(s => s.Path(It.Is<string>(n =>
             string.Equals(n, pathName, StringComparison.Ordinal))))
-            .Returns(GenericResult<IDataNodePath>.Success(mockPath.Object));
+            .Returns(Result<IDataNodePath>.Succeeded(mockPath.Object));
         mockStore.Setup(s => s.Path(It.Is<string>(n =>
             !string.Equals(n, pathName, StringComparison.Ordinal))))
-            .Returns(GenericResult<IDataNodePath>.Failure(new GenericMessage("path not found")));
+            .Returns(Failure.From(new GenericMessage("path not found")));
         mockStore.Setup(s => s.ConnectionId).Returns(Guid.NewGuid());
 
         IReadOnlyList<IDataStore> stores = new List<IDataStore> { mockStore.Object };
@@ -242,53 +242,53 @@ public class DefaultConfigurationProviderGetByIdTests
         public Guid? ActiveTenant => null;
 
         /// <inheritdoc/>
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, CancellationToken cancellationToken = default)
         {
             LastCommand = command;
-            return Task.FromResult(GenericResult<T>.Success(default!));
+            return Task.FromResult(Result<T>.NoValue());
         }
 
         /// <inheritdoc/>
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
             => Execute<T>(command, target, cancellationToken);
 
         /// <inheritdoc/>
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         {
             LastCommand = command;
-            return Task.FromResult(GenericResult<T>.Success(default!));
+            return Task.FromResult(Result<T>.NoValue());
         }
 
         /// <inheritdoc/>
-        public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         {
             LastCommand = command;
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
 
         /// <inheritdoc/>
-        public Task<IGenericResult<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
+        public Task<Result<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
         {
             LastCommand = command;
-            return Task.FromResult(GenericResult<IEnumerable<object>>.Success(Array.Empty<object>()));
+            return Task.FromResult(Result<IEnumerable<object>>.Succeeded(Array.Empty<object>()));
         }
 
         /// <inheritdoc/>
-        public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<T>.Failure(new GenericMessage("DataSet routing not supported in CapturingGateway test double")));
+        public Task<Result<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<T>>(Failure.From(new GenericMessage("DataSet routing not supported in CapturingGateway test double")));
 
         /// <inheritdoc/>
-        public Task<IGenericResult<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
             => throw new System.NotImplementedException();
 
-        public Task<IGenericResult<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+        public Task<Result<Fdw.Data.RowSources.Abstractions.IRecordSource<Fdw.Data.RowSources.Abstractions.DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
             => throw new System.NotImplementedException();
 
-        public Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<IDataGatewayTransaction>.Success(Transaction));
+        public Task<Result<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<IDataGatewayTransaction>.Succeeded(Transaction));
 
-        public Task<IGenericResult<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult<T>.Failure(new GenericMessage("Vectorized commands not supported in CapturingGateway test double")));
+        public Task<Result<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<T>>(Failure.From(new GenericMessage("Vectorized commands not supported in CapturingGateway test double")));
 
         // Held so a test can assert whether the unit was committed or abandoned.
         public RecordingTransaction Transaction => _transaction ??= new RecordingTransaction(this);
@@ -303,10 +303,10 @@ public class DefaultConfigurationProviderGetByIdTests
 
         bool IPlatformService.IsAvailable => true;
 
-        Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
             => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
 
-        Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+        Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
             => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
     }
 
@@ -321,10 +321,10 @@ public class DefaultConfigurationProviderGetByIdTests
 
         public int KeyChunkSize => 1000;
 
-        public IGenericResult<IConfigurationGateway> Get(string connectionName)
-            => GenericResult<IConfigurationGateway>.Success(_gateway);
+        public Result<IConfigurationGateway> Get(string connectionName)
+            => Result<IConfigurationGateway>.Succeeded(_gateway);
 
-        public IGenericResult Register(IConfigurationGateway gateway) => GenericResult.Success();
+        public Result Register(IConfigurationGateway gateway) => Result.Succeeded();
     }
 
 }

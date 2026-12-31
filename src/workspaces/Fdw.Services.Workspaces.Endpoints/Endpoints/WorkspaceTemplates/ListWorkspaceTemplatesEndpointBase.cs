@@ -44,13 +44,15 @@ public abstract class ListWorkspaceTemplatesEndpointBase : CrudListEndpointBase<
     protected override string EndpointDescription => "Returns the templates of the caller's tenant and those every tenant shares, with what a workspace made from each may hold and its roles.";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<List<WorkspaceTemplateDto>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<WorkspaceTemplateDto>>> LoadItems(CancellationToken ct)
     {
-        if (_authentication.Current is not { ActiveTenantId: { } tenantId }) return GenericResult<List<WorkspaceTemplateDto>>.Success([]);
+        if (_authentication.Current is not { ActiveTenantId: { } tenantId }) return Result<List<WorkspaceTemplateDto>>.Succeeded([]);
 
         var read = await _templates.Of(tenantId, ct).ConfigureAwait(false);
-        return read.IsFailure || read.Value is not { } templates
-            ? read.ToNewResult<List<WorkspaceTemplateDto>>()
-            : GenericResult<List<WorkspaceTemplateDto>>.Success([.. templates.Select(template => WorkspaceTemplateMapper.From(template, tenantId))]);
+        return !read.HasSucceeded(out var readValue) || readValue is not { } templates
+            ? read.PassUp<List<WorkspaceTemplateDto>>()
+            : Result<List<WorkspaceTemplateDto>>.Succeeded([.. templates.Select(template => WorkspaceTemplateMapper.From(template, tenantId))]);
     }
 }

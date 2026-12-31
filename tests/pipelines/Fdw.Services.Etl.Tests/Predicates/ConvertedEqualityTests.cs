@@ -13,8 +13,8 @@ public sealed class ConvertedEqualityTests
     private static bool Keeps(string condition, object? value)
     {
         var parsed = RecordPredicates.Parse(condition, NullLogger.Instance);
-        parsed.IsSuccess.ShouldBeTrue(parsed.CurrentMessage);
-        return parsed.Value!.Evaluate(new Dictionary<string, object?>(System.StringComparer.OrdinalIgnoreCase) { ["K"] = value });
+        parsed.HasSucceeded(out var parsedValue).ShouldBeTrue(parsed.CurrentMessage);
+        return parsedValue!.Evaluate(new Dictionary<string, object?>(System.StringComparer.OrdinalIgnoreCase) { ["K"] = value });
     }
 
     [Theory]

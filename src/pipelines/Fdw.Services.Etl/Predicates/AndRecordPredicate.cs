@@ -9,5 +9,7 @@ internal sealed class AndRecordPredicate(IRecordPredicate left, IRecordPredicate
 {
     public bool Evaluate(IDictionary<string, object?> record) => left.Evaluate(record) && right.Evaluate(record);
 
-    public IGenericResult? Refusal(IDictionary<string, object?> record, ILogger logger) => left.Refusal(record, logger) ?? right.Refusal(record, logger);
+    [ReturnsResultCodes(21005)]
+    public Result Refusal(IDictionary<string, object?> record, ILogger logger) =>
+        left.Refusal(record, logger) is { IsSuccess: false } refused ? refused : right.Refusal(record, logger);
 }

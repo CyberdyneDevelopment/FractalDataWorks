@@ -28,17 +28,21 @@ public sealed class AppScope : ConfigurationScopeBase
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IFilterNode>> Members<TImplementationConfiguration>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IFilterNode>> Members<TImplementationConfiguration>(
         IDomainConfigurationProvider<TImplementationConfiguration> domain, CancellationToken cancellationToken = default)
         => domain is IAppLinkedConfigurationProvider<TImplementationConfiguration> linked
             ? await linked.AppLinks.InApp(linked.AppLinkKind, _app, cancellationToken).ConfigureAwait(false)
-            : GenericResult<IFilterNode>.Failure(ConfigurationScopeLog.DomainNotScoped(_logger, typeof(TImplementationConfiguration).Name, Name));
+            : Failure.From(ConfigurationScopeLog<AppScope>.DomainNotScoped(_logger, typeof(TImplementationConfiguration).Name, Name));
 
     /// <inheritdoc />
-    public override async Task<IGenericResult> Put<TImplementationConfiguration>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Put<TImplementationConfiguration>(
         IDomainConfigurationProvider<TImplementationConfiguration> domain, TImplementationConfiguration record, ConfigurationWriteScope unit,
         CancellationToken cancellationToken = default)
         => domain is IAppLinkedConfigurationProvider<TImplementationConfiguration> linked
             ? await linked.AppLinks.Attach(new AppLinkRequest(linked.AppLinkKind, record.Id, record.Name), _app, unit, cancellationToken).ConfigureAwait(false)
-            : GenericResult.Failure(ConfigurationScopeLog.DomainNotScoped(_logger, typeof(TImplementationConfiguration).Name, Name));
+            : Failure.From(ConfigurationScopeLog<AppScope>.DomainNotScoped(_logger, typeof(TImplementationConfiguration).Name, Name));
 }

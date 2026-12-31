@@ -54,8 +54,7 @@ public sealed class ContainerWithoutFieldsTests
     {
         var options = new DelimitedRowSourceType().CreateOptions(Container("Team", "Wins"));
 
-        options.IsSuccess.ShouldBeTrue();
-        options.Value.ShouldBeOfType<DelimitedRowSourceOptions>().Columns.ShouldBe(["Team", "Wins"]);
+        options.ShouldHaveSucceeded().ShouldBeOfType<DelimitedRowSourceOptions>().Columns.ShouldBe(["Team", "Wins"]);
     }
 
     [Fact]
@@ -67,7 +66,7 @@ public sealed class ContainerWithoutFieldsTests
         options.FailureReason().Message.ShouldContain("ContinueOnError");
     }
 
-    private static void Refused<T>(IGenericResult<T> options, string reason)
+    private static void Refused<T>(Result<T> options, string reason)
     {
         options.IsFailure.ShouldBeTrue();
         options.FirstFailureMessage().ShouldNotBeNull().Number.ShouldBe(61000);

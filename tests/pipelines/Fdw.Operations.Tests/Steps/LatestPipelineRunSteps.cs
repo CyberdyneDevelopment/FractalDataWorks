@@ -44,7 +44,7 @@ internal sealed class LatestPipelineRunSteps
     private int? _pieceSize = 500;
     private bool _itemsVisible = true;
     private Action<Dictionary<string, object?>>? _corrupt;
-    private IGenericResult<IReadOnlyDictionary<string, IExecutionItem>>? _answer;
+    private Result<IReadOnlyDictionary<string, IExecutionItem>>? _answer;
 
     [Given("the pipeline runs")]
     public void ThePipelineRuns(DataTable runs)
@@ -101,10 +101,10 @@ internal sealed class LatestPipelineRunSteps
     public Task NoPipelinesAreRead() => Read([]);
 
     [Then("the latest runs read succeeds")]
-    public void TheReadSucceeds() => Assert.True(_answer!.IsSuccess, _answer.CurrentMessage);
+    public void TheReadSucceeds() => Assert.True(Assert.IsAssignableFrom<Result<IReadOnlyDictionary<string, IExecutionItem>>>(_answer).IsSuccess, Assert.IsAssignableFrom<Result<IReadOnlyDictionary<string, IExecutionItem>>>(_answer).CurrentMessage);
 
     [Then("the latest runs read is refused")]
-    public void TheReadIsRefused() => Assert.True(_answer!.IsFailure);
+    public void TheReadIsRefused() => Assert.True(Assert.IsAssignableFrom<Result<IReadOnlyDictionary<string, IExecutionItem>>>(_answer).IsFailure);
 
     [Then("the latest runs read is refused, naming {string}")]
     public void TheReadIsRefusedNaming(string named) => Refused(named);
@@ -115,19 +115,19 @@ internal sealed class LatestPipelineRunSteps
     [Then("the latest run of {string} is {string}, {string}")]
     public void TheLatestRunIs(string pipeline, string run, string state)
     {
-        var item = _answer!.Value![pipeline];
+        var item = Assert.IsAssignableFrom<Result<IReadOnlyDictionary<string, IExecutionItem>>>(_answer).ShouldHaveSucceeded()![pipeline];
         Assert.Equal(Label(run), item.Id);
         Assert.Equal(state, item.State.Name);
     }
 
     [Then("the latest runs answer {string}")]
-    public void TheLatestRunsAnswer(string pipeline) => Assert.True(_answer!.Value!.ContainsKey(pipeline));
+    public void TheLatestRunsAnswer(string pipeline) => Assert.True(Assert.IsAssignableFrom<Result<IReadOnlyDictionary<string, IExecutionItem>>>(_answer).ShouldHaveSucceeded()!.ContainsKey(pipeline));
 
     [Then("the latest runs do not answer {string}")]
-    public void TheLatestRunsDoNotAnswer(string pipeline) => Assert.False(_answer!.Value!.ContainsKey(pipeline));
+    public void TheLatestRunsDoNotAnswer(string pipeline) => Assert.False(Assert.IsAssignableFrom<Result<IReadOnlyDictionary<string, IExecutionItem>>>(_answer).ShouldHaveSucceeded()!.ContainsKey(pipeline));
 
     [Then("the latest runs answer {int} pipeline(s)")]
-    public void TheLatestRunsAnswerCount(int count) => Assert.Equal(count, _answer!.Value!.Count);
+    public void TheLatestRunsAnswerCount(int count) => Assert.Equal(count, Assert.IsAssignableFrom<Result<IReadOnlyDictionary<string, IExecutionItem>>>(_answer).ShouldHaveSucceeded()!.Count);
 
     [Then("the latest runs read made {int} requests")]
     public void TheReadMadeRequests(int count) => Assert.Equal(count, _commands.Count);
@@ -199,8 +199,8 @@ internal sealed class LatestPipelineRunSteps
 
     private void Refused(params string[] named)
     {
-        Assert.True(_answer!.IsFailure);
-        var message = Assert.IsType<string>(_answer.CurrentMessage);
+        Assert.True(Assert.IsAssignableFrom<Result<IReadOnlyDictionary<string, IExecutionItem>>>(_answer).IsFailure);
+        var message = Assert.IsType<string>(Assert.IsAssignableFrom<Result<IReadOnlyDictionary<string, IExecutionItem>>>(_answer).CurrentMessage);
         Assert.All(named, text => Assert.Contains(text, message, StringComparison.Ordinal));
     }
 
@@ -231,14 +231,14 @@ internal sealed class LatestPipelineRunSteps
             {
                 _commands.Add(command);
                 var query = (QueryCommand<Dictionary<string, object?>>)command;
-                return Task.FromResult(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(query.Aggregation is null ? RowsAsked(query) : NewestAsked(query)));
+                return Task.FromResult(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(query.Aggregation is null ? RowsAsked(query) : NewestAsked(query)));
             });
         _gateway
             .Setup(g => g.Execute<IEnumerable<ExecutionItem>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns<IDataCommand, DataStoreTarget, CancellationToken>((command, _, _) =>
             {
                 _commands.Add(command);
-                return Task.FromResult(GenericResult<IEnumerable<ExecutionItem>>.Success(_itemsVisible ? ItemsAsked((QueryCommand<ExecutionItem>)command) : []));
+                return Task.FromResult(Result<IEnumerable<ExecutionItem>>.Succeeded(_itemsVisible ? ItemsAsked((QueryCommand<ExecutionItem>)command) : []));
             });
 
         var accessor = new Mock<IAuthenticationContextAccessor>();

@@ -9,6 +9,8 @@ using Fdw.Services.Configuration;
 namespace Fdw.Services.Authorization;
 
 /// <summary>Supplies the configured UserRole members.</summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IUserRoleConfigurationProvider
     : IDomainConfigurationProvider<IUserRoleImplementationConfiguration>
 {
@@ -21,5 +23,5 @@ public interface IUserRoleConfigurationProvider
     /// For the delete of the role itself: an assignment left behind names a role that no longer exists, and the holder's own profile
     /// then fails to read. The assignments are read before anything in the unit is written, by the role delete that calls this.
     /// </remarks>
-    Task<IGenericResult<int>> RemoveAssignmentsOf(Guid roleId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
+    Task<Result<int>> RemoveAssignmentsOf(Guid roleId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 }

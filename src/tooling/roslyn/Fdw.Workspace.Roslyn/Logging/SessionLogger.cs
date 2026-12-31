@@ -16,8 +16,9 @@ namespace Fdw.Workspace.Roslyn.Logging;
 /// Event IDs are in the 9xxx range for session operations.
 /// </para>
 /// </remarks>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("WS")]
-public static partial class SessionLogger
+public static partial class SessionLogger<T>
 {
     // ========================================================================
     // Session Lifecycle (9210-9219)
@@ -33,7 +34,7 @@ public static partial class SessionLogger
         EventId = 11000,
         Level = LogLevel.Information,
         Message = "Creating session for solution: {solutionPath}")]
-    public static partial IGenericMessage CreatingSession(ILogger logger, string solutionPath);
+    public static partial IGenericMessage CreatingSession(ILogger<T> logger, string solutionPath);
 
     /// <summary>
     /// Logs that a session was created successfully.
@@ -48,7 +49,7 @@ public static partial class SessionLogger
         Level = LogLevel.Information,
         Message = "Session {sessionId} created for '{solutionPath}': {description}")]
     public static partial IGenericMessage SessionCreated(
-        ILogger logger,
+        ILogger<T> logger,
         Guid sessionId,
         string solutionPath,
         string description);
@@ -63,7 +64,7 @@ public static partial class SessionLogger
         EventId = 11002,
         Level = LogLevel.Information,
         Message = "Resuming session {sessionId}")]
-    public static partial IGenericMessage ResumingSession(ILogger logger, Guid sessionId);
+    public static partial IGenericMessage ResumingSession(ILogger<T> logger, Guid sessionId);
 
     /// <summary>
     /// Logs that a session was resumed successfully.
@@ -77,7 +78,7 @@ public static partial class SessionLogger
         Level = LogLevel.Information,
         Message = "Session {sessionId} resumed: {solutionPath}")]
     public static partial IGenericMessage SessionResumed(
-        ILogger logger,
+        ILogger<T> logger,
         Guid sessionId,
         string solutionPath);
 
@@ -91,7 +92,7 @@ public static partial class SessionLogger
         EventId = 11004,
         Level = LogLevel.Information,
         Message = "Saving session {sessionId}")]
-    public static partial IGenericMessage SavingSession(ILogger logger, Guid sessionId);
+    public static partial IGenericMessage SavingSession(ILogger<T> logger, Guid sessionId);
 
     /// <summary>
     /// Logs that a session was saved successfully.
@@ -105,7 +106,7 @@ public static partial class SessionLogger
         Level = LogLevel.Information,
         Message = "Session {sessionId} saved to: {path}")]
     public static partial IGenericMessage SessionSaved(
-        ILogger logger,
+        ILogger<T> logger,
         Guid sessionId,
         string path);
 
@@ -119,7 +120,7 @@ public static partial class SessionLogger
         EventId = 11006,
         Level = LogLevel.Information,
         Message = "Closing session {sessionId}")]
-    public static partial IGenericMessage ClosingSession(ILogger logger, Guid sessionId);
+    public static partial IGenericMessage ClosingSession(ILogger<T> logger, Guid sessionId);
 
     /// <summary>
     /// Logs that a session was closed successfully.
@@ -131,7 +132,7 @@ public static partial class SessionLogger
         EventId = 11007,
         Level = LogLevel.Information,
         Message = "Session {sessionId} closed")]
-    public static partial IGenericMessage SessionClosed(ILogger logger, Guid sessionId);
+    public static partial IGenericMessage SessionClosed(ILogger<T> logger, Guid sessionId);
 
     /// <summary>
     /// Logs that a session was set as active.
@@ -143,7 +144,7 @@ public static partial class SessionLogger
         EventId = 11008,
         Level = LogLevel.Information,
         Message = "Active session set to: {sessionId}")]
-    public static partial IGenericMessage ActiveSessionSet(ILogger logger, Guid sessionId);
+    public static partial IGenericMessage ActiveSessionSet(ILogger<T> logger, Guid sessionId);
 
     /// <summary>
     /// Logs that session metadata was updated.
@@ -155,7 +156,7 @@ public static partial class SessionLogger
         EventId = 11009,
         Level = LogLevel.Information,
         Message = "Session {sessionId} metadata updated")]
-    public static partial IGenericMessage SessionMetadataUpdated(ILogger logger, Guid sessionId);
+    public static partial IGenericMessage SessionMetadataUpdated(ILogger<T> logger, Guid sessionId);
 
     // ========================================================================
     // Sleep/Wake (9221-9223)
@@ -171,7 +172,7 @@ public static partial class SessionLogger
         EventId = 11010,
         Level = LogLevel.Information,
         Message = "Session {sessionId} put to sleep")]
-    public static partial IGenericMessage SessionSleeping(ILogger logger, Guid sessionId);
+    public static partial IGenericMessage SessionSleeping(ILogger<T> logger, Guid sessionId);
 
     /// <summary>
     /// Logs that a session is being woken.
@@ -183,7 +184,7 @@ public static partial class SessionLogger
         EventId = 11011,
         Level = LogLevel.Information,
         Message = "Waking session {sessionId}")]
-    public static partial IGenericMessage WakingSession(ILogger logger, Guid sessionId);
+    public static partial IGenericMessage WakingSession(ILogger<T> logger, Guid sessionId);
 
     /// <summary>
     /// Logs that a session was awakened.
@@ -197,7 +198,7 @@ public static partial class SessionLogger
         Level = LogLevel.Information,
         Message = "Session {sessionId} awakened with {projectCount} projects")]
     public static partial IGenericMessage SessionAwakened(
-        ILogger logger,
+        ILogger<T> logger,
         Guid sessionId,
         int projectCount);
 
@@ -215,7 +216,7 @@ public static partial class SessionLogger
         EventId = 11013,
         Level = LogLevel.Debug,
         Message = "Updating project session index: {projectPath}")]
-    public static partial IGenericMessage UpdatingProjectIndex(ILogger logger, string projectPath);
+    public static partial IGenericMessage UpdatingProjectIndex(ILogger<T> logger, string projectPath);
 
     /// <summary>
     /// Logs that a project session index was updated.
@@ -229,7 +230,7 @@ public static partial class SessionLogger
         Level = LogLevel.Information,
         Message = "Project session index updated: {projectPath} ({sessionCount} sessions)")]
     public static partial IGenericMessage ProjectIndexUpdated(
-        ILogger logger,
+        ILogger<T> logger,
         string projectPath,
         int sessionCount);
 
@@ -245,7 +246,7 @@ public static partial class SessionLogger
         Level = LogLevel.Information,
         Message = "Project session index loaded: {projectPath} ({sessionCount} sessions)")]
     public static partial IGenericMessage ProjectIndexLoaded(
-        ILogger logger,
+        ILogger<T> logger,
         string projectPath,
         int sessionCount);
 
@@ -262,7 +263,7 @@ public static partial class SessionLogger
         EventId = 40000,
         Level = LogLevel.Warning,
         Message = "No active session. Use CreateSession or ResumeSession first.")]
-    public static partial IGenericMessage NoActiveSession(ILogger logger);
+    public static partial IGenericMessage NoActiveSession(ILogger<T> logger);
 
     /// <summary>
     /// Logs that a session was not found.
@@ -274,7 +275,7 @@ public static partial class SessionLogger
         EventId = 31003,
         Level = LogLevel.Warning,
         Message = "Session {sessionId} not found")]
-    public static partial IGenericMessage SessionNotFound(ILogger logger, Guid sessionId);
+    public static partial IGenericMessage SessionNotFound(ILogger<T> logger, Guid sessionId);
 
     /// <summary>
     /// Logs that session creation failed.
@@ -288,7 +289,7 @@ public static partial class SessionLogger
         Level = LogLevel.Error,
         Message = "Failed to create session for '{solutionPath}': {reason}")]
     public static partial IGenericMessage SessionCreationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string solutionPath,
         string reason);
 
@@ -304,7 +305,7 @@ public static partial class SessionLogger
         Level = LogLevel.Error,
         Message = "Failed to resume session {sessionId}: {reason}")]
     public static partial IGenericMessage SessionResumeFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Guid sessionId,
         string reason);
 
@@ -320,7 +321,7 @@ public static partial class SessionLogger
         Level = LogLevel.Error,
         Message = "Failed to save session {sessionId}: {reason}")]
     public static partial IGenericMessage SessionSaveFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Guid sessionId,
         string reason);
 
@@ -334,7 +335,7 @@ public static partial class SessionLogger
         EventId = 30000,
         Level = LogLevel.Warning,
         Message = "Persisted session {sessionId} not found in system store")]
-    public static partial IGenericMessage PersistedSessionNotFound(ILogger logger, Guid sessionId);
+    public static partial IGenericMessage PersistedSessionNotFound(ILogger<T> logger, Guid sessionId);
 
     /// <summary>
     /// Logs that project index update failed.
@@ -348,7 +349,7 @@ public static partial class SessionLogger
         Level = LogLevel.Error,
         Message = "Failed to update project session index '{projectPath}': {reason}")]
     public static partial IGenericMessage ProjectIndexUpdateFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string projectPath,
         string reason);
 
@@ -364,7 +365,7 @@ public static partial class SessionLogger
         Level = LogLevel.Error,
         Message = "Failed to delete session {sessionId}: {reason}")]
     public static partial IGenericMessage SessionDeleteFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Guid sessionId,
         string reason);
 
@@ -378,7 +379,7 @@ public static partial class SessionLogger
         EventId = 31005,
         Level = LogLevel.Error,
         Message = "Solution file not found: {solutionPath}")]
-    public static partial IGenericMessage SolutionFileNotFound(ILogger logger, string solutionPath);
+    public static partial IGenericMessage SolutionFileNotFound(ILogger<T> logger, string solutionPath);
 
     /// <summary>
     /// Logs that the session store directory could not be created.
@@ -392,7 +393,7 @@ public static partial class SessionLogger
         Level = LogLevel.Error,
         Message = "Failed to create session store directory '{path}': {reason}")]
     public static partial IGenericMessage StoreDirectoryCreationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string path,
         string reason);
 
@@ -408,7 +409,7 @@ public static partial class SessionLogger
         Level = LogLevel.Error,
         Message = "Failed to load session {sessionId} from store: {reason}")]
     public static partial IGenericMessage SessionLoadFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Guid sessionId,
         string reason);
 }

@@ -40,7 +40,7 @@ public class LineageGroupsTests
 
     private static string ContainerId(int n) => MapNodeIds.Container(Guid.Parse($"00000000-0000-0000-0003-{n:D12}"));
 
-    private static LineageGraph Graph(List<MapNodeDto> nodes, List<MapEdgeDto> edges) => LineageProjection.Of(nodes, edges, null, NullLogger.Instance).Value!;
+    private static LineageGraph Graph(List<MapNodeDto> nodes, List<MapEdgeDto> edges) => LineageProjection.Of(nodes, edges, null, NullLogger.Instance).ShouldHaveSucceeded()!;
 
     private const int PipelinesPerLine = 10;
 

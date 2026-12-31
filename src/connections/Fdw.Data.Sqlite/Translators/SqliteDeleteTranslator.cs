@@ -9,6 +9,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.Sqlite.Logging;
 using Fdw.Data.Sqlite.Results;
 using Fdw.Data.Sqlite.Translators;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Sql;
@@ -35,56 +36,62 @@ public sealed class SqliteDeleteTranslator : SqliteDataCommandTranslatorBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<SqliteCommand>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Task<Result<SqliteCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
         if (command is IFilterableCommand filterableCommand)
-            return Translate(filterableCommand, container, logger, cancellationToken);
+            return Translate(filterableCommand, container, logger.ForOwner<SqliteDeleteTranslator>(), cancellationToken);
 
-        return Task.FromResult(
-            GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidCommandType"), logger));
+        return Task.FromResult<Result<SqliteCommand>>(
+            Failure.From(SqliteDataResultCodes.ByName("InvalidCommandType"), logger));
     }
 
     /// <summary>
     /// Translates an <see cref="IFilterableCommand"/> to a SQLite DELETE statement.
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Cannot be static — overload resolution requires instance method")]
-    public Task<IGenericResult<SqliteCommand>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Task<Result<SqliteCommand>> Translate(
         IFilterableCommand command,
         IStorageContainer container,
-        ILogger logger,
+        ILogger<SqliteDeleteTranslator> logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (container == null)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull"), logger));
+                return Task.FromResult<Result<SqliteCommand>>(Failure.From(SqliteDataResultCodes.ByName("ContainerNull"), logger));
 
             if (container.Path is not IDatabasePath dbPath)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath"), logger));
+                return Task.FromResult<Result<SqliteCommand>>(Failure.From(SqliteDataResultCodes.ByName("InvalidContainerPath"), logger));
 
             // A delete states its rows: a filter, soft-delete options, or AllRows. One with none is never sent (FDW-3660).
             if (DeleteScope.Problem(command) is { } problem)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(DeleteScopeLog.Refused(logger, container.Name, problem)));
+                return Task.FromResult<Result<SqliteCommand>>(Failure.From(DeleteScopeLog<SqliteDeleteTranslator>.Refused(logger, container.Name, problem)));
 
+            // Soft-delete options this target cannot take answer their own coded message, never an exception's text (FDW-6952).
             if (command is ISoftDeletableCommand { SoftDelete: { } soft })
-                return Task.FromResult(GenericResult<SqliteCommand>.Success(BuildSoftDeleteStatement(dbPath, container, soft, command.Filter, logger)));
+                return Task.FromResult(SoftDeleteProblem(soft, container, dbPath.Dialect, logger) is { } softProblem
+                    ? Failure.From(softProblem)
+                    : Result<SqliteCommand>.Succeeded(BuildSoftDeleteStatement(dbPath, container, soft, command.Filter, logger)));
 
-            return Task.FromResult(GenericResult<SqliteCommand>.Success(
-                command.Filter is { Root: not null } filter
+            return Task.FromResult(Result<SqliteCommand>.Succeeded(command.Filter is { Root: not null } filter
                     ? BuildDeleteStatement(dbPath, filter)
                     : CreateCommand($"DELETE FROM {BuildQualifiedTableName(dbPath)}")));
         }
         catch (Exception ex)
         {
-            SqliteConnectionLog.TranslationFailed(TranslatorLogger, ex, "Delete", ex.Message);
-            return Task.FromResult(
-                GenericResult<SqliteCommand>.Failure(
-                    SqliteDataResultCodes.ByName("DeleteTranslationFailed"), logger,
-                    ResultDetails.Create("ErrorMessage", ex.Message)));
+            SqliteConnectionLog<SqliteDataCommandTranslatorBase>.TranslationFailed(TranslatorLogger, ex, "Delete", ex.Message);
+            return Task.FromResult<Result<SqliteCommand>>(
+                Failure.From(SqliteDataResultCodes.ByName("DeleteTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
@@ -93,7 +100,7 @@ public sealed class SqliteDeleteTranslator : SqliteDataCommandTranslatorBase
         IStorageContainer container,
         SoftDeleteOptions soft,
         IFilterExpression? filter,
-        ILogger logger)
+        ILogger<SqliteDeleteTranslator> logger)
     {
         var command = CreateCommand(string.Empty);
         command.CommandText = BuildSoftDeleteUpdate(

@@ -50,12 +50,16 @@ public abstract class SecretManagerCommandHandlerBase
     public abstract Delegate ExecuteFunc { get; }
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<object?>> InvokeBoxed(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<object?>> InvokeBoxed(
         ISecretManagerCommand command,
         ISecretManagerExecutionContext context,
         CancellationToken cancellationToken);
 
     /// <inheritdoc />
-    public abstract IGenericResult Validate(ISecretManagerCommand command, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result Validate(ISecretManagerCommand command, ILogger logger);
 }
 

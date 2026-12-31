@@ -27,18 +27,22 @@ public sealed class WorkspaceOpenQuestions : IWorkspaceOpenQuestions
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<WorkspaceOpenQuestion>>> RaisedIn(Guid workspaceId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<WorkspaceOpenQuestion>>> RaisedIn(Guid workspaceId, CancellationToken cancellationToken = default)
     {
         var notes = await _notes.Get(cancellationToken).ConfigureAwait(false);
-        if (notes.IsFailure) return notes.ToNewResult<IReadOnlyList<WorkspaceOpenQuestion>>();
+        if (!notes.HasSucceeded(out var notesValue)) return notes.PassUp<IReadOnlyList<WorkspaceOpenQuestion>>();
 
-        if (notes.Value is null)
+        if (notesValue is null)
+
         {
-            return GenericResult<IReadOnlyList<WorkspaceOpenQuestion>>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), _logger, ResultDetails.Create("name", workspaceId.ToString("D", System.Globalization.CultureInfo.InvariantCulture)));
         }
 
-        return GenericResult<IReadOnlyList<WorkspaceOpenQuestion>>.Success([.. notes.Value
+        return Result<IReadOnlyList<WorkspaceOpenQuestion>>.Succeeded([.. notesValue
+
             .Where(n => n.WorkspaceId == workspaceId && n.IsCurrent && !n.IsDeleted && !n.IsAnswered && WorkspaceNoteKinds.ByName(n.NoteKind).CanBeAnswered)
             .OrderBy(n => n.CreateDate)
             .Select(n => new WorkspaceOpenQuestion(n.Id, n.SubjectType, n.SubjectId, n.Body, n.AuthorUserId))]);

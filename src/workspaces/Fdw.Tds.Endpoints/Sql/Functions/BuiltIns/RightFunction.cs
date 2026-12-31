@@ -20,13 +20,15 @@ public sealed class RightFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var text = call.Text(0);
         var count = call.Whole(1);
-        if (text.IsFailure || count.IsFailure)
+        if (!text.HasSucceeded(out var textValue) || !count.HasSucceeded(out var countValue))
             return FirstFailure.Of(text, count);
 
-        return text.Value is null || count.Value is not { } n ? SqlFunctionCall.Ok(null) : TextFunctions.Right(call, text.Value, n);
+        return textValue is null || countValue is not { } n ? SqlFunctionCall.Ok(null) : TextFunctions.Right(call, textValue, n);
     }
 }

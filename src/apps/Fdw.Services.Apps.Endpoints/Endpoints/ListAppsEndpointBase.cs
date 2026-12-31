@@ -40,15 +40,19 @@ public abstract class ListAppsEndpointBase : CrudPageEndpointBase<IAppImplementa
     protected override bool Searchable => true;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConfigurationPage<IAppImplementationConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ConfigurationPage<IAppImplementationConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
     {
-        AppEndpointLog.ListingApps(Logger, paging.Skip, paging.Take);
+        AppEndpointLog<CrudPageEndpointBase<IAppImplementationConfiguration, AppResponse>>.ListingApps(Logger, paging.Skip, paging.Take);
         return _apps.Get(
             new DomainQuery(Search.IdFilter(nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
             ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, ct);
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<AppResponse>> ToSummary(IAppImplementationConfiguration item, CancellationToken ct)
-        => Task.FromResult(GenericResult<AppResponse>.Success(AppMapper.ToResponse(item)));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<AppResponse>> ToSummary(IAppImplementationConfiguration item, CancellationToken ct)
+        => Task.FromResult(Result<AppResponse>.Succeeded(AppMapper.ToResponse(item)));
 }

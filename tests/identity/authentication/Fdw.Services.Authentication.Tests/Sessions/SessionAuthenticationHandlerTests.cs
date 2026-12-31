@@ -69,18 +69,18 @@ public sealed class SessionAuthenticationHandlerTests
 
         var identity = SessionPrincipal.Identity(result.Principal!);
         identity.ShouldNotBeNull();
-        var assertion = SessionPrincipal.Assertion(identity, DateTimeOffset.UtcNow.AddMinutes(5), NullLogger.Instance);
-        assertion.IsSuccess.ShouldBeTrue();
-        assertion.Value!.PrincipalId.ShouldBe(UserId);
-        assertion.Value.TenantId.ShouldBe(TenantId);
-        assertion.Value.Audience.ShouldBe("reference-api");
-        assertion.Value.Claims[ClaimDefinitions.perm.Name].ShouldBe(["read:things", "write:things"]);
+        var assertion = SessionPrincipal.Assertion(identity, DateTimeOffset.UtcNow.AddMinutes(5), NullLogger<SessionAuthenticationHandlerTests>.Instance);
+        assertion.HasSucceeded(out var assertionValue).ShouldBeTrue();
+        assertionValue!.PrincipalId.ShouldBe(UserId);
+        assertionValue.TenantId.ShouldBe(TenantId);
+        assertionValue.Audience.ShouldBe("reference-api");
+        assertionValue.Claims[ClaimDefinitions.perm.Name].ShouldBe(["read:things", "write:things"]);
     }
 
     [Fact]
     public async Task A_session_the_store_refuses_does_not_authenticate()
     {
-        var result = await Authenticate(Request(HttpMethods.Get), GenericResult<SessionRecord>.Failure(new GenericMessage("not live")));
+        var result = await Authenticate(Request(HttpMethods.Get), Failure.From(new GenericMessage("not live")));
 
         result.Succeeded.ShouldBeFalse();
         result.None.ShouldBeFalse();
@@ -175,11 +175,11 @@ public sealed class SessionAuthenticationHandlerTests
     }
 
     private static async Task<AuthenticateResult> Authenticate(
-        HttpContext context, IGenericResult<SessionRecord> session, bool revoked = false, bool antiforgery = false)
+        HttpContext context, Result<SessionRecord> session, bool revoked = false, bool antiforgery = false)
     {
         var configuration = new Mock<IAuthenticationServiceConfigurationProvider>();
         configuration.Setup(p => p.Get("ConsoleSession", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IAuthenticationServiceImplementationConfiguration>.Success(new SessionAuthenticationConfiguration
+            .ReturnsAsync(Result<IAuthenticationServiceImplementationConfiguration>.Succeeded(new SessionAuthenticationConfiguration
             {
                 Name = "ConsoleSession",
                 CookieName = "fdw_session",
@@ -193,7 +193,7 @@ public sealed class SessionAuthenticationHandlerTests
 
         var revocations = new Mock<ITokenRevocationStore>();
         revocations.Setup(r => r.IsRevoked(SessionId, UserId, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Success(revoked));
+            .ReturnsAsync(Result<bool>.Succeeded(revoked));
 
         // The real authenticator over the mocked store and deny-list: expiry and revocation are its
         // decisions, and these tests prove the scheme still refuses on them.
@@ -230,7 +230,7 @@ public sealed class SessionAuthenticationHandlerTests
     // one a token is issued to.
     private static ClaimsPrincipal SessionUser()
         => new(new ClaimsIdentity(
-            SessionPrincipal.Claims(Live().Value!),
+            SessionPrincipal.Claims(Live().ShouldHaveSucceeded()!),
             SessionAuthenticationType.SchemeNameFor("ConsoleSession"), ClaimDefinitions.sub.Name, ClaimDefinitions.roles.Name));
 
     // A write carrying the session cookie and an antiforgery token pair: minted on one context signed
@@ -248,8 +248,8 @@ public sealed class SessionAuthenticationHandlerTests
         return context;
     }
 
-    private static IGenericResult<SessionRecord> Live()
-        => GenericResult<SessionRecord>.Success(new SessionRecord
+    private static Result<SessionRecord> Live()
+        => Result<SessionRecord>.Succeeded(new SessionRecord
         {
             Id = SessionId,
             ServiceName = "ConsoleSession",

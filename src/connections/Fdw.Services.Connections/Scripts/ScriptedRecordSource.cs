@@ -39,7 +39,7 @@ public sealed class ScriptedRecordSource : IRecordSource<DataRecord>
     private readonly IReadOnlyList<IDisposable> _owned;
     private readonly int? _take;
     private readonly Func<Exception, IEnumerable<IGenericMessage>> _failed;
-    private readonly ILogger _logger;
+    private readonly ILogger<ScriptedRecordSource> _logger;
     private int _read;
     private int _released;
 
@@ -54,7 +54,7 @@ public sealed class ScriptedRecordSource : IRecordSource<DataRecord>
         IReadOnlyList<IDisposable> owned,
         int? take,
         Func<Exception, IEnumerable<IGenericMessage>> failed,
-        ILogger logger)
+        ILogger<ScriptedRecordSource> logger)
     {
         _reader = reader;
         _owned = owned;
@@ -69,35 +69,42 @@ public sealed class ScriptedRecordSource : IRecordSource<DataRecord>
 
     /// <inheritdoc />
     /// <remarks>A streamed script is read from a network reader, so it is read asynchronously only; this answers one failed record.</remarks>
-    public IEnumerable<IGenericResult<DataRecord>> Read()
+    public IEnumerable<Result<DataRecord>> Read()
     {
-        yield return GenericResult<DataRecord>.Failure(ScriptedRowsLog.ReadOnlyAsynchronously(_logger));
+        yield return Failure.From(ScriptedRowsLog<ScriptedRecordSource>.ReadOnlyAsynchronously(_logger));
     }
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         if (Interlocked.Exchange(ref _read, 1) == 1)
         {
-            yield return GenericResult<DataRecord>.Failure(ScriptedRowsLog.ReadAgain(_logger));
+            yield return Failure.From(ScriptedRowsLog<ScriptedRecordSource>.ReadAgain(_logger));
             yield break;
         }
 
         try
         {
             var rows = 0;
-            while (await Next(rows, cancellationToken).ConfigureAwait(false) is { } record)
+            while (true)
             {
-                yield return record;
-                if (record.IsFailure)
+                var record = await Next(rows, cancellationToken).ConfigureAwait(false);
+                if (record.IsNone)
                 {
+                    break;
+                }
+
+                if (!record.HasSucceeded(out _))
+                {
+                    yield return record.PassUp<DataRecord>();
                     yield break;
                 }
 
+                yield return record;
                 rows++;
             }
 
-            ScriptedRowsLog.Read(_logger, rows);
+            ScriptedRowsLog<ScriptedRecordSource>.Read(_logger, rows);
         }
         finally
         {
@@ -145,20 +152,22 @@ public sealed class ScriptedRecordSource : IRecordSource<DataRecord>
     private IDataField Column(int ordinal) =>
         new DataField(_reader.GetName(ordinal), null, null, ordinal, true, DatumTypes.NotYetTyped, _reader.GetDataTypeName(ordinal));
 
-    // The next row, a failed record that ends the read, or null at the end. Why apart from Read: a yield cannot sit inside a
+    // The next row, a failed record that ends the read, or a None at the end. Why apart from Read: a yield cannot sit inside a
     // try that catches, and a failure of the store must become a failed record rather than leave the read as an exception.
-    private async Task<IGenericResult<DataRecord>?> Next(int rows, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DataRecord>> Next(int rows, CancellationToken cancellationToken)
     {
         try
         {
             if (!await _reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
-                return null;
+                return Result<DataRecord>.NoValue();
             }
 
             if (_take is { } most && rows >= most)
             {
-                return GenericResult<DataRecord>.Failure(ScriptedRowsLog.TooManyRows(_logger, most));
+                return Failure.From(ScriptedRowsLog<ScriptedRecordSource>.TooManyRows(_logger, most));
             }
 
             var values = new object?[_reader.FieldCount];
@@ -167,7 +176,7 @@ public sealed class ScriptedRecordSource : IRecordSource<DataRecord>
                 values[i] = await _reader.IsDBNullAsync(i, cancellationToken).ConfigureAwait(false) ? null : _reader.GetValue(i);
             }
 
-            return GenericResult<DataRecord>.Success(new DataRecord(Schema, values));
+            return Result<DataRecord>.Succeeded(new DataRecord(Schema, values));
         }
         catch (Exception ex) when (ex is not OperationCanceledException && cancellationToken.IsCancellationRequested)
         {
@@ -176,7 +185,7 @@ public sealed class ScriptedRecordSource : IRecordSource<DataRecord>
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return GenericResult<DataRecord>.Failure(_failed(ex).Prepend(ScriptedRowsLog.ReadFailedPartWay(_logger, rows)));
+            return Failure.From(_failed(ex).Prepend(ScriptedRowsLog<ScriptedRecordSource>.ReadFailedPartWay(_logger, rows)));
         }
     }
 }

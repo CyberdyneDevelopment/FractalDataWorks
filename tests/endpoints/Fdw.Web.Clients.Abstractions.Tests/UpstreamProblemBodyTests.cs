@@ -26,7 +26,7 @@ public sealed class UpstreamProblemBodyTests
         return new TestApiClient(httpClient, Mock.Of<ILogger<ApiClientBase>>());
     }
 
-    private static object? Captured(IGenericResult result, string key)
+    private static object? Captured(Result result, string key)
         => result.Details is { } details && details.Data.TryGetValue(key, out var value) ? value : null;
 
     [Fact]
@@ -38,10 +38,10 @@ public sealed class UpstreamProblemBodyTests
 
         var result = await sut.Post<TestModel, TestModel>("api/items", new TestModel(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe("UpstreamInternalError");
-        Captured(result, ResultDetailKeys.UpstreamReferenceId).ShouldBe(ReferenceId);
-        Captured(result, ResultDetailKeys.UpstreamCode).ShouldBe(UpstreamCode);
+        Captured(result.WithoutValue(), ResultDetailKeys.UpstreamReferenceId).ShouldBe(ReferenceId);
+        Captured(result.WithoutValue(), ResultDetailKeys.UpstreamCode).ShouldBe(UpstreamCode);
     }
 
     [Fact]
@@ -56,8 +56,8 @@ public sealed class UpstreamProblemBodyTests
         var result = await sut.Post<TestModel, TestModel>("api/items", new TestModel(), TestContext.Current.CancellationToken);
 
         result.Code.ShouldNotBeNull().Name.ShouldBe("UpstreamRequestInvalid");
-        Captured(result, "reason").ShouldBe("Name is required");
-        Captured(result, ResultDetailKeys.UpstreamReferenceId).ShouldBe(ReferenceId);
+        Captured(result.WithoutValue(), "reason").ShouldBe("Name is required");
+        Captured(result.WithoutValue(), ResultDetailKeys.UpstreamReferenceId).ShouldBe(ReferenceId);
     }
 
     [Fact]
@@ -70,8 +70,8 @@ public sealed class UpstreamProblemBodyTests
         var result = await sut.Post<TestModel, TestModel>("api/items", new TestModel(), TestContext.Current.CancellationToken);
 
         result.Code.ShouldNotBeNull().Name.ShouldBe("UpstreamCallFailed");
-        Captured(result, ResultDetailKeys.UpstreamReferenceId).ShouldBeNull();
-        Captured(result, ResultDetailKeys.UpstreamCode).ShouldBeNull();
+        Captured(result.WithoutValue(), ResultDetailKeys.UpstreamReferenceId).ShouldBeNull();
+        Captured(result.WithoutValue(), ResultDetailKeys.UpstreamCode).ShouldBeNull();
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class UpstreamProblemBodyTests
         var result = await sut.Post<TestModel, TestModel>("api/items", new TestModel(), TestContext.Current.CancellationToken);
 
         result.Code.ShouldNotBeNull().Name.ShouldBe("UpstreamConflict");
-        Captured(result, "reason").ShouldBe("The pipeline 'AfcPlayersLoad' is counted by the threshold 'Backlog' of Server");
+        Captured(result.WithoutValue(), "reason").ShouldBe("The pipeline 'AfcPlayersLoad' is counted by the threshold 'Backlog' of Server");
         result.Code.FormatClientMessage(result.Details).ShouldBe("The pipeline 'AfcPlayersLoad' is counted by the threshold 'Backlog' of Server");
     }
 
@@ -145,7 +145,7 @@ public sealed class UpstreamProblemBodyTests
 
         var result = await sut.Post<TestModel, TestModel>("api/items", new TestModel(), TestContext.Current.CancellationToken);
 
-        Captured(result, ResultDetailKeys.ExecutionId).ShouldBe("01a18cdc-fc5f-7f15-9aa4-fc11aa47a0df");
+        Captured(result.WithoutValue(), ResultDetailKeys.ExecutionId).ShouldBe("01a18cdc-fc5f-7f15-9aa4-fc11aa47a0df");
     }
 
     [Fact]
@@ -157,6 +157,6 @@ public sealed class UpstreamProblemBodyTests
 
         var result = await sut.Post<TestModel, TestModel>("api/items", new TestModel(), TestContext.Current.CancellationToken);
 
-        Captured(result, ResultDetailKeys.ExecutionId).ShouldBeNull();
+        Captured(result.WithoutValue(), ResultDetailKeys.ExecutionId).ShouldBeNull();
     }
 }

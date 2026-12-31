@@ -34,17 +34,17 @@ public sealed class ConnectionCredentialSecretNameTests
         {
             var minted = ConnectionCredentialSecretName.Mint("Warehouse", field, NullLogger.Instance);
 
-            minted.IsSuccess.ShouldBeTrue(field);
-            Accepted.IsMatch(minted.Value!).ShouldBeTrue($"{field}: {minted.Value}");
-            ConnectionCredentialSecretName.IsStorable(minted.Value!).ShouldBeTrue(field);
+            minted.HasSucceeded(out var mintedValue).ShouldBeTrue(field);
+            Accepted.IsMatch(mintedValue!).ShouldBeTrue($"{field}: {mintedValue}");
+            ConnectionCredentialSecretName.IsStorable(mintedValue!).ShouldBeTrue(field);
         }
     }
 
     [Fact]
     public void ANameIsTheConnectionPrefixAFreshIdAndTheField()
     {
-        var first = ConnectionCredentialSecretName.Mint("Warehouse", "PasswordSecretName", NullLogger.Instance).Value!;
-        var second = ConnectionCredentialSecretName.Mint("Warehouse", "PasswordSecretName", NullLogger.Instance).Value!;
+        var first = ConnectionCredentialSecretName.Mint("Warehouse", "PasswordSecretName", NullLogger.Instance).ShouldHaveSucceeded()!;
+        var second = ConnectionCredentialSecretName.Mint("Warehouse", "PasswordSecretName", NullLogger.Instance).ShouldHaveSucceeded()!;
 
         first.ShouldStartWith("Connection-");
         first.ShouldEndWith("-PasswordSecretName");
@@ -81,7 +81,7 @@ public sealed class ConnectionCredentialSecretNameTests
     public void ANameTheStoreMintedIsRecognisedAsMinted()
     {
         foreach (var field in DeclaredFields())
-            ConnectionCredentialSecretName.IsMinted(ConnectionCredentialSecretName.Mint("Warehouse", field, NullLogger.Instance).Value!).ShouldBeTrue(field);
+            ConnectionCredentialSecretName.IsMinted(ConnectionCredentialSecretName.Mint("Warehouse", field, NullLogger.Instance).ShouldHaveSucceeded()!).ShouldBeTrue(field);
     }
 
     [Theory]

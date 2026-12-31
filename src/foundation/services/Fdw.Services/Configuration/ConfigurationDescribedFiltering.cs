@@ -17,20 +17,22 @@ namespace Fdw.Services.Configuration;
 // condition were not there.
 internal static class ConfigurationDescribedFiltering
 {
-    internal static async Task<IGenericResult<DomainQuery>> Resolved(DomainQuery query, object provider, string domain, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<DomainQuery>> Resolved<TOwner>(DomainQuery query, object provider, string domain, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         if (query.Filter?.Root is not { } root || !Holds(root))
-            return GenericResult<DomainQuery>.Success(query);
+            return Result<DomainQuery>.Succeeded(query);
 
         if (provider is not IConfigurationListSearch declared)
-            return GenericResult<DomainQuery>.Failure(DefaultConfigurationProviderLog.DescriptionFilterNotDeclared(logger, domain));
+            return Failure.From(DefaultConfigurationProviderLog<TOwner>.DescriptionFilterNotDeclared(logger, domain));
 
         var replaced = await Replaced(root, declared, cancellationToken).ConfigureAwait(false);
-        if (replaced.IsFailure || replaced.Value is not { } filter)
-            return replaced.ToNewResult<DomainQuery>();
+        if (!replaced.HasSucceeded(out var replacedValue) || replacedValue is not { } filter)
+            return replaced.PassUp<DomainQuery>();
 
-        DefaultConfigurationProviderLog.DescriptionFiltered(logger, domain, declared.DescriptionType);
-        return GenericResult<DomainQuery>.Success(new DomainQuery(
+        DefaultConfigurationProviderLog<TOwner>.DescriptionFiltered(logger, domain, declared.DescriptionType);
+        return Result<DomainQuery>.Succeeded(new DomainQuery(
             new FilterExpression { Root = filter }, query.Ordering, query.Skip, query.Take, query.IncludeTotal, query.Search));
     }
 
@@ -41,22 +43,24 @@ internal static class ConfigurationDescribedFiltering
         _ => false,
     };
 
-    private static async Task<IGenericResult<IFilterNode>> Replaced(IFilterNode node, IConfigurationListSearch declared, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IFilterNode>> Replaced(IFilterNode node, IConfigurationListSearch declared, CancellationToken cancellationToken)
     {
         if (node is OwnDescriptionFilter described)
             return await declared.Descriptions.Describing(nameof(DomainConfiguration.Id), declared.DescriptionType, described.Search, cancellationToken).ConfigureAwait(false);
         if (node is not FilterGroup group)
-            return GenericResult<IFilterNode>.Success(node);
+            return Result<IFilterNode>.Succeeded(node);
 
         var children = new List<IFilterNode>(group.Nodes.Count);
         foreach (var child in group.Nodes)
         {
             var replaced = await Replaced(child, declared, cancellationToken).ConfigureAwait(false);
-            if (replaced.IsFailure || replaced.Value is not { } kept)
+            if (!replaced.HasSucceeded(out var replacedValue) || replacedValue is not { } kept)
                 return replaced;
             children.Add(kept);
         }
 
-        return GenericResult<IFilterNode>.Success(new FilterGroup { Operator = group.Operator, Nodes = children });
+        return Result<IFilterNode>.Succeeded(new FilterGroup { Operator = group.Operator, Nodes = children });
     }
 }

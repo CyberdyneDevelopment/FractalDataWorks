@@ -7,6 +7,8 @@ namespace Fdw.Services.Notifications.Abstractions;
 /// <summary>
 /// An operator of the value rule: how it compares the actual value of a field with the comparison value.
 /// </summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface INotificationValueOperator : ITypeOption<int, NotificationValueOperatorBase>
 {
     /// <summary>
@@ -17,5 +19,5 @@ public interface INotificationValueOperator : ITypeOption<int, NotificationValue
     /// <param name="comparisonValue">The value the rule compares with.</param>
     /// <param name="logger">The logger a failure writes its line to.</param>
     /// <returns>Success with whether the operator holds, or a coded failure when it cannot say.</returns>
-    IGenericResult<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger);
+    Result<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger);
 }

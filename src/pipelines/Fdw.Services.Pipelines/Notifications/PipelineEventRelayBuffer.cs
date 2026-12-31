@@ -30,7 +30,7 @@ public sealed class PipelineEventRelayBuffer
     private readonly LinkedList<PipelineEventRequest> _events = new();
     private readonly Dictionary<Guid, LinkedListNode<PipelineEventRequest>> _pendingComponents = [];
     private readonly int _capacity;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineEventRelayBuffer> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineEventRelayBuffer"/> class.</summary>
     /// <param name="capacity">How many events the buffer holds before it drops its oldest components update; at least one.</param>
@@ -121,7 +121,7 @@ public sealed class PipelineEventRelayBuffer
         if (ComponentsExecution(node.Value) is { } executionId)
         {
             _ = _pendingComponents.Remove(executionId);
-            PipelineEventRelayLog.RelayBufferFull(_logger, _capacity, executionId);
+            PipelineEventRelayLog<PipelineEventRelayBuffer>.RelayBufferFull(_logger, _capacity, executionId);
         }
 
         _events.Remove(node);

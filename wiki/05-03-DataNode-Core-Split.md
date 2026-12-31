@@ -82,5 +82,5 @@ configurations over HTTP as DTOs.
 ## See Also
 
 - [05-01 DataGateway Pattern](05-01-DataGateway-Pattern.md) — how `IDataGateway` routes against the tree
-- [DataNode navigation skill] — `Provider.Get(name) → Path(name) → Container(name) → Field(name)`, all `IGenericResult<T>`, fail-loud on miss
+- [DataNode navigation skill] — `Provider.Get(name) → Path(name) → Container(name) → Field(name)`, all `Result<T>`, fail-loud on miss
 - [12-01 Creating a Server](12-01-Creating-A-Server.md) — the PlatformServices sweep that drives `ConfigurationGatewayDataStoreProvider`'s three phases

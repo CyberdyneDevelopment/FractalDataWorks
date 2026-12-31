@@ -34,7 +34,7 @@ internal sealed class DataStoreOwnedItemGate : IWorkspaceOwnedItemGate
     private readonly IDataStoreItemOwnership _ownership;
     private readonly DataStoreRecordedWriteAudit _recorded;
     private readonly IAuthenticationContextAccessor _accessor;
-    private readonly ILogger _logger;
+    private readonly ILogger<DataStoreOwnedItemGate> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DataStoreOwnedItemGate"/> class.</summary>
     /// <param name="stores">Finds the data store of each item.</param>
@@ -44,135 +44,146 @@ internal sealed class DataStoreOwnedItemGate : IWorkspaceOwnedItemGate
     /// <param name="logger">The logger.</param>
     internal DataStoreOwnedItemGate(
         IDataStoreConfigurationProvider stores, IDataStoreItemOwnership ownership, DataStoreRecordedWriteAudit recorded,
-        IAuthenticationContextAccessor accessor, ILogger? logger)
+        IAuthenticationContextAccessor accessor, ILogger<DataStoreOwnedItemGate>? logger)
     {
         _stores = stores;
         _ownership = ownership;
         _recorded = recorded;
         _accessor = accessor;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<DataStoreOwnedItemGate>.Instance;
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Release(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Release(
         IWorkspaceImplementationConfiguration workspace, IReadOnlyList<WorkspaceResourceConfiguration> released,
-        Func<CancellationToken, Task<IGenericResult>> change, CancellationToken cancellationToken = default)
+        Func<CancellationToken, Task<Result>> change, CancellationToken cancellationToken = default)
     {
         var owned = WorkspaceOwnedItems.Decided(workspace.Name, released, _logger);
-        if (!owned.IsSuccess || owned.Value is null) return owned;
-        if (owned.Value.Count == 0) return await change(cancellationToken).ConfigureAwait(false);
+        if (!owned.HasSucceeded(out var ownedValue) || ownedValue is null) return owned.PassUp();
+        if (ownedValue.Count == 0) return await change(cancellationToken).ConfigureAwait(false);
 
-        var records = await Decide(workspace, owned.Value, cancellationToken).ConfigureAwait(false);
-        return !records.IsSuccess || records.Value is null
-            ? records
-            : await Recorded(records.Value, change, cancellationToken).ConfigureAwait(false);
+        var records = await Decide(workspace, ownedValue, cancellationToken).ConfigureAwait(false);
+        return !records.HasSucceeded(out var recordsValue) || recordsValue is null
+            ? records.PassUp()
+            : await Recorded(recordsValue, change, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Admit(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Admit(
         IWorkspaceImplementationConfiguration workspace, WorkspaceStandingGrant grant,
-        Func<CancellationToken, Task<IGenericResult>> change, CancellationToken cancellationToken = default)
+        Func<CancellationToken, Task<Result>> change, CancellationToken cancellationToken = default)
     {
         var owned = WorkspaceOwnedItems.Decided(workspace.Name, workspace.Resources, _logger);
-        if (!owned.IsSuccess || owned.Value is null) return owned;
-        if (owned.Value.Count == 0) return await change(cancellationToken).ConfigureAwait(false);
+        if (!owned.HasSucceeded(out var ownedValue) || ownedValue is null) return owned.PassUp();
+        if (ownedValue.Count == 0) return await change(cancellationToken).ConfigureAwait(false);
 
         var permitted = await _ownership.MayGiveStanding(workspace, cancellationToken).ConfigureAwait(false);
-        if (!permitted.IsSuccess || permitted.Value is null) return permitted;
+        if (!permitted.HasSucceeded(out var permittedValue) || permittedValue is null) return permitted.PassUp();
 
-        IReadOnlyList<DataStoreRecordedWrite> records = permitted.Value.RecordedAs is { } type
-            ? [DataStoreRecordedWrite.OfStanding(permitted.Value.UserId, type, workspace, grant)]
+        IReadOnlyList<DataStoreRecordedWrite> records = permittedValue.RecordedAs is { } type
+            ? [DataStoreRecordedWrite.OfStanding(permittedValue.UserId, type, workspace, grant)]
             : [];
         return await Recorded(records, change, cancellationToken).ConfigureAwait(false);
     }
 
     // The change, with what it records kept first and marked when the change fails. A change that cannot be recorded is not made.
-    private async Task<IGenericResult> Recorded(
-        IReadOnlyList<DataStoreRecordedWrite> records, Func<CancellationToken, Task<IGenericResult>> change, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [ReturnsCodesOfArgument(nameof(change))]
+    private async Task<Result> Recorded(
+        IReadOnlyList<DataStoreRecordedWrite> records, Func<CancellationToken, Task<Result>> change, CancellationToken cancellationToken)
     {
         var recorded = await _recorded.Record(records, cancellationToken).ConfigureAwait(false);
-        return recorded.IsFailure
+        return !recorded.IsSuccess
             ? recorded
             : await _recorded.Settle(records, await change(cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
     }
 
     // Every item decided, store by store; answers what is to be recorded, or the first refusal.
-    private async Task<IGenericResult<IReadOnlyList<DataStoreRecordedWrite>>> Decide(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<DataStoreRecordedWrite>>> Decide(
         IWorkspaceImplementationConfiguration workspace, IReadOnlyList<WorkspaceResourceConfiguration> rows, CancellationToken cancellationToken)
     {
         var found = await Locate(workspace, rows, cancellationToken).ConfigureAwait(false);
-        if (!found.IsSuccess || found.Value is null) return found.ToNewResult<IReadOnlyList<DataStoreRecordedWrite>>();
+        if (!found.HasSucceeded(out var foundValue) || foundValue is null) return found.PassUp<IReadOnlyList<DataStoreRecordedWrite>>();
 
         var records = new List<DataStoreRecordedWrite>();
-        foreach (var store in found.Value.GroupBy(item => item.Store.Id))
+        foreach (var store in foundValue.GroupBy(item => item.Store.Id))
         {
             var decided = await DecideStore(workspace, store.Key, [.. store], cancellationToken).ConfigureAwait(false);
-            if (!decided.IsSuccess || decided.Value is null) return decided;
+            if (!decided.HasSucceeded(out var decidedValue) || decidedValue is null) return decided;
 
-            records.AddRange(decided.Value);
+            records.AddRange(decidedValue);
         }
 
-        return GenericResult<IReadOnlyList<DataStoreRecordedWrite>>.Success(records);
+        return Result<IReadOnlyList<DataStoreRecordedWrite>>.Succeeded(records);
     }
 
     // The items of one store: one owner, so asked once, and what the permit says is recorded is recorded for each of them.
-    private async Task<IGenericResult<IReadOnlyList<DataStoreRecordedWrite>>> DecideStore(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<DataStoreRecordedWrite>>> DecideStore(
         IWorkspaceImplementationConfiguration workspace, Guid storeId, IReadOnlyList<DataStoreOwnedItem> items, CancellationToken cancellationToken)
     {
         var owners = await _ownership.Owners(storeId, cancellationToken).ConfigureAwait(false);
-        if (!owners.IsSuccess || owners.Value is null) return owners.ToNewResult<IReadOnlyList<DataStoreRecordedWrite>>();
+        if (!owners.HasSucceeded(out var ownersValue) || ownersValue is null) return owners.PassUp<IReadOnlyList<DataStoreRecordedWrite>>();
 
         var owned = new List<(DataStoreOwnedItem Item, DataStoreItemOwner Owner)>(items.Count);
         foreach (var item in items)
         {
-            if (owners.Value.OwnOf(item.Target.Path, item.Target.Container) is not { } owner || owner.WorkspaceId != workspace.Id)
+            if (ownersValue.OwnOf(item.Target.Path, item.Target.Container) is not { } owner || owner.WorkspaceId != workspace.Id)
             {
-                return GenericResult<IReadOnlyList<DataStoreRecordedWrite>>.Failure(
-                    DataStoreItemOwnershipLog.OwnerRowNotRead(_logger, item.Address.ToString(), workspace.Name));
+                return Failure.From(DataStoreItemOwnershipLog<DataStoreOwnedItemGate>.OwnerRowNotRead(_logger, item.Address.ToString(), workspace.Name));
             }
 
             owned.Add((item, owner));
         }
 
         var permitted = await _ownership.MayWrite(storeId, owned[0].Item.Address, owned[0].Owner, cancellationToken).ConfigureAwait(false);
-        if (!permitted.IsSuccess || permitted.Value is null) return permitted.ToNewResult<IReadOnlyList<DataStoreRecordedWrite>>();
+        if (!permitted.HasSucceeded(out var permittedValue) || permittedValue is null) return permitted.PassUp<IReadOnlyList<DataStoreRecordedWrite>>();
 
-        IReadOnlyList<DataStoreRecordedWrite> records = permitted.Value.Recorded is { } bypass
+        IReadOnlyList<DataStoreRecordedWrite> records = permittedValue.Recorded is { } bypass
             ? [.. owned.Select(entry => DataStoreRecordedWrite.OfRelease(
-                permitted.Value.UserId, bypass with { Owner = entry.Owner }, storeId, entry.Item.Address, entry.Item.Target))]
+                permittedValue.UserId, bypass with { Owner = entry.Owner }, storeId, entry.Item.Address, entry.Item.Target))]
             : [];
-        return GenericResult<IReadOnlyList<DataStoreRecordedWrite>>.Success(records);
+        return Result<IReadOnlyList<DataStoreRecordedWrite>>.Succeeded(records);
     }
 
     // Each row's path or container, looked for in the data stores of the workspace's tenant, read as that tenant.
-    private async Task<IGenericResult<IReadOnlyList<DataStoreOwnedItem>>> Locate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<DataStoreOwnedItem>>> Locate(
         IWorkspaceImplementationConfiguration workspace, IReadOnlyList<WorkspaceResourceConfiguration> rows, CancellationToken cancellationToken)
     {
         if (workspace.TenantId is not { } tenantId)
         {
-            return GenericResult<IReadOnlyList<DataStoreOwnedItem>>.Failure(
-                DataStoreItemOwnershipLog.ReleasingWorkspaceWithoutTenant(_logger, workspace.Name));
+            return Failure.From(DataStoreItemOwnershipLog<DataStoreOwnedItemGate>.ReleasingWorkspaceWithoutTenant(_logger, workspace.Name));
         }
 
-        IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>> stores;
+        Result<IReadOnlyList<IDataStoreImplementationConfiguration>> stores;
         using (new SystemAuthenticationContextScope(_accessor, tenantId))
         {
             stores = await _stores.Get(ThroughContainers, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         }
 
-        if (!stores.IsSuccess || stores.Value is null) return stores.ToNewResult<IReadOnlyList<DataStoreOwnedItem>>();
+        if (!stores.HasSucceeded(out var storesValue) || storesValue is null) return stores.PassUp<IReadOnlyList<DataStoreOwnedItem>>();
 
         var found = new List<DataStoreOwnedItem>(rows.Count);
         foreach (var row in rows)
         {
-            if (Find(stores.Value, row) is { } item)
+            if (Find(storesValue, row) is { } item)
                 found.Add(item);
             else
-                DataStoreItemOwnershipLog.StaleOwnerRowReleased(
+                DataStoreItemOwnershipLog<DataStoreOwnedItemGate>.StaleOwnerRowReleased(
                     _logger, workspace.Name, row.ResourceType, row.ResourceId.ToString("D", CultureInfo.InvariantCulture));
         }
 
-        return GenericResult<IReadOnlyList<DataStoreOwnedItem>>.Success(found);
+        return Result<IReadOnlyList<DataStoreOwnedItem>>.Succeeded(found);
     }
 
     // The item a row owns: a path by its Id, or a container by its Id under any path; null when no store holds it.

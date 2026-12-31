@@ -40,28 +40,30 @@ public sealed class CitedLinkTargetSource : ILinkTargetSource
     public IReadOnlyList<string> Kinds => [.. DocumentLinkTargetKinds.All().Select(kind => kind.Name)];
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> Exists(Guid tenantId, Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> Exists(Guid tenantId, Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default)
     {
         var kind = DocumentLinkTargetKinds.All().FirstOrDefault(option => string.Equals(option.Name, targetKind, StringComparison.OrdinalIgnoreCase));
         if (kind is null)
         {
-            return GenericResult<bool>.Failure(
+            return Failure.From(
                 DocumentRecordResultCodes.ByName("DocumentLinkTargetKindUnknown"), _logger,
                 ResultDetails.Create("TargetKind", targetKind, "Kinds", string.Join(", ", Kinds)));
         }
 
         var state = await _cited.StateOf(kind.Cites, targetId, cancellationToken).ConfigureAwait(false);
-        if (state.IsFailure)
+        if (!state.IsSuccess && !state.IsNone)
         {
-            return state.ToNewResult<bool>();
+            return state.PassUp<bool>();
         }
 
-        if (state.Value is not { } stood)
+        if (!state.HasSucceeded(out var stood) || stood is null)
         {
             return NotChecked(kind.Name, "its domain answered no state");
         }
 
-        DocumentRecordStoreLog.LinkTargetChecked(_logger, kind.Name, targetId, organizationId, stood.Name);
+        DocumentRecordStoreLog<CitedLinkTargetSource>.LinkTargetChecked(_logger, kind.Name, targetId, organizationId, stood.Name);
         if (ReferenceEquals(stood, CitedStates.Unchecked))
         {
             return NotChecked(kind.Name, "the kind states no domain to check a target in");
@@ -69,18 +71,19 @@ public sealed class CitedLinkTargetSource : ILinkTargetSource
 
         if (!ReferenceEquals(stood, CitedStates.Current))
         {
-            return GenericResult<bool>.Success(false);
+            return Result<bool>.Succeeded(false);
         }
 
         // The tenant is stated by the member's own row, not left to who is reading: a caller in system context, a platform operator or a cross-tenant grant sees
         // other tenants' rows, and a link stays inside the organization's tenant.
         var tenant = await _cited.TenantOf(kind.Cites, targetId, cancellationToken).ConfigureAwait(false);
-        return tenant.IsFailure
-            ? tenant.ToNewResult<bool>()
-            : GenericResult<bool>.Success(tenant.Value == tenantId);
+        return tenant.HasSucceeded(out var tenantOwner)
+            ? Result<bool>.Succeeded(tenantOwner == tenantId)
+            : tenant.PassUp<bool>();
     }
 
-    private IGenericResult<bool> NotChecked(string targetKind, string reason) =>
-        GenericResult<bool>.Failure(
+    [ReturnsResultCodes(90450)]
+    private Result<bool> NotChecked(string targetKind, string reason) =>
+        Failure.From(
             DocumentRecordResultCodes.ByName("DocumentLinkTargetNotChecked"), _logger, ResultDetails.Create("TargetKind", targetKind, "Reason", reason));
 }

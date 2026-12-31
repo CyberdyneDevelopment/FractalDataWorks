@@ -25,5 +25,5 @@ public sealed class RunPieceFailure
     public required int Attempt { get; init; }
 
     /// <summary>Gets why it could not be written.</summary>
-    public required IGenericResult Failure { get; init; }
+    public required Result Failure { get; init; }
 }

@@ -45,7 +45,7 @@ public class PipelineRunQueueEndpointTests
     private static readonly PipelineRunLimitValues Limits = new(8, 8);
 
     private sealed class Queue(PipelineRunScheduler scheduler, RunningFlows running, IPipelineKeyHolds holds, IUserConfigurationProvider users, IAuthorizationService authorization)
-        : ListPipelineRunQueueEndpointBase(NullLogger.Instance, scheduler, running, holds, users, authorization);
+        : ListPipelineRunQueueEndpointBase(NullLogger<ListPipelineRunQueueEndpointBase>.Instance, scheduler, running, holds, users, authorization);
 
     // An answer with no hold on it asks nothing about users, so any call to either of these fails the test.
     private static IUserConfigurationProvider NoUsers => new Mock<IUserConfigurationProvider>(MockBehavior.Strict).Object;
@@ -59,7 +59,7 @@ public class PipelineRunQueueEndpointTests
         return authorization.Object;
     }
 
-    private static Mock<IUserConfigurationProvider> Users(IGenericResult<IReadOnlyList<UserDomainConfiguration>> answered)
+    private static Mock<IUserConfigurationProvider> Users(Result<IReadOnlyList<UserDomainConfiguration>> answered)
     {
         var users = new Mock<IUserConfigurationProvider>(MockBehavior.Strict);
         users.As<IDomainRecordProvider<UserDomainConfiguration>>()
@@ -71,7 +71,7 @@ public class PipelineRunQueueEndpointTests
     // Runs that state no key are never looked up, so any call to this one fails the test.
     private static IPipelineKeyHolds NeverRead => new Mock<IPipelineKeyHolds>(MockBehavior.Strict).Object;
 
-    private static Mock<IPipelineKeyHolds> Holding(IGenericResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyStandingHold>> answered)
+    private static Mock<IPipelineKeyHolds> Holding(Result<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyStandingHold>> answered)
     {
         var holds = new Mock<IPipelineKeyHolds>(MockBehavior.Strict);
         holds.Setup(h => h.Standing(It.IsAny<IReadOnlyCollection<PipelineTenantKey>>(), It.IsAny<CancellationToken>())).ReturnsAsync(answered);
@@ -79,7 +79,7 @@ public class PipelineRunQueueEndpointTests
     }
 
     private static Mock<IPipelineKeyHolds> Holding(params (PipelineTenantKey Key, PipelineKeyStandingHold Hold)[] held) =>
-        Holding(GenericResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyStandingHold>>.Success(held.ToDictionary(h => h.Key, h => h.Hold)));
+        Holding(Result<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyStandingHold>>.Succeeded(held.ToDictionary(h => h.Key, h => h.Hold)));
 
     private static PipelineRunIdentity Run(string pipeline, Guid? tenant) => new(Guid.NewGuid(), Guid.NewGuid(), pipeline, tenant);
 
@@ -92,13 +92,10 @@ public class PipelineRunQueueEndpointTests
     private sealed class Settings(int? seconds, bool? relay) : IEffectiveSettingsProvider
     {
 
-        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
-
-        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
-            => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
-                ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
-                : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
+            => Task.FromResult(TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+                ? Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Of(value))
+                : Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Nothing));
 
         public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)
         {
@@ -281,7 +278,7 @@ public class PipelineRunQueueEndpointTests
         var gateway = new Mock<IDataGateway>(MockBehavior.Strict);
         gateway
             .Setup(g => g.Execute<IEnumerable<EtlPipelineKeyHoldRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<EtlPipelineKeyHoldRecord>>.Success([row]));
+            .ReturnsAsync(Result<IEnumerable<EtlPipelineKeyHoldRecord>>.Succeeded([row]));
         var holds = new PipelineKeyHoldService(gateway.Object, "OpsDb", new PipelineRunClaimSettings(60, 20, 5, 30000),
             new RunTenantReach(new Mock<IExecutionTenantScopes>().Object, new Mock<IAuthenticationContextAccessor>().Object), NullLogger<PipelineKeyHoldService>.Instance);
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: true), scheduler, new RunningFlows(), holds, NoUsers, MayReadUsers(false));
@@ -348,8 +345,7 @@ public class PipelineRunQueueEndpointTests
     public async Task HoldsThatCannotBeReadRefuseTheQueueWithItsOwnCodeAndNeverAnswerAsIfNoKeyWereHeld()
     {
         var (scheduler, _, _, _, _) = await Keyed();
-        var holds = Holding(GenericResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyStandingHold>>.Failure(
-            PipelineRunClaimLog.HoldsNotRead(NullLogger.Instance, "the database is away")));
+        var holds = Holding(Failure.From(PipelineRunClaimLog<PipelineRunQueueEndpointTests>.HoldsNotRead(NullLogger<PipelineRunQueueEndpointTests>.Instance, "the database is away")));
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: true), scheduler, new RunningFlows(), holds.Object, NoUsers, Unasked);
         using var body = new MemoryStream();
         endpoint.HttpContext.Response.Body = body;
@@ -366,8 +362,7 @@ public class PipelineRunQueueEndpointTests
     public async Task ACallerWhoGoesAwayWhileTheHoldsAreReadIsACancelAndNotAFailedRead()
     {
         var (scheduler, _, _, _, _) = await Keyed();
-        var holds = Holding(GenericResult<IReadOnlyDictionary<PipelineTenantKey, PipelineKeyStandingHold>>.Failure(
-            PipelineRunClaimLog.HoldsNotRead(NullLogger.Instance, "the read was cancelled")));
+        var holds = Holding(Failure.From(PipelineRunClaimLog<PipelineRunQueueEndpointTests>.HoldsNotRead(NullLogger<PipelineRunQueueEndpointTests>.Instance, "the read was cancelled")));
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: true), scheduler, new RunningFlows(), holds.Object, NoUsers, Unasked);
         using var gone = new CancellationTokenSource();
         await gone.CancelAsync();
@@ -383,7 +378,7 @@ public class PipelineRunQueueEndpointTests
         var (scheduler, held, heldBehind, _, _) = await Keyed();
         var person = Guid.NewGuid();
         var holds = Holding((new PipelineTenantKey(TenantA, "c-9"), new PipelineKeyStandingHold("c-9", person, DateTimeOffset.UtcNow, "waiting")));
-        var users = Users(GenericResult<IReadOnlyList<UserDomainConfiguration>>.Success([new UserDomainConfiguration { Id = person, Name = "pat" }]));
+        var users = Users(Result<IReadOnlyList<UserDomainConfiguration>>.Succeeded([new UserDomainConfiguration { Id = person, Name = "pat" }]));
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: true), scheduler, new RunningFlows(), holds.Object, users.Object, MayReadUsers(true));
 
         await endpoint.HandleAsync(CancellationToken.None);
@@ -405,7 +400,7 @@ public class PipelineRunQueueEndpointTests
     {
         var (scheduler, _, _, _, _) = await Keyed();
         var holds = Holding((new PipelineTenantKey(TenantA, "c-9"), new PipelineKeyStandingHold("c-9", Guid.NewGuid(), DateTimeOffset.UtcNow, "waiting")));
-        var users = Users(GenericResult<IReadOnlyList<UserDomainConfiguration>>.Failure(new GenericMessage("the users are away")));
+        var users = Users(Failure.From(new GenericMessage("the users are away")));
         var endpoint = Factory.Create<Queue>(Caller(platformAdmin: true), scheduler, new RunningFlows(), holds.Object, users.Object, MayReadUsers(true));
         using var body = new MemoryStream();
         endpoint.HttpContext.Response.Body = body;

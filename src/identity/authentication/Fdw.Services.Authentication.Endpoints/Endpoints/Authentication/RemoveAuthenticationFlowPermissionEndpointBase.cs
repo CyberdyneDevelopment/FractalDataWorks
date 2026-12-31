@@ -16,7 +16,7 @@ public abstract class RemoveAuthenticationFlowPermissionEndpointBase : Authentic
     /// <summary>Initializes a new instance of the <see cref="RemoveAuthenticationFlowPermissionEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="administration">Makes the change.</param>
-    protected RemoveAuthenticationFlowPermissionEndpointBase(ILogger logger, IAuthenticationFlowAdministration administration)
+    protected RemoveAuthenticationFlowPermissionEndpointBase(ILogger<RemoveAuthenticationFlowPermissionEndpointBase> logger, IAuthenticationFlowAdministration administration)
         : base(logger, administration)
     {
     }
@@ -36,7 +36,7 @@ public abstract class RemoveAuthenticationFlowPermissionEndpointBase : Authentic
     /// <inheritdoc />
     public override async Task HandleAsync(AuthenticationFlowRouteRequest req, CancellationToken ct)
     {
-        AuthenticationEndpointLog.FlowChangeRequested(EndpointLogger, "open", req.Name);
+        AuthenticationEndpointLog<AuthenticationFlowChangeEndpointBase<AuthenticationFlowRouteRequest>>.FlowChangeRequested(EndpointLogger, "open", req.Name);
         await SendChange(req.Name, administrator => Administration.Open(req.Name, administrator, ct), ct).ConfigureAwait(false);
     }
 }

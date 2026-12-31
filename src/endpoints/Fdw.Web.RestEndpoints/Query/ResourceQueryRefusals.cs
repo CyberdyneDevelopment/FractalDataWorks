@@ -8,18 +8,25 @@ namespace Fdw.Web.RestEndpoints.Query;
 internal sealed class ResourceQueryRefusals : IQueryRefusals
 {
     private readonly string _resource;
-    private readonly ILogger _logger;
+    private readonly ILogger<ResourceQueryRefusals> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ResourceQueryRefusals"/> class.</summary>
     /// <param name="resource">The resource queried.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
-    public ResourceQueryRefusals(string resource, ILogger logger)
+    public ResourceQueryRefusals(string resource, ILogger<ResourceQueryRefusals> logger)
     {
         _resource = resource;
         _logger = logger;
     }
 
     /// <inheritdoc/>
-    public IGenericResult<T> Invalid<T>(string reason)
-        => GenericResult<T>.Failure(EndpointLogger.QueryRefused(_logger, _resource, reason));
+    [ReturnsResultCodes(20001)]
+    public Result<T> Invalid<T>(string reason)
+        => Failure.From(EndpointLogger<ResourceQueryRefusals>.QueryRefused(_logger, _resource, reason));
+
+    /// <inheritdoc/>
+    [ReturnsResultCodes(20001)]
+    [ReturnsCodesOfArgument(nameof(cause))]
+    public Result<T> Invalid<T>(string reason, Result cause)
+        => Failure.From([EndpointLogger<ResourceQueryRefusals>.QueryRefused(_logger, _resource, reason), .. cause.Messages]);
 }

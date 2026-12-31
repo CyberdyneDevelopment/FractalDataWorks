@@ -12,7 +12,7 @@ public sealed class DataTestPhraseTests
         var parsed = DataTestKeywords.ByName("Expect").Parse(new DataTestStepText("\"Orders\" to hold at most 5 rows", null, null), NullLogger.Instance);
 
         parsed.IsSuccess.ShouldBeTrue();
-        var step = parsed.Value.ShouldBeOfType<DataTestRowCountStep>();
+        var step = parsed.ShouldHaveSucceeded().ShouldBeOfType<DataTestRowCountStep>();
         step.Comparison.ShouldBe(DataTestRowCountComparisons.AtMost);
         step.Comparison.Holds(5, step.Count).ShouldBeTrue();
         step.Comparison.Holds(6, step.Count).ShouldBeFalse();
@@ -46,6 +46,6 @@ public sealed class DataTestPhraseTests
         var read = DataTestParameterDataTypes.connection.ReadText("connection", "\"WarehouseDb\"", NullLogger.Instance);
 
         read.IsSuccess.ShouldBeTrue();
-        read.Value.ShouldBe("WarehouseDb");
+        read.ShouldHaveSucceeded().ShouldBe("WarehouseDb");
     }
 }

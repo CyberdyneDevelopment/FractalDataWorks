@@ -37,23 +37,23 @@ public sealed class StartingRolesOfDefaultOrganizationTests
     public StartingRolesOfDefaultOrganizationTests()
     {
         _organizations.Setup(o => o.GetDefault(PlatformTenants.GlobalTenant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == Home)));
+            .ReturnsAsync(Result<IOrganizationImplementationConfiguration>.Succeeded(Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == Home)));
         _roles.Setup(r => r.Get(ConfigurationLevels.Children, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>.Success([.. _stored]));
+            .ReturnsAsync(() => Result<IReadOnlyList<IOrganizationRoleImplementationConfiguration>>.Succeeded([.. _stored]));
         _roles.Setup(r => r.Save(It.IsAny<OrganizationRoleImplementationConfiguration>(), "OrganizationRole", "OrganizationRole", It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback((IOrganizationRoleImplementationConfiguration role, string _, string _, string _, CancellationToken _) =>
             {
                 _writtenAs.Add(_authentication.Current?.ActiveTenantId);
                 _stored.Add(role);
             })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _roles.Setup(r => r.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback((string name, CancellationToken _) =>
             {
                 _writtenAs.Add(_authentication.Current?.ActiveTenantId);
                 _stored.RemoveAll(role => string.Equals(role.Name, name, StringComparison.Ordinal));
             })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -109,7 +109,7 @@ public sealed class StartingRolesOfDefaultOrganizationTests
     public async Task AGlobalTenantWithNoDefaultOrganizationRefusesTheTenantWithTheReadsOwnFailure()
     {
         _organizations.Setup(o => o.GetDefault(PlatformTenants.GlobalTenant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Failure(new GenericMessage("no default organization")));
+            .ReturnsAsync(Failure.From(new GenericMessage("no default organization")));
 
         (await Part.Check(Request, Token)).CurrentMessage.ShouldBe("no default organization");
     }
@@ -120,7 +120,7 @@ public sealed class StartingRolesOfDefaultOrganizationTests
         Has(Home, "Member", "organizations:read");
         var caller = _authentication.Current;
         _roles.Setup(r => r.Save(It.IsAny<OrganizationRoleImplementationConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new GenericMessage("the store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the store is down")));
 
         (await Part.Make(Request, Main, Token)).IsFailure.ShouldBeTrue();
 

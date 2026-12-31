@@ -21,11 +21,11 @@ public sealed class JoinRefusalTests
     [InlineData("Lookup")]
     public void AStepThatJoinsDoesNotBuildWhenTheServersChoiceCannotBeRead(string kind)
     {
-        var unread = GenericResult<bool>.Failure(GraphLog.JoinPolicyMissing(NullLogger.Instance, "Joins"));
+        var unread = Failure.From(GraphLog<JoinRefusalTests>.JoinPolicyMissing(NullLogger<JoinRefusalTests>.Instance, "Joins"));
         var context = new FlowBuildContext(
             "Joins", Guid.NewGuid(), Guid.NewGuid(), Mock.Of<IDataGateway>(),
-            new PipelineLoadExecutor(new LoadTargetResolver(null, null), null, null, NullLogger.Instance),
-            null, DateTimeOffset.UtcNow, new Dictionary<string, object?>(), [], NullLogger.Instance, TimeSpan.Zero, 0, unread, FlowBuildContributions.None);
+            new PipelineLoadExecutor(new LoadTargetResolver(null, null), null, null, NullLogger<PipelineLoadExecutor>.Instance),
+            null, DateTimeOffset.UtcNow, new Dictionary<string, object?>(), [], NullLogger<FlowBuildContext>.Instance, TimeSpan.Zero, 0, unread, FlowBuildContributions.None);
         FlowComponentBuilderBase builder = string.Equals(kind, "Lookup", StringComparison.Ordinal)
             ? new LookupFlowComponentBuilder()
             : new MergeJoinFlowComponentBuilder();

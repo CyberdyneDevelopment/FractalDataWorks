@@ -44,7 +44,7 @@ internal sealed class ScheduleListLeftOutSteps
     public void TheClientListsThese(string names)
     {
         var listed = Listed();
-        string.Join(", ", listed.Value.ShouldNotBeNull().Select(schedule => schedule.Name)).ShouldBe(names);
+        string.Join(", ", listed.ShouldHaveSucceeded().ShouldNotBeNull().Select(schedule => schedule.Name)).ShouldBe(names);
     }
 
     [Then("the client states {string} left out with the code {string}")]
@@ -58,7 +58,7 @@ internal sealed class ScheduleListLeftOutSteps
     [Then("the client states nothing left out")]
     public void TheClientStatesNothing() => Listed().Messages.OfType<LeftOutListMemberMessage>().ShouldBeEmpty();
 
-    private IGenericResult<IReadOnlyList<ScheduleInfoDto>> Listed()
+    private Result<IReadOnlyList<ScheduleInfoDto>> Listed()
     {
         var listed = _state.Listed.ShouldNotBeNull();
         listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);

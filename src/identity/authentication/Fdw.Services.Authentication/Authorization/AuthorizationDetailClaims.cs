@@ -28,26 +28,32 @@ public static class AuthorizationDetailClaims
         => [.. Values(details).Select(value => new Claim(ClaimDefinitions.authorization_details.Name, value, JsonClaimValueTypes.Json))];
 
     /// <summary>Reads details from claim values, each one detail's JSON object.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="values">The values.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The details, or the first that cannot be read.</returns>
-    public static IGenericResult<IReadOnlyList<AuthorizationDetail>> Read(IEnumerable<string> values, ILogger logger)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(21300, 21304)]
+    public static Result<IReadOnlyList<AuthorizationDetail>> Read<TOwner>(IEnumerable<string> values, ILogger<TOwner> logger)
     {
         var details = new List<AuthorizationDetail>();
         foreach (var value in values)
         {
             var detail = AuthorizationDetailsJson.ReadDetail(value, logger);
-            if (detail.IsFailure) return detail.ToNewResult<IReadOnlyList<AuthorizationDetail>>();
-            details.Add(detail.Value!);
+            if (!detail.HasSucceeded(out var detailValue)) return detail.PassUp<IReadOnlyList<AuthorizationDetail>>();
+            details.Add(detailValue!);
         }
 
-        return GenericResult<IReadOnlyList<AuthorizationDetail>>.Success(details);
+        return Result<IReadOnlyList<AuthorizationDetail>>.Succeeded(details);
     }
 
     /// <summary>Reads the details a principal carries; none when it carries the claim not at all.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="principal">The principal.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The details, or the first that cannot be read.</returns>
-    public static IGenericResult<IReadOnlyList<AuthorizationDetail>> Read(ClaimsPrincipal principal, ILogger logger)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(21300, 21304)]
+    public static Result<IReadOnlyList<AuthorizationDetail>> Read<TOwner>(ClaimsPrincipal principal, ILogger<TOwner> logger)
         => Read(principal.FindAll(ClaimDefinitions.authorization_details.Name).Select(claim => claim.Value), logger);
 }

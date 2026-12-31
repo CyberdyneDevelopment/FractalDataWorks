@@ -37,53 +37,51 @@ public sealed class SyntheticSecretManager
         => _prefix = configuration.Prefix;
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<object?>> Execute(ISecretManagerCommand managementCommand, CancellationToken cancellationToken = default)
+    public override async Task<Result<object?>> Execute(ISecretManagerCommand managementCommand, CancellationToken cancellationToken = default)
     {
         if (managementCommand is not GetSecretManagerCommand get)
-            return GenericResult<object?>.Failure(SecretManagerResultCodes.ByName("NoHandlerFound"));
+            return Failure.From(SecretManagerResultCodes.ByName("NoHandlerFound"));
 
         var typed = await Execute(get, cancellationToken).ConfigureAwait(false);
-        return typed.IsSuccess
-            ? GenericResult<object?>.Success(typed.Value)
-            : typed.ToNewResult<object?>();
+        return typed.HasSucceeded(out var typedValue)
+            ? typedValue is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(typedValue)
+            : typed.PassUp<object?>();
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<TResult>> Execute<TResult>(ISecretManagerCommand<TResult> managementCommand, CancellationToken cancellationToken = default)
+    public override Task<Result<TResult>> Execute<TResult>(ISecretManagerCommand<TResult> managementCommand, CancellationToken cancellationToken = default)
     {
         if (managementCommand is not GetSecretManagerCommand get || get.SecretKey is null)
-            return Task.FromResult(GenericResult<TResult>.Failure(SecretManagerResultCodes.ByName("NoHandlerFound")));
+            return Task.FromResult<Result<TResult>>(Failure.From(SecretManagerResultCodes.ByName("NoHandlerFound")));
 
         var variable = _prefix + get.SecretKey;
 
         var value = Environment.GetEnvironmentVariable(variable);
         if (string.IsNullOrEmpty(value))
-            return Task.FromResult(GenericResult<TResult>.Failure(
-                AegisResultCodes.ByName("SecretResolutionFailed"),
-                ResultDetails.Create("Variable", variable)));
+            return Task.FromResult<Result<TResult>>(Failure.From(AegisResultCodes.ByName("SecretResolutionFailed"), ResultDetails.Create("Variable", variable)));
 
         return Task.FromResult(
             new SecretValue(get.SecretKey, value) is TResult secret
-                ? GenericResult<TResult>.Success(secret)
-                : GenericResult<TResult>.Failure(SecretManagerResultCodes.ByName("NoHandlerFound")));
+                ? Result<TResult>.Succeeded(secret)
+                : Failure.From(SecretManagerResultCodes.ByName("NoHandlerFound")));
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult> Execute(GetSecretManagerCommand command, CancellationToken cancellationToken = default)
-        => await Execute((ISecretManagerCommand)command, cancellationToken).ConfigureAwait(false);
+    public override async Task<Result> Execute(GetSecretManagerCommand command, CancellationToken cancellationToken = default)
+        => (await Execute((ISecretManagerCommand)command, cancellationToken).ConfigureAwait(false)).WithoutValue();
 
     /// <inheritdoc />
-    public override Task<IGenericResult<T>> Execute<T>(GetSecretManagerCommand command, CancellationToken cancellationToken = default)
+    public override Task<Result<T>> Execute<T>(GetSecretManagerCommand command, CancellationToken cancellationToken = default)
         => Execute<T>((ISecretManagerCommand<T>)(object)command, cancellationToken);
 
     /// <inheritdoc />
-    public override Task<IGenericResult> ExecuteBatch(IReadOnlyList<ISecretManagerCommand> commands, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult>(
-            GenericResult.Failure(SecretManagerResultCodes.ByName("NoHandlerFound")));
+    public override Task<Result> ExecuteBatch(IReadOnlyList<ISecretManagerCommand> commands, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(
+            Failure.From(SecretManagerResultCodes.ByName("NoHandlerFound")));
 
     /// <inheritdoc />
-    public override IGenericResult ValidateCommand(ISecretManagerCommand managementCommand)
+    public override Result ValidateCommand(ISecretManagerCommand managementCommand)
         => managementCommand is GetSecretManagerCommand
-            ? GenericResult.Success()
-            : GenericResult.Failure(SecretManagerResultCodes.ByName("NoHandlerFound"));
+            ? Result.Succeeded()
+            : Failure.From(SecretManagerResultCodes.ByName("NoHandlerFound"));
 }

@@ -14,36 +14,38 @@ public static class StatusBadgeMapper
     /// <summary>
     /// Gets a <see cref="StatusBadge"/> for the given health state.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="isHealthy">Whether the entity is healthy.</param>
     /// <param name="logger">Optional logger. Falls back to <see cref="NullLogger.Instance"/> when not supplied.</param>
     /// <returns>A status badge with label, color, and variant.</returns>
-    public static StatusBadge FromHealth(bool isHealthy, ILogger? logger = null)
+    public static StatusBadge FromHealth<TOwner>(bool isHealthy, ILogger<TOwner>? logger = null)
     {
-        var effectiveLogger = logger ?? NullLogger.Instance;
-        StatusBadgeMapperLog.MappingHealth(effectiveLogger, isHealthy);
+        var effectiveLogger = logger ?? NullLogger<TOwner>.Instance;
+        StatusBadgeMapperLog<TOwner>.MappingHealth(effectiveLogger, isHealthy);
 
         var badge = isHealthy
             ? new StatusBadge("Healthy", StatusColors.Green, StatusVariants.Success)
             : new StatusBadge("Unhealthy", StatusColors.Red, StatusVariants.Error);
 
-        StatusBadgeMapperLog.MappedHealth(effectiveLogger, isHealthy, badge.Label);
+        StatusBadgeMapperLog<TOwner>.MappedHealth(effectiveLogger, isHealthy, badge.Label);
         return badge;
     }
 
     /// <summary>
     /// Gets a <see cref="StatusBadge"/> for the given pipeline status.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="status">The pipeline execution status.</param>
     /// <param name="logger">Optional logger. Falls back to <see cref="NullLogger.Instance"/> when not supplied.</param>
     /// <returns>A status badge with label, color, and variant.</returns>
-    public static StatusBadge FromPipelineStatus(string? status, ILogger? logger = null)
+    public static StatusBadge FromPipelineStatus<TOwner>(string? status, ILogger<TOwner>? logger = null)
     {
-        var effectiveLogger = logger ?? NullLogger.Instance;
-        StatusBadgeMapperLog.MappingPipelineStatus(effectiveLogger, status);
+        var effectiveLogger = logger ?? NullLogger<TOwner>.Instance;
+        StatusBadgeMapperLog<TOwner>.MappingPipelineStatus(effectiveLogger, status);
 
         var badge = ResolvePipelineStatusBadge(status);
 
-        StatusBadgeMapperLog.MappedPipelineStatus(effectiveLogger, status, badge.Label);
+        StatusBadgeMapperLog<TOwner>.MappedPipelineStatus(effectiveLogger, status, badge.Label);
         return badge;
     }
 
@@ -97,19 +99,20 @@ public static class StatusBadgeMapper
     /// <summary>
     /// Gets a <see cref="StatusBadge"/> for a schedule enabled/disabled state.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="isEnabled">Whether the schedule is enabled.</param>
     /// <param name="logger">Optional logger. Falls back to <see cref="NullLogger.Instance"/> when not supplied.</param>
     /// <returns>A status badge with label, color, and variant.</returns>
-    public static StatusBadge FromScheduleState(bool isEnabled, ILogger? logger = null)
+    public static StatusBadge FromScheduleState<TOwner>(bool isEnabled, ILogger<TOwner>? logger = null)
     {
-        var effectiveLogger = logger ?? NullLogger.Instance;
-        StatusBadgeMapperLog.MappingScheduleState(effectiveLogger, isEnabled);
+        var effectiveLogger = logger ?? NullLogger<TOwner>.Instance;
+        StatusBadgeMapperLog<TOwner>.MappingScheduleState(effectiveLogger, isEnabled);
 
         var badge = isEnabled
             ? new StatusBadge("Active", StatusColors.Green, StatusVariants.Success)
             : new StatusBadge("Disabled", StatusColors.Gray, StatusVariants.Neutral);
 
-        StatusBadgeMapperLog.MappedScheduleState(effectiveLogger, isEnabled, badge.Label);
+        StatusBadgeMapperLog<TOwner>.MappedScheduleState(effectiveLogger, isEnabled, badge.Label);
         return badge;
     }
 }

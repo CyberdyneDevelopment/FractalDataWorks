@@ -76,77 +76,82 @@ public sealed class WorkspacePromotion : IWorkspacePromotion
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<WorkspacePromotionRecord>>> Promote(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<WorkspacePromotionRecord>>> Promote(
         string sourceName, PromotionRequest request, CancellationToken cancellationToken = default)
     {
         var asked = Items(sourceName, request);
-        if (asked.IsFailure || asked.Value is not { } items)
-            return asked.ToNewResult<IReadOnlyList<WorkspacePromotionRecord>>();
+        if (!asked.HasSucceeded(out var askedValue) || askedValue is not { } items)
+            return asked.PassUp<IReadOnlyList<WorkspacePromotionRecord>>();
 
         var source = await Writable(sourceName, cancellationToken).ConfigureAwait(false);
-        if (source.IsFailure || source.Value is not { } sourceWorkspace)
-            return source.ToNewResult<IReadOnlyList<WorkspacePromotionRecord>>();
+        if (!source.HasSucceeded(out var sourceValue) || sourceValue is not { } sourceWorkspace)
+            return source.PassUp<IReadOnlyList<WorkspacePromotionRecord>>();
 
         var targeted = await Writable(request.Target, cancellationToken).ConfigureAwait(false);
-        if (targeted.IsFailure || targeted.Value is not { } targetWorkspace)
-            return targeted.ToNewResult<IReadOnlyList<WorkspacePromotionRecord>>();
+        if (!targeted.HasSucceeded(out var targetedValue) || targetedValue is not { } targetWorkspace)
+            return targeted.PassUp<IReadOnlyList<WorkspacePromotionRecord>>();
 
         var allowed = await MayMove(sourceWorkspace, targetWorkspace, items, cancellationToken).ConfigureAwait(false);
-        if (allowed.IsFailure)
-            return allowed.ToNewResult<IReadOnlyList<WorkspacePromotionRecord>>();
+        if (!allowed.IsSuccess)
+            return allowed.PassUp<IReadOnlyList<WorkspacePromotionRecord>>();
 
-        WorkspacePromotionLog.Judging(_logger, sourceWorkspace.Name, targetWorkspace.Name, items.Count);
+        WorkspacePromotionLog<WorkspacePromotion>.Judging(_logger, sourceWorkspace.Name, targetWorkspace.Name, items.Count);
         var judgement = new PromotionJudgement(sourceWorkspace, targetWorkspace, items, _movers, _logger, _services);
         var refused = await Refusals(judgement, cancellationToken).ConfigureAwait(false);
-        if (refused.IsFailure || refused.Value is not { } refusals)
-            return refused.ToNewResult<IReadOnlyList<WorkspacePromotionRecord>>();
+        if (!refused.HasSucceeded(out var refusedValue) || refusedValue is not { } refusals)
+            return refused.PassUp<IReadOnlyList<WorkspacePromotionRecord>>();
 
         if (refusals.Count > 0)
         {
-            WorkspacePromotionLog.Refused(_logger, sourceWorkspace.Name, targetWorkspace.Name, refusals.Count);
-            return GenericResult.Combine(refusals).ToNewResult<IReadOnlyList<WorkspacePromotionRecord>>();
+            WorkspacePromotionLog<WorkspacePromotion>.Refused(_logger, sourceWorkspace.Name, targetWorkspace.Name, refusals.Count);
+            return Failure.Combine(refusals);
         }
 
         var prepared = await judgement.Prepared(cancellationToken).ConfigureAwait(false);
-        if (prepared.IsFailure || prepared.Value is not { } moves)
-            return prepared.ToNewResult<IReadOnlyList<WorkspacePromotionRecord>>();
+        if (!prepared.HasSucceeded(out var preparedValue) || preparedValue is not { } moves)
+            return prepared.PassUp<IReadOnlyList<WorkspacePromotionRecord>>();
 
         // Ordered before the unit opens: a set with no write order is a refusal of the request, so nothing may be written for it (FDW-8983).
         var ordered = PromotionOrder.ByReach(moves, sourceWorkspace.Name, _logger);
-        if (ordered.IsFailure || ordered.Value is not { } inOrder)
-            return ordered.ToNewResult<IReadOnlyList<WorkspacePromotionRecord>>();
+        if (!ordered.HasSucceeded(out var orderedValue) || orderedValue is not { } inOrder)
+            return ordered.PassUp<IReadOnlyList<WorkspacePromotionRecord>>();
 
         return await Write(judgement, moves, inOrder, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<PromotionListing>> List(string workspaceName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<PromotionListing>> List(string workspaceName, CancellationToken cancellationToken = default)
     {
         var found = await _workspaces.Get(workspaceName, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found.ToNewResult<PromotionListing>();
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<PromotionListing>();
 
-        if (found.Value is not { } workspace)
+        if (foundValue is not { } workspace)
             return WorkspaceAccessRefusals.Absent<PromotionListing>(workspaceName, _logger);
 
         var readable = await _access.MayView(workspace, cancellationToken).ConfigureAwait(false);
-        if (readable.IsFailure)
-            return readable.ToNewResult<PromotionListing>();
+        if (!readable.IsSuccess)
+            return readable.PassUp<PromotionListing>();
 
         var arrived = await _records.Into(workspace.Id, cancellationToken).ConfigureAwait(false);
-        if (arrived.IsFailure || arrived.Value is not { } arrivedRows)
-            return arrived.ToNewResult<PromotionListing>();
+        if (!arrived.HasSucceeded(out var arrivedValue) || arrivedValue is not { } arrivedRows)
+            return arrived.PassUp<PromotionListing>();
 
         var left = await _records.From(workspace.Id, cancellationToken).ConfigureAwait(false);
-        if (left.IsFailure || left.Value is not { } leftRows)
-            return left.ToNewResult<PromotionListing>();
+        if (!left.HasSucceeded(out var leftValue) || leftValue is not { } leftRows)
+            return left.PassUp<PromotionListing>();
 
-        WorkspacePromotionLog.Listed(_logger, workspace.Name, arrivedRows.Count, leftRows.Count);
-        return GenericResult<PromotionListing>.Success(new PromotionListing(arrivedRows, leftRows));
+        WorkspacePromotionLog<WorkspacePromotion>.Listed(_logger, workspace.Name, arrivedRows.Count, leftRows.Count);
+        return Result<PromotionListing>.Succeeded(new PromotionListing(arrivedRows, leftRows));
     }
 
     // The request's items, each of a registered kind and each stated once; a request that names no target or no item is refused.
-    private IGenericResult<IReadOnlyList<PromotionItem>> Items(string sourceName, PromotionRequest request)
+    [ReturnsResultCodes(20006, 20023)]
+    private Result<IReadOnlyList<PromotionItem>> Items(string sourceName, PromotionRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Target))
             return Invalid(sourceName, "it states no target workspace");
@@ -160,7 +165,7 @@ public sealed class WorkspacePromotion : IWorkspacePromotion
             var kind = WorkspaceItemTypes.ByName(asked.Kind);
             if (ReferenceEquals(kind, WorkspaceItemTypes.NotFound))
             {
-                return GenericResult<IReadOnlyList<PromotionItem>>.Failure(
+                return Failure.From(
                     WorkspacesResultCodes.ByName("WorkspaceItemTypeUnknown"), _logger,
                     ResultDetails.Create(
                         "name", sourceName,
@@ -174,73 +179,82 @@ public sealed class WorkspacePromotion : IWorkspacePromotion
             items.Add(new PromotionItem(kind, asked.Id));
         }
 
-        return GenericResult<IReadOnlyList<PromotionItem>>.Success(items);
+        return Result<IReadOnlyList<PromotionItem>>.Succeeded(items);
     }
 
-    private IGenericResult<IReadOnlyList<PromotionItem>> Invalid(string sourceName, string reason) =>
-        GenericResult<IReadOnlyList<PromotionItem>>.Failure(
+    [ReturnsResultCodes(20023)]
+    private Result<IReadOnlyList<PromotionItem>> Invalid(string sourceName, string reason) =>
+        Failure.From(
             WorkspacesResultCodes.ByName("PromotionRequestInvalid"), _logger, ResultDetails.Create("name", sourceName, "reason", reason));
 
     // A workspace the caller may write: the policy's own refusal, a 404 when the caller cannot see it and a 403 once they can, is passed up as it is.
-    private async Task<IGenericResult<IWorkspaceImplementationConfiguration>> Writable(string name, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IWorkspaceImplementationConfiguration>> Writable(string name, CancellationToken cancellationToken)
     {
         var found = await _workspaces.Get(name, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found.ToNewResult<IWorkspaceImplementationConfiguration>();
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<IWorkspaceImplementationConfiguration>();
 
-        if (found.Value is not { } workspace)
+        if (foundValue is not { } workspace)
             return WorkspaceAccessRefusals.Absent<IWorkspaceImplementationConfiguration>(name, _logger);
 
         var permitted = await _access.MayWrite(workspace, cancellationToken).ConfigureAwait(false);
-        return permitted.IsFailure
-            ? permitted.ToNewResult<IWorkspaceImplementationConfiguration>()
-            : GenericResult<IWorkspaceImplementationConfiguration>.Success(workspace);
+        return !permitted.IsSuccess
+            ? permitted.PassUp<IWorkspaceImplementationConfiguration>()
+            : Result<IWorkspaceImplementationConfiguration>.Succeeded(workspace);
     }
 
     // A promotion takes each item out of the source and puts it in the target: the caller may do both with items of its type, and the target holds them.
-    private async Task<IGenericResult> MayMove(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> MayMove(
         IWorkspaceImplementationConfiguration source, IWorkspaceImplementationConfiguration target, IReadOnlyList<PromotionItem> items,
         CancellationToken cancellationToken)
     {
         foreach (var kind in items.Select(item => item.Kind).Distinct())
         {
             var held = WorkspaceItemAllowance.Check(target, kind, _logger);
-            if (held.IsFailure) return held;
+            if (!held.IsSuccess) return held;
 
             var taken = await _access.MayManageItems(source, kind.Name, cancellationToken).ConfigureAwait(false);
-            if (taken.IsFailure) return taken;
+            if (!taken.IsSuccess) return taken;
 
             var put = await _access.MayAddItems(target, kind.Name, cancellationToken).ConfigureAwait(false);
-            if (put.IsFailure) return put;
+            if (!put.IsSuccess) return put;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // Every refusal judges the whole set, in order; what each finds is gathered. A refusal that cannot read what it judges fails the judgement as it is.
-    private static async Task<IGenericResult<IReadOnlyList<IGenericResult>>> Refusals(PromotionJudgement judgement, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyList<Result>>> Refusals(PromotionJudgement judgement, CancellationToken cancellationToken)
     {
-        List<IGenericResult> refusals = [];
+        List<Result> refusals = [];
         foreach (var refusal in PromotionRefusals.All().OrderBy(option => option.Order))
         {
             var judged = await refusal.Judge(judgement, cancellationToken).ConfigureAwait(false);
-            if (judged.IsFailure || judged.Value is not { } found)
+            if (!judged.HasSucceeded(out var judgedValue) || judgedValue is not { } found)
                 return judged;
 
             refusals.AddRange(found);
         }
 
-        return GenericResult<IReadOnlyList<IGenericResult>>.Success(refusals);
+        return Result<IReadOnlyList<Result>>.Succeeded(refusals);
     }
 
     // The set passed every refusal: one record for each item is added to the target, in the order the request named them, and everything is written in one unit, behind
     // the owner gate, in write order.
-    private async Task<IGenericResult<IReadOnlyList<WorkspacePromotionRecord>>> Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<WorkspacePromotionRecord>>> Write(
         PromotionJudgement judgement, IReadOnlyList<PreparedPromotionItem> moves, IReadOnlyList<PreparedPromotionItem> inOrder, CancellationToken cancellationToken)
     {
         if (_authentication.Current is not { } caller || !Guid.TryParse(caller.UserId, out var userId))
         {
-            return GenericResult<IReadOnlyList<WorkspacePromotionRecord>>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), _logger,
                 ResultDetails.Create("name", judgement.Source.Name, "reason", "the caller could not be resolved"));
         }
@@ -268,31 +282,34 @@ public sealed class WorkspacePromotion : IWorkspacePromotion
                 judgement.Target, judgement.Target.Domain, judgement.Target.Implementation, judgement.Target.Name,
                 (unit, inner) => MoveAll(judgement, inOrder, unit, inner), token),
             cancellationToken).ConfigureAwait(false);
-        if (written.IsFailure)
-            return written.ToNewResult<IReadOnlyList<WorkspacePromotionRecord>>();
+        if (!written.IsSuccess)
+            return written.PassUp<IReadOnlyList<WorkspacePromotionRecord>>();
 
-        WorkspacePromotionLog.Promoted(_logger, judgement.Source.Name, judgement.Target.Name, records.Count);
-        return GenericResult<IReadOnlyList<WorkspacePromotionRecord>>.Success([.. records.Select(record => new WorkspacePromotionRecord(
+        WorkspacePromotionLog<WorkspacePromotion>.Promoted(_logger, judgement.Source.Name, judgement.Target.Name, records.Count);
+        return Result<IReadOnlyList<WorkspacePromotionRecord>>.Succeeded([.. records.Select(record => new WorkspacePromotionRecord(
             record.Id, record.Name, record.FromWorkspaceId, judgement.Target.Id, record.ResourceType, record.ResourceId, record.PromotedByUserId, record.PromotedAt))]);
     }
 
     // Each item in turn, in write order (an item the set carries before the item that reaches it): the source's owning row is retired, checked to be the one row, then the
     // item's own mover writes what its kind needs.
-    private async Task<IGenericResult> MoveAll(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> MoveAll(
         PromotionJudgement judgement, IReadOnlyList<PreparedPromotionItem> inOrder, ConfigurationWriteScope unit, CancellationToken cancellationToken)
     {
         foreach (var move in inOrder)
         {
-            WorkspacePromotionLog.Moving(_logger, move.Item.Kind.Name, move.Move.Label, judgement.Target.Name);
+            WorkspacePromotionLog<WorkspacePromotion>.Moving(_logger, move.Item.Kind.Name, move.Move.Label, judgement.Target.Name);
             var claimed = await _claim.Retire(unit, judgement.Source, move, cancellationToken).ConfigureAwait(false);
-            if (claimed.IsFailure)
+            if (!claimed.IsSuccess)
                 return claimed;
 
             var moved = await move.Move.Move(unit, cancellationToken).ConfigureAwait(false);
-            if (moved.IsFailure)
+            if (!moved.IsSuccess)
                 return moved;
+
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

@@ -17,7 +17,7 @@ internal sealed class PipelineStoredRunStartService : BackgroundService
     private readonly PipelineRunClaimSettingsHolder _settings;
     private readonly ISlotRole _role;
     private readonly TimeProvider _time;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineStoredRunStartService> _logger;
     private long? _liveSince;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineStoredRunStartService"/> class.</summary>
@@ -59,13 +59,18 @@ internal sealed class PipelineStoredRunStartService : BackgroundService
     internal async Task Pass(CancellationToken cancellationToken)
     {
         var mayRun = _role.BackgroundWorkMayRun();
-        if (mayRun is not { IsSuccess: true, Value: true })
+        if (!mayRun.HasSucceeded(out var isLive))
+        {
+            // A pass has no caller; the slot role has logged why it could not be read.
+            _liveSince = null;
+            mayRun.LogAndEnd(_ => SlotRoleLog<PipelineStoredRunStartService>.PassSkippedRoleUnknown(_logger, nameof(PipelineStoredRunStartService)));
+            return;
+        }
+
+        if (!isLive)
         {
             _liveSince = null;
-            if (mayRun.IsFailure)
-                SlotRoleLog.PassSkippedRoleUnknown(_logger, nameof(PipelineStoredRunStartService));
-            else
-                SlotRoleLog.PassSkippedStandby(_logger, nameof(PipelineStoredRunStartService));
+            SlotRoleLog<PipelineStoredRunStartService>.PassSkippedStandby(_logger, nameof(PipelineStoredRunStartService));
             return;
         }
 
@@ -77,7 +82,7 @@ internal sealed class PipelineStoredRunStartService : BackgroundService
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             // An exception here would stop the host.
-            PipelineRunRecoveryLog.StoredRunsNotRead(_logger, ex.Message);
+            PipelineRunRecoveryLog<PipelineStoredRunStartService>.StoredRunsNotRead(_logger, ex.Message);
         }
     }
 }

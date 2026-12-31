@@ -55,13 +55,13 @@ public abstract class SaveWorkspaceTemplateEndpointBase : Endpoint<SaveWorkspace
         if (_authentication.Current is not { ActiveTenantId: { } tenantId })
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                GenericResult.Failure(WorkspacesResultCodes.ByName("WorkspaceTemplateInvalid"), _logger, ResultDetails.Create("name", req.Name, "reason", "the caller is acting in no tenant")),
+                Failure.From(WorkspacesResultCodes.ByName("WorkspaceTemplateInvalid"), _logger, ResultDetails.Create("name", req.Name, "reason", "the caller is acting in no tenant")),
                 HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var saved = await _templates.Save(tenantId, WorkspaceTemplateMapper.Stated(req), ct).ConfigureAwait(false);
-        if (saved.IsFailure || saved.Value is not { } template)
+        if (!saved.HasSucceeded(out var savedValue) || savedValue is not { } template)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(saved, HttpContext)).ConfigureAwait(false);
             return;

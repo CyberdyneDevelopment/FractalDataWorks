@@ -100,10 +100,10 @@ public sealed class RealMsSqlAppLinksTests(AppDatabaseFixture fixture) : IClassF
         var app = await host.Apps.Get(host.First, TestContext.Current.CancellationToken);
         Succeeds(app);
 
-        Succeeds(await host.Apps.Delete(app.Value.ShouldNotBeNull().Id, TestContext.Current.CancellationToken));
+        Succeeds(await host.Apps.Delete(app.ShouldHaveSucceeded().ShouldNotBeNull().Id, TestContext.Current.CancellationToken));
 
         (await In(host, orders)).ShouldBe([host.Second]);
-        (await fixture.Rows("SELECT Id FROM app.AppResource WHERE AppId = @app AND IsCurrent = 1 AND IsDeleted = 0;", ("@app", app.Value.Id))).ShouldBeEmpty();
+        (await fixture.Rows("SELECT Id FROM app.AppResource WHERE AppId = @app AND IsCurrent = 1 AND IsDeleted = 0;", ("@app", app.ShouldHaveSucceeded().Id))).ShouldBeEmpty();
     }
 
     private static AppLinkRequest Thing(string kind) => new(kind, Guid.CreateVersion7(), $"thing-{Guid.CreateVersion7():N}");
@@ -115,11 +115,10 @@ public sealed class RealMsSqlAppLinksTests(AppDatabaseFixture fixture) : IClassF
     }
 
     // Puts a thing in an app in a unit of its own, which is kept only when the link is taken.
-    internal static async Task<IGenericResult> Attach(IConfigurationGateway gateway, AppLinks links, AppLinkRequest thing, string app)
+    internal static async Task<Result> Attach(IConfigurationGateway gateway, AppLinks links, AppLinkRequest thing, string app)
     {
-        var begun = await ConfigurationWriteScope.Begin(gateway, AppDatabaseFixture.StoreName, NullLogger.Instance, TestContext.Current.CancellationToken);
-        Succeeds(begun);
-        await using var unit = begun.Value.ShouldNotBeNull();
+        var begun = await ConfigurationWriteScope.Begin(gateway, AppDatabaseFixture.StoreName, NullLogger<RealMsSqlAppLinksTests>.Instance, TestContext.Current.CancellationToken);
+        await using var unit = begun.ShouldHaveSucceeded().ShouldNotBeNull();
 
         var attached = await links.Attach(thing, app, unit, TestContext.Current.CancellationToken);
         if (attached.IsSuccess)
@@ -134,22 +133,21 @@ public sealed class RealMsSqlAppLinksTests(AppDatabaseFixture fixture) : IClassF
     {
         var listed = await host.Links.AppsOf(thing, TestContext.Current.CancellationToken);
         Succeeds(listed);
-        return [.. listed.Value.ShouldNotBeNull().Select(link => link.App)];
+        return [.. listed.ShouldHaveSucceeded().ShouldNotBeNull().Select(link => link.App)];
     }
 
     private static async Task<Guid[]> Members(AppHost host, string kind, string app)
     {
         var listed = await host.Links.MembersOf(kind, app, TestContext.Current.CancellationToken);
         Succeeds(listed);
-        return [.. listed.Value.ShouldNotBeNull()];
+        return [.. listed.ShouldHaveSucceeded().ShouldNotBeNull()];
     }
 
     // What the delete of a member does with its links, in a unit that is kept or is not.
     private static async Task Released(AppHost host, AppLinkRequest thing, bool commits)
     {
-        var begun = await ConfigurationWriteScope.Begin(host.Gateway, AppDatabaseFixture.StoreName, NullLogger.Instance, TestContext.Current.CancellationToken);
-        Succeeds(begun);
-        await using var unit = begun.Value.ShouldNotBeNull();
+        var begun = await ConfigurationWriteScope.Begin(host.Gateway, AppDatabaseFixture.StoreName, NullLogger<RealMsSqlAppLinksTests>.Instance, TestContext.Current.CancellationToken);
+        await using var unit = begun.ShouldHaveSucceeded().ShouldNotBeNull();
         Succeeds(await host.Links.Release(thing, unit, TestContext.Current.CancellationToken));
         if (commits)
             Succeeds(await unit.Commit(TestContext.Current.CancellationToken));
@@ -175,7 +173,7 @@ public sealed class RealMsSqlAppLinksTests(AppDatabaseFixture fixture) : IClassF
         caller.Setup(c => c.Current).Returns(person.Object);
         var authority = new Mock<Fdw.Services.Authorization.Abstractions.IScopeAuthority>();
         authority.Setup(a => a.May(It.IsAny<string>(), It.IsAny<Fdw.Services.Authorization.Abstractions.ThingScope>(), It.IsAny<System.Threading.CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var access = new AppAccessProvider(
             apps, gateway, new AppAccessTables(AppDatabaseFixture.StoreName, AppDatabaseFixture.Schema, "TenantApp", "OrganizationAppRemoval"), authority.Object,
             Mock.Of<Fdw.Services.Authorization.Abstractions.IOrganizationScope>(), caller.Object, NullLogger<AppAccessProvider>.Instance);
@@ -204,7 +202,10 @@ public sealed class RealMsSqlAppLinksTests(AppDatabaseFixture fixture) : IClassF
         return name;
     }
 
-    private static void Succeeds(IGenericResult result)
+    private static void Succeeds(Result result)
+        => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
+
+    private static void Succeeds<T>(Result<T> result)
         => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
 
     private sealed record AppHost(

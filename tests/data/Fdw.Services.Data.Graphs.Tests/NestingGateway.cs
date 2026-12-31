@@ -75,7 +75,7 @@ internal sealed class NestingGateway
         return graph;
     }
 
-    private async Task<IGenericResult<IRecordSource<DataRecord>>> Open(string dataSet, CancellationToken cancellationToken)
+    private async Task<Result<IRecordSource<DataRecord>>> Open(string dataSet, CancellationToken cancellationToken)
     {
         lock (_openedLock)
         {
@@ -84,21 +84,21 @@ internal sealed class NestingGateway
 
         if (_tables.TryGetValue(dataSet, out var rows))
         {
-            return GenericResult<IRecordSource<DataRecord>>.Success(new RowListRecordSource(RowListRecordSource.SchemaOfRows(rows), rows));
+            return Result<IRecordSource<DataRecord>>.Succeeded(new RowListRecordSource(RowListRecordSource.SchemaOfRows(rows), rows));
         }
 
         if (!_graphs.TryGetValue(dataSet, out var graph) || Runner is not { } runner)
         {
-            return GenericResult<IRecordSource<DataRecord>>.Failure(new Fdw.Messages.GenericMessage($"data set '{dataSet}' is not served by this test gateway"));
+            return Failure.From(new Fdw.Messages.GenericMessage($"data set '{dataSet}' is not served by this test gateway"));
         }
 
         var read = await runner.Read(_gateway.Object, graph, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } nested)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } nested)
         {
-            return read.ToNewResult<IRecordSource<DataRecord>>();
+            return read.PassUp<IRecordSource<DataRecord>>();
         }
 
         IReadOnlyList<IReadOnlyDictionary<string, object?>> served = [.. nested.Select(row => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>(row))];
-        return GenericResult<IRecordSource<DataRecord>>.Success(new RowListRecordSource(RowListRecordSource.SchemaOfRows(served), served));
+        return Result<IRecordSource<DataRecord>>.Succeeded(new RowListRecordSource(RowListRecordSource.SchemaOfRows(served), served));
     }
 }

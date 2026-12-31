@@ -19,9 +19,9 @@ public sealed class ScheduleDispatchTargetTests
         var byDefault = new Mock<IPipelineJobClient>().Object;
         var clients = new Mock<IPipelineJobClientProvider>();
         clients.Setup(provider => provider.Get("ApiJobs", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineJobClient>.Success(named));
+            .ReturnsAsync(Result<IPipelineJobClient>.Succeeded(named));
         clients.Setup(provider => provider.GetDefault(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineJobClient>.Success(byDefault));
+            .ReturnsAsync(Result<IPipelineJobClient>.Succeeded(byDefault));
         return (new ScheduleDispatchTarget(clients.Object), clients, named, byDefault);
     }
 
@@ -36,7 +36,7 @@ public sealed class ScheduleDispatchTargetTests
         var client = await target.Get(schedule, TestContext.Current.CancellationToken);
 
         client.IsSuccess.ShouldBeTrue();
-        client.Value.ShouldBeSameAs(named);
+        client.ShouldHaveSucceeded().ShouldBeSameAs(named);
         clients.Verify(provider => provider.GetDefault(It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -51,7 +51,7 @@ public sealed class ScheduleDispatchTargetTests
         var client = await target.Get(schedule, TestContext.Current.CancellationToken);
 
         client.IsSuccess.ShouldBeTrue();
-        client.Value.ShouldBeSameAs(byDefault);
+        client.ShouldHaveSucceeded().ShouldBeSameAs(byDefault);
         clients.Verify(provider => provider.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -64,13 +64,13 @@ public sealed class ScheduleDispatchTargetTests
     public async Task ABlankOrOverLongConnectionNameIsRefusedAndSendsNowhere(string stated)
     {
         var (target, clients, _, _) = Target();
-        var name = stated.StartsWith('a') ? new string('a', 201) : stated;
+        var name = stated.AsSpan().StartsWith('a') ? new string('a', 201) : stated;
         var schedule = new ScheduleImplementationConfiguration { Name = "Nightly", DispatchConnectionName = name };
 
         var client = await target.Get(schedule, TestContext.Current.CancellationToken);
 
         client.IsFailure.ShouldBeTrue();
-        client.Messages.ShouldContain(message => message.Code == ScheduleDispatchLog.ConnectionNameNotUsable(NullLogger.Instance, "Nightly", 200).Code);
+        client.Messages.ShouldContain(message => message.Code == ScheduleDispatchLog<ScheduleDispatchTargetTests>.ConnectionNameNotUsable(NullLogger<ScheduleDispatchTargetTests>.Instance, "Nightly", 200).Code);
         clients.Verify(provider => provider.GetDefault(It.IsAny<CancellationToken>()), Times.Never);
         clients.Verify(provider => provider.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -82,7 +82,7 @@ public sealed class ScheduleDispatchTargetTests
     {
         var clients = new Mock<IPipelineJobClientProvider>();
         clients.Setup(provider => provider.Get("Gone", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineJobClient>.Failure(new Fdw.Messages.GenericMessage("The platform has no connection named 'Gone'")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("The platform has no connection named 'Gone'")));
         var schedule = new ScheduleImplementationConfiguration { Name = "Prompts", DispatchConnectionName = "Gone" };
 
         var client = await new ScheduleDispatchTarget(clients.Object).Get(schedule, TestContext.Current.CancellationToken);

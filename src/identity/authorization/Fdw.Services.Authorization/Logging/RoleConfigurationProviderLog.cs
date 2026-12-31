@@ -8,8 +8,9 @@ namespace Fdw.Services.Authorization.Logging;
 /// MessageLogging for RoleConfigurationProvider operations.
 /// EventId range: 9400-9409
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("AUTHORIZATION")]
-public static partial class RoleConfigurationProviderLog
+public static partial class RoleConfigurationProviderLog<T>
 {
     /// <summary>
     /// Logs that permissions are being loaded for the given role.
@@ -21,7 +22,7 @@ public static partial class RoleConfigurationProviderLog
     [MessageLogging(EventId = 11012, Level = LogLevel.Trace,
         Message = "Loading permissions for role '{roleName}' (id: {roleId})",
         TypeCode = new[] { 'R', 'O', 'L', 'E', 'C', 'O', 'N', 'F', 'I', 'G', 'P', 'R', 'O', 'V' })]
-    public static partial IGenericMessage LoadingPermissions(ILogger logger, string roleName, string roleId);
+    public static partial IGenericMessage LoadingPermissions(ILogger<T> logger, string roleName, string roleId);
 
     /// <summary>
     /// Logs that the given number of permissions were assembled onto the role.
@@ -32,7 +33,7 @@ public static partial class RoleConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11013, Level = LogLevel.Debug,
         Message = "Assembled {count} permissions onto role '{roleName}'")]
-    public static partial IGenericMessage PermissionsAssembled(ILogger logger, int count, string roleName);
+    public static partial IGenericMessage PermissionsAssembled(ILogger<T> logger, int count, string roleName);
 
     /// <summary>
     /// Logs that the role with the given name was not found — the query succeeded and simply
@@ -43,7 +44,7 @@ public static partial class RoleConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11014, Level = LogLevel.Debug,
         Message = "Role '{roleName}' not found")]
-    public static partial IGenericMessage RoleNotFound(ILogger logger, string roleName);
+    public static partial IGenericMessage RoleNotFound(ILogger<T> logger, string roleName);
 
     /// <summary>
     /// Logs that the role query itself failed (e.g. ConfigurationDb unreachable) while resolving a
@@ -55,7 +56,7 @@ public static partial class RoleConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71010, Level = LogLevel.Error,
         Message = "Failed to query role '{roleName}': {error}")]
-    public static partial IGenericMessage RoleQueryFailed(ILogger logger, string roleName, string error);
+    public static partial IGenericMessage RoleQueryFailed(ILogger<T> logger, string roleName, string error);
 
     /// <summary>
     /// Logs that the given number of role permissions were loaded for the role.
@@ -66,7 +67,7 @@ public static partial class RoleConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11015, Level = LogLevel.Debug,
         Message = "Loaded {count} role permissions for role id '{roleId}'")]
-    public static partial IGenericMessage RolePermissionsLoaded(ILogger logger, int count, string roleId);
+    public static partial IGenericMessage RolePermissionsLoaded(ILogger<T> logger, int count, string roleId);
 
     /// <summary>
     /// Logs that the given number of permissions were loaded.
@@ -76,7 +77,7 @@ public static partial class RoleConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11016, Level = LogLevel.Debug,
         Message = "Loaded {count} permissions")]
-    public static partial IGenericMessage AllPermissionsLoaded(ILogger logger, int count);
+    public static partial IGenericMessage AllPermissionsLoaded(ILogger<T> logger, int count);
 
 
     /// <summary>
@@ -87,7 +88,7 @@ public static partial class RoleConfigurationProviderLog
     [MessageLogging(EventId = 61000, Level = LogLevel.Error,
         Message = "Authorization data unavailable: Gateway or DataStoreName not initialized",
         TypeCode = new[] { 'R', 'O', 'L', 'E', 'C', 'O', 'N', 'F', 'I', 'G', 'P', 'R', 'O', 'V' })]
-    public static partial IGenericMessage GatewayNotInitialized(ILogger logger);
+    public static partial IGenericMessage GatewayNotInitialized(ILogger<T> logger);
 
     /// <summary>
     /// Logs that the permission query failed.
@@ -98,7 +99,7 @@ public static partial class RoleConfigurationProviderLog
     [MessageLogging(EventId = 71005, Level = LogLevel.Error,
         Message = "Failed to query permissions: {error}",
         TypeCode = new[] { 'R', 'O', 'L', 'E', 'C', 'O', 'N', 'F', 'I', 'G', 'P', 'R', 'O', 'V' })]
-    public static partial IGenericMessage PermissionQueryFailed(ILogger logger, string error);
+    public static partial IGenericMessage PermissionQueryFailed(ILogger<T> logger, string error);
 
     /// <summary>
     /// Logs that the role-permission query for the given role failed.
@@ -109,7 +110,7 @@ public static partial class RoleConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71006, Level = LogLevel.Error,
         Message = "Failed to query role-permissions for role '{roleId}': {error}")]
-    public static partial IGenericMessage RolePermissionQueryFailed(ILogger logger, string roleId, string error);
+    public static partial IGenericMessage RolePermissionQueryFailed(ILogger<T> logger, string roleId, string error);
 
     /// <summary>
     /// Logs that loading all roles from the provider failed.
@@ -119,7 +120,7 @@ public static partial class RoleConfigurationProviderLog
     [MessageLogging(EventId = 71007, Level = LogLevel.Error,
         Message = "Failed to load roles from provider",
         TypeCode = new[] { 'R', 'O', 'L', 'E', 'C', 'O', 'N', 'F', 'I', 'G', 'P', 'R', 'O', 'V' })]
-    public static partial IGenericMessage RolesQueryFailed(ILogger logger);
+    public static partial IGenericMessage RolesQueryFailed(ILogger<T> logger);
 
     /// <summary>
     /// Logs that loading filtered roles from the provider failed.
@@ -128,7 +129,7 @@ public static partial class RoleConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71008, Level = LogLevel.Error,
         Message = "Failed to load filtered roles from provider")]
-    public static partial IGenericMessage FilteredRolesQueryFailed(ILogger logger);
+    public static partial IGenericMessage FilteredRolesQueryFailed(ILogger<T> logger);
 
     /// <summary>
     /// Logs that a role's assignments and grants were removed in the unit that deletes the role (FDW-5222).
@@ -140,5 +141,5 @@ public static partial class RoleConfigurationProviderLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11796, Level = LogLevel.Information,
         Message = "Role '{roleId}' is being deleted: removed {assignments} assignments and {grants} permission grants with it")]
-    public static partial IGenericMessage RoleReferencesRemoved(ILogger logger, string roleId, int assignments, int grants);
+    public static partial IGenericMessage RoleReferencesRemoved(ILogger<T> logger, string roleId, int assignments, int grants);
 }

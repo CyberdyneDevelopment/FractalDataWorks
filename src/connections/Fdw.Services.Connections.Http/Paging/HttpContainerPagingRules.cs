@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Fdw.Services.Connections.Http.Logging;
@@ -25,33 +26,39 @@ public sealed class HttpContainerPagingRules : IContainerPagingRules
     /// A container that states no paging has nothing to check, whatever its connection states: a connection saved before paging was stated is still read as
     /// before by everything that does not page.
     /// </remarks>
-    public IGenericResult Check(
+    [ReturnsResultCodes(61014, 90002, 91010)]
+    [ReturnsResultCodeRange(21010, 21013)]
+    [ReturnsResultCodeRange(21019, 21021)]
+    public Result Check(
         IConnectionImplementationConfiguration connection, string containerName, string? style, IReadOnlyDictionary<string, string?> settings, ILogger logger)
     {
         if (!States(style, settings))
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         // A container's settings are for the style it names, so they are never stated without one (FDW-5562): its own override is its style, and the
         // settings are what it changes within it.
         if (string.IsNullOrWhiteSpace(style))
-            return GenericResult.Failure(HttpPagingLog.PagingSettingsWithoutStyle(logger, string.Concat(connection.Name, "/", containerName)));
+            return Failure.From(HttpPagingLog<HttpContainerPagingRules>.PagingSettingsWithoutStyle(logger.ForOwner<HttpContainerPagingRules>(), string.Concat(connection.Name, "/", containerName)));
 
-        var resolved = Resolved(connection, containerName, style, settings, logger);
-        return resolved.IsFailure || resolved.Value is null ? resolved : resolved.Value.Style.Check(resolved.Value.Settings);
+        var resolved = Resolved(connection, containerName, style, settings, logger.ForOwner<HttpContainerPagingRules>());
+        return !resolved.HasSucceeded(out var resolvedValue) || resolvedValue is null ? resolved.PassUp() : resolvedValue.Style.Check(resolvedValue.Settings);
     }
 
     /// <inheritdoc/>
-    public IGenericResult<ContainerPagingView?> Resolve(
+    [ReturnsResultCodeRange(21010, 21011)]
+    [ReturnsResultCodeRange(21019, 21020)]
+    [ReturnsResultCodes(91010)]
+    public Result<ContainerPagingView?> Resolve(
         IConnectionImplementationConfiguration connection, string containerName, string? style, IReadOnlyDictionary<string, string?> settings, ILogger logger)
     {
         if (connection is HttpConnectionConfigurationBase http && !States(style, settings) && string.IsNullOrWhiteSpace(http.PagingStyle))
-            return GenericResult<ContainerPagingView?>.Success(null);
+            return Result<ContainerPagingView?>.NoValue();
 
-        var resolved = Resolved(connection, containerName, style, settings, logger);
-        if (resolved.IsFailure || resolved.Value is null)
-            return resolved.ToNewResult<ContainerPagingView?>();
+        var resolved = Resolved(connection, containerName, style, settings, logger.ForOwner<HttpContainerPagingRules>());
+        if (!resolved.HasSucceeded(out var resolvedValue) || resolvedValue is null)
+            return resolved.PassUp<ContainerPagingView?>();
 
-        var paging = resolved.Value;
+        var paging = resolvedValue;
         var values = new List<ContainerPagingValue>();
         foreach (var key in paging.Style.ExpectedProperties)
         {
@@ -61,18 +68,21 @@ public sealed class HttpContainerPagingRules : IContainerPagingRules
                 values.Add(new ContainerPagingValue(key, number.ToString(CultureInfo.InvariantCulture), HttpPagingSources.Style));
         }
 
-        return GenericResult<ContainerPagingView?>.Success(new ContainerPagingView(paging.Style.Name, paging.StyleSource, values));
+        return Result<ContainerPagingView?>.Succeeded(new ContainerPagingView(paging.Style.Name, paging.StyleSource, values));
     }
 
     // Whether the container states any paging of its own: a style, or a setting with a value.
     private static bool States(string? style, IReadOnlyDictionary<string, string?> settings)
         => !string.IsNullOrWhiteSpace(style) || settings.Values.Any(value => !string.IsNullOrWhiteSpace(value));
 
-    private static IGenericResult<HttpResolvedPaging> Resolved(
-        IConnectionImplementationConfiguration connection, string containerName, string? style, IReadOnlyDictionary<string, string?> settings, ILogger logger)
+    [ReturnsResultCodeRange(21010, 21011)]
+    [ReturnsResultCodeRange(21019, 21020)]
+    [ReturnsResultCodes(91010)]
+    private static Result<HttpResolvedPaging> Resolved(
+        IConnectionImplementationConfiguration connection, string containerName, string? style, IReadOnlyDictionary<string, string?> settings, ILogger<HttpContainerPagingRules> logger)
     {
         if (connection is not HttpConnectionConfigurationBase http)
-            return GenericResult<HttpResolvedPaging>.Failure(HttpPagingLog.PagingConnectionNotHttp(logger, connection.Name, containerName));
+            return Failure.From(HttpPagingLog<HttpContainerPagingRules>.PagingConnectionNotHttp(logger, connection.Name, containerName));
 
         return HttpPagingSettings.For(
             http.Name, http.PagingStyle, new Dictionary<string, string?>(http.AdditionalProperties, StringComparer.OrdinalIgnoreCase), containerName, style, settings, logger);

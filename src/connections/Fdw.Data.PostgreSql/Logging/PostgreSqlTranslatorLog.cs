@@ -7,8 +7,9 @@ namespace Fdw.Data.PostgreSql.Logging;
 /// <summary>
 /// Message logging for PostgreSQL data command translators.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("PGSQL")]
-public static partial class PostgreSqlTranslatorLog
+public static partial class PostgreSqlTranslatorLog<T>
 {
     /// <summary>
     /// Logs when a translator receives an invalid command type.
@@ -19,7 +20,7 @@ public static partial class PostgreSqlTranslatorLog
         Message = "Translator '{translatorName}' expected {expectedType} but received {actualType}",
         TypeCode = new[] { 'P', 'G', 'S' })]
     public static partial IGenericMessage InvalidCommandType(
-        ILogger logger,
+        ILogger<T> logger,
         string translatorName,
         string expectedType,
         string actualType);
@@ -31,7 +32,7 @@ public static partial class PostgreSqlTranslatorLog
         Message = "Query on container '{containerName}' names '{identifier}' in a join, which is not a plain name (letters, digits and underscores, not starting with a digit)",
         ClientMessage = "The query on '{containerName}' names '{identifier}' in a join, which is not a plain name: use letters, digits and underscores, not starting with a digit")]
     public static partial IGenericMessage JoinIdentifierInvalid(
-        ILogger logger,
+        ILogger<T> logger,
         string containerName,
         string identifier);
 
@@ -45,6 +46,6 @@ public static partial class PostgreSqlTranslatorLog
         ClientMessage = "The query on '{containerName}' pages its rows with no ordering, and '{containerName}' declares no primary key to order them by; state an ordering",
         TypeCode = new[] { 'P', 'G', 'S' })]
     public static partial IGenericMessage PagedQueryHasNoOrder(
-        ILogger logger,
+        ILogger<T> logger,
         string containerName);
 }

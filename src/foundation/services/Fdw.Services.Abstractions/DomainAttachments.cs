@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.ServiceTypes.Logging;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,34 +27,37 @@ public static class DomainAttachments
     /// <param name="loggerFactory">The host's logger factory, when one is available.</param>
     /// <param name="declared">The declared domain provider services.</param>
     /// <param name="owner">The collection the check runs for, which the messages state.</param>
-    /// <returns>The host, or the first refusal. A provider's refusal is passed on whole (ToNewResult), so its chain is kept (FDW015).</returns>
-    public static IGenericResult<IHost> Check(IHost host, ILoggerFactory? loggerFactory, IEnumerable<Type> declared, string owner)
+    /// <returns>The host, or the first refusal. A provider's refusal is passed on whole (PassUp), so its chain is kept (FDW015).</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<IHost> Check(IHost host, ILoggerFactory? loggerFactory, IEnumerable<Type> declared, string owner)
     {
         var isService = host.Services.GetRequiredService<IServiceProviderIsService>();
-        var logger = loggerFactory?.CreateLogger(owner) ?? NullLogger.Instance;
+        var logger = loggerFactory?.CreateLogger(owner).ForOwner<ServiceRequirement>() ?? NullLogger<ServiceRequirement>.Instance;
         foreach (var service in declared.Distinct())
         {
             if (!isService.IsService(service))
-                return GenericResult<IHost>.Failure(ServiceTypeLog.DomainProviderNotRegistered(logger, owner, service.ToString()));
+                return Failure.From(ServiceTypeLog<ServiceRequirement>.DomainProviderNotRegistered(logger, owner, service.ToString()));
 
             var built = Build(host.Services, service, owner, logger);
-            if (built.IsFailure || built.Value is not { } domain)
-                return built.ToNewResult<IHost>();
+            if (!built.HasSucceeded(out var builtValue) || builtValue is not { } domain)
+                return built.PassUp<IHost>();
 
             var attached = domain.AttachedImplementations();
-            if (attached.IsFailure)
-                return attached.ToNewResult<IHost>();
+            if (!attached.IsSuccess)
+                return attached.PassUp<IHost>();
 
-            ServiceTypeLog.DomainProviderAttachedAtStart(logger, owner, service.ToString());
+            ServiceTypeLog<ServiceRequirement>.DomainProviderAttachedAtStart(logger, owner, service.ToString());
         }
 
-        return GenericResult<IHost>.Success(host);
+        return Result<IHost>.Succeeded(host);
     }
 
     // Why a catch: a provider is built by its registration's factory, and a factory that cannot be satisfied (a registration missing deeper down)
     // throws. At start that would be an unhandled exception with no domain stated, so it becomes the coded failure that says which provider could
     // not be built, as the singleton check does (SingletonResolution, FDW-4640).
-    private static IGenericResult<IDomainConfigurationProvider> Build(IServiceProvider services, Type service, string owner, ILogger logger)
+    [ReturnsResultCodes(62014, 62016)]
+    private static Result<IDomainConfigurationProvider> Build(IServiceProvider services, Type service, string owner, ILogger<ServiceRequirement> logger)
     {
         object provider;
         try
@@ -62,13 +66,11 @@ public static class DomainAttachments
         }
         catch (Exception exception)
         {
-            return GenericResult<IDomainConfigurationProvider>.Failure(
-                ServiceTypeLog.DomainProviderCannotBeBuilt(logger, owner, service.ToString(), exception.Message));
+            return Failure.From(ServiceTypeLog<ServiceRequirement>.DomainProviderCannotBeBuilt(logger, owner, service.ToString(), exception.Message));
         }
 
         return provider is IDomainConfigurationProvider domain
-            ? GenericResult<IDomainConfigurationProvider>.Success(domain)
-            : GenericResult<IDomainConfigurationProvider>.Failure(
-                ServiceTypeLog.DeclaredServiceNotADomainProvider(logger, owner, service.ToString(), provider.GetType().ToString()));
+            ? Result<IDomainConfigurationProvider>.Succeeded(domain)
+            : Failure.From(ServiceTypeLog<ServiceRequirement>.DeclaredServiceNotADomainProvider(logger, owner, service.ToString(), provider.GetType().ToString()));
     }
 }

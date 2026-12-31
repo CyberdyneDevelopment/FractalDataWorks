@@ -48,22 +48,22 @@ public sealed class OrganizationConfigurationProviderTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway.SetupGet(g => g.DataStores).Returns([StoredChangeRefusalTests.Store(true, "OrganizationConfiguration")]);
         gateway.Setup(g => g.BeginTransaction(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IDataGatewayTransaction>.Success(new RecordingTransaction(gateway.Object)));
+            .ReturnsAsync(() => Result<IDataGatewayTransaction>.Succeeded(new RecordingTransaction(gateway.Object)));
         gateway.Setup(g => g.Execute<IEnumerable<OrganizationDomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<OrganizationDomainConfiguration>>.Success(
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Result<IEnumerable<OrganizationDomainConfiguration>>.Succeeded(
                 rows.Where(row => command is not IQueryCommand { Filter.Root: { } root } || Meets(root, row)).ToList()));
         gateway.Setup(g => g.Execute<IEnumerable<OrganizationImplementationConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IEnumerable<OrganizationImplementationConfiguration>>.Success([new OrganizationImplementationConfiguration()]));
+            .ReturnsAsync(() => Result<IEnumerable<OrganizationImplementationConfiguration>>.Succeeded([new OrganizationImplementationConfiguration()]));
         gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(RowsFor(command)));
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(RowsFor(command)));
         gateway.Setup(g => g.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback((IDataCommand command, DataStoreTarget _, CancellationToken _) => _writes.Add(command))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<ConfigurationWriteResult>.Success(command is IConfigurationRetireCommand
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Result<ConfigurationWriteResult>.Succeeded(command is IConfigurationRetireCommand
                 ? new ConfigurationWriteResult([StoredChangeRefusalTests.Row(("RowId", 7))], null)
                 : new ConfigurationWriteResult([], StoredChangeRefusalTests.Row(("RowId", 8)))));
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(g => g.KeyChunkSize).Returns(1000);
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         _provider = new OrganizationConfigurationProvider(
             NullLogger<OrganizationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "pipe", "TestRootDomain");
         var registered = _provider.Register("Organization", new OrganizationImplementationConfigurationProvider(
@@ -80,7 +80,7 @@ public sealed class OrganizationConfigurationProviderTests
         var read = await _provider.Get(text, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var organization = read.Value.ShouldNotBeNull();
+        var organization = read.ShouldHaveSucceeded().ShouldNotBeNull();
         organization.Id.ShouldBe(AcmeSales);
         organization.Name.ShouldBe("Sales");
         organization.TenantId.ShouldBe(Acme);
@@ -92,12 +92,11 @@ public sealed class OrganizationConfigurationProviderTests
 
     [Fact]
     [Trait("Priority", "P0")]
-    public async Task AnOrganizationThatIsNotThereIsASuccessWithNoValue()
+    public async Task AnOrganizationThatIsNotThereAnswersNone()
     {
         var found = await _provider.Get(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        found.Value.ShouldBeNull();
+        found.IsNone.ShouldBeTrue(found.CurrentMessage);
     }
 
     [Fact]
@@ -108,7 +107,7 @@ public sealed class OrganizationConfigurationProviderTests
         var globex = await _provider.GetDefault(Globex, TestContext.Current.CancellationToken);
 
         acme.IsSuccess.ShouldBeTrue(acme.CurrentMessage);
-        acme.Value.ShouldNotBeNull().Id.ShouldBe(AcmeSales);
+        acme.ShouldHaveSucceeded().ShouldNotBeNull().Id.ShouldBe(AcmeSales);
         globex.IsFailure.ShouldBeTrue();
         globex.Messages[^1].Code.ShouldBe("ORGLOOKUP-30002");
     }
@@ -140,7 +139,7 @@ public sealed class OrganizationConfigurationProviderTests
             organization =>
             {
                 organization.IsActive = false;
-                return GenericResult.Success();
+                return Result.Succeeded();
             },
             TestContext.Current.CancellationToken);
 

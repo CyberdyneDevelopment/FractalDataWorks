@@ -1,6 +1,6 @@
+using Fdw.Abstractions;
 using System;
 using System.Globalization;
-using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Audit;
 using Fdw.Results;
@@ -21,22 +21,24 @@ internal static class HomePageAudit
 
     internal static string ItemOf(HomePageScope scope) => string.Create(CultureInfo.InvariantCulture, $"{scope.Kind}:{scope.Id:D}");
 
-    internal static Task<IGenericResult> Record(IAdministrativeAudit audit, string changeKind, HomePageScope scope, string description, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [AnswersNoCancel]
+    [RunsToCompletion("The change is committed; a stop would leave it without its audit record.")]
+    internal static Task<Result> Record(IAdministrativeAudit audit, string changeKind, HomePageScope scope, string description)
     {
         if (string.Equals(scope.Kind, HomePageKinds.Organization, StringComparison.Ordinal))
         {
-            return audit.Record(
-                new AdministrativeChangeEntry(changeKind, ItemKind, ItemOf(scope), AdministrativeLevels.ByName("Organization"), scope.Id, null, description, null),
-                cancellationToken);
+            return audit.RecordCommitted(
+                new AdministrativeChangeEntry(changeKind, ItemKind, ItemOf(scope), AdministrativeLevels.ByName("Organization"), scope.Id, null, description, null));
         }
 
         if (string.Equals(scope.Kind, HomePageKinds.Tenant, StringComparison.Ordinal))
         {
-            return audit.Record(
-                new AdministrativeChangeEntry(changeKind, ItemKind, ItemOf(scope), AdministrativeLevels.ByName("Tenant"), null, null, description, null),
-                cancellationToken);
+            return audit.RecordCommitted(
+                new AdministrativeChangeEntry(changeKind, ItemKind, ItemOf(scope), AdministrativeLevels.ByName("Tenant"), null, null, description, null));
         }
 
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 }

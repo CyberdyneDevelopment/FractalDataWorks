@@ -60,7 +60,7 @@ public sealed class CompoundDataSetPagingTests
 
         var result = await new CompoundDataSetType().Execute<IEnumerable<Dictionary<string, object?>>>(context, command, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
         var sent = store.Sent.ShouldHaveSingleItem();
         var conditions = ((FilterGroup)sent.Filter.ShouldNotBeNull().Root.ShouldNotBeNull()).Nodes.Cast<IFilterCondition>().ToList();
         conditions.Select(c => c.PropertyName).ShouldBe(["Order.status", "Customer.name"]);
@@ -68,7 +68,7 @@ public sealed class CompoundDataSetPagingTests
         sent.Paging.ShouldNotBeNull().Take.ShouldBe(3);
 
         // The joined columns come back under the data set's names.
-        var rows = result.Value.ShouldNotBeNull().ToList();
+        var rows = resultValue.ShouldNotBeNull().ToList();
         rows.Select(r => r["OrderId"]).ShouldBe([1, 3]);
         rows.ShouldAllBe(r => Equals(r["CustomerName"], "Ada"));
 
@@ -89,7 +89,7 @@ public sealed class CompoundDataSetPagingTests
 
         var result = await new CompoundDataSetType().Execute<IEnumerable<Dictionary<string, object?>>>(context, command, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var ordered = store.Sent.ShouldHaveSingleItem().Ordering.ShouldNotBeNull().OrderedFields;
         ordered.Select(f => f.PropertyName).ShouldBe(["Customer.name", "Order.order_id"]);
         ordered[0].Direction.IsAscending.ShouldBeFalse();
@@ -108,8 +108,8 @@ public sealed class CompoundDataSetPagingTests
                 context,
                 new QueryCommand<Dictionary<string, object?>> { Paging = new PagingExpression { Skip = skip, Take = 2 } },
                 TestContext.Current.CancellationToken);
-            page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-            var rows = page.Value.ShouldNotBeNull().ToList();
+            page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+            var rows = pageValue.ShouldNotBeNull().ToList();
             seen.AddRange(rows.Select(r => r["OrderId"]));
             if (rows.Count < 2)
                 break;
@@ -137,8 +137,8 @@ public sealed class CompoundDataSetPagingTests
         var ids = new List<object?>();
         await foreach (var record in source.Read(TestContext.Current.CancellationToken))
         {
-            record.IsSuccess.ShouldBeTrue(record.CurrentMessage);
-            ids.Add(record.Value["OrderId"]);
+            record.HasSucceeded(out var recordValue).ShouldBeTrue(record.CurrentMessage);
+            ids.Add(recordValue["OrderId"]);
         }
 
         ids.ShouldBe([1, 2, 3, 4, 5]);
@@ -224,7 +224,7 @@ public sealed class CompoundDataSetPagingTests
             new QueryCommand<Dictionary<string, object?>> { Paging = new PagingExpression { Skip = 0, Take = 2 } },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         store.Sent.ShouldHaveSingleItem();
     }
 
@@ -237,8 +237,98 @@ public sealed class CompoundDataSetPagingTests
         var result = await new CompoundDataSetType().Execute<IEnumerable<Dictionary<string, object?>>>(
             context, new QueryCommand<Dictionary<string, object?>>(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         store.Sent.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AJoinIsStreamedFromOneQueryInTheCallersOrderUnderItsOwnFieldNames()
+    {
+        var (context, store, _) = Build(
+            KeyedFields(), streams: true,
+            filters: [new DataSetFilterConditionConfiguration { FieldName = "Status", Operator = "Equal", Value = "open", DataType = "String", Ordinal = 0 }]);
+        var command = new QueryCommand<Dictionary<string, object?>>
+        {
+            Ordering = new OrderingExpression { OrderedFields = [new OrderedField { PropertyName = "OrderId", Direction = SortDirections.Descending }] },
+            Paging = new PagingExpression { Skip = 1, Take = 1 },
+        };
+
+        var opened = await StableRead.OpenRowBatches(command, new CompoundDataSetType(), context, NullLogger<CompoundDataSetPagingTests>.Instance, TestContext.Current.CancellationToken);
+
+        await using var batches = opened.ShouldHaveSucceeded().ShouldNotBeNull();
+        var rows = new List<Dictionary<string, object?>>();
+        await foreach (var batch in batches.Batches(TestContext.Current.CancellationToken))
+            rows.AddRange(batch.ShouldHaveSucceeded());
+
+        rows.Select(row => row["OrderId"]).ShouldBe([4, 3, 1]);
+        rows[0].Keys.ShouldBe(["OrderId", "Status", "CustomerName"], ignoreOrder: true);
+        var sent = store.Sent.ShouldHaveSingleItem();
+        sent.Paging.ShouldBeNull();
+        sent.Joins.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ADatabaseBeginsAJoinedStreamAtTheRowAsked()
+    {
+        var (context, store, _) = Build(KeyedFields(), streams: true, database: true);
+        var command = new QueryCommand<Dictionary<string, object?>>
+        {
+            Ordering = new OrderingExpression { OrderedFields = [new OrderedField { PropertyName = "OrderId", Direction = SortDirections.Ascending }] },
+            Paging = new PagingExpression { Skip = 2, Take = 100 },
+        };
+
+        var opened = await StableRead.OpenRowBatches(command, new CompoundDataSetType(), context, NullLogger<CompoundDataSetPagingTests>.Instance, TestContext.Current.CancellationToken);
+
+        await using var batches = opened.ShouldHaveSucceeded().ShouldNotBeNull();
+        batches.Continues.ShouldBeTrue();
+        store.Sent.ShouldHaveSingleItem().Paging.ShouldNotBeNull().Skip.ShouldBe(2);
+    }
+
+    [Fact]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AJoinKeyedOnItsOptionalSideIsNotHandedToACallerAsAStreamBecauseItCouldNotGoOnAtARow()
+    {
+        var (context, store, _) = Build(KeyedOn("CustomerName"), "Left", streams: true, database: true);
+        var command = new QueryCommand<Dictionary<string, object?>> { Paging = new PagingExpression { Skip = 0, Take = 100 } };
+
+        var opened = await StableRead.OpenRowBatches(command, new CompoundDataSetType(), context, NullLogger<CompoundDataSetPagingTests>.Instance, TestContext.Current.CancellationToken);
+
+        opened.IsSuccess.ShouldBeFalse();
+        store.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AStreamedOuterJoinKeyedOnItsOptionalSideIsReadBecauseNoPageIsCutByTheKey()
+    {
+        var (context, store, _) = Build(KeyedOn("CustomerName"), "Left", streams: true);
+
+        var opened = await new CompoundDataSetType().OpenStream(context, new QueryCommand<Dictionary<string, object?>>(), batchSize: 2, TestContext.Current.CancellationToken);
+
+        await using var source = opened.ShouldHaveSucceeded().ShouldNotBeNull();
+        var count = 0;
+        await foreach (var record in source.Read(TestContext.Current.CancellationToken))
+        {
+            record.IsSuccess.ShouldBeTrue(record.CurrentMessage);
+            count++;
+        }
+
+        count.ShouldBe(5);
+        store.Sent.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AJoinOverAConnectionThatOpensNoCursorAnswersThatItCannotBeStreamed()
+    {
+        var (context, store, _) = Build(KeyedFields());
+
+        var opened = await new CompoundDataSetType().OpenStream(context, new QueryCommand<Dictionary<string, object?>>(), batchSize: 2, TestContext.Current.CancellationToken);
+
+        opened.IsNone.ShouldBeTrue();
+        store.Sent.ShouldBeEmpty();
     }
 
     [Fact]
@@ -284,11 +374,11 @@ public sealed class CompoundDataSetPagingTests
 
         var result = await new CompoundDataSetType().Execute<IEnumerable<Dictionary<string, object?>>>(context, command, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
         var group = store.Sent.ShouldHaveSingleItem().Filter.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>();
         group.Nodes.Cast<IFilterCondition>().Select(c => c.PropertyName).ShouldBe(["Order.status", "Customer.name"]);
         // Order 5 is Ada's but closed: the data set's own filter keeps it out.
-        result.Value.ShouldNotBeNull().Select(r => r["OrderId"]).ShouldBe([1, 3]);
+        resultValue.ShouldNotBeNull().Select(r => r["OrderId"]).ShouldBe([1, 3]);
     }
 
     [Fact]
@@ -311,8 +401,8 @@ public sealed class CompoundDataSetPagingTests
         var ids = new List<object?>();
         await foreach (var record in source.Read(TestContext.Current.CancellationToken))
         {
-            record.IsSuccess.ShouldBeTrue(record.CurrentMessage);
-            ids.Add(record.Value["OrderId"]);
+            record.HasSucceeded(out var recordValue).ShouldBeTrue(record.CurrentMessage);
+            ids.Add(recordValue["OrderId"]);
         }
 
         ids.ShouldBe([1, 3, 4]);
@@ -346,33 +436,45 @@ public sealed class CompoundDataSetPagingTests
         })],
     };
 
-    private static (DataSetExecutionContext Context, JoinedStore Store, Mock<IDataStoreProvider> Stores) Build(List<DataSetFieldConfiguration> fields, string joinType = "Inner", string leftJoinField = "CustomerCode", IEnumerable<DataSetFilterConditionConfiguration>? filters = null)
+    private static (DataSetExecutionContext Context, JoinedStore Store, Mock<IDataStoreProvider> Stores) Build(List<DataSetFieldConfiguration> fields, string joinType = "Inner", string leftJoinField = "CustomerCode", IEnumerable<DataSetFilterConditionConfiguration>? filters = null, bool streams = false, bool database = false)
     {
         var container = new Mock<IDataContainer> { DefaultValue = DefaultValue.Mock };
         container.Setup(c => c.Parent.Store.ConnectionId).Returns(ConnectionId);
         var stores = new Mock<IDataStoreProvider>();
         stores.Setup(s => s.Get("Store", "dbo", "Order", It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataContainer>.Success(container.Object));
+            .ReturnsAsync(Result<IDataContainer>.Succeeded(container.Object));
 
         var store = new JoinedStore();
         var connection = new Mock<IDataConnection>();
         connection.Setup(c => c.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, IDataContainer _, CancellationToken _) =>
-                GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(store.Answer((IQueryCommand)command)));
+                Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(store.Answer((IQueryCommand)command)));
+        connection.SetupGet(c => c.AggregatesInStore).Returns(database);
+        if (streams)
+        {
+            connection.As<IRecordSourceConnection>()
+                .Setup(c => c.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((IDataCommand command, IDataContainer _, CancellationToken _) =>
+                {
+                    var rows = store.Answer((IQueryCommand)command).ToList<IReadOnlyDictionary<string, object?>>();
+                    return Result<IRecordSource<DataRecord>>.Succeeded(new RowListRecordSource(RowListRecordSource.SchemaOfRows(rows), rows));
+                });
+        }
+
         var connections = new Mock<IDataConnectionProvider>();
-        connections.Setup(c => c.Get(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataConnection>.Success(connection.Object));
+        connections.Setup(c => c.Get(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataConnection>.Succeeded(connection.Object));
 
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<FieldMappingTransformationConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<FieldMappingTransformationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<FieldMappingTransformationConfiguration>>.Succeeded([]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var resolver = new FieldMappingTransformationResolver(
             gateways.Object,
             new TransformationConfigurationProvider(
                 NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries()));
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries(), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded()))));
 
         var config = new CompoundDataSetConfiguration
         {
@@ -390,7 +492,7 @@ public sealed class CompoundDataSetPagingTests
         };
         var context = new DataSetExecutionContext(
             config, connections.Object, stores.Object,
-            new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance), resolver, NullLogger.Instance);
+            new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance), resolver, NullLogger.Instance, new ContainerReader(null, null, null));
         return (context, store, stores);
     }
 

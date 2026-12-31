@@ -49,17 +49,15 @@ public sealed class PipelineStatusBroadcaster
         if (!ServiceTypeDefaults.TryResolve(new PipelineHubOption(), PipelineHubOption.BroadcastHz, out var declared) || declared is not int hz || hz <= 0)
         {
             throw new InvalidOperationException(
-                SignalRBroadcasterLog.BroadcastRateNotDeclared(_logger, PipelineHubOption.BroadcastHz, declared?.ToString() ?? string.Empty).Message);
+                SignalRBroadcasterLog<PipelineStatusBroadcaster>.BroadcastRateNotDeclared(_logger, PipelineHubOption.BroadcastHz, declared?.ToString() ?? string.Empty).Message);
         }
 
         _broadcastHz = hz;
-        SignalRBroadcasterLog.BroadcasterConfigured(_logger, _broadcastHz);
+        SignalRBroadcasterLog<PipelineStatusBroadcaster>.BroadcasterConfigured(_logger, _broadcastHz);
     }
 
     /// <inheritdoc/>
-    // Why every method here accepts a token and uses none (FDW-7429): the typed hub client calls they make (client.OnStatusChanged and the rest) take no token, which is
-    // the stated exception to the standard, and a send to the groups of a hub is handed to the connections and not waited on across a network. The token ends the
-    // delivery of the relay, which is the one that goes over the network.
+    // The token ends the wait for a send; the hub client calls (client.OnStatusChanged and the rest) take none.
     public Task BroadcastStatusChange(string pipelineName, Guid executionId, string status, string? message = null, Guid? orgId = null, CancellationToken cancellationToken = default)
     {
         var update = new PipelineStatusUpdate
@@ -74,6 +72,7 @@ public sealed class PipelineStatusBroadcaster
         return BroadcastToGroups(
             update,
             (client, evt) => client.OnStatusChanged(evt),
+            cancellationToken,
             FirehoseGroups(orgId, pipelineName, executionId));
     }
 
@@ -104,6 +103,7 @@ public sealed class PipelineStatusBroadcaster
         return BroadcastToGroups(
             update,
             (client, evt) => client.OnProgressUpdated(evt),
+            cancellationToken,
             FirehoseGroups(orgId, pipelineName, executionId));
     }
 
@@ -113,6 +113,7 @@ public sealed class PipelineStatusBroadcaster
         return BroadcastToGroups(
             completion,
             (client, evt) => client.OnExecutionCompleted(evt),
+            cancellationToken,
             FirehoseGroups(orgId, completion.PipelineName, completion.ExecutionId));
     }
 
@@ -120,7 +121,7 @@ public sealed class PipelineStatusBroadcaster
     {
         if (orgId.HasValue)
         {
-            SignalRBroadcasterLog.OrgFirehoseTargeted(_logger, orgId.Value, executionId);
+            SignalRBroadcasterLog<PipelineStatusBroadcaster>.OrgFirehoseTargeted(_logger, orgId.Value, executionId);
             return new[]
             {
                 $"org:{orgId.Value}:pipeline-updates",
@@ -129,7 +130,7 @@ public sealed class PipelineStatusBroadcaster
             };
         }
 
-        SignalRBroadcasterLog.NoOrgFirehose(_logger, executionId);
+        SignalRBroadcasterLog<PipelineStatusBroadcaster>.NoOrgFirehose(_logger, executionId);
         return new[] { $"pipeline:{pipelineName}", $"execution:{executionId}" };
     }
 
@@ -148,6 +149,7 @@ public sealed class PipelineStatusBroadcaster
                 CreatedAt = piece.CreatedAt,
             },
             (client, evt) => client.OnRunPiece(evt),
+            cancellationToken,
             [.. piece.Followers.Prepend(piece.PersonId).Distinct().Select(person => HubScopes.User(person.ToString("D")))]);
 
     /// <inheritdoc/>
@@ -155,6 +157,7 @@ public sealed class PipelineStatusBroadcaster
         => BroadcastToGroups(
             update,
             (client, evt) => client.OnComponentsChanged(evt),
+            cancellationToken,
             FirehoseGroups(orgId, update.PipelineName, update.ExecutionId));
 
     /// <inheritdoc/>
@@ -174,13 +177,13 @@ public sealed class PipelineStatusBroadcaster
         var isTerminal = IsTerminalStatus(status);
         if (!isTerminal && ShouldCoalesce(coalesceKey))
         {
-            SignalRBroadcasterLog.TaskStatusBroadcastCoalesced(_logger, executionId, taskId);
+            SignalRBroadcasterLog<PipelineStatusBroadcaster>.TaskStatusBroadcastCoalesced(_logger, executionId, taskId);
             return Task.CompletedTask;
         }
 
         if (isTerminal)
         {
-            SignalRBroadcasterLog.TaskStatusTerminalBroadcast(_logger, executionId, taskId);
+            SignalRBroadcasterLog<PipelineStatusBroadcaster>.TaskStatusTerminalBroadcast(_logger, executionId, taskId);
         }
 
         RecordBroadcast(coalesceKey);
@@ -201,6 +204,7 @@ public sealed class PipelineStatusBroadcaster
         return BroadcastToGroups(
             update,
             (client, evt) => client.OnTaskStatusChanged(evt),
+            cancellationToken,
             $"execution:{executionId}");
     }
 
@@ -215,7 +219,7 @@ public sealed class PipelineStatusBroadcaster
         var coalesceKey = $"edge:{executionId:N}:{sourceTaskId:N}:{targetTaskId:N}";
         if (ShouldCoalesce(coalesceKey))
         {
-            SignalRBroadcasterLog.EdgeFlowBroadcastCoalesced(_logger, executionId, sourceTaskId, targetTaskId);
+            SignalRBroadcasterLog<PipelineStatusBroadcaster>.EdgeFlowBroadcastCoalesced(_logger, executionId, sourceTaskId, targetTaskId);
             return Task.CompletedTask;
         }
 
@@ -233,6 +237,7 @@ public sealed class PipelineStatusBroadcaster
         return BroadcastToGroups(
             update,
             (client, evt) => client.OnEdgeFlow(evt),
+            cancellationToken,
             $"execution:{executionId}");
     }
 
@@ -242,6 +247,7 @@ public sealed class PipelineStatusBroadcaster
         return BroadcastToGroups(
             executionId,
             (client, id) => client.OnExecutionPaused(id),
+            cancellationToken,
             $"execution:{executionId}");
     }
 
@@ -251,6 +257,7 @@ public sealed class PipelineStatusBroadcaster
         return BroadcastToGroups(
             executionId,
             (client, id) => client.OnExecutionResumed(id),
+            cancellationToken,
             $"execution:{executionId}");
     }
 

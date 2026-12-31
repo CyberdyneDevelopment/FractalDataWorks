@@ -17,7 +17,7 @@ internal static class MapProblemDetails
     /// <summary>Builds the problem for a failed result.</summary>
     /// <param name="result">The failed result.</param>
     /// <param name="httpContext">The request, for its path and trace id.</param>
-    public static ProblemDetails From(IGenericResult result, HttpContext httpContext)
+    public static ProblemDetails From(Result result, HttpContext httpContext)
     {
         var (statusCode, mapped) = ResultHttpStatusMapper.Map(result, httpContext);
         var code = (string)mapped.Extensions["code"]!;

@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Fdw.Analyzers;
 
 /// <summary>
-/// Analyzer that detects when a new GenericResult is created by extracting properties
+/// Analyzer that detects when a new failure is made by extracting properties
 /// from an existing result instead of using Chain() to preserve the full error chain.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -19,9 +19,9 @@ public sealed class BrokenResultChainAnalyzer : DiagnosticAnalyzer
     /// </summary>
     public const string DiagnosticId = "FDW015";
 
-    private const string Title = "Result chain broken — use ToNewResult() or Chain() to preserve context";
-    private const string MessageFormat = "'{0}' copies properties from another result instead of using ToNewResult() or Chain() to preserve the full error chain";
-    private const string Description = "Fdw convention: When propagating a failure from an inner result, use result.ToNewResult<T>() for cross-type conversion or GenericResult.Chain() when adding a result code.";
+    private const string Title = "Result chain broken — use PassUp, Caused or Chain to preserve context";
+    private const string MessageFormat = "'{0}' copies properties from another result instead of passing it up (PassUp, WithoutValue, Caused or Chain) to preserve the full error chain";
+    private const string Description = "Fdw convention: When propagating a failure from an inner result, use result.PassUp<T>() or result.WithoutValue() for another result type, result.Caused(message) to add a message, or result.Chain(code) to add a result code.";
     private const string Category = "Usage";
 
     private static readonly DiagnosticDescriptor Rule = new(
@@ -60,30 +60,19 @@ public sealed class BrokenResultChainAnalyzer : DiagnosticAnalyzer
 
         var invocation = (InvocationExpressionSyntax)context.Node;
 
-        // Must be a member access expression (e.g., GenericResult.Failure(...))
+        // Must be a member access expression (Failure.From(...))
         if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
             return;
 
-        var methodName = memberAccess.Name.Identifier.Text;
-
-        // Only check Failure methods
-        if (!string.Equals(methodName, "Failure", System.StringComparison.Ordinal))
+        // Only a new failure: the unions' Failure.From (FDW-8868)
+        if (!string.Equals(memberAccess.Name.Identifier.Text, "From", System.StringComparison.Ordinal) ||
+            context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol is not IMethodSymbol methodSymbol ||
+            !ResultCodeSymbols.For(context.SemanticModel.Compilation).IsUnionFailureFactory(methodSymbol))
+        {
             return;
+        }
 
-        // Verify the containing type is GenericResult or GenericResult<T> in the correct namespace
-        var symbolInfo = context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken);
-        if (symbolInfo.Symbol is not IMethodSymbol methodSymbol)
-            return;
-
-        var containingTypeName = methodSymbol.ContainingType?.Name;
-        if (!string.Equals(containingTypeName, "GenericResult", System.StringComparison.Ordinal))
-            return;
-
-        var containingNamespace = methodSymbol.ContainingType?.ContainingNamespace?.ToDisplayString();
-        if (!string.Equals(containingNamespace, "Fdw.Results", System.StringComparison.Ordinal))
-            return;
-
-        // Inspect each argument for member access on an IGenericResult-typed variable
+        // Inspect each argument for member access on a result
         var arguments = invocation.ArgumentList.Arguments;
         if (arguments.Count == 0)
             return;
@@ -97,7 +86,7 @@ public sealed class BrokenResultChainAnalyzer : DiagnosticAnalyzer
                 var diagnostic = Diagnostic.Create(
                     Rule,
                     invocation.GetLocation(),
-                    "GenericResult.Failure");
+                    "Failure.From");
 
                 context.ReportDiagnostic(diagnostic);
                 return;
@@ -106,7 +95,7 @@ public sealed class BrokenResultChainAnalyzer : DiagnosticAnalyzer
     }
 
     /// <summary>
-    /// Determines whether the given expression extracts a property from an IGenericResult-typed variable.
+    /// Determines whether the given expression extracts a property from a result.
     /// Handles direct member access (result.Messages) and chained invocations (result.Messages.ToArray()).
     /// </summary>
     private static bool IsResultPropertyExtraction(ExpressionSyntax expression, SyntaxNodeAnalysisContext context)
@@ -114,7 +103,14 @@ public sealed class BrokenResultChainAnalyzer : DiagnosticAnalyzer
         // Case 1: Direct member access — e.g., result.Messages, result.Code
         if (expression is MemberAccessExpressionSyntax directAccess)
         {
-            return IsMemberAccessOnGenericResult(directAccess, context);
+            return IsMemberAccessOnResult(directAccess, context);
+        }
+
+        // Case 3 (FDW-8868): the failure reason read off another result, result.FailureReason(), which Failure.From takes as its message
+        if (expression is InvocationExpressionSyntax { ArgumentList.Arguments.Count: 0, Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "FailureReason" } reasonAccess } &&
+            context.SemanticModel.GetTypeInfo(reasonAccess.Expression, context.CancellationToken).Type is { } reasonType)
+        {
+            return ResultCodeSymbols.For(context.SemanticModel.Compilation).IsUnion(reasonType);
         }
 
         // Case 2: Method call on a member — e.g., result.Messages.ToArray(), result.Messages.ToList()
@@ -126,7 +122,7 @@ public sealed class BrokenResultChainAnalyzer : DiagnosticAnalyzer
 
             if (receiver is MemberAccessExpressionSyntax innerAccess)
             {
-                return IsMemberAccessOnGenericResult(innerAccess, context);
+                return IsMemberAccessOnResult(innerAccess, context);
             }
         }
 
@@ -135,9 +131,9 @@ public sealed class BrokenResultChainAnalyzer : DiagnosticAnalyzer
 
     /// <summary>
     /// Checks whether a member access expression accesses one of the tracked properties
-    /// on a variable whose type implements IGenericResult.
+    /// on a result.
     /// </summary>
-    private static bool IsMemberAccessOnGenericResult(MemberAccessExpressionSyntax memberAccess, SyntaxNodeAnalysisContext context)
+    private static bool IsMemberAccessOnResult(MemberAccessExpressionSyntax memberAccess, SyntaxNodeAnalysisContext context)
     {
         var memberName = memberAccess.Name.Identifier.Text;
 
@@ -149,52 +145,10 @@ public sealed class BrokenResultChainAnalyzer : DiagnosticAnalyzer
         var receiverTypeInfo = context.SemanticModel.GetTypeInfo(memberAccess.Expression, context.CancellationToken);
         var receiverType = receiverTypeInfo.Type;
 
-        if (receiverType == null)
+        if (receiverType is null)
             return false;
 
-        return IsGenericResultType(receiverType);
-    }
-
-    /// <summary>
-    /// Checks whether a type is IGenericResult, GenericResult, or implements IGenericResult.
-    /// </summary>
-    private static bool IsGenericResultType(ITypeSymbol type)
-    {
-        // Direct check: the type itself is IGenericResult or GenericResult
-        if (IsGenericResultTypeByName(type))
-            return true;
-
-        // Check all implemented interfaces
-        foreach (var iface in type.AllInterfaces)
-        {
-            if (IsGenericResultTypeByName(iface))
-                return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Checks whether a specific type symbol matches IGenericResult or GenericResult by name and namespace.
-    /// </summary>
-    private static bool IsGenericResultTypeByName(ITypeSymbol type)
-    {
-        var typeName = type.Name;
-        var namespaceName = type.ContainingNamespace?.ToDisplayString();
-
-        if (string.Equals(typeName, "IGenericResult", System.StringComparison.Ordinal) &&
-            string.Equals(namespaceName, "Fdw.Results", System.StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        if (string.Equals(typeName, "GenericResult", System.StringComparison.Ordinal) &&
-            string.Equals(namespaceName, "Fdw.Results", System.StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        return false;
+        return ResultCodeSymbols.For(context.SemanticModel.Compilation).IsUnion(receiverType);
     }
 
     private static bool IsTestProject(SyntaxNodeAnalysisContext context)

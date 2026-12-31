@@ -12,7 +12,7 @@ internal sealed class AuditPageReadState
     /// <summary>Gets the requests the host was asked, in order.</summary>
     public List<string> Asked { get; } = [];
 
-    public IGenericResult<IReadOnlyList<AuditRecordPayload>>? Listed { get; set; }
+    public Result<IReadOnlyList<AuditRecordPayload>>? Listed { get; set; }
 
-    public IGenericResult<IReadOnlyList<ExecutionSummaryPayload>>? ListedExecutions { get; set; }
+    public Result<IReadOnlyList<ExecutionSummaryPayload>>? ListedExecutions { get; set; }
 }

@@ -68,18 +68,18 @@ public abstract class ListSecretManagersEndpointBase : EndpointWithoutRequest<Pa
     /// <inheritdoc/>
     public override async Task HandleAsync(CancellationToken ct)
     {
-        SecretManagerEndpointLog.ListingSecretManagers(_logger);
+        SecretManagerEndpointLog<ListSecretManagersEndpointBase>.ListingSecretManagers(_logger);
 
         // The platform's own managers are rows of the system tenant, which only the system context reads (FDW-9246): a platform administrator reads them in the
         // platform's scope, every other caller in its own session under the tenant row policy (PlatformAdministratorScope, the reservation's own test).
-        IGenericResult<IReadOnlyList<ISecretManagerImplementationConfiguration>> selected;
+        Result<IReadOnlyList<ISecretManagerImplementationConfiguration>> selected;
         using (PlatformAdministratorScope.Enter(
             "GET /secret-managers", User, Resolve<ISystemRoleConfiguration>(), Resolve<IAuthenticationContextAccessor>(), _logger))
         {
             selected = await Selected(ct).ConfigureAwait(false);
         }
 
-        if (selected.IsFailure || selected.Value is not { } managers)
+        if (!selected.HasSucceeded(out var selectedValue) || selectedValue is not { } managers)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(selected, HttpContext)).ConfigureAwait(false);
             return;
@@ -93,25 +93,27 @@ public abstract class ListSecretManagersEndpointBase : EndpointWithoutRequest<Pa
             })
             .ToList();
 
-        SecretManagerEndpointLog.SecretManagersListed(_logger, configs.Count);
+        SecretManagerEndpointLog<ListSecretManagersEndpointBase>.SecretManagersListed(_logger, configs.Count);
         var paging = await PaginationQuery.Parse(HttpContext, _logger, ct).ConfigureAwait(false);
-        if (paging.IsFailure)
+        if (!paging.HasSucceeded(out var pagingValue))
         {
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(paging, HttpContext);
             await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(paging.Value!.Apply(configs), ct).ConfigureAwait(false);
+        await Send.OkAsync(pagingValue!.Apply(configs), ct).ConfigureAwait(false);
     }
 
     // The secret managers the request's search selects, searched in the one query that reads them (FDW-8147). A search the request states wrongly is refused
     // before anything is read.
-    private async Task<IGenericResult<IReadOnlyList<ISecretManagerImplementationConfiguration>>> Selected(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<ISecretManagerImplementationConfiguration>>> Selected(CancellationToken ct)
     {
         var search = ListSearch.Parse(HttpContext, _logger);
-        if (search.IsFailure || search.Value is not { } asked)
-            return search.ToNewResult<IReadOnlyList<ISecretManagerImplementationConfiguration>>();
+        if (!search.HasSucceeded(out var searchValue) || searchValue is not { } asked)
+            return search.PassUp<IReadOnlyList<ISecretManagerImplementationConfiguration>>();
 
         return await _secretManagers.ReadEvery(
             asked.Ids, asked.Search, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, ct).ConfigureAwait(false);

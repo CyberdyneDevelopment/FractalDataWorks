@@ -23,6 +23,7 @@ public static class MaintenanceRunner
     /// A problem in the plan stops the command before anything runs. A statement that fails does not stop the ones after it, so one
     /// index that cannot be rebuilt does not keep the rest from it; the command then answers a failure.
     /// </remarks>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="command">The maintenance command.</param>
     /// <param name="translators">The translators of the connection's database.</param>
     /// <param name="connectionName">The connection's name, for messages.</param>
@@ -31,96 +32,100 @@ public static class MaintenanceRunner
     /// <param name="logger">The logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>What was done, or why the command was refused or failed.</returns>
-    public static async Task<IGenericResult<MaintenanceOutcome>> Run(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<MaintenanceOutcome>> Run<TOwner>(
         IMaintenanceCommand command,
         IEnumerable<IMaintenanceTranslator> translators,
         string connectionName,
-        Func<MaintenanceStatement, CancellationToken, Task<IGenericResult<IReadOnlyList<IDictionary<string, object?>>>>> read,
-        Func<MaintenanceStatement, CancellationToken, Task<IGenericResult<int>>> run,
-        ILogger logger,
+        Func<MaintenanceStatement, CancellationToken, Task<Result<IReadOnlyList<IDictionary<string, object?>>>>> read,
+        Func<MaintenanceStatement, CancellationToken, Task<Result<int>>> run,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         var problem = command.FirstProblem();
         if (problem is not null)
         {
-            return GenericResult<MaintenanceOutcome>.Failure(MaintenanceLog.Refused(logger, command.CommandType, connectionName, problem.Message));
+            return Failure.From(MaintenanceLog<TOwner>.Refused(logger, command.CommandType, connectionName, problem.Message));
         }
 
         var plan = translators.FirstOrDefault(translator => string.Equals(translator.Name, command.CommandType, StringComparison.Ordinal))?.Plan(command);
         if (plan is null)
         {
-            return GenericResult<MaintenanceOutcome>.Failure(MaintenanceLog.NotSupported(logger, command.CommandType, connectionName));
+            return Failure.From(MaintenanceLog<TOwner>.NotSupported(logger, command.CommandType, connectionName));
         }
 
         var planned = await read(plan.Query, cancellationToken).ConfigureAwait(false);
-        if (planned.IsFailure || planned.Value is not { } rows)
+        if (!planned.HasSucceeded(out var rows) || rows is null)
         {
-            return planned.ToNewResult<MaintenanceOutcome>();
+            return planned.PassUp<MaintenanceOutcome>();
         }
 
         if (rows.Any(row => Text(row, MaintenancePlan.TargetColumn).Length == 0 || Text(row, MaintenancePlan.ActionColumn).Length == 0))
         {
-            return GenericResult<MaintenanceOutcome>.Failure(MaintenanceLog.PlanUnreadable(logger, command.CommandType, connectionName));
+            return Failure.From(MaintenanceLog<TOwner>.PlanUnreadable(logger, command.CommandType, connectionName));
         }
 
         var refusals = rows
             .Where(row => Text(row, MaintenancePlan.ProblemColumn).Length > 0)
-            .Select(row => MaintenanceLog.CannotBeDone(
+            .Select(row => MaintenanceLog<TOwner>.CannotBeDone(
                 logger, command.CommandType, connectionName, Text(row, MaintenancePlan.TargetColumn), Text(row, MaintenancePlan.ProblemColumn)))
             .ToList();
         return refusals.Count > 0
-            ? GenericResult<MaintenanceOutcome>.Failure(refusals)
+            ? Failure.From(refusals)
             : await RunEach(command.CommandType, rows, plan.Parameters, connectionName, run, logger, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<IGenericResult<MaintenanceOutcome>> RunEach(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<MaintenanceOutcome>> RunEach<TOwner>(
         string commandType,
         IReadOnlyList<IDictionary<string, object?>> rows,
         IReadOnlyList<ScriptParameter> parameters,
         string connectionName,
-        Func<MaintenanceStatement, CancellationToken, Task<IGenericResult<int>>> run,
-        ILogger logger,
+        Func<MaintenanceStatement, CancellationToken, Task<Result<int>>> run,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken)
     {
         var done = new List<MaintenanceAction>();
         var failedTargets = new List<string>();
-        IGenericResult? firstFailure = null;
+        Result? firstFailure = null;
         long affected = 0;
 
         foreach (var row in rows)
         {
             if (cancellationToken.IsCancellationRequested)
             {
-                return GenericResult<MaintenanceOutcome>.Failure(MaintenanceLog.Cancelled(logger, commandType, connectionName, done.Count, rows.Count));
+                return Cancelled.From(MaintenanceLog<TOwner>.Cancelled(logger, commandType, connectionName, done.Count, rows.Count));
             }
 
             var action = new MaintenanceAction(Text(row, MaintenancePlan.TargetColumn), Text(row, MaintenancePlan.ActionColumn));
             var statement = Text(row, MaintenancePlan.StatementColumn);
             if (statement.Length > 0)
             {
-                MaintenanceLog.Running(logger, commandType, connectionName, action.Action, action.Target);
+                MaintenanceLog<TOwner>.Running(logger, commandType, connectionName, action.Action, action.Target);
                 var ran = await run(new MaintenanceStatement(statement, parameters), cancellationToken).ConfigureAwait(false);
-                if (ran.IsFailure)
+                if (!ran.HasSucceeded(out var changed))
                 {
-                    firstFailure ??= ran;
+                    firstFailure ??= ran.PassUp();
                     failedTargets.Add(action.Target);
                     continue;
                 }
 
                 // A statement that changes no rows answers -1.
-                affected += Math.Max(ran.Value, 0);
+                affected += Math.Max(changed, 0);
             }
 
-            MaintenanceLog.Done(logger, commandType, connectionName, action.Action, action.Target);
+            MaintenanceLog<TOwner>.Done(logger, commandType, connectionName, action.Action, action.Target);
             done.Add(action);
         }
 
         // The first failure keeps its code in front, so a timeout or a lost connection is still read as one.
-        return firstFailure is null
-            ? GenericResult<MaintenanceOutcome>.Success(new MaintenanceOutcome(done, affected))
-            : ConnectionFailures.Caused<MaintenanceOutcome>(
-                firstFailure,
-                MaintenanceLog.StatementsFailed(logger, commandType, connectionName, failedTargets.Count, rows.Count, string.Join(", ", failedTargets)));
+        return firstFailure is { } failure
+            ? ConnectionFailures.Caused<MaintenanceOutcome>(
+                failure,
+                MaintenanceLog<TOwner>.StatementsFailed(logger, commandType, connectionName, failedTargets.Count, rows.Count, string.Join(", ", failedTargets)))
+            : Result<MaintenanceOutcome>.Succeeded(new MaintenanceOutcome(done, affected));
     }
 
     private static string Text(IDictionary<string, object?> row, string column) =>

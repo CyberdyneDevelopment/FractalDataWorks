@@ -31,6 +31,8 @@ public sealed class PipelineRunsConfigurationProvider
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<bool>> HasRow(string hostName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<bool>> HasRow(string hostName, CancellationToken cancellationToken = default)
         => HasDomainRow(hostName, cancellationToken);
 }

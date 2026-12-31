@@ -62,7 +62,7 @@ public sealed class KeptContainerSliceTests
         {
             _connection
                 .Setup(c => c.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+                .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(
                     [new Dictionary<string, object?>(StringComparer.Ordinal) { ["Name"] = Store }]));
 
             var caller = new Mock<IAuthenticationContext>();
@@ -96,30 +96,30 @@ public sealed class KeptContainerSliceTests
                     var read = await _gateway.Execute<IEnumerable<Dictionary<string, object?>>>(
                         new QueryCommand<Dictionary<string, object?>>(), StoreRows, TestContext.Current.CancellationToken);
                     read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-                    return GenericResult<IDataStoreImplementationConfiguration>.Success(new DataStoreImplementationConfiguration
+                    return Result<IDataStoreImplementationConfiguration>.Succeeded(new DataStoreImplementationConfiguration
                     {
                         Name = Store,
                         ConnectionId = Guid.NewGuid(),
-                        Paths = [new DataPathConfiguration { Name = "chat", Containers = [new DataContainerConfiguration { Name = "Message" }] }],
+                        Paths = [new DataPathConfiguration { Name = "chat", PathValue = "chat", Containers = [new DataContainerConfiguration { Name = "Message" }] }],
                     });
                 });
             configuration
                 .Setup(p => p.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([]));
+                .ReturnsAsync(Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded([]));
 
             var builder = new Mock<IDataStoreBuilder>();
-            builder.Setup(b => b.Configure(It.IsAny<IGenericConfiguration>())).Returns(GenericResult.Success());
+            builder.Setup(b => b.Configure(It.IsAny<IGenericConfiguration>())).Returns(Result.Succeeded());
             builder.Setup(b => b.Build(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
             {
                 Builds++;
-                return GenericResult<IDataStore>.Success(Tree(Store, "chat", "Message"));
+                return Result<IDataStore>.Succeeded(Tree(Store, "chat", "Message"));
             });
             var selector = new Mock<IDataStoreBuilderSelector>();
             selector.Setup(s => s.Select(It.IsAny<IDataStoreImplementationConfiguration>(), It.IsAny<ILogger?>()))
-                .Returns(GenericResult<IDataStoreBuilder>.Success(builder.Object));
+                .Returns(Result<IDataStoreBuilder>.Succeeded(builder.Object));
 
             var gateways = new Mock<IConfigurationGatewayProvider>();
-            gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(_gateway));
+            gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(_gateway));
 
             return new ConfigurationGatewayDataStoreProvider(
                 NullLogger<ConfigurationGatewayDataStoreProvider>.Instance,
@@ -128,11 +128,11 @@ public sealed class KeptContainerSliceTests
                 gateways.Object);
         }
 
-        public Task<IGenericResult<IGenericConnection>> Create(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<IGenericConnection>>(GenericResult<IGenericConnection>.Success(_connection.Object));
+        public Task<Result<IGenericConnection>> Create(IConnectionImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<IGenericConnection>>(Result<IGenericConnection>.Succeeded(_connection.Object));
 
-        public Task<IGenericResult<Fdw.Abstractions.IGenericService>> Create(IImplementationConfiguration configuration, CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<Fdw.Abstractions.IGenericService>>(GenericResult<Fdw.Abstractions.IGenericService>.Success(_connection.Object));
+        public Task<Result<Fdw.Abstractions.IGenericService>> Create(IImplementationConfiguration configuration, CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<Fdw.Abstractions.IGenericService>>(Result<Fdw.Abstractions.IGenericService>.Succeeded(_connection.Object));
 
         private static IDataStore Tree(string storeName, string pathName, string containerName)
         {
@@ -144,10 +144,10 @@ public sealed class KeptContainerSliceTests
             container.SetupGet(c => c.Parent).Returns(path.Object);
             path.SetupGet(p => p.Name).Returns(pathName);
             path.SetupGet(p => p.Containers).Returns([container.Object]);
-            path.Setup(p => p.Container(containerName)).Returns(GenericResult<IDataContainer>.Success(container.Object));
+            path.Setup(p => p.Container(containerName)).Returns(Result<IDataContainer>.Succeeded(container.Object));
             store.SetupGet(s => s.Name).Returns(storeName);
             store.SetupGet(s => s.Paths).Returns([path.Object]);
-            store.Setup(s => s.Path(pathName)).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+            store.Setup(s => s.Path(pathName)).Returns(Result<IDataNodePath>.Succeeded(path.Object));
             return store.Object;
         }
     }

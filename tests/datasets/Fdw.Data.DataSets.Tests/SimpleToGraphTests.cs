@@ -45,8 +45,8 @@ public sealed class SimpleToGraphTests
     {
         var converted = SimpleToGraph.Convert(Orders(), 500, [], NullLogger.Instance);
 
-        converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
-        var graph = converted.Value.ShouldNotBeNull();
+        converted.HasSucceeded(out var convertedValue).ShouldBeTrue(converted.CurrentMessage);
+        var graph = convertedValue.ShouldNotBeNull();
         graph.Id.ShouldBe(DataSetId);
         graph.Name.ShouldBe("Orders");
         graph.Implementation.ShouldBe("Graph");
@@ -79,8 +79,8 @@ public sealed class SimpleToGraphTests
 
         var converted = SimpleToGraph.Convert(orders, 100, [], NullLogger.Instance);
 
-        converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
-        var source = converted.Value!.Components.ShouldHaveSingleItem();
+        converted.HasSucceeded(out var convertedValue).ShouldBeTrue(converted.CurrentMessage);
+        var source = convertedValue!.Components.ShouldHaveSingleItem();
         source.ComponentType.ShouldBe("DataSetSource");
         source.DataSetName.ShouldBe("RawOrders");
     }
@@ -119,8 +119,8 @@ public sealed class SimpleToGraphTests
 
         var converted = SimpleToGraph.Convert(orders, 100, [], NullLogger.Instance);
 
-        converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
-        var graph = converted.Value!;
+        converted.HasSucceeded(out var convertedValue).ShouldBeTrue(converted.CurrentMessage);
+        var graph = convertedValue!;
         graph.Components.Count.ShouldBe(2);
         var filter = graph.Components[1];
         filter.Name.ShouldBe(GraphFilters.ComponentName);
@@ -153,8 +153,8 @@ public sealed class SimpleToGraphTests
 
         var converted = SimpleToGraph.Convert(orders, 100, [], NullLogger.Instance);
 
-        converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
-        converted.Value!.Components[1].Stages.ShouldHaveSingleItem().FilterExpression.ShouldBe(expected);
+        converted.HasSucceeded(out var convertedValue).ShouldBeTrue(converted.CurrentMessage);
+        convertedValue!.Components[1].Stages.ShouldHaveSingleItem().FilterExpression.ShouldBe(expected);
     }
 
     [Fact]

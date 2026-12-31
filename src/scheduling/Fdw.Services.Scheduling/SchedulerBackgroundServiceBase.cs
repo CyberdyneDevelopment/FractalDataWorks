@@ -39,7 +39,7 @@ public abstract class SchedulerBackgroundServiceBase : BackgroundService
 {
     private readonly IAuthenticationContextAccessor _authContextAccessor;
     private readonly ISlotRole _role;
-    private readonly ILogger _logger;
+    private readonly ILogger<SchedulerBackgroundServiceBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SchedulerBackgroundServiceBase"/> class.
@@ -47,11 +47,11 @@ public abstract class SchedulerBackgroundServiceBase : BackgroundService
     /// <param name="authContextAccessor">Elevated to the system context for each evaluation.</param>
     /// <param name="role">Says before each pass whether this copy of the app is live; a standby copy evaluates nothing (FDW-5870).</param>
     /// <param name="logger">The logger; <see cref="NullLogger.Instance"/> when DI supplies none.</param>
-    protected SchedulerBackgroundServiceBase(IAuthenticationContextAccessor authContextAccessor, ISlotRole role, ILogger? logger)
+    protected SchedulerBackgroundServiceBase(IAuthenticationContextAccessor authContextAccessor, ISlotRole role, ILogger<SchedulerBackgroundServiceBase>? logger)
     {
         _authContextAccessor = authContextAccessor;
         _role = role;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<SchedulerBackgroundServiceBase>.Instance;
     }
 
     /// <summary>
@@ -72,7 +72,9 @@ public abstract class SchedulerBackgroundServiceBase : BackgroundService
     /// code and never reports as a completed pass (FDW-7285). The loop tries again after <see cref="EvaluationInterval"/> either way. A success that read the schedules
     /// without some of them carries a <see cref="LeftOutListMemberMessage"/> for each, and the loop warns about each on every pass (FDW-8360).
     /// </returns>
-    protected abstract Task<IGenericResult> Evaluate(CancellationToken cancellationToken);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result> Evaluate(CancellationToken cancellationToken);
 
     /// <summary>Called once before the first evaluation.</summary>
     /// <param name="interval">The interval the loop will use.</param>
@@ -95,12 +97,12 @@ public abstract class SchedulerBackgroundServiceBase : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var interval = EvaluationInterval;
-        SchedulerLoopLog.LoopStarted(_logger, interval.TotalSeconds);
+        SchedulerLoopLog<SchedulerBackgroundServiceBase>.LoopStarted(_logger, interval.TotalSeconds);
         OnStarted(interval);
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            SchedulerLoopLog.Tick(_logger);
+            SchedulerLoopLog<SchedulerBackgroundServiceBase>.Tick(_logger);
 
             try
             {
@@ -117,7 +119,7 @@ public abstract class SchedulerBackgroundServiceBase : BackgroundService
 #pragma warning restore CA1031
             {
                 OnEvaluationFailed(ex);
-                SchedulerLoopLog.EvaluationFailed(_logger, ex);
+                SchedulerLoopLog<SchedulerBackgroundServiceBase>.EvaluationFailed(_logger, ex);
             }
 
             try
@@ -132,10 +134,10 @@ public abstract class SchedulerBackgroundServiceBase : BackgroundService
 
         if (!stoppingToken.IsCancellationRequested)
         {
-            SchedulerLoopLog.LoopEndedUnexpectedly(_logger);
+            SchedulerLoopLog<SchedulerBackgroundServiceBase>.LoopEndedUnexpectedly(_logger);
         }
 
-        SchedulerLoopLog.LoopStopped(_logger);
+        SchedulerLoopLog<SchedulerBackgroundServiceBase>.LoopStopped(_logger);
         OnStopped();
     }
 
@@ -150,15 +152,16 @@ public abstract class SchedulerBackgroundServiceBase : BackgroundService
     private async Task Pass(CancellationToken stoppingToken)
     {
         var mayRun = _role.BackgroundWorkMayRun();
-        if (mayRun.IsFailure)
+        if (!mayRun.HasSucceeded(out var mayRunValue))
         {
-            SchedulerLoopLog.PassSkippedRoleUnknown(_logger);
+            // A pass has no caller; the slot role has logged why it could not be read.
+            mayRun.LogAndEnd(_ => SchedulerLoopLog<SchedulerBackgroundServiceBase>.PassSkippedRoleUnknown(_logger));
             return;
         }
 
-        if (mayRun.Value is not true)
+        if (mayRunValue is not true)
         {
-            SchedulerLoopLog.PassSkippedStandby(_logger);
+            SchedulerLoopLog<SchedulerBackgroundServiceBase>.PassSkippedStandby(_logger);
             return;
         }
 
@@ -167,7 +170,7 @@ public abstract class SchedulerBackgroundServiceBase : BackgroundService
         // Per pass, not around the whole loop: the scope restores the previous context when
         // the pass ends, so nothing outside an evaluation -- the delay, the logging -- runs
         // elevated.
-        IGenericResult evaluated;
+        Result evaluated;
         using (new SystemAuthenticationContextScope(_authContextAccessor))
         {
             evaluated = await Evaluate(stoppingToken).ConfigureAwait(false);
@@ -175,30 +178,34 @@ public abstract class SchedulerBackgroundServiceBase : BackgroundService
 
         // Why no completed line for a failed pass (FDW-7285): the line says the pass looked at its schedules, and a pass that could not even load them looked at none; the cause's code
         // is what says why, and the loop's delay and next pass are unchanged.
+        // A pass cut short by the host stopping neither failed nor completed, so it says neither (FDW-6051).
+        if (evaluated.IsCancelled)
+            return;
+
         if (evaluated.IsFailure)
         {
             var reason = evaluated.FailureReason();
-            SchedulerLoopLog.EvaluationNotCompleted(_logger, reason.Code, reason.Message);
+            SchedulerLoopLog<SchedulerBackgroundServiceBase>.EvaluationNotCompleted(_logger, reason.Code, reason.Message);
             return;
         }
 
         var elapsed = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-        SchedulerLoopLog.EvaluationCompleted(_logger, LastEvaluatedCount, elapsed);
+        SchedulerLoopLog<SchedulerBackgroundServiceBase>.EvaluationCompleted(_logger, LastEvaluatedCount, elapsed);
         WarnLeftOut(evaluated);
 
         if (elapsed > (long)EvaluationInterval.TotalMilliseconds)
         {
-            SchedulerLoopLog.EvaluationOverran(_logger, elapsed, (long)EvaluationInterval.TotalMilliseconds);
+            SchedulerLoopLog<SchedulerBackgroundServiceBase>.EvaluationOverran(_logger, elapsed, (long)EvaluationInterval.TotalMilliseconds);
         }
     }
 
     // A pass that read its schedules without some of them states each one it left out, so the log shows it on every pass (FDW-8360).
-    private void WarnLeftOut(IGenericResult evaluated)
+    private void WarnLeftOut(Result evaluated)
     {
         foreach (var message in evaluated.Messages.OfType<LeftOutListMemberMessage>())
         {
             var member = message.Member;
-            SchedulerLoopLog.PassLeftOutSchedule(_logger, member.Name, member.Implementation, member.Code, member.Message);
+            SchedulerLoopLog<SchedulerBackgroundServiceBase>.PassLeftOutSchedule(_logger, member.Name, member.Implementation, member.Code, member.Message);
         }
     }
 

@@ -14,11 +14,11 @@ public abstract class PolicyFactoryBase<TPolicy, TConfiguration> : ServiceFactor
     where TPolicy : IPolicy<IEvaluationSubject>
     where TConfiguration : IPolicyImplementationConfiguration
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<PolicyFactoryBase<TPolicy, TConfiguration>> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PolicyFactoryBase{TPolicy, TConfiguration}"/> class.</summary>
     /// <param name="logger">The logger the factory writes to.</param>
-    protected PolicyFactoryBase(ILogger logger)
+    protected PolicyFactoryBase(ILogger<PolicyFactoryBase<TPolicy, TConfiguration>> logger)
         : base(logger)
     {
         _logger = logger;
@@ -28,11 +28,13 @@ public abstract class PolicyFactoryBase<TPolicy, TConfiguration> : ServiceFactor
     protected ILogger Logger => _logger;
 
     /// <inheritdoc/>
-    public override IGenericResult<TPolicy> Create(TConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Result<TPolicy> Create(TConfiguration configuration)
     {
         var built = Build(configuration);
-        PolicyLog.PolicyBuilt(_logger, configuration.Implementation, configuration.Name, configuration.Id);
-        return GenericResult<TPolicy>.Success(built);
+        PolicyLog<PolicyFactoryBase<TPolicy, TConfiguration>>.PolicyBuilt(_logger, configuration.Implementation, configuration.Name, configuration.Id);
+        return Result<TPolicy>.Succeeded(built);
     }
 
     /// <summary>Builds the policy.</summary>

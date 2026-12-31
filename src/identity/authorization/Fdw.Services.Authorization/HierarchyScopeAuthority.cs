@@ -61,30 +61,32 @@ public sealed class HierarchyScopeAuthority : IScopeAuthority
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> May(string right, ThingScope scope, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> May(string right, ThingScope scope, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(right))
-            return GenericResult.Failure(ScopeAuthorityLog.ScopeRightRequired(_logger));
+            return Failure.From(ScopeAuthorityLog<HierarchyScopeAuthority>.ScopeRightRequired(_logger));
 
         if (scope.TenantId == Guid.Empty)
-            return GenericResult.Failure(ScopeAuthorityLog.NoScope(_logger, right));
+            return Failure.From(ScopeAuthorityLog<HierarchyScopeAuthority>.NoScope(_logger, right));
 
         var where = Describe(scope);
         if (_authContext.Current is not { IsAuthenticated: true } caller)
-            return GenericResult.Failure(ScopeAuthorityLog.CallerRequired(_logger, right, where));
+            return Failure.From(ScopeAuthorityLog<HierarchyScopeAuthority>.CallerRequired(_logger, right, where));
 
         if (caller.IsSystemContext)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var administersPlatform = AdministersPlatform(caller);
         var refusal = SessionRefusal(caller, right, scope, where, administersPlatform);
         if (refusal is not null)
-            return GenericResult.Failure(refusal);
+            return Failure.From(refusal);
 
         if (administersPlatform)
         {
-            ScopeAuthorityLog.AllowedPlatformAdministrator(_logger, right, where);
-            return GenericResult.Success();
+            ScopeAuthorityLog<HierarchyScopeAuthority>.AllowedPlatformAdministrator(_logger, right, where);
+            return Result.Succeeded();
         }
 
         return await HeldAtScope(caller, right, scope, where, cancellationToken).ConfigureAwait(false);
@@ -98,28 +100,31 @@ public sealed class HierarchyScopeAuthority : IScopeAuthority
            && string.Equals(Convert.ToString(claim, CultureInfo.InvariantCulture), "true", StringComparison.OrdinalIgnoreCase);
 
     // What the session itself rules out: a tenant it does not act in (a platform administrator reaches any), or a right it does not carry.
+    [ReturnsResultCodeRange(102780, 102781)]
     private IGenericMessage? SessionRefusal(IAuthenticationContext caller, string right, ThingScope scope, string where, bool administersPlatform)
     {
         if (!administersPlatform && caller.ActiveTenantId != scope.TenantId)
-            return ScopeAuthorityLog.OtherTenant(_logger, right, where);
+            return ScopeAuthorityLog<HierarchyScopeAuthority>.OtherTenant(_logger, right, where);
 
         return PermissionCoverage.Covers(caller.Permissions, right)
             ? null
-            : ScopeAuthorityLog.SessionLacksRight(_logger, right, where);
+            : ScopeAuthorityLog<HierarchyScopeAuthority>.SessionLacksRight(_logger, right, where);
     }
 
-    private async Task<IGenericResult> HeldAtScope(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> HeldAtScope(
         IAuthenticationContext caller, string right, ThingScope scope, string where, CancellationToken cancellationToken)
     {
         var held = await _permissions.Get(caller.UserId, scope.TenantId, scope.OrganizationId, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure)
-            return held;
+        if (!held.HasSucceeded(out var heldValue))
+            return held.PassUp();
 
-        if (!PermissionCoverage.Covers(held.Value!.Permissions, right))
-            return GenericResult.Failure(ScopeAuthorityLog.RightNotHeldAtScope(_logger, right, where));
+        if (!PermissionCoverage.Covers(heldValue!.Permissions, right))
+            return Failure.From(ScopeAuthorityLog<HierarchyScopeAuthority>.RightNotHeldAtScope(_logger, right, where));
 
-        ScopeAuthorityLog.Allowed(_logger, right, where);
-        return GenericResult.Success();
+        ScopeAuthorityLog<HierarchyScopeAuthority>.Allowed(_logger, right, where);
+        return Result.Succeeded();
     }
 
     private static string Describe(ThingScope scope) => scope.OrganizationId is { } organization

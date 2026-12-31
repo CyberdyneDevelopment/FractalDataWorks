@@ -28,9 +28,9 @@ internal sealed class VisibilityGroups
     private readonly IConfigurationGatewayProvider _gateways;
     private readonly string _dataStoreName;
     private readonly DataStoreTarget _target;
-    private readonly ILogger _logger;
+    private readonly ILogger<VisibilityGroups> _logger;
 
-    public VisibilityGroups(IConfigurationGatewayProvider gateways, string dataStoreName, ILogger logger)
+    public VisibilityGroups(IConfigurationGatewayProvider gateways, string dataStoreName, ILogger<VisibilityGroups> logger)
     {
         _gateways = gateways;
         _dataStoreName = dataStoreName;
@@ -39,49 +39,56 @@ internal sealed class VisibilityGroups
     }
 
     /// <summary>The group that stands for exactly these organizations, made when none does; null for no organizations.</summary>
-    public async Task<IGenericResult<Guid?>> Of(IReadOnlyCollection<Guid> organizationIds, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Guid?>> Of(IReadOnlyCollection<Guid> organizationIds, CancellationToken cancellationToken)
     {
         var wanted = organizationIds.ToHashSet();
-        if (wanted.Count == 0) return GenericResult<Guid?>.Success(null);
+        if (wanted.Count == 0) return Result<Guid?>.NoValue();
 
         var read = await Current(cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure) return read.ToNewResult<Guid?>();
+        if (!read.HasSucceeded(out var current) || current is null) return read.PassUp<Guid?>();
 
-        var existing = read.Value!
+        var existing = current
             .Where(row => string.Equals(row.GroupType, VisibilityGroupRow.OrgGroupType, StringComparison.Ordinal))
             .GroupBy(row => row.GroupId)
             .FirstOrDefault(group => group.All(row => row.OrgId is { } org && wanted.Contains(org)) && group.Select(row => row.OrgId).Distinct().Count() == wanted.Count);
-        if (existing is not null) return GenericResult<Guid?>.Success(existing.Key);
+        if (existing is not null) return Result<Guid?>.Succeeded(existing.Key);
 
         var groupId = Guid.CreateVersion7();
         var gateway = _gateways.Get(_dataStoreName);
-        if (gateway.IsFailure) return GenericResult<Guid?>.Failure(DataStoreVisibilityLog.GroupNotMade(_logger, groupId, gateway.FailureReason().Message));
+        if (!gateway.HasSucceeded(out var platform) || platform is null) return gateway.Caused(DataStoreVisibilityLog<VisibilityGroups>.GroupNotMade(_logger, groupId, gateway.NoValueReason().Message)).PassUp<Guid?>();
 
         var rows = wanted.Select(org => new VisibilityGroupRow { GroupId = groupId, OrgId = org }).ToList();
-        var made = await gateway.Value!.Execute<int>(new InsertCommand<VisibilityGroupRow>(rows), _target, cancellationToken).ConfigureAwait(false);
-        if (made.IsFailure) return GenericResult<Guid?>.Failure(DataStoreVisibilityLog.GroupNotMade(_logger, groupId, made.FailureReason().Message));
+        var made = await platform.Execute<int>(new InsertCommand<VisibilityGroupRow>(rows), _target, cancellationToken).ConfigureAwait(false);
+        if (made.IsCancelled) return made.PassUp<Guid?>();
+        if (made.IsFailure) return made.Caused(DataStoreVisibilityLog<VisibilityGroups>.GroupNotMade(_logger, groupId, made.FailureReason().Message)).PassUp<Guid?>();
 
-        DataStoreVisibilityLog.GroupMade(_logger, groupId, rows.Count);
-        return GenericResult<Guid?>.Success(groupId);
+        DataStoreVisibilityLog<VisibilityGroups>.GroupMade(_logger, groupId, rows.Count);
+        return Result<Guid?>.Succeeded(groupId);
     }
 
     /// <summary>The organizations a group stands for; none for no group.</summary>
-    public async Task<IGenericResult<IReadOnlyList<Guid>>> OrganizationsOf(Guid? groupId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<Guid>>> OrganizationsOf(Guid? groupId, CancellationToken cancellationToken)
     {
-        if (groupId is not { } id) return GenericResult<IReadOnlyList<Guid>>.Success([]);
+        if (groupId is not { } id) return Result<IReadOnlyList<Guid>>.Succeeded([]);
 
         var read = await Current(cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure) return read.ToNewResult<IReadOnlyList<Guid>>();
+        if (!read.HasSucceeded(out var current) || current is null) return read.PassUp<IReadOnlyList<Guid>>();
 
-        IReadOnlyList<Guid> organizations = [.. read.Value!.Where(row => row.GroupId == id && row.OrgId is not null).Select(row => row.OrgId!.Value).Distinct()];
-        return GenericResult<IReadOnlyList<Guid>>.Success(organizations);
+        IReadOnlyList<Guid> organizations = [.. current.Where(row => row.GroupId == id && row.OrgId is not null).Select(row => row.OrgId!.Value).Distinct()];
+        return Result<IReadOnlyList<Guid>>.Succeeded(organizations);
     }
 
     // Every current group row: the table holds one row per organization of each combination in use, so it is small.
-    private async Task<IGenericResult<IReadOnlyList<VisibilityGroupRow>>> Current(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<VisibilityGroupRow>>> Current(CancellationToken cancellationToken)
     {
         var gateway = _gateways.Get(_dataStoreName);
-        if (gateway.IsFailure) return GenericResult<IReadOnlyList<VisibilityGroupRow>>.Failure(DataStoreVisibilityLog.GroupsNotRead(_logger, gateway.FailureReason().Message));
+        if (!gateway.HasSucceeded(out var platform) || platform is null) return gateway.Caused(DataStoreVisibilityLog<VisibilityGroups>.GroupsNotRead(_logger, gateway.NoValueReason().Message)).PassUp<IReadOnlyList<VisibilityGroupRow>>();
 
         var command = new QueryCommand<VisibilityGroupRow>
         {
@@ -98,9 +105,11 @@ internal sealed class VisibilityGroups
                 },
             },
         };
-        var rows = await gateway.Value!.Execute<IEnumerable<VisibilityGroupRow>>(command, _target, useCache: false, cancellationToken).ConfigureAwait(false);
-        return rows.IsFailure
-            ? GenericResult<IReadOnlyList<VisibilityGroupRow>>.Failure(DataStoreVisibilityLog.GroupsNotRead(_logger, rows.FailureReason().Message))
-            : GenericResult<IReadOnlyList<VisibilityGroupRow>>.Success([.. rows.Value ?? []]);
+        var rows = await platform.Execute<IEnumerable<VisibilityGroupRow>>(command, _target, useCache: false, cancellationToken).ConfigureAwait(false);
+        if (rows.IsCancelled) return rows.PassUp<IReadOnlyList<VisibilityGroupRow>>();
+
+        return rows.HasSucceeded(out var found)
+            ? Result<IReadOnlyList<VisibilityGroupRow>>.Succeeded([.. found ?? []])
+            : rows.Caused(DataStoreVisibilityLog<VisibilityGroups>.GroupsNotRead(_logger, rows.NoValueReason().Message)).PassUp<IReadOnlyList<VisibilityGroupRow>>();
     }
 }

@@ -33,7 +33,10 @@ public interface IPipeline : IDisposable, IGenericService
     /// Validates the pipeline configuration before execution.
     /// </summary>
     /// <returns>Validation result.</returns>
-    IGenericResult Validate();
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result Validate();
 }
 
 /// <summary>
@@ -42,13 +45,16 @@ public interface IPipeline : IDisposable, IGenericService
 /// </summary>
 /// <typeparam name="TIn">What a run of the pipeline takes.</typeparam>
 /// <typeparam name="TOut">What a run of the pipeline answers with.</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IPipeline<TIn, TOut> : IPipeline
+    where TOut : notnull
 {
     /// <summary>Runs the pipeline.</summary>
     /// <param name="options">What the run takes (named <c>options</c> so the ETL implementations, whose parameter carries that name, match it).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>What the run answers with, or why it failed.</returns>
-    Task<IGenericResult<TOut>> Execute(TIn options, CancellationToken cancellationToken = default);
+    Task<Result<TOut>> Execute(TIn options, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Runs the pipeline as <see cref="Execute"/> does and answers with what its evaluations came to while it ran (FDW-7477). The evaluations judged during
@@ -57,9 +63,9 @@ public interface IPipeline<TIn, TOut> : IPipeline
     /// <param name="options">What the run takes.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>
-    /// The run's value with the rules that fired, the rules not measured and the figures not judged. An unmet evaluation is not a failure. A run that fails or is
-    /// cancelled answers the failure <see cref="Execute"/> would, with the same findings in its details (<see cref="EvaluatedFailures.FindingsOf"/>); the result
-    /// policies of the rules it fired have already acted.
+    /// The run's value as <see cref="Met{TValue}"/> when no rule fired, or as <see cref="Unmet{TValue}"/> with the rules that did: an unmet evaluation is not a
+    /// failure (FDW-7475). A run that fails or is cancelled answers the failure or the cancel <see cref="Execute"/> would, with what its evaluations came to in
+    /// the details (<see cref="EvaluatedFailures.FindingsOf"/>); the result policies of the rules it fired have already acted.
     /// </returns>
-    Task<IGenericResult<Evaluated<TOut>>> Evaluate(TIn options, CancellationToken cancellationToken = default);
+    Task<Evaluated<TOut>> Evaluate(TIn options, CancellationToken cancellationToken = default);
 }

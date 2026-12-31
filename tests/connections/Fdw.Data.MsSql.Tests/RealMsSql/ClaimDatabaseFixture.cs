@@ -88,10 +88,10 @@ public sealed class ClaimDatabaseFixture : IAsyncLifetime
         var command = new ExecuteProcedureCommand<object> { Parameters = parameters.ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal) };
 
         var translated = await new MsSqlProcedureTranslator().Translate(command, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
-        translated.IsSuccess.ShouldBeTrue($"translation of {procedure} failed: {translated.CurrentMessage}");
+        translated.HasSucceeded(out var translatedValue).ShouldBeTrue($"translation of {procedure} failed: {translated.CurrentMessage}");
 
         await using var connection = await Open();
-        var native = translated.Value!;
+        var native = translatedValue!;
         native.Connection = connection;
         await using var reader = await native.ExecuteReaderAsync(TestContext.Current.CancellationToken);
         var sets = new List<List<Dictionary<string, object?>>>();

@@ -1,6 +1,8 @@
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Services.Quality.Logging;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Quality.Evaluations.QualityInReferenceSet;
 
@@ -15,6 +17,7 @@ public sealed class QualityInReferenceSetEvaluatorFactory : QualityEvaluatorFact
     }
 
     /// <inheritdoc/>
+    [ReturnsResultCodes(22002, 22008)]
     protected override IGenericMessage? Refusal(QualityInReferenceSetEvaluationConfiguration configuration)
     {
         if (FieldRefusal(configuration, configuration.FieldName) is { } field)
@@ -22,9 +25,9 @@ public sealed class QualityInReferenceSetEvaluatorFactory : QualityEvaluatorFact
             return field;
         }
 
-        return configuration.Values.Count == 0 ? QualityEvaluationLog.ReferenceValuesNotStated(Logger, configuration.Name) : null;
+        return configuration.Values.Count == 0 ? QualityEvaluationLog<Operations.Evaluations.EvaluatorFactoryBase<QualityInReferenceSetEvaluator, QualityInReferenceSetEvaluationConfiguration>>.ReferenceValuesNotStated(Logger, configuration.Name) : null;
     }
 
     /// <inheritdoc/>
-    protected override QualityInReferenceSetEvaluator Build(QualityInReferenceSetEvaluationConfiguration configuration) => new(configuration, Logger);
+    protected override QualityInReferenceSetEvaluator Build(QualityInReferenceSetEvaluationConfiguration configuration) => new(configuration, Logger.ForOwner<QualityInReferenceSetEvaluator>());
 }

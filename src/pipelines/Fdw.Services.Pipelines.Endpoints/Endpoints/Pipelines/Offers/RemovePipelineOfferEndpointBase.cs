@@ -48,7 +48,7 @@ public abstract class RemovePipelineOfferEndpointBase : Endpoint<RemovePipelineO
     public override async Task HandleAsync(RemovePipelineOfferRequest req, CancellationToken ct)
     {
         var removed = await _offers.Remove(req.PipelineId, req.OfferId, ct).ConfigureAwait(false);
-        if (removed.IsFailure)
+        if (!removed.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(removed, HttpContext)).ConfigureAwait(false);
             return;

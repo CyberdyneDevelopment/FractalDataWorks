@@ -64,6 +64,7 @@ public sealed class PipelineRunClaimRegistrationResolutionTests
 
         keyHolds.ShouldBeOfType<PipelineKeyHoldService>();
         claims.ShouldBeOfType<PipelineRunClaimService>();
+        scope.ServiceProvider.GetRequiredService<IPipelineRunClaimReader>().ShouldBeOfType<PipelineRunClaimService>();
         claiming.ShouldNotBeNull();
     }
 

@@ -29,7 +29,7 @@ public abstract class LookupEndpointBase<TDomain> : CrudPageEndpointBase<TDomain
 {
     /// <summary>Initializes a new instance of the <see cref="LookupEndpointBase{TDomain}"/> class.</summary>
     /// <param name="logger">The logger.</param>
-    protected LookupEndpointBase(ILogger logger)
+    protected LookupEndpointBase(ILogger<LookupEndpointBase<TDomain>> logger)
         : base(logger)
     {
     }
@@ -52,7 +52,9 @@ public abstract class LookupEndpointBase<TDomain> : CrudPageEndpointBase<TDomain
     /// <param name="query">The query: the search as its filter, the page, and whether to count.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The page of domain rows, or the failure that ended it.</returns>
-    protected abstract Task<IGenericResult<ConfigurationPage<TDomain>>> Read(DomainQuery query, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<ConfigurationPage<TDomain>>> Read(DomainQuery query, CancellationToken ct);
 
     /// <summary>Says whether a row the page read is offered, with what the resource's list leaves out.</summary>
     /// <param name="row">The domain row.</param>
@@ -64,15 +66,19 @@ public abstract class LookupEndpointBase<TDomain> : CrudPageEndpointBase<TDomain
     protected virtual bool Includes(TDomain row) => true;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConfigurationPage<TDomain>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ConfigurationPage<TDomain>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
         => Read(new DomainQuery(Search.Filter(nameof(DomainConfiguration.Name), nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, null), ct);
 
     /// <inheritdoc />
     protected override ValueTask<bool> Include(TDomain item, CancellationToken ct) => ValueTask.FromResult(Includes(item));
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<LookupItem>> ToSummary(TDomain item, CancellationToken ct)
-        => Task.FromResult(GenericResult<LookupItem>.Success(new LookupItem
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<LookupItem>> ToSummary(TDomain item, CancellationToken ct)
+        => Task.FromResult(Result<LookupItem>.Succeeded(new LookupItem
         {
             Id = item.Id,
             Name = item.Name,

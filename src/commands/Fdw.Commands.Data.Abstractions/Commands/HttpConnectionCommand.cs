@@ -46,7 +46,7 @@ public sealed class HttpConnectionCommand : IConnectionCommand
         CommandId = Guid.NewGuid();
         CreatedAt = DateTime.UtcNow;
 
-        HttpConnectionCommandLog.CommandCreated(NullLogger<HttpConnectionCommand>.Instance, Method.Method, RelativePath);
+        HttpConnectionCommandLog<HttpConnectionCommand>.CommandCreated(NullLogger<HttpConnectionCommand>.Instance, Method.Method, RelativePath);
     }
 
     /// <summary>

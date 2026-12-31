@@ -23,7 +23,7 @@ public sealed class FlowSend : IFlowStep
     private readonly string? _payloadType;
     private readonly IReadOnlyList<FlowStepParameter> _fields;
     private readonly FlowNotifyRun _run;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowSend"/> class.</summary>
     /// <param name="name">The step's name.</param>
@@ -36,7 +36,7 @@ public sealed class FlowSend : IFlowStep
     /// <param name="run">The run's facts, which say where the notification comes from.</param>
     /// <param name="logger">The logger.</param>
     public FlowSend(
-        string name, IRuleNotifier notifier, string rule, string subject, string message, string? payloadType, IReadOnlyList<FlowStepParameter> fields, FlowNotifyRun run, ILogger? logger = null)
+        string name, IRuleNotifier notifier, string rule, string subject, string message, string? payloadType, IReadOnlyList<FlowStepParameter> fields, FlowNotifyRun run, ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(rule);
@@ -50,14 +50,16 @@ public sealed class FlowSend : IFlowStep
         _payloadType = payloadType;
         _fields = fields;
         _run = run;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
     }
 
     /// <inheritdoc />
     public string Name { get; }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
         string subject;
         string message;
@@ -73,7 +75,7 @@ public sealed class FlowSend : IFlowStep
         }
         catch (InvalidOperationException ex)
         {
-            return GenericResult.Failure(FlowLog.SendTextNotRendered(_logger, Name, ex.Message));
+            return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.SendTextNotRendered(_logger, Name, ex.Message));
         }
 
         var sent = await _notifier.Notify(
@@ -83,12 +85,18 @@ public sealed class FlowSend : IFlowStep
                 Subject = subject,
                 Message = message,
                 PipelineId = _run.PipelineId,
+                TenantId = _run.TenantId,
                 Metadata = new Dictionary<string, object?>(StringComparer.Ordinal) { ["Stage"] = Name, ["Pipeline"] = _run.PipelineName },
                 CorrelationId = _run.ExecutionId.ToString(),
                 Payload = _payloadType is null ? null : new NotificationPayload(_payloadType, fields),
             },
             cancellationToken).ConfigureAwait(false);
 
-        return sent.IsFailure ? GenericResult.Failure(FlowLog.NotificationSendFailed(_logger, Name, _rule, sent.CurrentMessage)) : GenericResult.Success();
+        if (sent.IsCancelled)
+        {
+            return sent;
+        }
+
+        return sent.IsFailure ? Failure.Combine([Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.NotificationSendFailed(_logger, Name, _rule, sent.CurrentMessage)), sent]) : Result.Succeeded();
     }
 }

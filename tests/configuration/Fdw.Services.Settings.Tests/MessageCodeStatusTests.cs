@@ -17,11 +17,11 @@ public sealed class MessageCodeStatusTests
     private static int StatusOf(IGenericMessage message)
     {
         var code = message.Code.ShouldNotBeNull();
-        return ResultCategories.ById(int.Parse(code[(code.LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
+        return ResultCategories.ById(int.Parse(code[(code.AsSpan().LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AChoiceTheCallerLeftOutAnswersBadRequest()
-        => StatusOf(InstanceDefaultLog.ChoiceNotStated(NullLogger.Instance, "Connection", "c1", "Mode")).ShouldBe(400);
+        => StatusOf(InstanceDefaultLog<MessageCodeStatusTests>.ChoiceNotStated(NullLogger<MessageCodeStatusTests>.Instance, "Connection", "c1", "Mode")).ShouldBe(400);
 }

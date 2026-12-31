@@ -27,7 +27,7 @@ public sealed class GraphDataSetCheckTests
         new() { Name = name, ComponentType = kind, DataSetName = dataSet, DataStoreName = dataStore };
 
     private static async Task<GraphDataSetCheckResult> Check(GraphDataSetConfiguration draft, FakeGraphDataSetSources sources) =>
-        (await GraphDataSetCheck.Check(draft, sources, NullLogger.Instance, TestContext.Current.CancellationToken)).Value!;
+        (await GraphDataSetCheck.Check(draft, sources, NullLogger.Instance, TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
     private static string CodeOf(string name) => DataServiceResultCodes.ByName(name).Code;
 

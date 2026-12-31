@@ -22,25 +22,23 @@ public sealed class ExecutionStatusCondition : NotificationConditionTypeBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<bool> Evaluate(NotificationContext context, ILogger logger)
+    [ReturnsResultCodes]
+    [ReturnsResultCodeRange(21000, 21001)]
+    public override Result<bool> Evaluate(NotificationContext context, ILogger logger)
     {
         if (string.IsNullOrEmpty(context.Value))
         {
-            return GenericResult<bool>.Failure(
-                NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
-                logger,
-                ResultDetails.Create("Rule", Name, "Setting", "expected status"));
+            return Failure.From(NotificationConditionResultCodes.ByName("ConditionSettingMissing"),
+                logger, ResultDetails.Create("Rule", Name, "Setting", "expected status"));
         }
 
         if (string.IsNullOrEmpty(context.ExecutionStatus))
         {
-            return GenericResult<bool>.Failure(
-                NotificationConditionResultCodes.ByName("ConditionObservedValueMissing"),
-                logger,
-                ResultDetails.Create("Rule", Name, "Value", "execution status"));
+            return Failure.From(NotificationConditionResultCodes.ByName("ConditionObservedValueMissing"),
+                logger, ResultDetails.Create("Rule", Name, "Value", "execution status"));
         }
 
         var result = string.Equals(context.ExecutionStatus, context.Value, StringComparison.OrdinalIgnoreCase);
-        return GenericResult<bool>.Success(context.IsNegated ? !result : result);
+        return Result<bool>.Succeeded(context.IsNegated ? !result : result);
     }
 }

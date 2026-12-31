@@ -8,6 +8,7 @@ using Fdw.Operations.Abstractions.Execution;
 using Fdw.Results;
 using Fdw.Services.Pipelines.Hubs;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Shouldly;
@@ -26,7 +27,8 @@ namespace Fdw.Services.Pipelines.Tests;
 [Trait("Category", "CoreFramework")]
 public sealed class PipelineStatusHubTests
 {
-    private static (PipelineStatusHub Hub, Mock<IGroupManager> Groups, string ConnectionId) CreateHub(ClaimsPrincipal? user, IExecutionTracker? tracker = null)
+    private static (PipelineStatusHub Hub, Mock<IGroupManager> Groups, string ConnectionId) CreateHub(
+        ClaimsPrincipal? user, IExecutionTracker? tracker = null, ILogger<PipelineStatusHub>? logger = null)
     {
         var connectionId = Guid.NewGuid().ToString();
         var contextMock = new Mock<HubCallerContext>();
@@ -41,7 +43,7 @@ public sealed class PipelineStatusHubTests
             .Setup(g => g.RemoveFromGroupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
 
-        var hub = new PipelineStatusHub(NullLogger<PipelineStatusHub>.Instance, tracker)
+        var hub = new PipelineStatusHub(logger ?? NullLogger<PipelineStatusHub>.Instance, tracker)
         {
             Context = contextMock.Object,
             Groups = groupsMock.Object,
@@ -61,7 +63,7 @@ public sealed class PipelineStatusHubTests
         item.SetupGet(i => i.TenantId).Returns(tenant);
         var tracker = new Mock<IExecutionTracker>();
         tracker.Setup(t => t.GetItem(executionId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
+            .ReturnsAsync(Result<IExecutionItem>.Succeeded(item.Object));
         return tracker.Object;
     }
 
@@ -182,14 +184,17 @@ public sealed class PipelineStatusHubTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Security")]
-    public async Task SubscribeToAnExecutionThatIsNotFoundIsRefused()
+    public async Task SubscribeToAnExecutionThatCannotBeReadIsRefusedAndLogged()
     {
         var tracker = new Mock<IExecutionTracker>();
         tracker.Setup(t => t.GetItem(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IExecutionItem>.Failure(new GenericMessage("not found")));
-        var (hub, groups, _) = CreateHub(TenantPrincipal(OwnTenant), tracker.Object);
+            .ReturnsAsync(Failure.From(new GenericMessage("not found")));
+        var logger = new RelayRecordingLogger<PipelineStatusHub>();
+        var (hub, groups, _) = CreateHub(TenantPrincipal(OwnTenant), tracker.Object, logger);
 
         await hub.SubscribeToExecution(Guid.NewGuid());
+
+        logger.EventIds.ShouldContain(91009);
 
         groups.Verify(g => g.AddToGroupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }

@@ -51,10 +51,10 @@ public sealed class EndpointCheckTypesTests
     [Trait("Priority", "P0")]
     public void ThePermissionCheckRunsFirstAndTheTargetCheckSecond()
     {
-        var ordered = EndpointCheckTypes.Ordered(NullLogger.Instance);
+        var ordered = EndpointCheckTypes.Ordered(NullLogger<EndpointCheckTypes>.Instance);
 
         ordered.IsSuccess.ShouldBeTrue();
-        ordered.Value.ShouldNotBeNull().Take(2).Select(check => check.CreatePreProcessor().GetType())
+        ordered.ShouldHaveSucceeded().ShouldNotBeNull().Take(2).Select(check => check.CreatePreProcessor().GetType())
             .ShouldBe([typeof(PermissionClaimsPreProcessor), typeof(AuthorizationTargetPreProcessor)]);
     }
 
@@ -62,10 +62,10 @@ public sealed class EndpointCheckTypesTests
     [Trait("Priority", "P0")]
     public void AHostCheckIsAttachedInItsOrder()
     {
-        var ordered = EndpointCheckTypes.Ordered(NullLogger.Instance);
+        var ordered = EndpointCheckTypes.Ordered(NullLogger<EndpointCheckTypes>.Instance);
 
         ordered.IsSuccess.ShouldBeTrue();
-        ordered.Value.ShouldNotBeNull().Select(check => check.CreatePreProcessor().GetType())
+        ordered.ShouldHaveSucceeded().ShouldNotBeNull().Select(check => check.CreatePreProcessor().GetType())
             .ShouldBe([typeof(PermissionClaimsPreProcessor), typeof(AuthorizationTargetPreProcessor), typeof(HostPreProcessor)]);
     }
 
@@ -74,7 +74,7 @@ public sealed class EndpointCheckTypesTests
     public void TwoChecksThatStateOneOrderAreRefused()
     {
         var ordered = EndpointCheckTypes.Ordered(
-            [new PermissionClaimsEndpointCheck(), new AuthorizationTargetEndpointCheck(), new CollidingCheck()], NullLogger.Instance);
+            [new PermissionClaimsEndpointCheck(), new AuthorizationTargetEndpointCheck(), new CollidingCheck()], NullLogger<EndpointCheckTypes>.Instance);
 
         ordered.IsFailure.ShouldBeTrue();
         var message = ordered.CurrentMessage.ShouldNotBeNull();
@@ -86,7 +86,7 @@ public sealed class EndpointCheckTypesTests
     [Trait("Priority", "P1")]
     public void ACheckThatStatesNoOrderIsRefused()
     {
-        var ordered = EndpointCheckTypes.Ordered([new PermissionClaimsEndpointCheck(), new UnorderedCheck()], NullLogger.Instance);
+        var ordered = EndpointCheckTypes.Ordered([new PermissionClaimsEndpointCheck(), new UnorderedCheck()], NullLogger<EndpointCheckTypes>.Instance);
 
         ordered.IsFailure.ShouldBeTrue();
         ordered.CurrentMessage.ShouldNotBeNull().ShouldContain("UnorderedCheck");

@@ -6,6 +6,7 @@ using Fdw.Conventions;
 using Fdw.Collections;
 using Fdw.Configuration;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Abstractions.Creation;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -74,7 +75,7 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
 
         // The permission, role and organization role providers write each description with the descriptions writer, in the unit of the write (FDW-6208): a host that registered this service
         // type without the Descriptions service type is refused at Initialize with a coded message, never given a provider that fails on its first save.
-        Requires<Fdw.Services.Descriptions.IDescriptionWriter>(AuthorizationDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
+        Requires<Fdw.Services.Descriptions.IDescriptionWriter>(AuthorizationDescriptionsRegistrationLog<ServiceRequirement>.DescriptionWriterNotRegistered);
 
         // The role, permission and organization role lists search the descriptions and read each one's own in their one query (FDW-8145, FDW-8147): a store that
         // holds one of those tables and declares no descriptions is refused here, not at the first list.
@@ -91,19 +92,19 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
             if (declared.IsSuccess)
                 declared = queries.DeclaredBeside(AuthorizationServiceTypes.ConfigurationConnection, "OrganizationRole");
 
-            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            return !declared.IsSuccess ? declared.PassUp<IHost>() : Result<IHost>.Succeeded(host);
         });
 
         Registration((builder, loggerFactory) =>
         {
             var limitsLogger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<DefaultAuthorizationServiceType>();
             var maxGrantRows = DeclaredSetting.ConfiguredCount(builder, ConfigurationKey, this, "MaxGrantRows", limitsLogger);
-            if (!maxGrantRows.IsSuccess)
-                return maxGrantRows.ToNewResult<IHostApplicationBuilder>();
+            if (!maxGrantRows.HasSucceeded(out var maxGrantRowsValue))
+                return maxGrantRows.PassUp<IHostApplicationBuilder>();
 
             var maxRoleAssignments = DeclaredSetting.ConfiguredCount(builder, ConfigurationKey, this, "MaxRoleAssignments", limitsLogger);
-            if (!maxRoleAssignments.IsSuccess)
-                return maxRoleAssignments.ToNewResult<IHostApplicationBuilder>();
+            if (!maxRoleAssignments.HasSucceeded(out var maxRoleAssignmentsValue))
+                return maxRoleAssignments.PassUp<IHostApplicationBuilder>();
 
             builder.Services.TryAddSingleton<IAuthenticationContextAccessor, AuthenticationContextAccessor>();
             builder.Services.TryAddSingleton<IUserPermissions>(sp =>
@@ -210,10 +211,10 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
 
             // The roles one person holds, read by the person's id and not by reading every assignment (FDW-2668).
             builder.Services.TryAddSingleton<IUserRolesHeld>(sp => new UserRolesHeld(
-                sp.GetRequiredService<IConfigurationGatewayProvider>(), AuthorizationServiceTypes.ConfigurationConnection, "authz", maxRoleAssignments.Value,
+                sp.GetRequiredService<IConfigurationGatewayProvider>(), AuthorizationServiceTypes.ConfigurationConnection, "authz", maxRoleAssignmentsValue,
                 sp.GetRequiredService<ILogger<UserRolesHeld>>()));
             builder.Services.TryAddSingleton<IUserPermissionGrants>(sp => new UserPermissionGrants(
-                sp.GetRequiredService<IConfigurationGatewayProvider>(), AuthorizationServiceTypes.ConfigurationConnection, "authz", maxGrantRows.Value,
+                sp.GetRequiredService<IConfigurationGatewayProvider>(), AuthorizationServiceTypes.ConfigurationConnection, "authz", maxGrantRowsValue,
                 sp.GetRequiredService<ILogger<UserPermissionGrants>>()));
 
             // The roles an organization defines for its own members (FDW-1593): tenant.OrganizationRole (domain), tenant.OrganizationRoleConfiguration
@@ -332,10 +333,10 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
                     () => ReadSystemRoleMapping(sp),
                     sp.GetService<ILogger<DefaultSystemRoleConfiguration>>()));
 
-            DefaultAuthorizationServiceTypeLog.Registered(
-                loggerFactory?.CreateLogger("Fdw.Services.Authorization.DefaultAuthorizationServiceType") ?? NullLogger.Instance);
+            DefaultAuthorizationServiceTypeLog<DefaultAuthorizationServiceType>.Registered(
+                (loggerFactory?.CreateLogger("Fdw.Services.Authorization.DefaultAuthorizationServiceType") ?? NullLogger.Instance).ForOwner<DefaultAuthorizationServiceType>());
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
 
         });
 
@@ -349,7 +350,7 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
             builder.Services.AddOptions<List<UserRoleImplementationConfiguration>>()
                 .BindConfiguration("UserRoles");
     
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
     }
@@ -358,8 +359,8 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
     // decide whether the process may start at all.
     private static SystemRoleMappingConfiguration ReadSystemRoleMapping(IServiceProvider services)
     {
-        var logger = services.GetService<ILoggerFactory>()?.CreateLogger("Fdw.Services.Authorization.DefaultAuthorizationServiceType")
-            ?? NullLogger.Instance;
+        var logger = services.GetService<ILoggerFactory>()?.CreateLogger("Fdw.Services.Authorization.DefaultAuthorizationServiceType").ForOwner<DefaultAuthorizationServiceType>()
+            ?? NullLogger<DefaultAuthorizationServiceType>.Instance;
 
         var provider = services.GetRequiredService<IRoleMappingConfigurationProvider>();
 
@@ -372,9 +373,15 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
 #pragma warning disable VSTHRD002
         var result = provider.Get("SystemRoleMapping").GetAwaiter().GetResult();
 #pragma warning restore VSTHRD002
-        if (result.IsFailure || result.Value is null)
+        if (!result.HasSucceeded(out var resultValue))
         {
-            DefaultAuthorizationServiceTypeLog.SystemRoleMappingMissing(logger, result.CurrentMessage);
+            DefaultAuthorizationServiceTypeLog<DefaultAuthorizationServiceType>.SystemRoleMappingMissing(logger, result.CurrentMessage);
+            throw new UnsuccessfulResultException(result.WithoutValue());
+        }
+
+        if (resultValue is null)
+        {
+            DefaultAuthorizationServiceTypeLog<DefaultAuthorizationServiceType>.SystemRoleMappingMissing(logger, result.CurrentMessage);
             throw new InvalidOperationException(
                 "SystemRoleMapping is not configured in the authorization store. " +
                 "Authorization cannot start without knowing which role names carry system authority.");
@@ -383,11 +390,11 @@ public sealed class DefaultAuthorizationServiceType : AuthorizationTypeBase<IGen
         // The domain provider returns the implementation its row named. Anything other than the
         // System mapping here means the row names an implementation this host does not run, which is
         // a configuration fault rather than something to coerce.
-        if (result.Value is not SystemRoleMappingConfiguration system)
+        if (resultValue is not SystemRoleMappingConfiguration system)
         {
-            DefaultAuthorizationServiceTypeLog.SystemRoleMappingWrongImplementation(logger, result.Value.Name);
+            DefaultAuthorizationServiceTypeLog<DefaultAuthorizationServiceType>.SystemRoleMappingWrongImplementation(logger, resultValue.Name);
             throw new InvalidOperationException(
-                $"The RoleMapping row named implementation '{result.Value.Name}', "
+                $"The RoleMapping row named implementation '{resultValue.Name}', "
                 + "which is not the System role mapping. Authorization cannot start without knowing "
                 + "which role names carry system authority.");
         }

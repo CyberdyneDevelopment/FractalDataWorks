@@ -30,7 +30,7 @@ internal sealed class PipelineAtOnceRecovery : IPipelineLapsedClaims
 
     private readonly IHalfDoneRunRecords _records;
     private readonly IHalfDonePipelines _pipelines;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineAtOnceRecovery> _logger;
     private readonly Channel<PipelineRunLapsedClaim> _seen = Channel.CreateUnbounded<PipelineRunLapsedClaim>();
     private readonly ConcurrentDictionary<Guid, PipelineRunLapsedClaim> _unresolved = new();
 
@@ -53,7 +53,7 @@ internal sealed class PipelineAtOnceRecovery : IPipelineLapsedClaims
     {
         if (lapsed.Count > 0)
         {
-            _ = PipelineAtOnceRecoveryLog.LapsedClaimsSeen(_logger, lapsed.Count, lapsed.Select(claim => claim.ExecutionId).Distinct().Count());
+            _ = PipelineAtOnceRecoveryLog<PipelineAtOnceRecovery>.LapsedClaimsSeen(_logger, lapsed.Count, lapsed.Select(claim => claim.ExecutionId).Distinct().Count());
         }
 
         foreach (var claim in lapsed)
@@ -99,54 +99,73 @@ internal sealed class PipelineAtOnceRecovery : IPipelineLapsedClaims
     private async Task<IAtOnceRunEnd> Decide(Guid tenantId, Guid executionId, CancellationToken cancellationToken)
     {
         var read = await _records.Read(tenantId, executionId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (read.IsCancelled)
         {
-            _ = PipelineAtOnceRecoveryLog.RunRecordNotReadable(_logger, executionId, read.CurrentMessage);
             return AtOnceRunEnds.Unjudged;
         }
 
-        if (read.Value is not { } row)
+        if (!read.HasSucceeded(out var readValue))
         {
-            _ = PipelineAtOnceRecoveryLog.RunHasNoRecord(_logger, executionId);
+            // The answer Unjudged leaves the run open, and the next sweep judges it again.
+            read.LogAndEnd(reason => PipelineAtOnceRecoveryLog<PipelineAtOnceRecovery>.RunRecordNotReadable(_logger, executionId, reason.Message));
+            return AtOnceRunEnds.Unjudged;
+        }
+
+        if (readValue is not { } row)
+        {
+            _ = PipelineAtOnceRecoveryLog<PipelineAtOnceRecovery>.RunHasNoRecord(_logger, executionId);
             return AtOnceRunEnds.NotOpenAtOnce;
         }
 
         if (!row.IsOpen || !string.Equals(row.RunMode, AtOnceRunMode, StringComparison.Ordinal))
         {
-            _ = PipelineAtOnceRecoveryLog.RunNotOpenAtOnce(_logger, executionId, row.IsOpen, row.RunMode ?? string.Empty);
+            _ = PipelineAtOnceRecoveryLog<PipelineAtOnceRecovery>.RunNotOpenAtOnce(_logger, executionId, row.IsOpen, row.RunMode ?? string.Empty);
             return AtOnceRunEnds.NotOpenAtOnce;
         }
 
         if (row.PipelineId is not { } pipelineId)
-            return await End(tenantId, executionId, PipelineAtOnceRecoveryLog.RunHasNoPipelineId(_logger, executionId, row.PipelineName).Message, cancellationToken).ConfigureAwait(false);
+            return await End(tenantId, executionId, PipelineAtOnceRecoveryLog<PipelineAtOnceRecovery>.RunHasNoPipelineId(_logger, executionId, row.PipelineName).Message, cancellationToken).ConfigureAwait(false);
 
         var found = await _pipelines.RuleOf(tenantId, pipelineId, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure)
+        if (found.IsCancelled)
         {
-            _ = PipelineAtOnceRecoveryLog.PipelineNotReadable(_logger, executionId, row.PipelineName, found.CurrentMessage);
             return AtOnceRunEnds.Unjudged;
         }
 
-        if (found.Value is not { } pipeline)
-            return await End(tenantId, executionId, PipelineAtOnceRecoveryLog.PipelineGone(_logger, executionId, row.PipelineName, pipelineId).Message, cancellationToken).ConfigureAwait(false);
+        if (!found.HasSucceeded(out var foundValue))
+        {
+            // The answer Unjudged leaves the run open, and the next sweep judges it again.
+            found.LogAndEnd(reason => PipelineAtOnceRecoveryLog<PipelineAtOnceRecovery>.PipelineNotReadable(_logger, executionId, row.PipelineName, reason.Message));
+            return AtOnceRunEnds.Unjudged;
+        }
+
+        if (foundValue is not { } pipeline)
+            return await End(tenantId, executionId, PipelineAtOnceRecoveryLog<PipelineAtOnceRecovery>.PipelineGone(_logger, executionId, row.PipelineName, pipelineId).Message, cancellationToken).ConfigureAwait(false);
 
         // End is the only rule in 1.6.0, so a rule that is an option ends the run; the next option has its own branch here.
         var rule = pipeline.HalfDoneRule ?? string.Empty;
         if (string.IsNullOrWhiteSpace(rule) || ReferenceEquals(HalfDoneRules.ByName(rule), HalfDoneRules.NotFound))
         {
-            _ = PipelineAtOnceRecoveryLog.RuleNotUsable(_logger, executionId, row.PipelineName, rule);
+            _ = PipelineAtOnceRecoveryLog<PipelineAtOnceRecovery>.RuleNotUsable(_logger, executionId, row.PipelineName, rule);
             return AtOnceRunEnds.Unjudged;
         }
 
-        return await End(tenantId, executionId, PipelineAtOnceRecoveryLog.RunEndedHalfDone(_logger, executionId, row.PipelineName, rule).Message, cancellationToken).ConfigureAwait(false);
+        return await End(tenantId, executionId, PipelineAtOnceRecoveryLog<PipelineAtOnceRecovery>.RunEndedHalfDone(_logger, executionId, row.PipelineName, rule).Message, cancellationToken).ConfigureAwait(false);
     }
 
+    // Ends a run for a reason; a run whose record cannot be closed is left open for the next sweep.
     private async Task<IAtOnceRunEnd> End(Guid tenantId, Guid executionId, string reason, CancellationToken cancellationToken)
     {
         var closed = await _records.Close(tenantId, executionId, reason, cancellationToken).ConfigureAwait(false);
+        if (closed.IsCancelled)
+        {
+            return AtOnceRunEnds.Unjudged;
+        }
+
         if (closed.IsFailure)
         {
-            _ = PipelineAtOnceRecoveryLog.RunNotClosed(_logger, executionId, closed.CurrentMessage);
+            // The answer Unjudged leaves the run open, and the next sweep judges it again.
+            closed.LogAndEnd(reason => PipelineAtOnceRecoveryLog<PipelineAtOnceRecovery>.RunNotClosed(_logger, executionId, reason.Message));
             return AtOnceRunEnds.Unjudged;
         }
 

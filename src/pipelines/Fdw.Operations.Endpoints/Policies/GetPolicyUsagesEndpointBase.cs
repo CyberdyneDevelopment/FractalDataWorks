@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
 using Microsoft.AspNetCore.Http;
 
@@ -37,8 +38,8 @@ public abstract class GetPolicyUsagesEndpointBase : Endpoint<PolicyIdRequest, Po
     /// <inheritdoc />
     public override async Task HandleAsync(PolicyIdRequest req, CancellationToken ct)
     {
-        var usages = await PolicyReads.Usages(_evaluations, req.Id, Logger, ct).ConfigureAwait(false);
-        if (usages.IsFailure || usages.Value is not { } rules)
+        var usages = await PolicyReads.Usages(_evaluations, req.Id, Logger.ForOwner<GetPolicyUsagesEndpointBase>(), ct).ConfigureAwait(false);
+        if (!usages.HasSucceeded(out var usagesValue) || usagesValue is not { } rules)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(usages, HttpContext)).ConfigureAwait(false);
             return;

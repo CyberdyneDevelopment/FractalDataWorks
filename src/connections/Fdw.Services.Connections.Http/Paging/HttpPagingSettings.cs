@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Http.Logging;
 using Microsoft.Extensions.Logging;
@@ -11,7 +12,7 @@ namespace Fdw.Services.Connections.Http.Paging;
 /// <param name="ConnectionName">The HTTP connection's name, for the messages. For a read of a container that states its own paging, the connection's name and the container's joined by a slash.</param>
 /// <param name="Values">The paging properties the read states, by name, ignoring case.</param>
 /// <param name="Logger">The logger refusals are written to.</param>
-public sealed record HttpPagingSettings(string ConnectionName, IReadOnlyDictionary<string, string?> Values, ILogger Logger)
+public sealed record HttpPagingSettings(string ConnectionName, IReadOnlyDictionary<string, string?> Values, ILogger<HttpPagingSettings> Logger)
 {
     /// <summary>
     /// Lays a container's own paging over its connection's, the one place the effective paging of a read is worked out (FDW-5562). The style is the
@@ -19,6 +20,7 @@ public sealed record HttpPagingSettings(string ConnectionName, IReadOnlyDictiona
     /// other than its connection's, the connection's values are for a style of its own, so only the style's <see cref="HttpPagingStyleBase.InheritableProperties"/>
     /// are taken from it: the container states every other key its style needs, or is refused naming it. Nothing is assumed for a key neither states.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="connectionName">The HTTP connection's name.</param>
     /// <param name="connectionStyle">The connection's PagingStyle, or null when it states none.</param>
     /// <param name="connectionValues">The connection's additional properties.</param>
@@ -27,31 +29,33 @@ public sealed record HttpPagingSettings(string ConnectionName, IReadOnlyDictiona
     /// <param name="containerValues">The paging settings the container states.</param>
     /// <param name="logger">The logger refusals are written to.</param>
     /// <returns>The resolved paging, or the refusal: no style stated at either level, a style no option answers to, or a container key its style does not read.</returns>
-    public static IGenericResult<HttpResolvedPaging> For(
+    [ReturnsResultCodes(21019, 91010)]
+    [ReturnsResultCodeRange(21010, 21011)]
+    public static Result<HttpResolvedPaging> For<TOwner>(
         string connectionName,
         string? connectionStyle,
         IReadOnlyDictionary<string, string?> connectionValues,
         string? containerName,
         string? containerStyle,
         IReadOnlyDictionary<string, string?> containerValues,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var name = string.IsNullOrEmpty(containerName) ? connectionName : string.Concat(connectionName, "/", containerName);
         var containerStates = !string.IsNullOrWhiteSpace(containerStyle);
         var styleSource = containerStates ? HttpPagingSources.Container : HttpPagingSources.Connection;
 
-        var style = HttpPaging.StyleOf(containerStates ? containerStyle : connectionStyle, new HttpPagingSettings(name, connectionValues, logger));
-        if (style.IsFailure) return style.ToNewResult<HttpResolvedPaging>();
+        var style = HttpPaging.StyleOf(containerStates ? containerStyle : connectionStyle, new HttpPagingSettings(name, connectionValues, logger.ForOwner<HttpPagingSettings>()));
+        if (!style.HasSucceeded(out var styleValue)) return style.PassUp<HttpResolvedPaging>();
 
-        var paging = style.Value!;
+        var paging = styleValue!;
         var differs = containerStates && !string.Equals(containerStyle!.Trim(), connectionStyle?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
 
         var unexpected = paging.UnexpectedProperties(containerValues.Where(entry => !string.IsNullOrWhiteSpace(entry.Value)).Select(entry => entry.Key));
         if (unexpected.Count > 0)
-            return GenericResult<HttpResolvedPaging>.Failure(HttpPagingLog.PagingPropertyNotExpected(logger, name, paging.Name, unexpected[0]));
+            return Failure.From(HttpPagingLog<TOwner>.PagingPropertyNotExpected(logger, name, paging.Name, unexpected[0]));
 
         var (values, sources) = Overlay(paging, differs, connectionValues, containerValues);
-        return GenericResult<HttpResolvedPaging>.Success(new HttpResolvedPaging(paging, styleSource, new HttpPagingSettings(name, values, logger), sources));
+        return Result<HttpResolvedPaging>.Succeeded(new HttpResolvedPaging(paging, styleSource, new HttpPagingSettings(name, values, logger.ForOwner<HttpPagingSettings>()), sources));
     }
 
     // Each key the style reads: the container's value, else the connection's when the container may take it (the same style, or a key the style declares inheritable).

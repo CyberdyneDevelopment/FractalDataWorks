@@ -14,6 +14,8 @@ namespace Fdw.Services.Data.Abstractions;
 /// Callers never test a connection type by name; they read the connection's chosen discovery option against its kind's declared options first, exactly as a
 /// whole-store discovery does, and a kind that does not implement this cannot look one table up, which is its own coded failure.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISingleContainerDiscovery
 {
     /// <summary>Reads one table or view of the store.</summary>
@@ -26,7 +28,7 @@ public interface ISingleContainerDiscovery
     /// The table as a container with its fields and keys; a success that holds nothing when the store has no such table that the connection's login can see;
     /// a failure when the read itself failed, which is never answered as "not there".
     /// </returns>
-    Task<IGenericResult<IStorageContainer?>> DiscoverContainer(
+    Task<Result<IStorageContainer?>> DiscoverContainer(
         IGenericConnection connection,
         ISchemaDiscoveryType discoveryType,
         string pathValue,

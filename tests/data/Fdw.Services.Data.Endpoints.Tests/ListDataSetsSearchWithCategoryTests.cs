@@ -73,8 +73,7 @@ public sealed class ListDataSetsSearchWithCategoryTests
         var categories = new Mock<ICategoryConfigurationProvider>();
         categories
             .Setup(c => c.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<CategoryDomainConfiguration>>.Success(
-                new ConfigurationPage<CategoryDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(rows))));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<CategoryDomainConfiguration>>.Succeeded(new ConfigurationPage<CategoryDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(rows))));
         return categories;
     }
 
@@ -83,9 +82,9 @@ public sealed class ListDataSetsSearchWithCategoryTests
         var view = new Mock<IDataSetStatusView>();
         view
             .Setup(v => v.StatusOfNested(It.IsAny<IDataSetImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetStatus?>.Success(null));
+            .ReturnsAsync(Result<IDataSetStatus?>.NoValue());
         var statuses = new Mock<IDataSetStatuses>();
-        statuses.Setup(s => s.Read(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataSetStatusView>.Success(view.Object));
+        statuses.Setup(s => s.Read(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataSetStatusView>.Succeeded(view.Object));
         return statuses;
     }
 
@@ -97,8 +96,7 @@ public sealed class ListDataSetsSearchWithCategoryTests
         var records = new Mock<IDataSetRecordProvider>();
         records
             .Setup(r => r.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<DataSetDomainConfiguration>>.Success(
-                new ConfigurationPage<DataSetDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(All
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<DataSetDomainConfiguration>>.Succeeded(new ConfigurationPage<DataSetDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(All
                     .Where(dataSet => query.Search is null || dataSet.Name.StartsWith("Gas", StringComparison.Ordinal))
                     .Select(dataSet => new DataSetDomainConfiguration { Id = dataSet.Id, Name = dataSet.Name })))));
         return records;
@@ -111,11 +109,10 @@ public sealed class ListDataSetsSearchWithCategoryTests
         dataSets
             .Setup(p => p.Get(It.IsAny<IReadOnlyCollection<Guid>>(), ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) =>
-                GenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>.Success([.. Having(ids)]));
+                Result<IReadOnlyList<IDataSetImplementationConfiguration>>.Succeeded([.. Having(ids)]));
         dataSets
             .Setup(p => p.Get(It.IsAny<DomainQuery>(), ConfigurationLevels.RecordOnly, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DomainQuery query, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>.Success(
-                new ConfigurationPage<IDataSetImplementationConfiguration>(query.Skip, query.Take, false, _ => Stream(Having(Asked(query))))));
+            .ReturnsAsync((DomainQuery query, int _, ConfigurationReadOptions _, CancellationToken _) => Result<ConfigurationPage<IDataSetImplementationConfiguration>>.Succeeded(new ConfigurationPage<IDataSetImplementationConfiguration>(query.Skip, query.Take, false, _ => Stream(Having(Asked(query))))));
         return dataSets;
     }
 
@@ -136,9 +133,9 @@ public sealed class ListDataSetsSearchWithCategoryTests
     private static async Task<List<string>> Listed(string query)
     {
         var page = await Endpoint(query).Page();
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
         var names = new List<string>();
-        await foreach (var item in page.Value!.Items.WithCancellation(TestContext.Current.CancellationToken))
+        await foreach (var item in pageValue!.Items.WithCancellation(TestContext.Current.CancellationToken))
         {
             names.Add(item.Name);
         }
@@ -204,10 +201,10 @@ public sealed class ListDataSetsSearchWithCategoryTests
         {
         }
 
-        public Task<IGenericResult<ConfigurationPage<IDataSetImplementationConfiguration>>> Page()
+        public Task<Result<ConfigurationPage<IDataSetImplementationConfiguration>>> Page()
         {
-            Search = ListSearch.Parse(HttpContext, NullLogger.Instance).Value!;
-            Scope = ScopeQuery.Parse(HttpContext, NullLogger.Instance).Value!;
+            Search = ListSearch.Parse(HttpContext, NullLogger<Probe>.Instance).ShouldHaveSucceeded()!;
+            Scope = ScopeQuery.Parse(HttpContext, NullLogger<ListDataSetsSearchWithCategoryTests>.Instance).ShouldHaveSucceeded();
             return LoadPage(new PaginatedListRequest { Skip = 0, Take = 25 }, CancellationToken.None);
         }
     }

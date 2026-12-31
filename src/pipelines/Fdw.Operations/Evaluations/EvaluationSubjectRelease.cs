@@ -20,7 +20,7 @@ namespace Fdw.Operations.Evaluations;
 public sealed class EvaluationSubjectRelease : IEvaluationSubjectRelease
 {
     private readonly string _dataStoreName;
-    private readonly ILogger _logger;
+    private readonly ILogger<EvaluationSubjectRelease> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="EvaluationSubjectRelease"/> class.</summary>
     /// <param name="dataStoreName">The connection the evaluation links are read from and written to.</param>
@@ -32,16 +32,18 @@ public sealed class EvaluationSubjectRelease : IEvaluationSubjectRelease
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Release(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Release(
         IEvaluationSubjectKind kind, IReadOnlyCollection<Guid> subjectIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         var declared = unit.Container(kind.PathName, kind.ContainerName);
-        if (declared.IsFailure)
+        if (!declared.HasSucceeded(out _))
         {
-            return declared;
+            return declared.PassUp();
         }
 
-        EvaluationLog.SubjectLinksReleasing(_logger, subjectIds.Count, kind.Name);
+        EvaluationLog<EvaluationSubjectRelease>.SubjectLinksReleasing(_logger, subjectIds.Count, kind.Name);
         var links = new DataStoreTarget(_dataStoreName, kind.PathName, kind.ContainerName);
         foreach (var subjectId in subjectIds)
         {
@@ -51,12 +53,12 @@ public sealed class EvaluationSubjectRelease : IEvaluationSubjectRelease
                     markDeleted: true),
                 links,
                 cancellationToken).ConfigureAwait(false);
-            if (closed.IsFailure)
+            if (!closed.HasSucceeded(out _))
             {
-                return closed;
+                return closed.PassUp();
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

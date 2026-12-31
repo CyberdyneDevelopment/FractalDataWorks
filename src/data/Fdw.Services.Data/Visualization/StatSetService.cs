@@ -40,32 +40,33 @@ public sealed class StatSetService : IStatSetService
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<StatSetResponse>> ComputeStatSet(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<StatSetResponse>> ComputeStatSet(
         StatSetRequest request,
         CancellationToken cancellationToken = default)
     {
-        StatSetServiceLog.ComputingStatSet(_logger, request.ColumnNames.Count, request.ContainerName, request.ConnectionName);
+        StatSetServiceLog<StatSetService>.ComputingStatSet(_logger, request.ColumnNames.Count, request.ContainerName, request.ConnectionName);
 
         var stopwatch = Stopwatch.StartNew();
 
-        StatSetServiceLog.RetrievingDataForStats(_logger, request.ContainerName);
+        StatSetServiceLog<StatSetService>.RetrievingDataForStats(_logger, request.ContainerName);
 
         var query = DataQuery.From<IEnumerable<Dictionary<string, object?>>>(request.DataStoreName!, request.PathName!, request.ContainerName).Build();
 
         var queryResult = await Gateway.Execute<IEnumerable<Dictionary<string, object?>>>(query, cancellationToken).ConfigureAwait(false);
 
-        if (!queryResult.IsSuccess)
+        if (!queryResult.HasSucceeded(out var queryResultValue))
         {
-            return queryResult.ToNewResult<StatSetResponse>();
+            return queryResult.PassUp<StatSetResponse>();
         }
 
-        if (queryResult.Value == null)
+        if (queryResultValue == null)
         {
-            return GenericResult<StatSetResponse>.Failure(
-                StatSetServiceLog.StatSetQueryReturnedNoData(_logger, request.ContainerName));
+            return Failure.From(StatSetServiceLog<StatSetService>.StatSetQueryReturnedNoData(_logger, request.ContainerName));
         }
 
-        var rows = MaterializeRows(queryResult.Value);
+        var rows = MaterializeRows(queryResultValue);
 
         var columnNames = request.ColumnNames.Count > 0
             ? request.ColumnNames
@@ -80,20 +81,22 @@ public sealed class StatSetService : IStatSetService
         }
 
         stopwatch.Stop();
-        StatSetServiceLog.StatSetComputed(_logger, request.ContainerName, stopwatch.Elapsed.TotalMilliseconds);
+        StatSetServiceLog<StatSetService>.StatSetComputed(_logger, request.ContainerName, stopwatch.Elapsed.TotalMilliseconds);
 
-        return GenericResult<StatSetResponse>.Success(new StatSetResponse
+        return Result<StatSetResponse>.Succeeded(new StatSetResponse
         {
             ColumnStats = columnStats
         });
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<GroupedStatSetResponse>> ComputeGroupedStatSet(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<GroupedStatSetResponse>> ComputeGroupedStatSet(
         GroupedStatSetRequest request,
         CancellationToken cancellationToken = default)
     {
-        StatSetServiceLog.ComputingGroupedStatSet(
+        StatSetServiceLog<StatSetService>.ComputingGroupedStatSet(
             _logger,
             request.ColumnNames.Count,
             request.GroupByColumns.Count,
@@ -105,18 +108,17 @@ public sealed class StatSetService : IStatSetService
 
         var queryResult = await Gateway.Execute<IEnumerable<Dictionary<string, object?>>>(query, cancellationToken).ConfigureAwait(false);
 
-        if (!queryResult.IsSuccess)
+        if (!queryResult.HasSucceeded(out var queryResultValue))
         {
-            return queryResult.ToNewResult<GroupedStatSetResponse>();
+            return queryResult.PassUp<GroupedStatSetResponse>();
         }
 
-        if (queryResult.Value == null)
+        if (queryResultValue == null)
         {
-            return GenericResult<GroupedStatSetResponse>.Failure(
-                StatSetServiceLog.StatSetQueryReturnedNoData(_logger, request.ContainerName));
+            return Failure.From(StatSetServiceLog<StatSetService>.StatSetQueryReturnedNoData(_logger, request.ContainerName));
         }
 
-        var rows = MaterializeRows(queryResult.Value);
+        var rows = MaterializeRows(queryResultValue);
         var requestedColumns = request.ColumnNames.Count > 0
             ? request.ColumnNames
             : DiscoverNumericColumns(rows)
@@ -145,13 +147,13 @@ public sealed class StatSetService : IStatSetService
         }
 
         stopwatch.Stop();
-        StatSetServiceLog.GroupedStatSetComputed(
+        StatSetServiceLog<StatSetService>.GroupedStatSetComputed(
             _logger,
             request.ContainerName,
             resultGroups.Count,
             stopwatch.Elapsed.TotalMilliseconds);
 
-        return GenericResult<GroupedStatSetResponse>.Success(new GroupedStatSetResponse
+        return Result<GroupedStatSetResponse>.Succeeded(new GroupedStatSetResponse
         {
             Groups = resultGroups
         });

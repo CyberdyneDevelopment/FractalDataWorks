@@ -48,14 +48,14 @@ public class CatalogSearchTests
     {
         var provider = new Mock<IDataSetConfigurationProvider>();
         provider.Setup(p => p.Get(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IDataSetImplementationConfiguration>>.Success(items));
+            .ReturnsAsync(Result<IReadOnlyList<IDataSetImplementationConfiguration>>.Succeeded(items));
         return provider;
     }
 
     private static Mock<IDataStoreProvider> Stores(params IDataStore[] items)
     {
         var provider = new Mock<IDataStoreProvider>();
-        provider.Setup(p => p.Get(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IDataStore>>.Success(items));
+        provider.Setup(p => p.Get(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<IDataStore>>.Succeeded(items));
         return provider;
     }
 
@@ -71,7 +71,7 @@ public class CatalogSearchTests
             return pipeline.Object;
         }).ToList();
         provider.Setup(p => p.Get(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IPipelineImplementationConfiguration>>.Success(pipelines));
+            .ReturnsAsync(Result<IReadOnlyList<IPipelineImplementationConfiguration>>.Succeeded(pipelines));
         return provider;
     }
 
@@ -86,7 +86,7 @@ public class CatalogSearchTests
             return calculation.Object;
         }).ToList();
         provider.Setup(p => p.Get(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ICalculationEntityImplementationConfiguration>>.Success(calculations));
+            .ReturnsAsync(Result<IReadOnlyList<ICalculationEntityImplementationConfiguration>>.Succeeded(calculations));
         return provider;
     }
 
@@ -94,7 +94,7 @@ public class CatalogSearchTests
     {
         var provider = new Mock<ITransformationConfigurationProvider>();
         provider.Setup(p => p.Get(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ITransformationImplementationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<ITransformationImplementationConfiguration>>.Succeeded([]));
         return provider;
     }
 
@@ -111,8 +111,8 @@ public class CatalogSearchTests
             (pipelines ?? Pipelines()).Object,
             (calculations ?? Calculations()).Object,
             Transformations().Object,
-            [.. fields, new GlossaryTermSearch((terms ?? new InMemoryTerms([])).Provider.Object, GlossaryTermSearchTests.Gateways(1000), NullLogger.Instance)],
-            NullLogger.Instance);
+            [.. fields, new GlossaryTermSearch((terms ?? new InMemoryTerms([])).Provider.Object, GlossaryTermSearchTests.Gateways(1000), NullLogger<SearchCatalogEndpointBase>.Instance)],
+            NullLogger<SearchCatalogEndpointBase>.Instance);
 
     private static CatalogKindSet Kinds(params string[] names) => CatalogKindSet.Of(names).Kinds!;
 
@@ -144,10 +144,10 @@ public class CatalogSearchTests
 
         var found = await Search(dataSets).Run(Kinds("DataSet"), "orders", 0, 10, TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value!.Items.Select(entry => entry.Name).ShouldBe(["Orders", "Orders2", "Reorders", "Customers"]);
-        found.Value.Total.ShouldBe(4);
-        found.Value.HasMore.ShouldBeFalse();
+        found.HasSucceeded(out var foundValue).ShouldBeTrue();
+        foundValue!.Items.Select(entry => entry.Name).ShouldBe(["Orders", "Orders2", "Reorders", "Customers"]);
+        foundValue.Total.ShouldBe(4);
+        foundValue.HasMore.ShouldBeFalse();
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public class CatalogSearchTests
 
         var found = await search.Run(Kinds(), string.Empty, 0, 50, TestContext.Current.CancellationToken);
 
-        found.Value!.Items.Select(entry => $"{entry.EntityType}:{entry.Name}").ShouldBe(
+        found.ShouldHaveSucceeded()!.Items.Select(entry => $"{entry.EntityType}:{entry.Name}").ShouldBe(
             ["DataSet:A", "DataSet:B", "DataSetField:F", "Calculation:C", "Pipeline:P", "GlossaryTerm:T"]);
     }
 
@@ -171,8 +171,8 @@ public class CatalogSearchTests
     {
         var dataSets = DataSets(DataSet("a1", ""), DataSet("a2", ""), DataSet("a3", ""));
 
-        var first = (await Search(dataSets).Run(Kinds("DataSet"), "a", 0, 2, TestContext.Current.CancellationToken)).Value!;
-        var second = (await Search(dataSets).Run(Kinds("DataSet"), "a", 2, 2, TestContext.Current.CancellationToken)).Value!;
+        var first = (await Search(dataSets).Run(Kinds("DataSet"), "a", 0, 2, TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
+        var second = (await Search(dataSets).Run(Kinds("DataSet"), "a", 2, 2, TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
         first.Items.Select(entry => entry.Name).ShouldBe(["a1", "a2"]);
         first.HasMore.ShouldBeTrue();
@@ -188,7 +188,7 @@ public class CatalogSearchTests
 
         var found = await Search(fields: fields).Run(Kinds("DataSetField"), "amount", 0, 10, TestContext.Current.CancellationToken);
 
-        var entry = found.Value!.Items.ShouldHaveSingleItem();
+        var entry = found.ShouldHaveSucceeded()!.Items.ShouldHaveSingleItem();
         entry.EntityType.ShouldBe("DataSetField");
         entry.Name.ShouldBe("Amount");
         entry.Location.ShouldBe("Orders");
@@ -203,7 +203,7 @@ public class CatalogSearchTests
 
         var found = await Search(fields: fields).Run(Kinds("ContainerField"), "revenue", 0, 10, TestContext.Current.CancellationToken);
 
-        var entry = found.Value!.Items.ShouldHaveSingleItem();
+        var entry = found.ShouldHaveSucceeded()!.Items.ShouldHaveSingleItem();
         entry.Location.ShouldBe("SalesDb / dbo / Orders");
         entry.Parents.ShouldBe(["SalesDb", "dbo", "Orders"]);
     }
@@ -248,7 +248,7 @@ public class CatalogSearchTests
 
         var found = await Search(fields: fields).Run(Kinds("DataSetField"), "field", 10, 5, TestContext.Current.CancellationToken);
 
-        found.Value!.Items.Select(entry => entry.Name).ShouldBe(["field011", "field012", "field013", "field014", "field015"]);
+        found.ShouldHaveSucceeded()!.Items.Select(entry => entry.Name).ShouldBe(["field011", "field012", "field013", "field014", "field015"]);
         fields.Placed.ShouldBe(5);
     }
 
@@ -263,9 +263,9 @@ public class CatalogSearchTests
 
         var found = await search.Run(Kinds(), "amount", 0, 10, TestContext.Current.CancellationToken);
 
-        found.Value!.Items.Select(entry => $"{entry.EntityType}:{entry.Name}").ShouldBe(
+        found.ShouldHaveSucceeded()!.Items.Select(entry => $"{entry.EntityType}:{entry.Name}").ShouldBe(
             ["DataSet:Amount", "DataSetField:Amount", "GlossaryTerm:Amount", "Calculation:AmountDue", "DataSet:Totals", "DataSetField:Net"]);
-        found.Value.Total.ShouldBe(6);
+        found.ShouldHaveSucceeded().Total.ShouldBe(6);
     }
 
     [Fact]
@@ -283,9 +283,9 @@ public class CatalogSearchTests
 
         var found = await search.Run(Kinds("DataSet", "DataSetField", "GlossaryTerm"), "field", 0, 25, TestContext.Current.CancellationToken);
 
-        found.Value!.Total.ShouldBe(1 + 300 + 50);
-        found.Value.HasMore.ShouldBeTrue();
-        found.Value.Items.Count.ShouldBe(25);
+        found.ShouldHaveSucceeded()!.Total.ShouldBe(1 + 300 + 50);
+        found.ShouldHaveSucceeded().HasMore.ShouldBeTrue();
+        found.ShouldHaveSucceeded().Items.Count.ShouldBe(25);
     }
 
     [Fact]
@@ -322,7 +322,7 @@ public class CatalogSearchTests
 
         var found = await Search(fields: fields).Run(Kinds("DataSetField"), string.Empty, 0, 10, TestContext.Current.CancellationToken);
 
-        found.Value!.Items.Select(entry => entry.Name).ShouldBe(["seen"]);
+        found.ShouldHaveSucceeded()!.Items.Select(entry => entry.Name).ShouldBe(["seen"]);
     }
 
     [Fact]
@@ -355,9 +355,9 @@ public class CatalogSearchTests
         var found = await Search(stores: Stores(store.Object))
             .Run(Kinds("DataStore", "DataPath", "Container"), string.Empty, 0, 50, TestContext.Current.CancellationToken);
 
-        found.Value!.Items.Select(entry => $"{entry.EntityType}:{entry.Name}:{entry.Location}").ShouldBe(
+        found.ShouldHaveSucceeded()!.Items.Select(entry => $"{entry.EntityType}:{entry.Name}:{entry.Location}").ShouldBe(
             ["DataStore:SalesDb:", "DataPath:dbo:SalesDb", "Container:Orders:SalesDb / dbo"]);
-        found.Value!.Items.Select(entry => string.Join("|", entry.Parents)).ShouldBe(["", "SalesDb", "SalesDb|dbo"]);
+        found.ShouldHaveSucceeded()!.Items.Select(entry => string.Join("|", entry.Parents)).ShouldBe(["", "SalesDb", "SalesDb|dbo"]);
     }
 
     [Fact]
@@ -369,8 +369,8 @@ public class CatalogSearchTests
 
         var found = await search.Run(Kinds("Calculation", "GlossaryTerm"), "revenue", 0, 10, TestContext.Current.CancellationToken);
 
-        found.Value!.Items.Select(entry => $"{entry.EntityType}:{entry.Name}").ShouldBe(["Calculation:GrossMargin", "GlossaryTerm:Turnover"]);
-        found.Value.Items[1].Owner.ShouldBe("Finance");
+        found.ShouldHaveSucceeded()!.Items.Select(entry => $"{entry.EntityType}:{entry.Name}").ShouldBe(["Calculation:GrossMargin", "GlossaryTerm:Turnover"]);
+        found.ShouldHaveSucceeded().Items[1].Owner.ShouldBe("Finance");
     }
 
     [Fact]
@@ -378,7 +378,7 @@ public class CatalogSearchTests
     {
         var pipelines = new Mock<IPipelineConfigurationProvider>();
         pipelines.Setup(p => p.Get(It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IPipelineImplementationConfiguration>>.Failure(new GenericMessage("the store did not answer")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the store did not answer")));
 
         var found = await Search(pipelines: pipelines).Run(Kinds("Pipeline"), "load", 0, 10, TestContext.Current.CancellationToken);
 
@@ -392,10 +392,10 @@ public class CatalogSearchTests
         var row = new DataStoreImplementationConfiguration { Id = Guid.NewGuid(), Name = "SalesDb" };
         var configuration = new Mock<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>();
         configuration.Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success(
+            .ReturnsAsync(Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded(
                 [row]));
         configuration.Setup(p => p.Get(row.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Failure(new GenericMessage("a description is missing a part")));
+            .ReturnsAsync(Failure.From(new GenericMessage("a description is missing a part")));
         var stores = new ConfigurationGatewayDataStoreProvider(
             NullLogger<ConfigurationGatewayDataStoreProvider>.Instance,
             new ConfiguredDataStoreProvider(
@@ -403,7 +403,7 @@ public class CatalogSearchTests
             configuration.Object);
 
         var found = await new CatalogSearch(
-                DataSets().Object, stores, Pipelines().Object, Calculations().Object, Transformations().Object, [], NullLogger.Instance)
+                DataSets().Object, stores, Pipelines().Object, Calculations().Object, Transformations().Object, [], NullLogger<SearchCatalogEndpointBase>.Instance)
             .Run(Kinds("DataStore"), string.Empty, 0, 50, TestContext.Current.CancellationToken);
 
         found.IsFailure.ShouldBeTrue();

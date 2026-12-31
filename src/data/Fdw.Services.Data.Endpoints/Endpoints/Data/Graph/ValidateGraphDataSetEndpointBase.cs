@@ -55,13 +55,13 @@ public abstract class ValidateGraphDataSetEndpointBase : Endpoint<CreateGraphDat
     public override async Task HandleAsync(CreateGraphDataSetRequest req, CancellationToken ct)
     {
         var answer = await GraphDataSetValidator.Validate(req, _sources, _logger, ct).ConfigureAwait(false);
-        if (answer.IsFailure || answer.Value is null)
+        if (!answer.HasSucceeded(out var answerValue) || answerValue is null)
         {
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(answer, HttpContext);
             await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(answer.Value, ct).ConfigureAwait(false);
+        await Send.OkAsync(answerValue, ct).ConfigureAwait(false);
     }
 }

@@ -22,17 +22,17 @@ public sealed class MessagingOperationalStoresTests
     [Fact]
     [Trait("Priority", "P0")]
     public async Task ThePlatformsRowCountsAndATenantsDoesNot()
-        => (await Names([Row("OpsDb", PlatformTenants.DefaultTenant), Row("NflDb", Tenant)])).Value.ShouldBe(["OpsDb"]);
+        => (await Names([Row("OpsDb", PlatformTenants.DefaultTenant), Row("NflDb", Tenant)])).ShouldHaveSucceeded().ShouldBe(["OpsDb"]);
 
     [Fact]
     [Trait("Priority", "P0")]
     public async Task ATenantsRowCountsWhereThePlatformHasNone()
-        => (await Names([Row("OpsDb", Tenant), Row("opsdb", Tenant)])).Value.ShouldBe(["OpsDb"]);
+        => (await Names([Row("OpsDb", Tenant), Row("opsdb", Tenant)])).ShouldHaveSucceeded().ShouldBe(["OpsDb"]);
 
     [Fact]
     [Trait("Priority", "P1")]
     public async Task ASchemaWithoutTheTableKeepsNoMessages()
-        => (await Names([Row("OpsDb", PlatformTenants.DefaultTenant)], container: "Other")).Value.ShouldBeEmpty();
+        => (await Names([Row("OpsDb", PlatformTenants.DefaultTenant)], container: "Other")).ShouldHaveSucceeded().ShouldBeEmpty();
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -41,7 +41,7 @@ public sealed class MessagingOperationalStoresTests
 
     private static MessagingStoreConfiguration Row(string store, Guid tenant) => new() { DataStoreName = store, TenantId = tenant };
 
-    private static Task<IGenericResult<IReadOnlyList<string>>> Names(IReadOnlyList<MessagingStoreConfiguration>? rows, string container = "MessagingConfiguration")
+    private static Task<Result<IReadOnlyList<string>>> Names(IReadOnlyList<MessagingStoreConfiguration>? rows, string container = "MessagingConfiguration")
     {
         var declared = new Mock<IDataContainer>();
         declared.SetupGet(c => c.Name).Returns(container);
@@ -56,10 +56,10 @@ public sealed class MessagingOperationalStoresTests
         gateway
             .Setup(g => g.Execute<IEnumerable<MessagingStoreConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(rows is null
-                ? GenericResult<IEnumerable<MessagingStoreConfiguration>>.Failure(new GenericMessage("store down"))
-                : GenericResult<IEnumerable<MessagingStoreConfiguration>>.Success(rows));
+                ? Failure.From(new GenericMessage("store down"))
+                : Result<IEnumerable<MessagingStoreConfiguration>>.Succeeded(rows));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(provider => provider.Get(Configuration)).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(provider => provider.Get(Configuration)).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return new MessagingOperationalStores(gateways.Object, Configuration).Names(TestContext.Current.CancellationToken);
     }
 }

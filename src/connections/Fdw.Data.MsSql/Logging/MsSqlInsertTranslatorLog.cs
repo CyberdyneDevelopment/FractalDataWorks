@@ -7,8 +7,9 @@ namespace Fdw.Data.MsSql.Logging;
 /// <summary>
 /// Message logging for <see cref="Fdw.Data.MsSql.MsSqlInsertTranslator"/>.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("MSSQL")]
-public static partial class MsSqlInsertTranslatorLog
+public static partial class MsSqlInsertTranslatorLog<T>
 {
     /// <summary>
     /// Logs entry to Translate for an InsertCommand.
@@ -18,7 +19,7 @@ public static partial class MsSqlInsertTranslatorLog
         Level = LogLevel.Trace,
         Message = "MsSqlInsertTranslator translating InsertCommand for container '{container}'")]
     public static partial IGenericMessage Translating(
-        ILogger logger,
+        ILogger<T> logger,
         string container);
 
     /// <summary>
@@ -29,7 +30,7 @@ public static partial class MsSqlInsertTranslatorLog
         Level = LogLevel.Information,
         Message = "MsSqlInsertTranslator built {batchCount} batch(es) for container '{container}' covering {rowCount} row(s)")]
     public static partial IGenericMessage Translated(
-        ILogger logger,
+        ILogger<T> logger,
         string container,
         int batchCount,
         int rowCount);
@@ -40,7 +41,7 @@ public static partial class MsSqlInsertTranslatorLog
         Level = LogLevel.Information,
         Message = "MsSqlInsertTranslator planned a SqlBulkCopy for container '{container}' with {rowCount} row(s)")]
     public static partial IGenericMessage Planned(
-        ILogger logger,
+        ILogger<T> logger,
         string container,
         int rowCount);
 
@@ -48,14 +49,14 @@ public static partial class MsSqlInsertTranslatorLog
         EventId = 20000,
         Level = LogLevel.Error,
         Message = "MsSqlInsertTranslator received a null container")]
-    public static partial IGenericMessage ContainerNull(ILogger logger);
+    public static partial IGenericMessage ContainerNull(ILogger<T> logger);
 
     [MessageLogging(
         EventId = 20001,
         Level = LogLevel.Error,
         Message = "MsSqlInsertTranslator: container '{container}' path is not a database path")]
     public static partial IGenericMessage InvalidContainerPath(
-        ILogger logger,
+        ILogger<T> logger,
         string container);
 
     [MessageLogging(
@@ -63,7 +64,7 @@ public static partial class MsSqlInsertTranslatorLog
         Level = LogLevel.Error,
         Message = "MsSqlInsertTranslator: {commandType} for container '{container}' has no input data")]
     public static partial IGenericMessage MissingInputData(
-        ILogger logger,
+        ILogger<T> logger,
         string commandType,
         string container);
 
@@ -76,7 +77,7 @@ public static partial class MsSqlInsertTranslatorLog
         Level = LogLevel.Critical,
         Message = "MsSqlInsertTranslator: container '{container}' has no insertable fields")]
     public static partial IGenericMessage NoInsertableFields(
-        ILogger logger,
+        ILogger<T> logger,
         string container);
 
     /// <summary>
@@ -88,7 +89,7 @@ public static partial class MsSqlInsertTranslatorLog
         Level = LogLevel.Critical,
         Message = "MsSqlInsertTranslator: the rows have no properties matching insertable fields for container '{container}'")]
     public static partial IGenericMessage NoMatchingProperties(
-        ILogger logger,
+        ILogger<T> logger,
         string container);
 
     /// <summary>Reports an insert whose input is not a sequence of rows.</summary>
@@ -97,7 +98,7 @@ public static partial class MsSqlInsertTranslatorLog
         Level = LogLevel.Error,
         Message = "MsSqlInsertTranslator requires IEnumerable data for container '{container}', got {actualType}")]
     public static partial IGenericMessage InvalidDataType(
-        ILogger logger,
+        ILogger<T> logger,
         string container,
         string actualType);
 
@@ -107,7 +108,7 @@ public static partial class MsSqlInsertTranslatorLog
         Level = LogLevel.Error,
         Message = "MsSqlInsertTranslator: column '{column}' of container '{container}' takes a date; a value of kind {valueKind} is not a date")]
     public static partial IGenericMessage InvalidDateValue(
-        ILogger logger,
+        ILogger<T> logger,
         string container,
         string column,
         string valueKind);
@@ -118,7 +119,7 @@ public static partial class MsSqlInsertTranslatorLog
         Level = LogLevel.Error,
         Message = "MsSqlInsertTranslator: input collection for container '{container}' is empty")]
     public static partial IGenericMessage EmptyCollection(
-        ILogger logger,
+        ILogger<T> logger,
         string container);
 
     /// <summary>Reports rows that need more parameters than one request carries.</summary>
@@ -127,7 +128,7 @@ public static partial class MsSqlInsertTranslatorLog
         Level = LogLevel.Error,
         Message = "MsSqlInsertTranslator: {rowCount} row(s) of {columnCount} column(s) for container '{container}' need {parameterCount} parameters; one request carries at most {maxParameters}")]
     public static partial IGenericMessage TooManyParameters(
-        ILogger logger,
+        ILogger<T> logger,
         string container,
         int rowCount,
         int columnCount,
@@ -139,7 +140,7 @@ public static partial class MsSqlInsertTranslatorLog
         Level = LogLevel.Error,
         Message = "MsSqlInsertTranslator failed to translate insert for container '{container}': {errorMessage}")]
     public static partial IGenericMessage InsertTranslationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         System.Exception exception,
         string container,
         string errorMessage);

@@ -43,37 +43,40 @@ public sealed class JwtAssertionIdentityService
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<IssuedIdentityToken>> Acquire(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override async Task<Result<IssuedIdentityToken>> Acquire(
         IdentityTokenRequest request,
         CancellationToken cancellationToken = default)
     {
         if (request is null)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(Logger, Name, nameof(request)));
+            return Failure.From(IdentityLog<JwtAssertionIdentityService>.ConfigurationValueMissing(Logger, Name, nameof(request)));
 
         // NO FALLBACKS: every one of these is required to reach the provider at all. A missing value
         // is reported by name and fails, never substituted.
         if (Configuration.TokenEndpoint is not { Length: > 0 } tokenEndpoint)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(Logger, Name, nameof(Configuration.TokenEndpoint)));
+            return Failure.From(IdentityLog<JwtAssertionIdentityService>.ConfigurationValueMissing(Logger, Name, nameof(Configuration.TokenEndpoint)));
         if (Configuration.Issuer is not { Length: > 0 } issuer)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(Logger, Name, nameof(Configuration.Issuer)));
+            return Failure.From(IdentityLog<JwtAssertionIdentityService>.ConfigurationValueMissing(Logger, Name, nameof(Configuration.Issuer)));
         if (Configuration.ClientId is not { Length: > 0 } clientId)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(Logger, Name, nameof(Configuration.ClientId)));
+            return Failure.From(IdentityLog<JwtAssertionIdentityService>.ConfigurationValueMissing(Logger, Name, nameof(Configuration.ClientId)));
         if (Configuration.AssertionSource is not { Length: > 0 } assertionSource)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(Logger, Name, nameof(Configuration.AssertionSource)));
+            return Failure.From(IdentityLog<JwtAssertionIdentityService>.ConfigurationValueMissing(Logger, Name, nameof(Configuration.AssertionSource)));
         if (Configuration.AssertionLocation is not { Length: > 0 } assertionLocation)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(Logger, Name, nameof(Configuration.AssertionLocation)));
+            return Failure.From(IdentityLog<JwtAssertionIdentityService>.ConfigurationValueMissing(Logger, Name, nameof(Configuration.AssertionLocation)));
 
-        IdentityLog.AcquiringToken(Logger, Name, "JwtAssertion", request.Audience);
+        IdentityLog<JwtAssertionIdentityService>.AcquiringToken(Logger, Name, "JwtAssertion", request.Audience);
 
         var source = FederatedAssertionSources.ByName(assertionSource);
         if (source == FederatedAssertionSources.NotFound)
-            return GenericResult<IssuedIdentityToken>.Failure(IdentityLog.ConfigurationValueMissing(Logger, Name, nameof(Configuration.AssertionSource)));
+            return Failure.From(IdentityLog<JwtAssertionIdentityService>.ConfigurationValueMissing(Logger, Name, nameof(Configuration.AssertionSource)));
 
         var assertion = source.Read(Name, assertionLocation, Logger);
-        if (assertion.IsFailure || assertion.Value is not { Length: > 0 } assertionValue)
-            return assertion.ToNewResult<IssuedIdentityToken>();
+        if (!assertion.HasSucceeded(out var assertionRead) || assertionRead is not { Length: > 0 } assertionValue)
+            return assertion.PassUp<IssuedIdentityToken>();
 
-        IdentityLog.AssertionLocated(Logger, Name, assertionSource, assertionLocation);
+        IdentityLog<JwtAssertionIdentityService>.AssertionLocated(Logger, Name, assertionSource, assertionLocation);
 
         return await _tokenEndpoint.Exchange(
             Name,

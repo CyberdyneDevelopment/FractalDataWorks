@@ -29,7 +29,9 @@ public class ThemeApiClient : ApiClientBase
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the list of theme summaries.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<ThemeSummaryPayload>>> GetThemes(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<ThemeSummaryPayload>>> GetThemes(CancellationToken ct = default)
         => GetList<ThemeSummaryPayload>("themes", ct);
 
     /// <summary>
@@ -38,7 +40,9 @@ public class ThemeApiClient : ApiClientBase
     /// <param name="name">The theme name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the theme configuration.</returns>
-    public virtual Task<IGenericResult<ThemeConfiguration>> GetTheme(string name, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ThemeConfiguration>> GetTheme(string name, CancellationToken ct = default)
         => Get<ThemeConfiguration>($"themes/{name}", ct);
 
     /// <summary>
@@ -46,7 +50,9 @@ public class ThemeApiClient : ApiClientBase
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the default theme configuration.</returns>
-    public virtual Task<IGenericResult<ThemeConfiguration>> GetDefaultTheme(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ThemeConfiguration>> GetDefaultTheme(CancellationToken ct = default)
         => Get<ThemeConfiguration>("themes/default", ct);
 
     /// <summary>
@@ -55,7 +61,9 @@ public class ThemeApiClient : ApiClientBase
     /// <param name="request">The create request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the created theme configuration.</returns>
-    public virtual Task<IGenericResult<ThemeConfiguration>> CreateTheme(CreateThemeRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ThemeConfiguration>> CreateTheme(CreateThemeRequest request, CancellationToken ct = default)
         => Post<CreateThemeRequest, ThemeConfiguration>("themes", request, ct);
 
     /// <summary>
@@ -65,7 +73,9 @@ public class ThemeApiClient : ApiClientBase
     /// <param name="request">The update request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the updated theme configuration.</returns>
-    public virtual Task<IGenericResult<ThemeConfiguration>> UpdateTheme(string name, UpdateThemeRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ThemeConfiguration>> UpdateTheme(string name, UpdateThemeRequest request, CancellationToken ct = default)
         => Patch<UpdateThemeRequest, ThemeConfiguration>($"themes/{name}", request, ct);
 
     /// <summary>
@@ -74,7 +84,9 @@ public class ThemeApiClient : ApiClientBase
     /// <param name="name">The theme name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result indicating success or failure of the deletion.</returns>
-    public virtual Task<IGenericResult> DeleteTheme(string name, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> DeleteTheme(string name, CancellationToken ct = default)
         => Delete($"themes/{name}", ct);
 
     /// <summary>
@@ -83,6 +95,8 @@ public class ThemeApiClient : ApiClientBase
     /// <param name="name">The theme name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    public virtual Task<IGenericResult> SetDefaultTheme(string name, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> SetDefaultTheme(string name, CancellationToken ct = default)
         => Post($"themes/{name}/default", new { }, ct);
 }

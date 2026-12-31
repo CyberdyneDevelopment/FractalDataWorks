@@ -2,6 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Quality;
 using Microsoft.AspNetCore.Http;
@@ -46,30 +47,30 @@ public abstract class CreateGlossaryTermEndpointBase : Endpoint<GlossaryTermResp
     public override async Task HandleAsync(GlossaryTermResponse req, CancellationToken ct)
     {
         // The acronym facts and the name are judged before anything is written (FDW-1682).
-        var checkedTerm = await AcronymFacts.Check(_provider, req.Name, req.StandsFor, req.IsApproved, null, Logger, ct).ConfigureAwait(false);
-        if (checkedTerm.IsFailure)
+        var checkedTerm = await AcronymFacts.Check(_provider, req.Name, req.StandsFor, req.IsApproved, null, Logger.ForOwner<CreateGlossaryTermEndpointBase>(), ct).ConfigureAwait(false);
+        if (!checkedTerm.IsSuccess)
         {
             await Send.ResultAsync(GlossaryCategoryLinks.Failure(checkedTerm, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // The category the request names, before anything is written.
-        var category = await GlossaryCategoryLinks.Requested(_categories, req.Category, Logger, ct).ConfigureAwait(false);
-        if (category.IsFailure)
+        var category = await GlossaryCategoryLinks.Requested(_categories, req.Category, Logger.ForOwner<CreateGlossaryTermEndpointBase>(), ct).ConfigureAwait(false);
+        if (!category.HasSucceeded(out var categoryValue))
         {
-            await Send.ResultAsync(GlossaryCategoryLinks.Failure(category, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(GlossaryCategoryLinks.Failure(category.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // Everyone who can read the term must be able to read its category, or they would be answered an unsound tree (FDW-9615).
-        var scope = GlossaryCategoryLinks.Scoped(category.Value.Tree, category.Value.Id, _tenant, Logger);
-        if (scope.IsFailure)
+        var scope = GlossaryCategoryLinks.Scoped(categoryValue.Tree, categoryValue.Id, _tenant, Logger.ForOwner<CreateGlossaryTermEndpointBase>());
+        if (!scope.IsSuccess)
         {
             await Send.ResultAsync(GlossaryCategoryLinks.Failure(scope, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var config = GlossaryTermMapper.MapFromDto(req, category.Value.Id);
+        var config = GlossaryTermMapper.MapFromDto(req, categoryValue.Id);
 
         var result = await _provider.Create(config, "GlossaryTerm", "GlossaryTerm", config.Name, ct).ConfigureAwait(false);
 
@@ -80,15 +81,15 @@ public abstract class CreateGlossaryTermEndpointBase : Endpoint<GlossaryTermResp
         }
 
         req.Id = config.Id;
-        var described = GlossaryCategoryLinks.Describe(config, category.Value.Tree, Logger);
-        if (described.IsFailure || described.Value is null)
+        var described = GlossaryCategoryLinks.Describe(config, categoryValue.Tree, Logger.ForOwner<CreateGlossaryTermEndpointBase>());
+        if (!described.HasSucceeded(out var describedValue) || describedValue is null)
         {
-            await Send.ResultAsync(GlossaryCategoryLinks.Failure(described, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(GlossaryCategoryLinks.Failure(described.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        req.Category = described.Value.Category;
-        req.CategoryPath = described.Value.CategoryPath;
+        req.Category = describedValue.Category;
+        req.CategoryPath = describedValue.CategoryPath;
 
         await Send.CreatedAtAsync<GetGlossaryTermEndpointBase>(new { Id = req.Id }, req, cancellation: ct).ConfigureAwait(false);
     }

@@ -55,19 +55,23 @@ public abstract class ClearDataStoreContainerPagingEndpointBase : CrudDeleteEndp
     protected override string GetResourceIdentifier(DataStoreContainerPagingRequest request) => $"{request.Name}/{request.ContainerId}";
 
     /// <summary>Checks that the container exists.</summary>
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(DataStoreContainerPagingRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(DataStoreContainerPagingRequest request, CancellationToken ct)
     {
         var found = await ContainerPagingBuilder.Locate(_dataStoreProvider, request.Name, request.ContainerId, ct).ConfigureAwait(false);
-        return found.IsFailure ? found.ToNewResult<bool>() : GenericResult<bool>.Success(found.Value is not null);
+        return !found.HasSucceeded(out var foundValue) ? found.PassUp<bool>() : Result<bool>.Succeeded(foundValue is not null);
     }
 
     /// <summary>Removes the container's own paging and saves the data store.</summary>
-    protected override async Task<IGenericResult> Delete(DataStoreContainerPagingRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Delete(DataStoreContainerPagingRequest request, CancellationToken ct)
     {
         var found = await ContainerPagingBuilder.Locate(_dataStoreProvider, request.Name, request.ContainerId, ct).ConfigureAwait(false);
-        if (found.IsFailure) return found;
-        if (found.Value is not { } location)
-            return GenericResult.Failure(EndpointLogger.ResourceNotFound(Logger, "DataStoreContainer", GetResourceIdentifier(request)));
+        if (!found.HasSucceeded(out var foundValue)) return found.PassUp();
+        if (foundValue is not { } location)
+            return Failure.From(EndpointLogger<CrudDeleteEndpointBase<DataStoreContainerPagingRequest>>.ResourceNotFound(Logger, "DataStoreContainer", GetResourceIdentifier(request)));
 
         ContainerPagingBuilder.Apply(location.Container, null, ImmutableDictionary<string, string?>.Empty.WithComparers(StringComparer.OrdinalIgnoreCase));
         return await Resolve<IDataStoreWrites>().UpdateStore(location.Store, ct).ConfigureAwait(false);

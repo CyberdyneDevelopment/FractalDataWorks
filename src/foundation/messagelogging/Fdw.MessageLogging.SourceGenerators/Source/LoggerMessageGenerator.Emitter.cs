@@ -64,8 +64,17 @@ namespace Fdw.MessageLogging.Generators
             // formats the caller's text from the same arguments and returns a ClientMessage carrying both: a web host's status
             // mapper answers a refusal with the caller's text, and the log keeps its own line. Every other method returns a
             // GenericMessage, as it always has.
+            //
+            // The message's number is its EventId: the result code IS the number of the message (FDW-5688). A method
+            // that states its EventId passes it as the last argument of either; one whose EventId is the hash of its name states no
+            // number, so it calls the overload without it and its message reports none.
             private void GenMessageReturn(LoggerMethod lm, string nestedIndentation, string severityMapping, string messageCode)
             {
+                string resultCodeArgument = lm.EventIdSupplied
+                    ? $@",
+                {nestedIndentation}    {lm.EventId.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
+                    : string.Empty;
+
                 if (lm.ClientMessage is not { } clientTemplate)
                 {
                     _builder.Append($@"
@@ -73,7 +82,7 @@ namespace Fdw.MessageLogging.Generators
                 {nestedIndentation}    {severityMapping},
                 {nestedIndentation}    __messageText,
                 {nestedIndentation}    {messageCode},
-                {nestedIndentation}    null);
+                {nestedIndentation}    null{resultCodeArgument});
         {nestedIndentation}}}");
                     return;
                 }
@@ -90,7 +99,7 @@ namespace Fdw.MessageLogging.Generators
                 {nestedIndentation}    __messageText,
                 {nestedIndentation}    {messageCode},
                 {nestedIndentation}    null,
-                {nestedIndentation}    __clientText);
+                {nestedIndentation}    __clientText{resultCodeArgument});
         {nestedIndentation}}}");
             }
 

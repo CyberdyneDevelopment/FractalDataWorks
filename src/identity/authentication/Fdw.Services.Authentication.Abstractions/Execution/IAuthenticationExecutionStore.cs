@@ -19,16 +19,18 @@ namespace Fdw.Services.Authentication.Abstractions.Execution;
 /// that a token was real, only stale.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAuthenticationExecutionStore
 {
     /// <summary>Stores <paramref name="record"/> and returns the token that resumes it.</summary>
     /// <param name="record">What the flow had established.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A cryptographically random, single-use resume token.</returns>
-    Task<IGenericResult<string>> Suspend(ExecutionRecord record, CancellationToken cancellationToken = default);
+    Task<Result<string>> Suspend(ExecutionRecord record, CancellationToken cancellationToken = default);
 
     /// <summary>Consumes <paramref name="resumeToken"/>, returning its record exactly once.</summary>
     /// <param name="resumeToken">The token handed out when the flow suspended.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    Task<IGenericResult<ExecutionRecord>> TryConsume(string resumeToken, CancellationToken cancellationToken = default);
+    Task<Result<ExecutionRecord>> TryConsume(string resumeToken, CancellationToken cancellationToken = default);
 }

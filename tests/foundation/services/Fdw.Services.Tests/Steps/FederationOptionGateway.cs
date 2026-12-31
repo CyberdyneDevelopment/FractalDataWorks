@@ -66,32 +66,32 @@ internal sealed class FederationOptionGateway : IConfigurationGateway
         return row;
     }
 
-    public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+    public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
         => Task.FromResult(Answer<T>(command, target));
 
-    public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
+    public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, bool useCache, CancellationToken cancellationToken = default)
         => Task.FromResult(Answer<T>(command, target));
 
-    public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult>(GenericResult.Failure(Unanswered(command, target, "no answer")));
+    public Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Failure.From(Unanswered(command, target, "no answer")));
 
-    public Task<IGenericResult<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<IEnumerable<object>>.Failure(Unanswered(command, target, rowType.Name)));
+    public Task<Result<IEnumerable<object>>> Execute(IDataCommand command, DataStoreTarget target, Type rowType, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<IEnumerable<object>>>(Failure.From(Unanswered(command, target, rowType.Name)));
 
-    public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<T>.Failure(new GenericMessage("A configuration save is not routed through a data set.")));
+    public Task<Result<T>> Execute<T>(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<T>>(Failure.From(new GenericMessage("A configuration save is not routed through a data set.")));
 
-    public Task<IGenericResult<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<T>.Failure(new GenericMessage("A configuration save sends no vectorized command.")));
+    public Task<Result<T>> Execute<T>(IVectorizedDataCommand<T> command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<T>>(Failure.From(new GenericMessage("A configuration save sends no vectorized command.")));
 
-    public Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<IRecordSource<DataRecord>>.Failure(new GenericMessage("A configuration read opens no record source.")));
+    public Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<IRecordSource<DataRecord>>>(Failure.From(new GenericMessage("A configuration read opens no record source.")));
 
-    public Task<IGenericResult<IRecordSource<DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<IRecordSource<DataRecord>>.Failure(new GenericMessage("A configuration read opens no record source.")));
+    public Task<Result<IRecordSource<DataRecord>>> OpenRecordSource(IDataCommand command, DataSetTarget target, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<IRecordSource<DataRecord>>>(Failure.From(new GenericMessage("A configuration read opens no record source.")));
 
-    public Task<IGenericResult<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<IDataGatewayTransaction>.Success(new FederationOptionTransaction(this)));
+    public Task<Result<IDataGatewayTransaction>> BeginTransaction(string connectionName, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<IDataGatewayTransaction>.Succeeded(new FederationOptionTransaction(this)));
 
     public void InvalidateCachedResults(DataStoreTarget target)
     {
@@ -104,13 +104,13 @@ internal sealed class FederationOptionGateway : IConfigurationGateway
 
     bool IPlatformService.IsAvailable => true;
 
-    Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+    Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
         => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
 
-    Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+    Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
         => throw new NotSupportedException("This fixture routes by target, never by a bare command.");
 
-    private IGenericResult<T> Answer<T>(IDataCommand command, DataStoreTarget target)
+    private Result<T> Answer<T>(IDataCommand command, DataStoreTarget target)
     {
         if (command is ConfigurationRetireCommand retire)
             return Written<T>(Retire(target.Container, retire), null);
@@ -119,18 +119,18 @@ internal sealed class FederationOptionGateway : IConfigurationGateway
             return Save<T>(target.Container, save);
 
         return typeof(T) == typeof(IEnumerable<Dictionary<string, object?>>)
-            ? GenericResult<T>.Success((T)(object)Read(target.Container, command))
-            : GenericResult<T>.Failure(Unanswered(command, target, typeof(T).Name));
+            ? Result<T>.Succeeded((T)(object)Read(target.Container, command))
+            : Failure.From(Unanswered(command, target, typeof(T).Name));
     }
 
-    private IGenericResult<T> Save<T>(string container, IConfigurationSaveCommand save)
+    private Result<T> Save<T>(string container, IConfigurationSaveCommand save)
     {
         if (save.InputData is not IGenericConfiguration record)
-            return GenericResult<T>.Failure(new GenericMessage($"A save into '{container}' carried no configuration."));
+            return Failure.From(new GenericMessage($"A save into '{container}' carried no configuration."));
 
         var mapper = PocoMapperCollection.ByName(record.GetType().Name);
         if (ReferenceEquals(mapper, PocoMapperCollection.NotFound))
-            return GenericResult<T>.Failure(new GenericMessage($"No mapper writes '{record.GetType().Name}'."));
+            return Failure.From(new GenericMessage($"No mapper writes '{record.GetType().Name}'."));
 
         List<IReadOnlyDictionary<string, object?>> retired = save.ReplacesCurrent
             ? Retire(container, new Dictionary<string, object?>(StringComparer.Ordinal) { [FederationOptionTree.IdColumn] = record.Id }, markDeleted: false)
@@ -201,10 +201,10 @@ internal sealed class FederationOptionGateway : IConfigurationGateway
 
     private static string Text(object? value) => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
 
-    private static IGenericResult<T> Written<T>(IReadOnlyList<IReadOnlyDictionary<string, object?>> retired, IReadOnlyDictionary<string, object?>? written)
+    private static Result<T> Written<T>(IReadOnlyList<IReadOnlyDictionary<string, object?>> retired, IReadOnlyDictionary<string, object?>? written)
         => typeof(T) == typeof(ConfigurationWriteResult)
-            ? GenericResult<T>.Success((T)(object)new ConfigurationWriteResult(retired, written))
-            : GenericResult<T>.Failure(new GenericMessage($"A write is answered as {nameof(ConfigurationWriteResult)}, not {typeof(T).Name}."));
+            ? Result<T>.Succeeded((T)(object)new ConfigurationWriteResult(retired, written))
+            : Failure.From(new GenericMessage($"A write is answered as {nameof(ConfigurationWriteResult)}, not {typeof(T).Name}."));
 
     private static GenericMessage Unanswered(IDataCommand command, DataStoreTarget target, string answer)
         => new($"The federation option store does not answer {command.GetType().Name} on '{target.Container}' as {answer}.");

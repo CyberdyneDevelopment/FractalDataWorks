@@ -39,9 +39,9 @@ public sealed class HostedToolTests
 
         var result = await model.Reply(AskWithBothKindsOfTool(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
         model.LastRequest.ShouldNotBeNull().Tools.Count.ShouldBe(2);
-        var reply = result.Value.ShouldNotBeNull();
+        var reply = resultValue.ShouldNotBeNull();
         reply.HostedToolActivities.ShouldHaveSingleItem().Result.ShouldBe("sunny");
     }
 
@@ -74,7 +74,7 @@ public sealed class HostedToolTests
 
         var result = await model.Reply(request, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull().HostedToolActivities.ShouldHaveSingleItem().Kind.Name.ShouldBe("ImageGeneration");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull().HostedToolActivities.ShouldHaveSingleItem().Kind.Name.ShouldBe("ImageGeneration");
     }
 }

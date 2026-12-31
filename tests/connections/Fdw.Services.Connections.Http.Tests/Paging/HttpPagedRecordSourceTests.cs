@@ -109,7 +109,7 @@ public sealed class HttpPagedRecordSourceTests
         var (_, failure) = await ReadAll(remote, "OffsetLimit", SettingsFor("OffsetLimit"), HttpReadWindow.All);
 
         failure.ShouldNotBeNull();
-        failure.CurrentMessage!.ShouldContain("more than the 7 rows asked for");
+        failure.ShouldNotBeNull().CurrentMessage!.ShouldContain("more than the 7 rows asked for");
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed class HttpPagedRecordSourceTests
         var (read, failure) = await ReadAll(remote, "BodyNextLink", SettingsFor("BodyNextLink"), HttpReadWindow.All);
 
         failure.ShouldNotBeNull();
-        failure.CurrentMessage!.ShouldContain("already followed");
+        failure.ShouldNotBeNull().CurrentMessage!.ShouldContain("already followed");
         read.Count.ShouldBe(Cap);
     }
 
@@ -132,7 +132,7 @@ public sealed class HttpPagedRecordSourceTests
         var (_, failure) = await ReadAll(remote, "ContinuationToken", SettingsFor("ContinuationToken"), HttpReadWindow.All);
 
         failure.ShouldNotBeNull();
-        failure.CurrentMessage!.ShouldContain("already followed");
+        failure.ShouldNotBeNull().CurrentMessage!.ShouldContain("already followed");
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class HttpPagedRecordSourceTests
         var (_, failure) = await ReadAll(remote, "LinkHeader", SettingsFor("LinkHeader"), HttpReadWindow.All);
 
         failure.ShouldNotBeNull();
-        failure.CurrentMessage!.ShouldContain("another origin");
+        failure.ShouldNotBeNull().CurrentMessage!.ShouldContain("another origin");
         remote.Requests.Count.ShouldBe(1);
     }
 
@@ -157,7 +157,7 @@ public sealed class HttpPagedRecordSourceTests
         var (_, failure) = await ReadAll(remote, "LinkHeader", settings, HttpReadWindow.All);
 
         failure.ShouldNotBeNull();
-        failure.CurrentMessage!.ShouldContain("after 3 pages");
+        failure.ShouldNotBeNull().CurrentMessage!.ShouldContain("after 3 pages");
         remote.Requests.Count.ShouldBe(3);
     }
 
@@ -167,14 +167,52 @@ public sealed class HttpPagedRecordSourceTests
         var plan = Plan("OffsetLimit", SettingsFor("OffsetLimit"), HttpReadWindow.All);
         using var client = new HttpClient(new RefusingRemote()) { BaseAddress = new Uri("http://remote.test/api/") };
         await using var source = new HttpPagedRecordSource(
-            client, new HttpRequestMessage(HttpMethod.Get, new Uri("items?filter=open", UriKind.Relative)), Protocol(), Container(), Fields, plan, NullLogger.Instance);
+            client, new HttpRequestMessage(HttpMethod.Get, new Uri("items?filter=open", UriKind.Relative)), Protocol(), Container(), Fields, plan, NullLogger<HttpPagedRecordSource>.Instance);
 
-        var results = new List<IGenericResult<DataRecord>>();
+        var results = new List<Result<DataRecord>>();
         await foreach (var result in source.Read(TestContext.Current.CancellationToken))
             results.Add(result);
 
         results.Count.ShouldBe(1);
         results[0].IsFailure.ShouldBeTrue();
+    }
+
+    // FDW-6064: the caller's own cancel ends the read with a cancelled result, not a thrown exception and not a failure.
+    [Fact]
+    public async Task ACancelOfTheCallersTokenEndsTheStreamCancelled()
+    {
+        using var caller = new CancellationTokenSource();
+        var results = await ReadOnce(new WaitingRemote(caller), caller.Token);
+
+        results.Count.ShouldBe(1);
+        results[0].IsCancelled.ShouldBeTrue();
+        results[0].FailureResultCode().ShouldBeNull();
+    }
+
+    // FDW-6064: a cancel the client raised while the caller's token is live is the client's own timeout, and stays RequestTimeout.
+    [Fact]
+    public async Task TheClientsOwnTimeoutStaysAFailure()
+    {
+        var results = await ReadOnce(new TimingOutRemote(), TestContext.Current.CancellationToken);
+
+        results.Count.ShouldBe(1);
+        results[0].IsCancelled.ShouldBeFalse();
+        results[0].IsSuccess.ShouldBeFalse();
+        results[0].Code.ShouldNotBeNull().Name.ShouldBe("RequestTimeout");
+    }
+
+    private static async Task<List<Result<DataRecord>>> ReadOnce(HttpMessageHandler remote, CancellationToken cancellationToken)
+    {
+        var plan = Plan("OffsetLimit", SettingsFor("OffsetLimit"), HttpReadWindow.All);
+        using var client = new HttpClient(remote) { BaseAddress = new Uri("http://remote.test/api/") };
+        await using var source = new HttpPagedRecordSource(
+            client, new HttpRequestMessage(HttpMethod.Get, new Uri("items?filter=open", UriKind.Relative)), Protocol(), Container(), Fields, plan, NullLogger<HttpPagedRecordSource>.Instance);
+
+        var results = new List<Result<DataRecord>>();
+        await foreach (var result in source.Read(cancellationToken))
+            results.Add(result);
+
+        return results;
     }
 
     [Fact]
@@ -193,9 +231,9 @@ public sealed class HttpPagedRecordSourceTests
             container.Object,
             [],
             Plan("OffsetLimit", SettingsFor("OffsetLimit"), HttpReadWindow.All),
-            NullLogger.Instance);
+            NullLogger<HttpPagedRecordSource>.Instance);
 
-        var results = new List<IGenericResult<DataRecord>>();
+        var results = new List<Result<DataRecord>>();
         await foreach (var result in source.Read(TestContext.Current.CancellationToken))
             results.Add(result);
 
@@ -242,12 +280,12 @@ public sealed class HttpPagedRecordSourceTests
 
     private static HttpPagingPlan Plan(string style, Dictionary<string, string?> settings, HttpReadWindow window)
     {
-        var plan = HttpPaging.PlanFor(style, new HttpPagingSettings("Remote", settings, NullLogger.Instance), window);
-        plan.IsSuccess.ShouldBeTrue(plan.CurrentMessage);
-        return plan.Value!;
+        var plan = HttpPaging.PlanFor(style, new HttpPagingSettings("Remote", settings, NullLogger<HttpPagingSettings>.Instance), window);
+        plan.HasSucceeded(out var planValue).ShouldBeTrue(plan.CurrentMessage);
+        return planValue!;
     }
 
-    private static async Task<(List<int> Read, IGenericResult<DataRecord>? Failure)> ReadAll(
+    private static async Task<(List<int> Read, Result<DataRecord>? Failure)> ReadAll(
         CappedRemote remote, string style, Dictionary<string, string?> settings, HttpReadWindow window)
     {
         using var client = new HttpClient(remote) { BaseAddress = new Uri("http://remote.test/api/") };
@@ -258,14 +296,14 @@ public sealed class HttpPagedRecordSourceTests
             Container(),
             Fields,
             Plan(style, settings, window),
-            NullLogger.Instance);
+            NullLogger<HttpPagedRecordSource>.Instance);
 
         var read = new List<int>();
         await foreach (var result in source.Read(TestContext.Current.CancellationToken))
         {
-            if (result.IsFailure)
+            if (!result.HasSucceeded(out var record))
                 return (read, result);
-            read.Add(Convert.ToInt32(result.Value.Values[0], System.Globalization.CultureInfo.InvariantCulture));
+            read.Add(Convert.ToInt32(record!.Values[0], System.Globalization.CultureInfo.InvariantCulture));
         }
 
         return (read, null);
@@ -284,7 +322,7 @@ public sealed class HttpPagedRecordSourceTests
                 var rows = document.RootElement.GetProperty("rows").EnumerateArray()
                     .Select(row => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?> { ["id"] = row.GetProperty("id").GetInt32() })
                     .ToList();
-                return GenericResult<IRecordSource<DataRecord>?>.Success(new RowListRecordSource(new RecordSchema(fields), rows));
+                return Result<IRecordSource<DataRecord>?>.Succeeded(new RowListRecordSource(new RecordSchema(fields), rows));
             });
         return protocol.Object;
     }
@@ -296,6 +334,26 @@ public sealed class HttpPagedRecordSourceTests
         var field = new Mock<IDataField>();
         field.Setup(f => f.Name).Returns(name);
         return field.Object;
+    }
+
+    // Cancels the caller's token once the request is in flight, then waits on it as a slow remote would.
+    [ExcludeFromCodeCoverage]
+    private sealed class WaitingRemote(CancellationTokenSource caller) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await caller.CancelAsync().ConfigureAwait(false);
+            await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+        }
+    }
+
+    // Gives up on its own, as HttpClient does at its timeout, while the caller's token is live.
+    [ExcludeFromCodeCoverage]
+    private sealed class TimingOutRemote : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => throw new TaskCanceledException("The request timed out");
     }
 
     [ExcludeFromCodeCoverage]

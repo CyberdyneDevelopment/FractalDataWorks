@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
@@ -43,7 +44,7 @@ internal sealed class StandbyCopyScenario
     public IReadOnlyList<PipelineExecutionRequest> TakenUp { get; private set; } = [];
 
     /// <summary>What the start work gave back (FDW-8827): success when the service started, else the messages the host's refused start carries (FDW-9078).</summary>
-    public IGenericResult? Started { get; private set; }
+    public Result? Started { get; private set; }
 
     /// <summary>The identity the first sweep asked the claim procedure with.</summary>
     public IAuthenticationContext? SweptAs { get; private set; }
@@ -56,12 +57,12 @@ internal sealed class StandbyCopyScenario
 
     public int Logged(int eventId) => _logger.CountOf(eventId);
 
-    public static IGenericResult<bool> Live() => GenericResult<bool>.Success(true);
+    public static Result<bool> Live() => Result<bool>.Succeeded(true);
 
-    public static IGenericResult<bool> Standby() => GenericResult<bool>.Success(false);
+    public static Result<bool> Standby() => Result<bool>.Succeeded(false);
 
-    public static IGenericResult<bool> Unknown() =>
-        GenericResult<bool>.Failure(SlotRoleLog.RoleFileUnreadable(NullLogger.Instance, "/var/lib/app-slots/test/role", "gone"));
+    public static Result<bool> Unknown() =>
+        Failure.From(SlotRoleLog<StandbyCopyScenario>.RoleFileUnreadable(NullLogger<StandbyCopyScenario>.Instance, "/var/lib/app-slots/test/role", "gone"));
 
     public void StoredRun(string pipeline)
     {
@@ -70,19 +71,19 @@ internal sealed class StandbyCopyScenario
             ExecutionId = Guid.NewGuid(), PipelineId = Guid.NewGuid(), PipelineName = pipeline, TriggerSource = "Schedule", RunRoles = ["DataWriter"],
         };
         _store.Setup(s => s.Recover(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineRunRecovery>.Success(new PipelineRunRecovery([request], [], [], 0)));
+            .ReturnsAsync(Result<PipelineRunRecovery>.Succeeded(new PipelineRunRecovery([request], [], [], 0)));
     }
 
     /// <summary>The store cannot read the stored runs: it answers a failure of its own, as an unreachable store does.</summary>
     public void StoreCannotBeRead() => _store.Setup(s => s.Recover(It.IsAny<CancellationToken>()))
-        .ReturnsAsync(GenericResult<PipelineRunRecovery>.Failure(PipelineRunRecoveryLog.RequestUnreadable(NullLogger.Instance, Guid.NewGuid(), "the store could not be signed in to")));
+        .ReturnsAsync(Failure.From(PipelineRunRecoveryLog<StandbyCopyScenario>.RequestUnreadable(NullLogger<StandbyCopyScenario>.Instance, Guid.NewGuid(), "the store could not be signed in to")));
 
     /// <summary>The claim procedure cannot be asked: it answers a failure of its own.</summary>
     public void ClaimsCannotBeAsked()
     {
         _claimsFail = true;
         _claims.Setup(c => c.Renew(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineRunRenewed>.Failure(PipelineRunRecoveryLog.RequestUnreadable(NullLogger.Instance, Guid.NewGuid(), "the store could not be signed in to")));
+            .ReturnsAsync(Failure.From(PipelineRunRecoveryLog<StandbyCopyScenario>.RequestUnreadable(NullLogger<StandbyCopyScenario>.Instance, Guid.NewGuid(), "the store could not be signed in to")));
     }
 
     /// <summary>
@@ -95,18 +96,18 @@ internal sealed class StandbyCopyScenario
         var asked = 0;
         _claims.Setup(c => c.Renew(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => Interlocked.Increment(ref asked) == 1
-                ? GenericResult<PipelineRunRenewed>.Success(new PipelineRunRenewed([], []))
-                : GenericResult<PipelineRunRenewed>.Failure(PipelineRunRecoveryLog.RequestUnreadable(NullLogger.Instance, Guid.NewGuid(), "the store could not be signed in to")));
+                ? Result<PipelineRunRenewed>.Succeeded(new PipelineRunRenewed([], []))
+                : Failure.From(PipelineRunRecoveryLog<StandbyCopyScenario>.RequestUnreadable(NullLogger<StandbyCopyScenario>.Instance, Guid.NewGuid(), "the store could not be signed in to")));
     }
 
     /// <summary>Does what the run executor does first when it starts: takes up the stored runs, if this copy may.</summary>
     public async Task StartExecutor()
     {
         var steps = new StoredRunsAtStart(
-            _store.Object, Mock.Of<IPipelineRunHolds>(), new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), RoleStated(), _logger);
+            _store.Object, Mock.Of<IPipelineRunHolds>(), new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), RoleStated(), _logger.ForOwner<StoredRunsAtStart>());
         var taken = await steps.TakeUp(TestContext.Current.CancellationToken);
-        Started = taken;
-        TakenUp = taken.IsSuccess && taken.Value is { } runs ? runs : [];
+        Started = taken.WithoutValue();
+        TakenUp = taken.HasSucceeded(out var takenRuns) && takenRuns is { } runs ? runs : [];
     }
 
     /// <summary>Does the first sweep as the host's start work, which the platform's Initialize phase asks for before the host listens (FDW-8827).</summary>
@@ -120,7 +121,7 @@ internal sealed class StandbyCopyScenario
         {
             _claims.Setup(c => c.Renew(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .Callback(() => SweptAs = caller.Current)
-                .ReturnsAsync(GenericResult<PipelineRunRenewed>.Success(new PipelineRunRenewed([], [])));
+                .ReturnsAsync(Result<PipelineRunRenewed>.Succeeded(new PipelineRunRenewed([], [])));
         }
 
         var services = new ServiceCollection().AddSingleton(_claims.Object).AddSingleton(host.Object).AddSingleton<ISlotRole>(role)
@@ -131,12 +132,12 @@ internal sealed class StandbyCopyScenario
         try
         {
             await sweep.StartAsync(TestContext.Current.CancellationToken);
-            Started = GenericResult.Success();
+            Started = Result.Succeeded();
         }
         catch (PipelineStartRefusedException refused)
         {
             // The host's start is refused by this exception (FDW-9078): the failure the steps read is the messages it carries.
-            Started = GenericResult.Failure(refused.Messages);
+            Started = Failure.From(refused.Messages);
         }
         finally
         {
@@ -151,7 +152,7 @@ internal sealed class StandbyCopyScenario
         if (!_claimsFail)
         {
             _claims.Setup(c => c.Renew(It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<PipelineRunRenewed>.Success(new PipelineRunRenewed([], [])));
+                .ReturnsAsync(Result<PipelineRunRenewed>.Succeeded(new PipelineRunRenewed([], [])));
         }
 
         var host = new Mock<IHostEnvironment>();
@@ -179,11 +180,11 @@ internal sealed class StandbyCopyScenario
     /// <summary>A role that gives the scripted answers, one per question, then the last one again, and counts the questions.</summary>
     internal sealed class ScriptedRole : ISlotRole
     {
-        private readonly IGenericResult<bool>[] _answers;
+        private readonly Result<bool>[] _answers;
         private readonly ISlotRole? _real;
         private int _asked;
 
-        public ScriptedRole(params IGenericResult<bool>[] answers) => _answers = answers;
+        public ScriptedRole(params Result<bool>[] answers) => _answers = answers;
 
         private ScriptedRole(ISlotRole real)
         {
@@ -200,13 +201,13 @@ internal sealed class StandbyCopyScenario
         {
             if (Environment.GetEnvironmentVariable(Fdw.Services.Data.Configuration.SlotFile.EnvironmentVariableName) is { } declared)
                 throw new InvalidOperationException($"This test needs a process with no slot file, and APP_SLOT_FILE is '{declared}'.");
-            var real = Fdw.Services.Data.Slots.SlotRole.Create(NullLogger.Instance);
-            return real.IsSuccess && real.Value is { } role
+            var real = Fdw.Services.Data.Slots.SlotRole.Create(NullLogger<ScriptedRole>.Instance);
+            return real.HasSucceeded(out var realValue) && realValue is { } role
                 ? new ScriptedRole(role)
                 : throw new InvalidOperationException(string.Concat("The slot role of a host with no slot file could not be made: ", real.CurrentMessage));
         }
 
-        public IGenericResult<bool> BackgroundWorkMayRun()
+        public Result<bool> BackgroundWorkMayRun()
         {
             var index = Interlocked.Increment(ref _asked) - 1;
             if (_real is not null)
@@ -218,16 +219,16 @@ internal sealed class StandbyCopyScenario
     // No claim is answered in these scenarios, so settling reads no record and no pipeline.
     private sealed class NoRecords : IHalfDoneRunRecords
     {
-        public Task<IGenericResult<HalfDoneRunRow?>> Read(Guid tenantId, Guid executionId, CancellationToken cancellationToken = default) =>
+        public Task<Result<HalfDoneRunRow?>> Read(Guid tenantId, Guid executionId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("No claim is answered in these scenarios.");
 
-        public Task<IGenericResult> Close(Guid tenantId, Guid executionId, string reason, CancellationToken cancellationToken = default) =>
+        public Task<Result> Close(Guid tenantId, Guid executionId, string reason, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("No claim is answered in these scenarios.");
     }
 
     private sealed class NoPipelines : IHalfDonePipelines
     {
-        public Task<IGenericResult<HalfDonePipeline?>> RuleOf(Guid tenantId, Guid pipelineId, CancellationToken cancellationToken = default) =>
+        public Task<Result<HalfDonePipeline?>> RuleOf(Guid tenantId, Guid pipelineId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("No claim is answered in these scenarios.");
     }
 

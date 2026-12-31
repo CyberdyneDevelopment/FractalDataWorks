@@ -51,8 +51,7 @@ public sealed class SystemContextProviderReadTests
 
         var read = await provider.Get("Widget", TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Id.ShouldBe(AcmeOrgWidget);
+        read.ShouldHaveSucceeded().Id.ShouldBe(AcmeOrgWidget);
     }
 
     [Fact]
@@ -64,8 +63,7 @@ public sealed class SystemContextProviderReadTests
 
         var read = await provider.Get("Depot", TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Id.ShouldBe(GlobalDepot);
+        read.ShouldHaveSucceeded().Id.ShouldBe(GlobalDepot);
     }
 
     [Fact]
@@ -77,8 +75,7 @@ public sealed class SystemContextProviderReadTests
 
         var read = await provider.Get("Ledger", TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBeNull();
+        read.IsNone.ShouldBeTrue(read.CurrentMessage);
     }
 
     private static WorkspaceDomainConfiguration Row(Guid id, string name, Guid tenant) => new()
@@ -93,16 +90,16 @@ public sealed class SystemContextProviderReadTests
         gateway.SetupGet(g => g.DataStores).Returns([StoredChangeRefusalTests.Store(true, "WorkspaceConfiguration")]);
         gateway.SetupGet(g => g.SystemContextTenant).Returns(Acme);
         gateway.Setup(g => g.Execute<IEnumerable<WorkspaceDomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<WorkspaceDomainConfiguration>>.Success(
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Result<IEnumerable<WorkspaceDomainConfiguration>>.Succeeded(
                 rows.Where(row => command is not IQueryCommand { Filter.Root: { } root } || Meets(root, row)).ToList()));
 
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(g => g.KeyChunkSize).Returns(1000);
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
 
         var queries = new Mock<IDescriptionQueries>();
         queries.Setup(q => q.OwnTexts(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string>()));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(new Dictionary<Guid, string>()));
         var writer = new Mock<IDescriptionWriter>();
 
         var provider = new WorkspaceConfigurationProvider(
@@ -117,7 +114,7 @@ public sealed class SystemContextProviderReadTests
         var implementation = new Mock<IConfigurationWriteParticipant<IWorkspaceImplementationConfiguration>>();
         implementation.SetupGet(p => p.ConfigurationType).Returns(typeof(WorkspaceConfiguration));
         implementation.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, int _, CancellationToken _) => GenericResult<IWorkspaceImplementationConfiguration>.Success(new WorkspaceConfiguration { Id = id }));
+            .ReturnsAsync((Guid id, int _, CancellationToken _) => Result<IWorkspaceImplementationConfiguration>.Succeeded(new WorkspaceConfiguration { Id = id }));
         return implementation.Object;
     }
 

@@ -93,16 +93,22 @@ public sealed class CalculationConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>A calculation that carries no text removes the description it had; nothing is invented.</remarks>
-    public Task<IGenericResult> Written(ICalculationEntityImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Written(ICalculationEntityImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A calculation with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
-    public Task<IGenericResult> Read(IReadOnlyList<ICalculationEntityImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Read(IReadOnlyList<ICalculationEntityImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
         => _reader.Fill(OwnType, DescriptionSubType, records, calculation => calculation.Id, (calculation, text) => calculation.Description = text, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A calculation's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
-    public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 }

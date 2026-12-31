@@ -12,7 +12,7 @@ Monitoring contracts for ETL operations:
 - **Error Tracking**: Capture and report errors
 - **Audit Logging**: Comprehensive audit trails
 
-**Target Frameworks**: .NET Standard 2.0, .NET 10.0
+**Target Frameworks**: .NET Standard 2.0, .NET 11.0
 
 ## Key Interfaces
 
@@ -21,9 +21,9 @@ Monitoring contracts for ETL operations:
 ```csharp
 public interface IMonitor
 {
-    Task<IGenericResult> RecordMetricAsync(string name, double value);
-    Task<IGenericResult> RecordEventAsync(string eventName, IDictionary<string, object> metadata);
-    Task<IGenericResult<HealthStatus>> CheckHealthAsync();
+    Task<Result> RecordMetricAsync(string name, double value);
+    Task<Result> RecordEventAsync(string eventName, IDictionary<string, object> metadata);
+    Task<Result<HealthStatus>> CheckHealthAsync();
 }
 ```
 

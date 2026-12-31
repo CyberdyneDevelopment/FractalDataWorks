@@ -31,31 +31,31 @@ internal sealed class EvaluationStoresAcrossHostsSteps
     private readonly OperationalStore _store = new();
     private readonly Policies _policies = new();
     private readonly List<Host> _hosts = [];
-    private readonly Dictionary<int, IGenericResult<EvaluationReport>> _judged = [];
+    private readonly Dictionary<int, Result<EvaluationReport>> _judged = [];
     private readonly Dictionary<int, DateTimeOffset> _judgedAt = [];
     private GraphPipelineConfiguration? _pipeline;
     private readonly Dictionary<string, Guid> _evaluations = new(StringComparer.Ordinal);
     private IReadOnlyList<PipelineRunOutcome> _runs = [];
     private DateTimeOffset _now = Changed.AddHours(1);
-    private IGenericResult<IReadOnlyList<EvaluationLastJudgment>>? _read;
+    private Result<IReadOnlyList<EvaluationLastJudgment>>? _read;
 
     // One host: its runner and its stores over the shared store (or none stated), and the lines its stores wrote.
     private sealed record Host(IEvaluations<PipelineRun> Evaluations, EvaluationJudgmentStore Judgments, List<string> Lines);
 
     private sealed class Configurations(GraphPipelineConfiguration pipeline) : IPipelineFailureConfigurations
     {
-        public Task<IGenericResult<GraphPipelineConfiguration?>> Read(Guid pipelineId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<GraphPipelineConfiguration?>>(GenericResult<GraphPipelineConfiguration?>.Success(pipeline));
+        public Task<Result<GraphPipelineConfiguration?>> Read(Guid pipelineId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<GraphPipelineConfiguration?>>(Result<GraphPipelineConfiguration?>.Succeeded(pipeline));
 
-        public Task<IGenericResult> Disable(GraphPipelineConfiguration pipeline, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult.Failure(new GenericMessage("a judgment never disables a pipeline itself")));
+        public Task<Result> Disable(GraphPipelineConfiguration pipeline, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result>(Failure.From(new GenericMessage("a judgment never disables a pipeline itself")));
     }
 
     private sealed class History(Func<IReadOnlyList<PipelineRunOutcome>> newestFirst) : IPipelineRunHistory
     {
-        public Task<IGenericResult<IReadOnlyList<PipelineRunOutcome>>> Page(Guid tenantId, string pipelineName, int skip, int take, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<IReadOnlyList<PipelineRunOutcome>>>(
-                GenericResult<IReadOnlyList<PipelineRunOutcome>>.Success([.. newestFirst().Skip(skip).Take(take)]));
+        public Task<Result<IReadOnlyList<PipelineRunOutcome>>> Page(Guid tenantId, string pipelineName, int skip, int take, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<IReadOnlyList<PipelineRunOutcome>>>(
+                Result<IReadOnlyList<PipelineRunOutcome>>.Succeeded([.. newestFirst().Skip(skip).Take(take)]));
     }
 
     // The policy the rule fires: a DisablePipeline policy that acts when fired, counting each time it acted.
@@ -63,21 +63,21 @@ internal sealed class EvaluationStoresAcrossHostsSteps
     {
         public int Acted { get; private set; }
 
-        public Task<IGenericResult> Act(Guid policyId, PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
+        public Task<Result> Act(Guid policyId, PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
         {
             Acted++;
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
 
-        public Task<IGenericResult<Policy>> Get(Guid policyId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<Policy>.Success(
+        public Task<Result<Policy>> Get(Guid policyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<Policy>.Succeeded(
                 new Policy(policyId, "turn-it-off", PolicyTypes.ByName("DisablePipeline"), PolicyTypes.ByName("DisablePipeline").NewConfiguration())));
 
-        public Task<IGenericResult<IReadOnlyList<PolicyHold>>> HoldsAt(IEvaluationSubjectKind subjectKind, Guid subjectId, Guid tenantId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<IReadOnlyList<PolicyHold>>.Success([]));
+        public Task<Result<IReadOnlyList<PolicyHold>>> HoldsAt(IEvaluationSubjectKind subjectKind, Guid subjectId, Guid tenantId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<PolicyHold>>.Succeeded([]));
 
-        public Task<IGenericResult> CheckRules(IEvaluationType type, string evaluationName, IReadOnlyList<Guid> rulePolicies, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult.Success());
+        public Task<Result> CheckRules(IEvaluationType type, string evaluationName, IReadOnlyList<Guid> rulePolicies, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Succeeded());
     }
 
     // Keeps the name of each line written, for a scenario that asks which line a store wrote.
@@ -108,7 +108,7 @@ internal sealed class EvaluationStoresAcrossHostsSteps
         var lines = new List<string>();
         var scopes = new Mock<IExecutionTenantScopes>();
         scopes.Setup(s => s.ToReachRows(It.IsAny<IAuthenticationContext?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ExecutionTenantScope>.Success(reach));
+            .ReturnsAsync(Result<ExecutionTenantScope>.Succeeded(reach));
         var gateways = _store.Gateways();
         var judgments = new EvaluationJudgmentStore(gateways, dataStoreName, scopes.Object, Mock.Of<IAuthenticationContextAccessor>(), new LineLogger<EvaluationJudgmentStore>(lines));
         var pipeline = Assert.IsType<GraphPipelineConfiguration>(_pipeline);
@@ -206,8 +206,8 @@ internal sealed class EvaluationStoresAcrossHostsSteps
     [Then("the caller reads {int} last judgment(s) of {string}")]
     public void TheCallerReads(int count, string evaluation)
     {
-        var read = Assert.IsAssignableFrom<IGenericResult<IReadOnlyList<EvaluationLastJudgment>>>(_read);
+        var read = Assert.IsAssignableFrom<Result<IReadOnlyList<EvaluationLastJudgment>>>(_read);
         Assert.True(read.IsSuccess, read.CurrentMessage);
-        Assert.Equal(count, Assert.IsAssignableFrom<IReadOnlyList<EvaluationLastJudgment>>(read.Value).Count(judgment => judgment.EvaluationId == _evaluations[evaluation]));
+        Assert.Equal(count, Assert.IsAssignableFrom<IReadOnlyList<EvaluationLastJudgment>>(read.ShouldHaveSucceeded()).Count(judgment => judgment.EvaluationId == _evaluations[evaluation]));
     }
 }

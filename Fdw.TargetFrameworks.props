@@ -1,0 +1,9 @@
+<Project>
+  <!-- FDW-5470: the framework every src, tool and test project of 2.0 builds for, net11.0 only (Mike, 2026-12-30). Declared once,
+       here, and imported by public/Directory.Build.props and public/tests/Directory.Build.props, the nearest props of the src/tools and the test
+       projects. An Abstractions project that builds for netstandard2.0 takes FdwAbstractionsTargetFramework. -->
+  <PropertyGroup>
+    <FdwTargetFrameworks Condition="'$(FdwTargetFrameworks)' == ''">net11.0</FdwTargetFrameworks>
+    <FdwAbstractionsTargetFramework>netstandard2.0</FdwAbstractionsTargetFramework>
+  </PropertyGroup>
+</Project>

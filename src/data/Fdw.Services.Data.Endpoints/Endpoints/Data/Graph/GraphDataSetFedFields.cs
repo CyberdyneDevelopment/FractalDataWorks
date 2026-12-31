@@ -37,7 +37,9 @@ internal static class GraphDataSetFedFields
     /// <param name="logger">The logger each problem and note is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The problems and the notes, or the failure of a read.</returns>
-    internal static Task<IGenericResult<(IReadOnlyList<GraphDataSetProblem> Problems, IReadOnlyList<GraphDataSetProblem> Notes)>> Judge(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static Task<Result<(IReadOnlyList<GraphDataSetProblem> Problems, IReadOnlyList<GraphDataSetProblem> Notes)>> Judge(
         GraphDataSetConfiguration draft, GraphPipelineConfiguration graph, IGraphDataSetSources sources, ILogger logger, CancellationToken cancellationToken = default) =>
         Judge(draft, graph, sources, GraphDescriber.Describe, logger, cancellationToken);
 
@@ -49,11 +51,13 @@ internal static class GraphDataSetFedFields
     /// <param name="logger">The logger each problem and note is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The problems and the notes, or the failure of a read.</returns>
-    internal static async Task<IGenericResult<(IReadOnlyList<GraphDataSetProblem> Problems, IReadOnlyList<GraphDataSetProblem> Notes)>> Judge(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<(IReadOnlyList<GraphDataSetProblem> Problems, IReadOnlyList<GraphDataSetProblem> Notes)>> Judge(
         GraphDataSetConfiguration draft,
         GraphPipelineConfiguration graph,
         IGraphDataSetSources sources,
-        Func<GraphPipelineConfiguration, DescribeContext, ILogger, CancellationToken, Task<IGenericResult<IReadOnlyList<GraphNodeFields>>>> describe,
+        Func<GraphPipelineConfiguration, DescribeContext, ILogger, CancellationToken, Task<Result<IReadOnlyList<GraphNodeFields>>>> describe,
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
@@ -66,26 +70,33 @@ internal static class GraphDataSetFedFields
         var read = await sources.Fields(
             [.. graph.Components.Select(component => component.DataSetName).Where(name => !string.IsNullOrEmpty(name)).Select(name => name!).Distinct(StringComparer.OrdinalIgnoreCase)],
             cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            return read.ToNewResult<(IReadOnlyList<GraphDataSetProblem>, IReadOnlyList<GraphDataSetProblem>)>();
+            return read.PassUp<(IReadOnlyList<GraphDataSetProblem>, IReadOnlyList<GraphDataSetProblem>)>();
         }
 
         var context = new DescribeContext(
-            (name, _) => Task.FromResult<IGenericResult<IReadOnlyList<GraphField>>>(
-                GenericResult<IReadOnlyList<GraphField>>.Success(read.Value.TryGetValue(name, out var fields) ? [.. fields.Select(field => new GraphField(field.Name, field.TypeName))] : default!)),
+            (name, _) => Task.FromResult<Result<IReadOnlyList<GraphField>>>(
+                readValue.TryGetValue(name, out var fields)
+                    ? Result<IReadOnlyList<GraphField>>.Succeeded([.. fields.Select(field => new GraphField(field.Name, field.TypeName))])
+                    : Result<IReadOnlyList<GraphField>>.NoValue()),
             (request, token) => GraphContainerFields.Read(sources, request, logger, token));
         var described = await describe(graph, context, logger, cancellationToken).ConfigureAwait(false);
-        var output = described.IsSuccess
-            ? described.Value?.FirstOrDefault(node => !node.IsInput && Same(node.Component, draft.FieldsOutComponent) && Same(node.Node, draft.FieldsOutOutput))?.Fields
+
+        // A describer that failed is stated as a note below; a result that is neither a success nor a failure (a cancel) says nothing about the
+        // output and passes up whole.
+        if (described.IsCancelled)
+        {
+            return described.PassUp<(IReadOnlyList<GraphDataSetProblem>, IReadOnlyList<GraphDataSetProblem>)>();
+        }
+
+        var output = described.HasSucceeded(out var describedValue)
+            ? describedValue?.FirstOrDefault(node => !node.IsInput && Same(node.Component, draft.FieldsOutComponent) && Same(node.Node, draft.FieldsOutOutput))?.Fields
             : null;
 
-        // Why the reason is stated: a describer that FAILED must not look like an output whose fields are unknown by design. The failure is already logged by the describer that made it,
-        // and its own message goes into the note.
-        var reason = described.IsFailure ? $"the describer failed: {described.CurrentMessage ?? string.Empty}" : "the describer derives no fields for this output";
         return Answer(
             [.. fed.Where(field => output is not null && !output.Any(known => Same(known.Name, field.FedByField))).Select(field => Missing(draft, field, logger))],
-            [.. fed.Where(field => output is null).Select(field => NotChecked(draft, field, reason, logger))]);
+            NotChecked(draft, output is null ? fed : [], described.WithoutValue(), logger));
     }
 
     // The fields out that state what feeds them, from the component and output that carry the fields out; a field fed from anywhere else is judged by the check (FedByElsewhere).
@@ -97,15 +108,22 @@ internal static class GraphDataSetFedFields
     private static GraphDataSetProblem Missing(GraphDataSetConfiguration draft, GraphDataSetFieldConfiguration field, ILogger logger) =>
         GraphDataSetProblems.Of("GraphDataSetFedFieldMissing", logger, Details(draft, field), FieldsOut, field.Name);
 
-    private static GraphDataSetProblem NotChecked(GraphDataSetConfiguration draft, GraphDataSetFieldConfiguration field, string reason, ILogger logger) =>
-        GraphDataSetProblems.Of("GraphDataSetFedFieldNotChecked", logger, Details(draft, field).With("reason", reason), FieldsOut, field.Name);
+    // Why the reason is stated: a describer that FAILED must not look like an output whose fields are unknown by design. The failure is already logged by the describer that made it,
+    // and its own message goes into the note.
+    private static List<GraphDataSetProblem> NotChecked(
+        GraphDataSetConfiguration draft, List<GraphDataSetFieldConfiguration> fields, Result described, ILogger logger)
+    {
+        var reason = described.IsFailure ? $"the describer failed: {described.CurrentMessage ?? string.Empty}" : "the describer derives no fields for this output";
+        return [.. fields.Select(field => GraphDataSetProblems.Of("GraphDataSetFedFieldNotChecked", logger, Details(draft, field).With("reason", reason), FieldsOut, field.Name))];
+    }
 
     private static ResultDetails Details(GraphDataSetConfiguration draft, GraphDataSetFieldConfiguration field) =>
         ResultDetails.Create("field", field.Name, "dataSet", draft.Name, "feedField", field.FedByField).With("component", draft.FieldsOutComponent).With("output", draft.FieldsOutOutput);
 
     private static bool Same(string? left, string? right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
 
-    private static IGenericResult<(IReadOnlyList<GraphDataSetProblem> Problems, IReadOnlyList<GraphDataSetProblem> Notes)> Answer(
+    [ReturnsResultCodes]
+    private static Result<(IReadOnlyList<GraphDataSetProblem> Problems, IReadOnlyList<GraphDataSetProblem> Notes)> Answer(
         IReadOnlyList<GraphDataSetProblem> problems, IReadOnlyList<GraphDataSetProblem> notes) =>
-        GenericResult<(IReadOnlyList<GraphDataSetProblem> Problems, IReadOnlyList<GraphDataSetProblem> Notes)>.Success((problems, notes));
+        Result<(IReadOnlyList<GraphDataSetProblem> Problems, IReadOnlyList<GraphDataSetProblem> Notes)>.Succeeded((problems, notes));
 }

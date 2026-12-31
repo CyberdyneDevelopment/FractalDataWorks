@@ -1,3 +1,4 @@
+using Fdw.Results;
 using Fdw.Services.EtlMappers;
 using Fdw.Services.EtlMappers.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
@@ -66,7 +67,7 @@ public class EtlRowMapperProviderTests
         var result = _provider.Create(null!);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -81,7 +82,7 @@ public class EtlRowMapperProviderTests
         var result = _provider.Create(config);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldNotBeEmpty();
     }
 
@@ -96,7 +97,7 @@ public class EtlRowMapperProviderTests
         var result = _provider.Create(config);
 
         // Assert - it should try to use "Pooled" (the default)
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.First().Message.ShouldContain("Pooled");
     }
 
@@ -109,7 +110,7 @@ public class EtlRowMapperProviderTests
         var mapper = new Mock<IEtlRowMapper>();
         var factory = new Mock<IEtlRowMapperFactory>();
         factory.Setup(f => f.Create(It.IsAny<EtlRowMapperConfiguration>()))
-            .Returns(Fdw.Results.GenericResult<IEtlRowMapper>.Success(mapper.Object));
+            .Returns(Result<IEtlRowMapper>.Succeeded(mapper.Object));
 
         var config = new TestEtlRowMapperConfig { Implementation = "TestMapper" };
         _provider.Register("TestMapper", factory.Object);
@@ -118,8 +119,8 @@ public class EtlRowMapperProviderTests
         var result = _provider.Create(config);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(mapper.Object);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(mapper.Object);
         factory.Verify(f => f.Create(config), Times.Once);
     }
 
@@ -132,7 +133,7 @@ public class EtlRowMapperProviderTests
         var factory = new Mock<IEtlRowMapperFactory>();
         var mapper = new Mock<IEtlRowMapper>();
         factory.Setup(f => f.Create(It.IsAny<EtlRowMapperConfiguration>()))
-            .Returns(Fdw.Results.GenericResult<IEtlRowMapper>.Success(mapper.Object));
+            .Returns(Result<IEtlRowMapper>.Succeeded(mapper.Object));
 
         var config = new TestEtlRowMapperConfig { Implementation = "TESTMAPPER" };
         _provider.Register("TestMapper", factory.Object);
@@ -141,7 +142,7 @@ public class EtlRowMapperProviderTests
         var result = _provider.Create(config);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]

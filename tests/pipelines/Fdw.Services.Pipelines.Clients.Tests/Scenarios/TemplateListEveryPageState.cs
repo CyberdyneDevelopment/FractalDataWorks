@@ -12,5 +12,5 @@ internal sealed class TemplateListEveryPageState
     /// <summary>Gets the requests the host was asked, in order.</summary>
     public List<string> Asked { get; } = [];
 
-    public IGenericResult<IReadOnlyList<PipelineSummaryResponse>>? Listed { get; set; }
+    public Result<IReadOnlyList<PipelineSummaryResponse>>? Listed { get; set; }
 }

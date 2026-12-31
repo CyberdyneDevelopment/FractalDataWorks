@@ -95,9 +95,9 @@ public sealed class DescriptionSearchSqliteTests : IAsyncLifetime
     {
         var queries = Queries();
         var described = await queries.Describing("Id", "DataSet", new DomainSearch(text, FilterOperators.ByName(match)), TestContext.Current.CancellationToken);
-        described.IsSuccess.ShouldBeTrue(described.CurrentMessage);
+        described.HasSucceeded(out var describedValue).ShouldBeTrue(described.CurrentMessage);
 
-        var rows = await Read(new FilterExpression { Root = described.Value! }, (await queries.OwnText("DataSet", "Id", TestContext.Current.CancellationToken)).Value.ShouldNotBeNull(), 0, 10);
+        var rows = await Read(new FilterExpression { Root = describedValue! }, (await queries.OwnText("DataSet", "Id", TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull(), 0, 10);
 
         string.Join(",", rows.Select(row => (string)row["Name"]!)).ShouldBe(found);
     }
@@ -116,7 +116,7 @@ public sealed class DescriptionSearchSqliteTests : IAsyncLifetime
     public async Task EachRowCarriesItsOwnDescriptionPutTogetherAndOneWithNoneKeepsItsRow()
     {
         var queries = Queries();
-        var join = (await queries.OwnText("DataSet", "Id", TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var join = (await queries.OwnText("DataSet", "Id", TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
         var rows = await Read(null, join, 0, 10);
         var texts = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -143,7 +143,7 @@ public sealed class DescriptionSearchSqliteTests : IAsyncLifetime
     {
         await Execute(breaking);
         var queries = Queries();
-        var join = (await queries.OwnText("DataSet", "Id", TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var join = (await queries.OwnText("DataSet", "Id", TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
         var row = (await Read(null, join, 0, 10)).Single(row => (string)row["Name"]! == "beta");
 
         var taken = await queries.Take(row, join, "DataSet", Guid.Parse(Beta), _ => throw new InvalidOperationException("No text is taken from broken parts."), TestContext.Current.CancellationToken);
@@ -156,12 +156,12 @@ public sealed class DescriptionSearchSqliteTests : IAsyncLifetime
     {
         var queries = Queries();
         var described = await queries.Matching("Id", "DataSet", ["DataSetField"], search, TestContext.Current.CancellationToken);
-        described.IsSuccess.ShouldBeTrue(described.CurrentMessage);
-        List<IFilterNode> any = [new FilterCondition { PropertyName = "Name", Operator = search.Match, Value = search.Text }, .. described.Value!];
+        described.HasSucceeded(out var describedValue).ShouldBeTrue(described.CurrentMessage);
+        List<IFilterNode> any = [new FilterCondition { PropertyName = "Name", Operator = search.Match, Value = search.Text }, .. describedValue!];
 
         return await Read(
             new FilterExpression { Root = new FilterGroup { Operator = LogicalOperator.Or, Nodes = any } },
-            (await queries.OwnText("DataSet", "Id", TestContext.Current.CancellationToken)).Value.ShouldNotBeNull(),
+            (await queries.OwnText("DataSet", "Id", TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull(),
             skip,
             take);
     }
@@ -175,10 +175,10 @@ public sealed class DescriptionSearchSqliteTests : IAsyncLifetime
             Ordering = new OrderingExpression { OrderedFields = [new OrderedField { PropertyName = "Name", Direction = SortDirections.ByName("Ascending") }] },
             Paging = new PagingExpression { Skip = skip, Take = take },
         };
-        var translated = await new SqliteQueryTranslator().Translate(query, DataSetContainer(), NullLogger.Instance, TestContext.Current.CancellationToken);
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
+        var translated = await new SqliteQueryTranslator().Translate(query, DataSetContainer(), NullLogger<SqliteQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+        translated.HasSucceeded(out var translatedValue).ShouldBeTrue(translated.CurrentMessage);
 
-        await using var command = translated.Value.ShouldNotBeNull();
+        await using var command = translatedValue.ShouldNotBeNull();
         command.CommandText.ShouldContain("group_concat(");
         command.Connection = _connection;
         await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
@@ -197,11 +197,11 @@ public sealed class DescriptionSearchSqliteTests : IAsyncLifetime
     private static DescriptionQueries Queries()
     {
         var writer = new Mock<IDescriptionWriter>(MockBehavior.Strict);
-        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success(Language));
+        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded(Language));
         var settings = new Mock<IInheritedSettings>(MockBehavior.Strict);
         settings
             .Setup(s => s.InForce(It.IsAny<SettingScope>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<EffectiveSetting>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<EffectiveSetting>>.Succeeded([]));
         var scopes = new ServiceCollection().AddScoped(_ => settings.Object).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         return new DescriptionQueries(
             writer.Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object,
@@ -232,7 +232,7 @@ public sealed class DescriptionSearchSqliteTests : IAsyncLifetime
         }).ToArray();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);

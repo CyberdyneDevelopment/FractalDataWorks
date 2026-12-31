@@ -13,7 +13,7 @@ namespace Fdw.Services.Etl.Tests.Flow;
 /// </summary>
 public sealed class FlowFailuresTests
 {
-    private static IGenericResult Cause() => GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "the server refused the connection", "MSSQL-70001"));
+    private static Result Cause() => Failure.From(new GenericMessage(MessageSeverity.Error, "the server refused the connection", "MSSQL-70001"));
 
     private static GenericMessage Context() => new GenericMessage(MessageSeverity.Error, "Flow component 'x' failed: the server refused the connection", "FLOW-20903");
 
@@ -35,9 +35,9 @@ public sealed class FlowFailuresTests
     public void ATypedFailureOfAnUncodedCauseStaysUnclassified()
     {
         var failed = FlowFailures.Caused<int>(
-            new GenericMessage(MessageSeverity.Error, "Flow component 'x' failed: boom"), GenericResult.Failure(new GenericMessage("boom")));
+            new GenericMessage(MessageSeverity.Error, "Flow component 'x' failed: boom"), Failure.From(new GenericMessage("boom")));
 
-        RunFailureClassification.Of(failed).Classified.ShouldBeFalse();
+        RunFailureClassification.Of(failed.WithoutValue()).Classified.ShouldBeFalse();
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class FlowFailuresTests
         var connection = new Guid("cccccccc-0000-0000-0000-000000000001");
         var raised = ConnectionFailures.RaisedBy<int>(Cause(), connection);
 
-        var componentFailure = FlowFailures.Caused(Context(), raised);
+        var componentFailure = FlowFailures.Caused(Context(), raised.WithoutValue());
         var data = RunFailureClassification.Of(componentFailure).ToEventData();
 
         data["connectionId"].ShouldBe(connection.ToString());

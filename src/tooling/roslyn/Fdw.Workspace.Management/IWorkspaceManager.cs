@@ -24,6 +24,8 @@ namespace Fdw.Workspace.Management;
 /// This enables agents to maintain workspace references across connection interruptions.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWorkspaceManager : IDisposable
 {
     /// <summary>
@@ -35,7 +37,7 @@ public interface IWorkspaceManager : IDisposable
     /// A result containing the workspace ID on success, or an error message on failure.
     /// The workspace ID can be used with other methods to access the workspace.
     /// </returns>
-    Task<IGenericResult<Guid>> LoadWorkspace(string solutionPath, CancellationToken cancellationToken = default);
+    Task<Result<Guid>> LoadWorkspace(string solutionPath, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets a workspace by its ID.
@@ -46,7 +48,7 @@ public interface IWorkspaceManager : IDisposable
     /// A result containing the workspace on success, or an error if the workspace
     /// is not found or has been unloaded.
     /// </returns>
-    Task<IGenericResult<IRoslynWorkspace>> GetWorkspace(Guid workspaceId, CancellationToken cancellationToken = default);
+    Task<Result<IRoslynWorkspace>> GetWorkspace(Guid workspaceId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Unloads a workspace and releases its resources.
@@ -58,7 +60,7 @@ public interface IWorkspaceManager : IDisposable
     /// After unloading, the workspace ID is no longer valid unless the session
     /// was saved before unloading.
     /// </remarks>
-    Task<IGenericResult<bool>> UnloadWorkspace(Guid workspaceId, CancellationToken cancellationToken = default);
+    Task<Result<bool>> UnloadWorkspace(Guid workspaceId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Saves the current workspace state to the session store.
@@ -78,7 +80,7 @@ public interface IWorkspaceManager : IDisposable
     /// <item>Workspace metadata</item>
     /// </list>
     /// </remarks>
-    Task<IGenericResult<Guid>> SaveSession(Guid workspaceId, CancellationToken cancellationToken = default);
+    Task<Result<Guid>> SaveSession(Guid workspaceId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Resumes a previously saved session.
@@ -97,7 +99,7 @@ public interface IWorkspaceManager : IDisposable
     /// <item>Returns a valid workspace ID for continued operations</item>
     /// </list>
     /// </remarks>
-    Task<IGenericResult<Guid>> ResumeSession(Guid sessionId, CancellationToken cancellationToken = default);
+    Task<Result<Guid>> ResumeSession(Guid sessionId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Lists all currently loaded workspaces.

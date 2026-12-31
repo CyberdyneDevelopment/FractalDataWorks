@@ -19,26 +19,26 @@ public sealed class MessageCodeStatusTests
     private static int StatusOf(IGenericMessage message)
     {
         var code = message.Code.ShouldNotBeNull();
-        return ResultCategories.ById(int.Parse(code[(code.LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
+        return ResultCategories.ById(int.Parse(code[(code.AsSpan().LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AVectorCommandOnAStoreWithoutVectorsAnswersBadRequest()
-        => StatusOf(DataGatewayLogger.VectorizedNotSupported(NullLogger.Instance, "store", "Nearest")).ShouldBe(400);
+        => StatusOf(DataGatewayLogger<MessageCodeStatusTests>.VectorizedNotSupported(NullLogger<MessageCodeStatusTests>.Instance, "store", "Nearest")).ShouldBe(400);
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AGatewayWithoutItsStoreProviderAnswersServerError()
-        => StatusOf(DataGatewayLogger.DataStoreProviderUnavailable(NullLogger.Instance)).ShouldBe(500);
+        => StatusOf(DataGatewayLogger<MessageCodeStatusTests>.DataStoreProviderUnavailable(NullLogger<MessageCodeStatusTests>.Instance)).ShouldBe(500);
 
     [Fact]
     [Trait("Priority", "P1")]
     public void ACallerOverTheRateCapAnswersTooManyRequests()
-        => StatusOf(ConnectionLimitLog.RateExceeded(NullLogger.Instance, Guid.Empty, 12.5, 10)).ShouldBe(429);
+        => StatusOf(ConnectionLimitLog<MessageCodeStatusTests>.RateExceeded(NullLogger<MessageCodeStatusTests>.Instance, Guid.Empty, 12.5, 10)).ShouldBe(429);
 
     [Fact]
     [Trait("Priority", "P1")]
-    public void ACallerAskingPastTheRowCapAnswersBadRequest()
-        => StatusOf(ConnectionLimitLog.MaxResultSizeExceeded(NullLogger.Instance, Guid.Empty, 5000, 1000)).ShouldBe(400);
+    public void ACallerAskingPastTheRowCapAnswersPayloadTooLarge()
+        => StatusOf(ConnectionLimitLog<MessageCodeStatusTests>.MaxResultSizeExceeded(NullLogger<MessageCodeStatusTests>.Instance, Guid.Empty, 5000, 1000)).ShouldBe(413);
 }

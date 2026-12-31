@@ -116,7 +116,7 @@ public abstract class TenantSaveTestsBase<TImplementation, TDomain>
         NothingWritten(saved, rows);
     }
 
-    private void NothingWritten(IGenericResult answer, TenantRows<TDomain> rows)
+    private void NothingWritten(Result answer, TenantRows<TDomain> rows)
     {
         answer.IsFailure.ShouldBeTrue();
         _saved.ShouldBeEmpty();
@@ -124,7 +124,7 @@ public abstract class TenantSaveTestsBase<TImplementation, TDomain>
         rows.Closed.ShouldBeEmpty();
     }
 
-    private Task<IGenericResult> Save(TenantRows<TDomain> rows)
+    private Task<Result> Save(TenantRows<TDomain> rows)
         => Registered(rows).Save(Record(), _domain, Kind, Name, TestContext.Current.CancellationToken);
 
     private DomainConfigurationProviderBase<TImplementation, TDomain> Registered(TenantRows<TDomain> rows)
@@ -135,7 +135,7 @@ public abstract class TenantSaveTestsBase<TImplementation, TDomain>
                 It.IsAny<TImplementation>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(),
                 It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback((TImplementation record, IDataContainer _, IReadOnlyDictionary<string, object?> _, ConfigurationWriteScope _, CancellationToken _) => _saved.Add(record.Id))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], null)));
+            .ReturnsAsync(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], null)));
 
         var provider = Provider(rows);
         var registered = provider.Register(Kind, implementation.Object);

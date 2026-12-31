@@ -16,7 +16,7 @@ public sealed class PrimaryKeyNameMissingCode : DdlResultCodeBase
     /// Initializes a new instance of the <see cref="PrimaryKeyNameMissingCode"/> class.
     /// </summary>
     public PrimaryKeyNameMissingCode()
-        : base(90001, "PrimaryKeyNameMissing",
+        : base(21037, "PrimaryKeyNameMissing",
             ResultSeverities.ByName("Error"),
             "Table '{tableName}' names primary-key columns but no primary-key constraint name",
             isRetryable: false)

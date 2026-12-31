@@ -15,7 +15,7 @@ namespace Fdw.Services.Data.Endpoints.Tests;
 public sealed class DataStoreContainerFileOptionsTests
 {
     private static bool Refused(string? format, bool? hasHeader = null, string? separator = null, string? sheetName = null)
-        => DataStoreContainerBuilder.FileOptionsRefusal("People", format, hasHeader, separator, sheetName, NullLogger.Instance) is not null;
+        => !DataStoreContainerBuilder.FileOptionsRefusal("People", format, hasHeader, separator, sheetName, NullLogger.Instance).IsSuccess;
 
     [Theory]
     [InlineData("Xlsx")]
@@ -90,9 +90,9 @@ public sealed class DataStoreContainerFileOptionsTests
     [Fact]
     public void ARefusalCarriesItsReasonForTheCaller()
     {
-        var notForFormat = DataStoreContainerBuilder.FileOptionsRefusal("People", "Json", true, null, null, NullLogger.Instance)!;
-        var sheet = DataStoreContainerBuilder.FileOptionsRefusal("People", "Xlsx", null, null, "a/b", NullLogger.Instance)!;
-        var separator = DataStoreContainerBuilder.FileOptionsRefusal("People", "Delimited", null, "", null, NullLogger.Instance)!;
+        var notForFormat = DataStoreContainerBuilder.FileOptionsRefusal("People", "Json", true, null, null, NullLogger.Instance);
+        var sheet = DataStoreContainerBuilder.FileOptionsRefusal("People", "Xlsx", null, null, "a/b", NullLogger.Instance);
+        var separator = DataStoreContainerBuilder.FileOptionsRefusal("People", "Delimited", null, "", null, NullLogger.Instance);
 
         notForFormat.Code!.Code.ShouldBe("DATA-21019");
         var notForFormatMessage = notForFormat.Code.FormatClientMessage(notForFormat.Details)!;
@@ -108,14 +108,14 @@ public sealed class DataStoreContainerFileOptionsTests
     [Fact]
     public void NoReasonHoldsABackslashTheMessageGeneratorWouldNotEscape()
     {
-        var sheet = DataStoreContainerBuilder.FileOptionsRefusal("People", "Xlsx", null, null, "a/b", NullLogger.Instance)!;
+        var sheet = DataStoreContainerBuilder.FileOptionsRefusal("People", "Xlsx", null, null, "a/b", NullLogger.Instance);
 
         sheet.Code!.FormatClientMessage(sheet.Details)!.ShouldNotContain("\\");
     }
 
     private static bool ChoiceRefused(string? format, string choice, object? value)
-        => DataStoreContainerBuilder.FormatChoicesRefusal(
-            "People", format, [new System.Collections.Generic.KeyValuePair<string, object?>(choice, value)], NullLogger.Instance) is not null;
+        => !DataStoreContainerBuilder.FormatChoicesRefusal(
+            "People", format, [new System.Collections.Generic.KeyValuePair<string, object?>(choice, value)], NullLogger.Instance).IsSuccess;
 
     [Theory]
     [InlineData("Json", "PropertyNameCaseInsensitive", false)]

@@ -118,7 +118,7 @@ public sealed class NotificationDispatcherTests
         var result = await dispatcher.Send(request, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe("ChannelNotFound");
         result.Details.ShouldNotBeNull();
@@ -133,7 +133,7 @@ public sealed class NotificationDispatcherTests
         // Arrange
         var service = CreateServiceMock("Email");
         service.Setup(s => s.Validate(It.IsAny<INotificationRequest>()))
-            .Returns(GenericResult.Failure(NotificationResultCodes.ByName("EmptyMessage")));
+            .Returns(Failure.From(NotificationResultCodes.ByName("EmptyMessage")));
         var dispatcher = CreateDispatcher(service.Object);
         var request = CreateRequest("Email");
 
@@ -141,9 +141,10 @@ public sealed class NotificationDispatcherTests
         var result = await dispatcher.Send(request, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code!.Name.ShouldBe("ValidationFailed");
+        result.CodeChain.ShouldContain(NotificationResultCodes.ByName("EmptyMessage"));
         service.Verify(
             s => s.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -156,10 +157,10 @@ public sealed class NotificationDispatcherTests
     {
         // Arrange
         var service = CreateServiceMock("Email");
-        service.Setup(s => s.Validate(It.IsAny<INotificationRequest>())).Returns(GenericResult.Success());
-        var expected = GenericResult<INotificationResult>.Success(NotificationResult.Success("req-1"));
+        service.Setup(s => s.Validate(It.IsAny<INotificationRequest>())).Returns(Result.Succeeded());
+        var sent = NotificationResult.Success("req-1");
         service.Setup(s => s.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(expected);
+            .ReturnsAsync(Result<INotificationResult>.Succeeded(sent));
         var dispatcher = CreateDispatcher(service.Object);
         var request = CreateRequest("Email");
 
@@ -167,8 +168,7 @@ public sealed class NotificationDispatcherTests
         var result = await dispatcher.Send(request, TestContext.Current.CancellationToken);
 
         // Assert
-        result.ShouldBeSameAs(expected);
-        result.IsSuccess.ShouldBeTrue();
+        result.ShouldHaveSucceeded().ShouldBeSameAs(sent);
     }
 
     [Fact]
@@ -178,8 +178,8 @@ public sealed class NotificationDispatcherTests
     {
         // Arrange
         var service = CreateServiceMock("Email");
-        service.Setup(s => s.Validate(It.IsAny<INotificationRequest>())).Returns(GenericResult.Success());
-        var expected = GenericResult<INotificationResult>.Failure(NotificationResultCodes.ByName("SendFailed"));
+        service.Setup(s => s.Validate(It.IsAny<INotificationRequest>())).Returns(Result.Succeeded());
+        var expected = Failure.From(NotificationResultCodes.ByName("SendFailed"));
         service.Setup(s => s.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(expected);
         var dispatcher = CreateDispatcher(service.Object);
@@ -189,8 +189,7 @@ public sealed class NotificationDispatcherTests
         var result = await dispatcher.Send(request, TestContext.Current.CancellationToken);
 
         // Assert
-        result.ShouldBeSameAs(expected);
-        result.IsSuccess.ShouldBeFalse();
+        (result is Failure held ? held : null).ShouldBeSameAs(expected);
     }
 
     [Fact]
@@ -200,10 +199,10 @@ public sealed class NotificationDispatcherTests
     {
         // Arrange
         var email = CreateServiceMock("Email");
-        email.Setup(s => s.Validate(It.IsAny<INotificationRequest>())).Returns(GenericResult.Success());
-        var emailResult = GenericResult<INotificationResult>.Success(NotificationResult.Success("e1"));
+        email.Setup(s => s.Validate(It.IsAny<INotificationRequest>())).Returns(Result.Succeeded());
+        var sent = NotificationResult.Success("e1");
         email.Setup(s => s.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(emailResult);
+            .ReturnsAsync(Result<INotificationResult>.Succeeded(sent));
         var webhook = CreateServiceMock("Webhook");
         var dispatcher = CreateDispatcher(email.Object, webhook.Object);
         var request = CreateRequest("Email");
@@ -212,7 +211,7 @@ public sealed class NotificationDispatcherTests
         var result = await dispatcher.Send(request, TestContext.Current.CancellationToken);
 
         // Assert
-        result.ShouldBeSameAs(emailResult);
+        result.ShouldHaveSucceeded().ShouldBeSameAs(sent);
         webhook.Verify(
             s => s.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -235,8 +234,8 @@ public sealed class NotificationDispatcherTests
         var result = await dispatcher.SendBatch(Array.Empty<INotificationRequest>(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeEmpty();
     }
 
     [Fact]
@@ -246,10 +245,10 @@ public sealed class NotificationDispatcherTests
     {
         // Arrange
         var service = CreateServiceMock("Email");
-        service.Setup(s => s.Validate(It.IsAny<INotificationRequest>())).Returns(GenericResult.Success());
+        service.Setup(s => s.Validate(It.IsAny<INotificationRequest>())).Returns(Result.Succeeded());
         service.SetupSequence(s => s.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<INotificationResult>.Success(NotificationResult.Success("1")))
-            .ReturnsAsync(GenericResult<INotificationResult>.Success(NotificationResult.Failed("2", "boom")));
+            .ReturnsAsync(Result<INotificationResult>.Succeeded(NotificationResult.Success("1")))
+            .ReturnsAsync(Result<INotificationResult>.Succeeded(NotificationResult.Failed("2", "boom")));
         var dispatcher = CreateDispatcher(service.Object);
         var requests = new[] { CreateRequest("Email"), CreateRequest("Email") };
 
@@ -257,8 +256,8 @@ public sealed class NotificationDispatcherTests
         var result = await dispatcher.SendBatch(requests, TestContext.Current.CancellationToken);
 
         // Assert — SendBatch itself always reports success; per-item outcomes ride in the payload.
-        result.IsSuccess.ShouldBeTrue();
-        var items = result.Value.ShouldNotBeNull().ToList();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var items = resultValue.ShouldNotBeNull().ToList();
         items.Count.ShouldBe(2);
         items.Count(r => r.IsSuccess).ShouldBe(1);
         items.Count(r => !r.IsSuccess).ShouldBe(1);
@@ -277,8 +276,8 @@ public sealed class NotificationDispatcherTests
         var result = await dispatcher.SendBatch(new[] { request }, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var item = result.Value.ShouldNotBeNull().Single();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var item = resultValue.ShouldNotBeNull().Single();
         item.IsSuccess.ShouldBeFalse();
         item.RequestId.ShouldBe(request.RequestId);
     }
@@ -286,7 +285,7 @@ public sealed class NotificationDispatcherTests
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "CoreFramework")]
-    public async Task SendBatchStopsBeforeProcessingAnyRequestWhenCancellationIsAlreadyRequested()
+    public async Task SendBatchIsCancelledBeforeProcessingAnyRequestWhenCancellationIsAlreadyRequested()
     {
         // Arrange
         using var cts = new CancellationTokenSource();
@@ -298,9 +297,10 @@ public sealed class NotificationDispatcherTests
         // Act
         var result = await dispatcher.SendBatch(requests, cts.Token);
 
-        // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeEmpty();
+        // Assert: a batch its caller cancelled is a cancel, never an empty success (FDW-6066).
+        result.IsCancelled.ShouldBeTrue();
+        result.IsFailure.ShouldBeFalse();
+        result.ResultCode().ShouldBe(CancelledResult.ResultCode);
         service.Verify(
             s => s.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()),
             Times.Never);
@@ -309,14 +309,14 @@ public sealed class NotificationDispatcherTests
     [Fact]
     [Trait("Priority", "P2")]
     [Trait("Category", "CoreFramework")]
-    public async Task SendBatchStopsMidwayWhenCancellationIsRequestedBetweenRequests()
+    public async Task SendBatchIsCancelledMidwayWhenCancellationIsRequestedBetweenRequests()
     {
         // Arrange
         using var cts = new CancellationTokenSource();
         var service = CreateServiceMock("Email");
-        service.Setup(s => s.Validate(It.IsAny<INotificationRequest>())).Returns(GenericResult.Success());
+        service.Setup(s => s.Validate(It.IsAny<INotificationRequest>())).Returns(Result.Succeeded());
         service.Setup(s => s.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<INotificationResult>.Success(NotificationResult.Success("1")))
+            .ReturnsAsync(Result<INotificationResult>.Succeeded(NotificationResult.Success("1")))
             .Callback(() => cts.Cancel());
         var dispatcher = CreateDispatcher(service.Object);
         var requests = new[] { CreateRequest("Email"), CreateRequest("Email"), CreateRequest("Email") };
@@ -324,9 +324,10 @@ public sealed class NotificationDispatcherTests
         // Act
         var result = await dispatcher.SendBatch(requests, cts.Token);
 
-        // Assert — only the first request is processed; the loop breaks before the second.
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull().Count().ShouldBe(1);
+        // Assert: only the first request is sent, and the batch is a cancel, never a success holding the part sent (FDW-6066).
+        result.IsCancelled.ShouldBeTrue();
+        result.IsFailure.ShouldBeFalse();
+        result.ResultCode().ShouldBe(CancelledResult.ResultCode);
         service.Verify(
             s => s.Send(It.IsAny<INotificationRequest>(), It.IsAny<CancellationToken>()),
             Times.Once);

@@ -25,14 +25,14 @@ public abstract class PipelineEventBatchEndpointBase : Endpoint<PipelineEventBat
     private readonly IPipelineStatusBroadcaster _broadcaster;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineEventBatchEndpointBase"/> class.</summary>
-    protected PipelineEventBatchEndpointBase(IPipelineStatusBroadcaster broadcaster, ILogger logger)
+    protected PipelineEventBatchEndpointBase(IPipelineStatusBroadcaster broadcaster, ILogger<PipelineEventBatchEndpointBase> logger)
     {
         _broadcaster = broadcaster;
         EndpointLogger = logger;
     }
 
     /// <summary>Gets the logger.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<PipelineEventBatchEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -54,18 +54,18 @@ public abstract class PipelineEventBatchEndpointBase : Endpoint<PipelineEventBat
             var kind = PipelineEventKinds.ByName(events[index].Kind);
             if (kind == PipelineEventKinds.NotFound)
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PipelineEventLog.BatchEventUnknownKind(EndpointLogger, index, events[index].Kind)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(PipelineEventLog<PipelineEventBatchEndpointBase>.BatchEventUnknownKind(EndpointLogger, index, events[index].Kind)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
             if (!await kind.Relay(_broadcaster, events[index], ct).ConfigureAwait(false))
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PipelineEventLog.BatchEventBodyMissing(EndpointLogger, index, kind.Name)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(PipelineEventLog<PipelineEventBatchEndpointBase>.BatchEventBodyMissing(EndpointLogger, index, kind.Name)), HttpContext)).ConfigureAwait(false);
                 return;
             }
         }
 
-        PipelineEventLog.BatchRelayed(EndpointLogger, events.Count);
+        PipelineEventLog<PipelineEventBatchEndpointBase>.BatchRelayed(EndpointLogger, events.Count);
         await Send.OkAsync(new PipelineEventBatchResponse { Relayed = events.Count }, ct).ConfigureAwait(false);
     }
 }

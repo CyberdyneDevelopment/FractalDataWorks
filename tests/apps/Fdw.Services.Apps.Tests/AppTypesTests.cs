@@ -32,10 +32,10 @@ public sealed class AppTypesTests
     [Trait("Category", "Api")]
     public void TheAppsListsAreWalkedByASave()
     {
-        var lists = ConfigurationChildCommands.Check(typeof(Configuration.AppImplementationConfiguration), "App", "DataPortal", NullLogger.Instance);
+        var lists = ConfigurationChildCommands.Check(typeof(Configuration.AppImplementationConfiguration), "App", "DataPortal", NullLogger<AppTypesTests>.Instance);
 
         lists.IsSuccess.ShouldBeTrue(string.Join(" | ", lists.Messages.Select(message => message.Message)));
-        lists.Value.ShouldNotBeNull().Count.ShouldBe(1);
+        lists.ShouldHaveSucceeded().ShouldNotBeNull().Count.ShouldBe(1);
     }
 
     [Fact]

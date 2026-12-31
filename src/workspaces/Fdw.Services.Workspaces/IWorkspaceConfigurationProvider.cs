@@ -18,6 +18,8 @@ namespace Fdw.Services.Workspaces;
 /// filtered slice — the aggregate the provider returns is already navigable. A caller that needs several workspaces reads them
 /// in one set (<see cref="Get(IReadOnlyCollection{Guid}, int, ConfigurationReadOptions, CancellationToken)"/>), never one at a time.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWorkspaceConfigurationProvider
 
     : IDomainConfigurationProvider<IWorkspaceImplementationConfiguration>,
@@ -32,9 +34,9 @@ public interface IWorkspaceConfigurationProvider
     /// <param name="alongside">The further writes, made into the unit it is given. It runs after the workspace is written; its failure abandons both.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success once the unit is committed; otherwise the first failure, with nothing written.</returns>
-    Task<IGenericResult> UpdateAlongside(
+    Task<Result> UpdateAlongside(
         IWorkspaceImplementationConfiguration record, string domain, string implementationName, string name,
-        Func<ConfigurationWriteScope, CancellationToken, Task<IGenericResult>> alongside, CancellationToken cancellationToken = default);
+        Func<ConfigurationWriteScope, CancellationToken, Task<Result>> alongside, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the workspaces with these Ids, composed, in the same statements for each key chunk of them, never one at a time (FDW-8015).</summary>
     /// <param name="ids">The workspaces' durable Ids, any number: they are read the gateway's key chunk at a time.</param>
@@ -42,6 +44,6 @@ public interface IWorkspaceConfigurationProvider
     /// <param name="options">Whether the members another domain supplies are filled.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The workspaces found, read as the caller: one the caller cannot see, or that is not there, is absent.</returns>
-    Task<IGenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>> Get(
+    Task<Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>> Get(
         IReadOnlyCollection<Guid> ids, int levels, ConfigurationReadOptions options, CancellationToken cancellationToken = default);
 }

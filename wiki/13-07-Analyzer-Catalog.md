@@ -8,7 +8,7 @@ The complete catalogue of FractalDataWorks Roslyn analyzers, derived from the `D
 
 | Project | Owns | Keyed on |
 |---------|------|----------|
-| `Fdw.Analyzers` | FDW001–004, FDW012–016, FDW022–023 | Result/logging/exception patterns |
+| `Fdw.Analyzers` | FDW001, FDW003–004, FDW012–015, FDW022–023 | Result/logging/exception patterns |
 | `Fdw.Conventions.Analyzers` | FDW005–011, FDW017–021 | File/method/type conventions |
 | `Fdw.ServiceTypes.Analyzers` | FDW024, FDW025, FDW027, FDW044, FDW045, STC001–002, SVCTYPE001 | `[ServiceTypeCollection]` / `[Implementation]` |
 | `Fdw.Collections.Analyzers` | TC001–004, COLL0001, TYPECOLL001 | `[TypeCollection]` / `[TypeOption]` |
@@ -20,14 +20,12 @@ Legacy `ENH`-prefixed analyzers were renumbered into the `FDW024`–`FDW043` ban
 | ID | Enforces | Severity |
 |----|----------|----------|
 | FDW001 | Method name should not end with `Async` | Warning |
-| FDW002 | Use MessageLogging or ResultCode instead of a plain-string `GenericResult.Failure` | Warning |
 | FDW003 | Use a MessageLogging method instead of a direct `ILogger` call | Warning |
 | FDW004 | Use a MessageLogging method instead of `new GenericMessage()` | Warning |
-| FDW012 | `GenericResult` value is not checked | Warning |
-| FDW013 | `GenericResult` failure path is not handled | Warning |
-| FDW014 | Exception not propagated in `GenericResult` | Warning |
-| FDW015 | Result chain broken — use `ToNewResult()` or `Chain()` to preserve context | Warning |
-| FDW016 | `IGenericResult<T>.Value` accessed without a success check | Warning |
+| FDW012 | `Result` value is not checked | Warning |
+| FDW013 | `Result` failure path is not handled | Warning |
+| FDW014 | Exception not propagated in `Result` | Warning |
+| FDW015 | Result chain broken — use `PassUp()` or `Chain()` to preserve context | Warning |
 | FDW022 | Swallowed exception — caught but neither observed nor rethrown | Warning |
 | FDW023 | Broad `catch (Exception)` / bare `catch` with no specific clause and no `when` filter (survey) | Info |
 
@@ -76,4 +74,4 @@ Details and `[ConventionOverride]` thresholds for FDW005–011: [Code Convention
 
 - [Code Conventions](13-03-Code-Conventions.md) — FDW005–011 details, `[ConventionOverride]`, code fixes, `fdw-split`
 - [TypeCollection Patterns](10-TypeCollection-Patterns.md) — `IServiceOption`, FDW044, FDW024, `[ServiceOptionDependency]`
-- [Result Integration](07-05-Result-Integration.md) — the `GenericResult` patterns FDW012–016 enforce
+- [Result Integration](07-05-Result-Integration.md) — the `Result` patterns FDW012–015 enforce

@@ -18,6 +18,7 @@ public sealed class DeleteNarrowingCommandHandler : NarrowingCommandHandlerBase<
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<IDocumentCommand> Rewrite(DeleteCommand command, DocumentScope folder) =>
+    [ReturnsResultCodes(20450, 91010)]
+    protected override Result<IDocumentCommand> Rewrite(DeleteCommand command, DocumentScope folder) =>
         NarrowedPaths.Below(folder, command.Path, path => new DeleteCommand(path));
 }

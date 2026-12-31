@@ -39,19 +39,23 @@ public abstract class ListNotificationListsEndpointBase : CrudListEndpointBase<N
     protected override bool Searchable => true;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<List<NotificationListSummaryDto>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<NotificationListSummaryDto>>> LoadItems(CancellationToken ct)
     {
-        NotificationEndpointLog.ListingNotificationLists(Logger);
+        NotificationEndpointLog<CrudListEndpointBase<NotificationListSummaryDto>>.ListingNotificationLists(Logger);
 
         return LoadNotificationLists(ct);
     }
 
     // The lists the store holds; a store that holds none answers none, and one that cannot be read answers its failure.
-    private async Task<IGenericResult<List<NotificationListSummaryDto>>> LoadNotificationLists(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<List<NotificationListSummaryDto>>> LoadNotificationLists(CancellationToken ct)
     {
         var lists = await _lists.List(Search.Ids, Search.Search, ct).ConfigureAwait(false);
-        return lists.IsSuccess && lists.Value is { } found
-            ? GenericResult<List<NotificationListSummaryDto>>.Success([.. found])
-            : lists.ToNewResult<List<NotificationListSummaryDto>>();
+        return lists.HasSucceeded(out var listsValue) && listsValue is { } found
+            ? Result<List<NotificationListSummaryDto>>.Succeeded([.. found])
+            : lists.PassUp<List<NotificationListSummaryDto>>();
     }
 }

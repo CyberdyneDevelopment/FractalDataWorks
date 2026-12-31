@@ -46,17 +46,17 @@ public abstract class ClearSessionStateEndpointBase : EndpointWithoutRequest
     {
         if (CallerClaims.UserId(User) is not { } userId)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SessionStateEndpointLog.ClearSessionStateNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SessionStateEndpointLog<ClearSessionStateEndpointBase>.ClearSessionStateNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        SessionStateEndpointLog.ClearingAll(_logger, userId);
+        SessionStateEndpointLog<ClearSessionStateEndpointBase>.ClearingAll(_logger, userId);
 
         var result = await _sessionState.ClearAll(userId, ct).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out _))
         {
-            SessionStateEndpointLog.OperationFailed(_logger, "ClearAll");
+            SessionStateEndpointLog<ClearSessionStateEndpointBase>.OperationFailed(_logger, "ClearAll");
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }

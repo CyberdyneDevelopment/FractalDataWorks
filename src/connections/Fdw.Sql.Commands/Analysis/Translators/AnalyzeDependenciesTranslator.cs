@@ -16,11 +16,12 @@ public sealed class AnalyzeDependenciesTranslator : SqlCommandTranslatorBase<Ana
 {
     public AnalyzeDependenciesTranslator() : base("AnalyzeDependencies", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(AnalyzeDependenciesCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(AnalyzeDependenciesCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<AnalyzeDependenciesTranslator>.Instance;
-        AnalyzeDependenciesTranslatorLog.Translating(logger, nameof(AnalyzeDependenciesCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(AnalyzeDependenciesTranslatorLog.NotYetImplemented(logger, nameof(AnalyzeDependenciesCommand))));
+        AnalyzeDependenciesTranslatorLog<AnalyzeDependenciesTranslator>.Translating(logger, nameof(AnalyzeDependenciesCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(AnalyzeDependenciesTranslatorLog<AnalyzeDependenciesTranslator>.NotYetImplemented(logger, nameof(AnalyzeDependenciesCommand))));
     }
 }

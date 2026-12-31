@@ -21,7 +21,9 @@ public interface IProjectExecutionStatusReader
     /// <returns>
     /// The root node of the status tree, or Failure if the execution item is not found.
     /// </returns>
-    Task<IGenericResult<ProjectExecutionStatusNode>> GetStatusTree(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<ProjectExecutionStatusNode>> GetStatusTree(
         Guid projectExecutionItemId,
         CancellationToken cancellationToken = default);
 }

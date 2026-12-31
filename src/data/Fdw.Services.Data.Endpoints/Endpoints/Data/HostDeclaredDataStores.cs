@@ -19,13 +19,15 @@ internal static class HostDeclaredDataStores
     /// <summary>Reads the names of the stores the host declared.</summary>
     /// <param name="configurationGateways">Holds the stores the host declared.</param>
     /// <returns>The names, compared without regard to case; the failure when the gateway could not be read.</returns>
-    internal static IGenericResult<HashSet<string>> Names(IConfigurationGatewayProvider configurationGateways)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static Result<HashSet<string>> Names(IConfigurationGatewayProvider configurationGateways)
     {
         var declared = configurationGateways.Get(DataStoreTypes.ConfigurationConnection);
-        return declared.IsFailure
-            ? declared.ToNewResult<HashSet<string>>()
-            : GenericResult<HashSet<string>>.Success(new HashSet<string>(
-                declared.Value!.DataStores.Where(store => store.DeclaredByHost).Select(store => store.Name),
+        return !declared.HasSucceeded(out var declaredValue)
+            ? declared.PassUp<HashSet<string>>()
+            : Result<HashSet<string>>.Succeeded(new HashSet<string>(
+                declaredValue!.DataStores.Where(store => store.DeclaredByHost).Select(store => store.Name),
                 StringComparer.OrdinalIgnoreCase));
     }
 }

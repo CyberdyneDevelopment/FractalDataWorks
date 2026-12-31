@@ -61,10 +61,10 @@ public sealed class AccessRequestServiceTests
         var messageId = Guid.NewGuid();
         fixture.Gateway
             .Setup(g => g.Execute<IEnumerable<AccessRequestPayload>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<AccessRequestPayload>>.Success([new AccessRequestPayload { Id = Guid.NewGuid(), MessageId = messageId, Status = "Pending" }]));
+            .ReturnsAsync(Result<IEnumerable<AccessRequestPayload>>.Succeeded([new AccessRequestPayload { Id = Guid.NewGuid(), MessageId = messageId, Status = "Pending" }]));
         fixture.Gateway
             .Setup(g => g.Execute<IEnumerable<MessagePayload>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<MessagePayload>>.Success([new MessagePayload { Id = messageId, TenantId = Tenant, MessageType = "AccessRequest", Subject = "s", Status = "New" }]));
+            .ReturnsAsync(Result<IEnumerable<MessagePayload>>.Succeeded([new MessagePayload { Id = messageId, TenantId = Tenant, MessageType = "AccessRequest", Subject = "s", Status = "New" }]));
     }
 
     private static Fixture CreateService()
@@ -79,7 +79,7 @@ public sealed class AccessRequestServiceTests
             .Returns((string name, int level, ConfigurationReadOptions options, CancellationToken ct) => messaging.Object.Get(name, ct));
         messaging
             .Setup(m => m.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IMessagingImplementationConfiguration>.Success(
+            .ReturnsAsync(Result<IMessagingImplementationConfiguration>.Succeeded(
                 new MessagingImplementationConfiguration { Name = "Messaging", DataStoreName = "OpsDb", PathName = "msg" }));
 
         var accessor = new StubAccessor();
@@ -101,7 +101,7 @@ public sealed class AccessRequestServiceTests
     private static MessagePayload MakeMessageDto(Guid id, Guid? senderUserId = null)
         => new() { Id = id, SenderUserId = senderUserId, MessageType = "AccessRequest", Subject = "s", Status = "New" };
 
-    private static void SetupExecuteInt(Mock<IDataGateway> gateway, IGenericResult<int> result)
+    private static void SetupExecuteInt(Mock<IDataGateway> gateway, Result<int> result)
         => gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(result);
@@ -117,14 +117,14 @@ public sealed class AccessRequestServiceTests
         var messageId = Guid.NewGuid();
         fixture.MessageService
             .Setup(m => m.CreateMessage(It.IsAny<CreateMessageRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<MessagePayload>.Success(MakeMessageDto(messageId)));
-        SetupExecuteInt(fixture.Gateway, GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<MessagePayload>.Succeeded(MakeMessageDto(messageId)));
+        SetupExecuteInt(fixture.Gateway, Result<int>.Succeeded(1));
 
         var result = await fixture.Service.RequestAccess(MakeRequest(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.MessageId.ShouldBe(messageId);
-        result.Value!.Status.ShouldBe("Pending");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.MessageId.ShouldBe(messageId);
+        resultValue!.Status.ShouldBe("Pending");
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public sealed class AccessRequestServiceTests
         var fixture = CreateService();
         fixture.MessageService
             .Setup(m => m.CreateMessage(It.IsAny<CreateMessageRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<MessagePayload>.Failure(new GenericMessage("message failed")));
+            .ReturnsAsync(Failure.From(new GenericMessage("message failed")));
 
         var result = await fixture.Service.RequestAccess(MakeRequest(), TestContext.Current.CancellationToken);
 
@@ -151,7 +151,7 @@ public sealed class AccessRequestServiceTests
         var fixture = CreateService();
         fixture.MessageService
             .Setup(m => m.CreateMessage(It.IsAny<CreateMessageRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<MessagePayload>.Failure(new Fdw.Messages.GenericMessage("the stand-in call failed")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("the stand-in call failed")));
 
         var result = await fixture.Service.RequestAccess(MakeRequest(), TestContext.Current.CancellationToken);
 
@@ -167,8 +167,8 @@ public sealed class AccessRequestServiceTests
         var fixture = CreateService();
         fixture.MessageService
             .Setup(m => m.CreateMessage(It.IsAny<CreateMessageRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<MessagePayload>.Success(MakeMessageDto(Guid.NewGuid())));
-        SetupExecuteInt(fixture.Gateway, GenericResult<int>.Failure(new GenericMessage("insert failed")));
+            .ReturnsAsync(Result<MessagePayload>.Succeeded(MakeMessageDto(Guid.NewGuid())));
+        SetupExecuteInt(fixture.Gateway, Failure.From(new GenericMessage("insert failed")));
 
         var result = await fixture.Service.RequestAccess(MakeRequest(), TestContext.Current.CancellationToken);
 
@@ -184,8 +184,8 @@ public sealed class AccessRequestServiceTests
         var fixture = CreateService();
         fixture.MessageService
             .Setup(m => m.CreateMessage(It.IsAny<CreateMessageRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<MessagePayload>.Success(MakeMessageDto(Guid.NewGuid())));
-        SetupExecuteInt(fixture.Gateway, GenericResult<int>.Failure(new Fdw.Messages.GenericMessage("the stand-in call failed")));
+            .ReturnsAsync(Result<MessagePayload>.Succeeded(MakeMessageDto(Guid.NewGuid())));
+        SetupExecuteInt(fixture.Gateway, Failure.From(new Fdw.Messages.GenericMessage("the stand-in call failed")));
 
         var result = await fixture.Service.RequestAccess(MakeRequest(), TestContext.Current.CancellationToken);
 
@@ -217,7 +217,7 @@ public sealed class AccessRequestServiceTests
         var fixture = CreateService();
         fixture.MessageService
             .Setup(m => m.CreateMessage(It.IsAny<CreateMessageRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<MessagePayload>.Success(MakeMessageDto(Guid.NewGuid())));
+            .ReturnsAsync(Result<MessagePayload>.Succeeded(MakeMessageDto(Guid.NewGuid())));
         fixture.Gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("boom"));
@@ -237,7 +237,7 @@ public sealed class AccessRequestServiceTests
     {
         var fixture = CreateService();
         Reaching(fixture);
-        SetupExecuteInt(fixture.Gateway, GenericResult<int>.Success(1));
+        SetupExecuteInt(fixture.Gateway, Result<int>.Succeeded(1));
 
         var result = await fixture.Service.Approve(Guid.NewGuid(), Guid.NewGuid(), "ok", TestContext.Current.CancellationToken);
 
@@ -251,7 +251,7 @@ public sealed class AccessRequestServiceTests
     {
         var fixture = CreateService();
         Reaching(fixture);
-        SetupExecuteInt(fixture.Gateway, GenericResult<int>.Success(0));
+        SetupExecuteInt(fixture.Gateway, Result<int>.Succeeded(0));
 
         var result = await fixture.Service.Approve(Guid.NewGuid(), Guid.NewGuid(), "ok", TestContext.Current.CancellationToken);
 
@@ -266,7 +266,7 @@ public sealed class AccessRequestServiceTests
     {
         var fixture = CreateService();
         Reaching(fixture);
-        SetupExecuteInt(fixture.Gateway, GenericResult<int>.Failure(new GenericMessage("boom")));
+        SetupExecuteInt(fixture.Gateway, Failure.From(new GenericMessage("boom")));
 
         var result = await fixture.Service.Approve(Guid.NewGuid(), Guid.NewGuid(), "ok", TestContext.Current.CancellationToken);
 
@@ -281,7 +281,7 @@ public sealed class AccessRequestServiceTests
     {
         var fixture = CreateService();
         Reaching(fixture);
-        SetupExecuteInt(fixture.Gateway, GenericResult<int>.Failure(new Fdw.Messages.GenericMessage("the stand-in call failed")));
+        SetupExecuteInt(fixture.Gateway, Failure.From(new Fdw.Messages.GenericMessage("the stand-in call failed")));
 
         var result = await fixture.Service.Approve(Guid.NewGuid(), Guid.NewGuid(), "ok", TestContext.Current.CancellationToken);
 
@@ -315,7 +315,7 @@ public sealed class AccessRequestServiceTests
     {
         var fixture = CreateService();
         Reaching(fixture);
-        SetupExecuteInt(fixture.Gateway, GenericResult<int>.Success(1));
+        SetupExecuteInt(fixture.Gateway, Result<int>.Succeeded(1));
 
         var result = await fixture.Service.Deny(Guid.NewGuid(), Guid.NewGuid(), "no", TestContext.Current.CancellationToken);
 
@@ -329,7 +329,7 @@ public sealed class AccessRequestServiceTests
     {
         var fixture = CreateService();
         Reaching(fixture);
-        SetupExecuteInt(fixture.Gateway, GenericResult<int>.Success(0));
+        SetupExecuteInt(fixture.Gateway, Result<int>.Succeeded(0));
 
         var result = await fixture.Service.Deny(Guid.NewGuid(), Guid.NewGuid(), "no", TestContext.Current.CancellationToken);
 
@@ -344,7 +344,7 @@ public sealed class AccessRequestServiceTests
     {
         var fixture = CreateService();
         Reaching(fixture);
-        SetupExecuteInt(fixture.Gateway, GenericResult<int>.Failure(new GenericMessage("boom")));
+        SetupExecuteInt(fixture.Gateway, Failure.From(new GenericMessage("boom")));
 
         var result = await fixture.Service.Deny(Guid.NewGuid(), Guid.NewGuid(), "no", TestContext.Current.CancellationToken);
 
@@ -359,7 +359,7 @@ public sealed class AccessRequestServiceTests
     {
         var fixture = CreateService();
         Reaching(fixture);
-        SetupExecuteInt(fixture.Gateway, GenericResult<int>.Failure(new Fdw.Messages.GenericMessage("the stand-in call failed")));
+        SetupExecuteInt(fixture.Gateway, Failure.From(new Fdw.Messages.GenericMessage("the stand-in call failed")));
 
         var result = await fixture.Service.Deny(Guid.NewGuid(), Guid.NewGuid(), "no", TestContext.Current.CancellationToken);
 
@@ -395,7 +395,7 @@ public sealed class AccessRequestServiceTests
         SignIn(fixture);
         fixture.Gateway
             .Setup(g => g.Execute<IEnumerable<AccessRequestPayload>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<AccessRequestPayload>>.Failure(new GenericMessage("boom")));
+            .ReturnsAsync(Failure.From(new GenericMessage("boom")));
 
         var result = await fixture.Service.GetPending(Tenant, TestContext.Current.CancellationToken);
 
@@ -412,7 +412,7 @@ public sealed class AccessRequestServiceTests
         SignIn(fixture);
         fixture.Gateway
             .Setup(g => g.Execute<IEnumerable<AccessRequestPayload>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<AccessRequestPayload>>.Failure(new Fdw.Messages.GenericMessage("the stand-in call failed")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("the stand-in call failed")));
 
         var result = await fixture.Service.GetPending(Tenant, TestContext.Current.CancellationToken);
 
@@ -429,7 +429,7 @@ public sealed class AccessRequestServiceTests
         SignIn(fixture);
         fixture.Gateway
             .Setup(g => g.Execute<IEnumerable<AccessRequestPayload>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<AccessRequestPayload>>.Success(null!));
+            .ReturnsAsync(Result<IEnumerable<AccessRequestPayload>>.NoValue());
 
         var result = await fixture.Service.GetPending(Tenant, TestContext.Current.CancellationToken);
 
@@ -464,12 +464,12 @@ public sealed class AccessRequestServiceTests
         var fixture = CreateService();
         fixture.Gateway
             .Setup(g => g.Execute<IEnumerable<MessagePayload>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<MessagePayload>>.Success(Array.Empty<MessagePayload>()));
+            .ReturnsAsync(Result<IEnumerable<MessagePayload>>.Succeeded(Array.Empty<MessagePayload>()));
 
         var result = await fixture.Service.GetForUser(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeEmpty();
     }
 
     [Fact]
@@ -483,7 +483,7 @@ public sealed class AccessRequestServiceTests
         var messageId2 = Guid.NewGuid();
         fixture.Gateway
             .Setup(g => g.Execute<IEnumerable<MessagePayload>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<MessagePayload>>.Success(
+            .ReturnsAsync(Result<IEnumerable<MessagePayload>>.Succeeded(
             [
                 MakeMessageDto(messageId1, userId),
                 MakeMessageDto(messageId2, userId)
@@ -491,12 +491,12 @@ public sealed class AccessRequestServiceTests
         fixture.Gateway
             .Setup(g => g.Execute<IEnumerable<AccessRequestPayload>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand cmd, DataStoreTarget target, CancellationToken ct) =>
-                GenericResult<IEnumerable<AccessRequestPayload>>.Success([new AccessRequestPayload { Id = Guid.NewGuid() }]));
+                Result<IEnumerable<AccessRequestPayload>>.Succeeded([new AccessRequestPayload { Id = Guid.NewGuid() }]));
 
         var result = await fixture.Service.GetForUser(userId, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -507,7 +507,7 @@ public sealed class AccessRequestServiceTests
         var fixture = CreateService();
         fixture.Gateway
             .Setup(g => g.Execute<IEnumerable<MessagePayload>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<MessagePayload>>.Failure(new GenericMessage("boom")));
+            .ReturnsAsync(Failure.From(new GenericMessage("boom")));
 
         var result = await fixture.Service.GetForUser(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
@@ -524,10 +524,10 @@ public sealed class AccessRequestServiceTests
         var userId = Guid.NewGuid();
         fixture.Gateway
             .Setup(g => g.Execute<IEnumerable<MessagePayload>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<MessagePayload>>.Success([MakeMessageDto(Guid.NewGuid(), userId)]));
+            .ReturnsAsync(Result<IEnumerable<MessagePayload>>.Succeeded([MakeMessageDto(Guid.NewGuid(), userId)]));
         fixture.Gateway
             .Setup(g => g.Execute<IEnumerable<AccessRequestPayload>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<AccessRequestPayload>>.Failure(new GenericMessage("ar boom")));
+            .ReturnsAsync(Failure.From(new GenericMessage("ar boom")));
 
         var result = await fixture.Service.GetForUser(userId, TestContext.Current.CancellationToken);
 

@@ -9,12 +9,14 @@ using Fdw.Collections;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
+using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Configuration;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Pipelines.Abstractions.Runs;
 using Fdw.Services.Pipelines.Logging;
 using Fdw.Services.Pipelines.Runs;
+using Fdw.Services.Workspaces;
 using Fdw.ServiceTypes;
 using Fdw.ServiceTypes.Logging;
 using Microsoft.Extensions.DependencyInjection;
@@ -78,17 +80,29 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
         {
             var log = loggerFactory?.CreateLogger<PipelineTypes>() ?? NullLogger<PipelineTypes>.Instance;
 
+            // Who may make, change and delete a pipeline, and the workspaces that must not let one go (FDW-11040).
+            builder.Services.TryAddSingleton<IPipelineChangeRight>(sp => new PipelineChangeRight(
+                sp.GetRequiredService<IServiceScopeFactory>(), sp.GetRequiredService<IAuthenticationContextAccessor>(), sp.GetService<ILogger<PipelineChangeRight>>()));
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceOwnershipKeeper, PipelineOwnershipKeeper>(sp => new PipelineOwnershipKeeper(
+                sp.GetRequiredService<PipelineServiceConfigurationProvider>(), sp.GetRequiredService<IAuthenticationContextAccessor>(),
+                sp.GetService<ILogger<PipelineOwnershipKeeper>>())));
+
             builder.Services.TryAddSingleton<IPipelineConfigurationProvider>(sp =>
                 new PipelineServiceConfigurationProvider(
                     sp.GetRequiredService<ILogger<PipelineServiceConfigurationProvider>>(),
                     sp.GetRequiredService<IConfigurationGatewayProvider>(), ConfigurationConnection, "pipe", "Pipeline",
                     ConfigurationPlacementSource.From(sp), sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>(),
-                    sp.GetRequiredService<IDescriptionQueries>(), sp.GetServices<IPipelineChildRemovalRelease>(), ConfigurationAppLinksSource.From(sp)));
+                    sp.GetRequiredService<IDescriptionQueries>(), sp.GetServices<IPipelineChildRemovalRelease>(), ConfigurationAppLinksSource.From(sp),
+                    sp.GetRequiredService<IPipelineChangeRight>(), RunContentSaveGateSource.From(sp)));
 
             // Also published as the concrete class because the list, lookup, query and templates bases read the domain's records
             // (IDomainRecordProvider<DomainConfiguration>), which the netstandard2.0 interface cannot declare (FDW-4638).
             builder.Services.TryAddSingleton<PipelineServiceConfigurationProvider>(
                 sp => (PipelineServiceConfigurationProvider)sp.GetRequiredService<IPipelineConfigurationProvider>());
+            // What a workspace resource or note about a pipeline calls its subject (FDW-11242).
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSubjectLabelSource, PipelineSubjectLabelSource>(
+                sp => new PipelineSubjectLabelSource(() => sp.GetRequiredService<PipelineServiceConfigurationProvider>(), sp.GetService<ILogger<PipelineSubjectLabelSource>>())));
+            PipelineTypesLog<PipelineSubjectLabelSource>.SubjectLabelRegistered(loggerFactory?.CreateLogger<PipelineSubjectLabelSource>() ?? NullLogger<PipelineSubjectLabelSource>.Instance);
             builder.Services.TryAddSingleton<IScopableConfigurationProvider<IPipelineImplementationConfiguration>>(
                 sp => sp.GetRequiredService<PipelineServiceConfigurationProvider>());
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<IPipelineImplementationConfiguration>>(
@@ -109,22 +123,22 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
             foreach (var option in Options)
             {
                 var optionRegistered = option.Register(builder, loggerFactory);
-                if (optionRegistered.IsFailure)
+                if (!optionRegistered.HasSucceeded(out _))
                     return optionRegistered;
             }
 
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
 
-            ServiceTypeLog.DomainOptionsCollected(log, nameof(PipelineTypes), declaredOptions.Length, optionNames);
-            ServiceTypeLog.DomainProviderDeclared(log, nameof(PipelineTypes), providerService);
+            ServiceTypeLog<PipelineTypes>.DomainOptionsCollected(log, nameof(PipelineTypes), declaredOptions.Length, optionNames);
+            ServiceTypeLog<PipelineTypes>.DomainProviderDeclared(log, nameof(PipelineTypes), providerService);
 
             if (declaredOptions.Length == 0)
-                ServiceTypeLog.DomainRegisteredWithNoOptions(log, nameof(PipelineTypes), providerService);
+                ServiceTypeLog<PipelineTypes>.DomainRegisteredWithNoOptions(log, nameof(PipelineTypes), providerService);
             else
-                ServiceTypeLog.DomainRegistered(log, nameof(PipelineTypes), declaredOptions.Length, optionNames, providerService);
+                ServiceTypeLog<PipelineTypes>.DomainRegistered(log, nameof(PipelineTypes), declaredOptions.Length, optionNames, providerService);
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         // Why the run modes are proven here (FDW-6244): a pipeline type names its run mode by name, so a mode no option declares, or one no runner in a host
@@ -137,8 +151,8 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
             foreach (var option in Options)
             {
                 var optionInitialized = option.Initialize(host, loggerFactory);
-                if (optionInitialized.IsFailure)
-                    gaps.AddRange(optionInitialized.Messages);
+                if (!optionInitialized.IsSuccess)
+                    Gather(gaps, optionInitialized.PassUp());
             }
 
             // Why after every option (FDW-6244): a pipeline type registers its row provider in its own Initialization, so only then is the absence of one
@@ -147,12 +161,15 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
 
             // The pipeline list searches the descriptions in its one query (FDW-8145): a store that holds pipelines and declares no descriptions is a gap too.
             var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(ConfigurationConnection, "Pipeline");
-            if (declared.IsFailure)
-                gaps.AddRange(declared.Messages);
+            if (!declared.IsSuccess)
+                Gather(gaps, declared);
 
-            return gaps.Count == 0 ? GenericResult<IHost>.Success(host) : GenericResult<IHost>.Failure(gaps);
+            return gaps.Count == 0 ? Result<IHost>.Succeeded(host) : Failure.From(gaps);
         });
     }
+
+    // Adds a refusal to the gaps the phase answers in one failure.
+    private static void Gather(List<IGenericMessage> gaps, Result refusal) => gaps.AddRange(refusal.Messages);
 
     /// <summary>
     /// Names every pipeline type that has no row provider registered under its name on the pipe.Pipeline domain provider. A pipe.Pipeline row names an
@@ -163,12 +180,12 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
     /// configuration store. The provider itself is required of every option (PIPELINES-60833), and the
     /// collection checks that before this body runs.
     /// </remarks>
-    private static IEnumerable<IGenericMessage> ImplementationProviderGaps(IServiceProvider services, ILogger log)
+    private static IEnumerable<IGenericMessage> ImplementationProviderGaps(IServiceProvider services, ILogger<PipelineTypes> log)
     {
         var domain = services.GetRequiredService<IPipelineConfigurationProvider>();
         return [.. All().Values
             .Where(type => domain.Implementation(type.Name).IsFailure)
-            .Select(type => PipelineTypesLog.ImplementationProviderNotRegistered(log, type.Name))];
+            .Select(type => PipelineTypesLog<PipelineTypes>.ImplementationProviderNotRegistered(log, type.Name))];
     }
 
     /// <summary>
@@ -181,10 +198,10 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
     /// (<see cref="IHostPipelineRuns.HostsQueuedRuns"/>) needs no Queued runner, and a host that carries out no runs (the scheduler) runs no pipelines, so the Queued
     /// runner's services (the status broadcaster among them) are not its. A runner is scoped, so it is read in a scope of its own.
     /// </remarks>
-    private static List<IGenericMessage> RunModeGaps(IServiceProvider services, ILogger log)
+    private static List<IGenericMessage> RunModeGaps(IServiceProvider services, ILogger<PipelineTypes> log)
     {
         if (services.GetService<IHostPipelineRuns>() is not { } runs)
-            return [PipelineTypesLog.HostPipelineRunsNotRegistered(log)];
+            return [PipelineTypesLog<PipelineTypes>.HostPipelineRunsNotRegistered(log)];
 
         string[]? carriedOut = null;
         if (runs.HostsAtOnceRuns)
@@ -198,9 +215,9 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
         {
             var mode = PipelineRunModes.ByName(type.RunModeName);
             if (ReferenceEquals(mode, PipelineRunModes.NotFound))
-                gaps.Add(PipelineTypesLog.RunModeNotDeclared(log, type.Name, type.RunModeName));
+                gaps.Add(PipelineTypesLog<PipelineTypes>.RunModeNotDeclared(log, type.Name, type.RunModeName));
             else if (carriedOut is not null && (runs.HostsQueuedRuns || !mode.UsesQueue) && !carriedOut.Contains(mode.Name, StringComparer.Ordinal))
-                gaps.Add(PipelineTypesLog.RunModeHasNoRunner(log, type.Name, mode.Name));
+                gaps.Add(PipelineTypesLog<PipelineTypes>.RunModeHasNoRunner(log, type.Name, mode.Name));
         }
 
         return gaps;

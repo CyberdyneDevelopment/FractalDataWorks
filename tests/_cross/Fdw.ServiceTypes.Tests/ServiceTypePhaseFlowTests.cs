@@ -69,14 +69,14 @@ public class ServiceTypePhaseFlowTests
         ServiceTypeCollectionBase<OptionBase, IFlowInnerCase>.Registration((builder, loggerFactory) =>
         {
             new TestServiceType().Register(builder, loggerFactory);
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
         ServiceTypeCollectionBase<OptionBase, IFlowOuterCase>.Registration((builder, loggerFactory) =>
         {
             new TestServiceType().Register(builder, loggerFactory);
             var inner = ServiceTypeCollectionBase<OptionBase, IFlowInnerCase>.Register(builder, loggerFactory);
             new AlternateTestServiceType().Register(builder, loggerFactory);
-            return inner.IsSuccess ? GenericResult<IHostApplicationBuilder>.Success(builder) : inner;
+            return inner.IsSuccess ? Result<IHostApplicationBuilder>.Succeeded(builder) : inner;
         });
 
         ServiceTypeCollectionBase<OptionBase, IFlowOuterCase>.Register(NewBuilder(), log).IsSuccess.ShouldBeTrue();
@@ -85,7 +85,7 @@ public class ServiceTypePhaseFlowTests
         OptionLines(log).ShouldBe(["option #1 in IFlowOuterCase", "option #1 in IFlowInnerCase", "option #2 in IFlowOuterCase"]);
     }
 
-    private static IGenericResult<IHostApplicationBuilder> Sweep(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory, Barrier bothInside, ref bool met)
+    private static Result<IHostApplicationBuilder> Sweep(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory, Barrier bothInside, ref bool met)
     {
         // Neither pass goes on until both are inside their collection, so the two passes overlap.
         if (!bothInside.SignalAndWait(TimeSpan.FromSeconds(30)))
@@ -93,7 +93,7 @@ public class ServiceTypePhaseFlowTests
 
         new TestServiceType().Register(builder, loggerFactory);
         new AlternateTestServiceType().Register(builder, loggerFactory);
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     // The "option #n in <collection>" part of each option's running line, in the order the lines were written.
@@ -103,7 +103,7 @@ public class ServiceTypePhaseFlowTests
             .Select(m =>
             {
                 var start = m.IndexOf("option #", StringComparison.Ordinal);
-                return m[start..m.IndexOf(')', start)];
+                return m[start..(start + m.AsSpan(start).IndexOf(')'))];
             })];
 
     private static IHostApplicationBuilder NewBuilder() => new Mock<IHostApplicationBuilder>().Object;

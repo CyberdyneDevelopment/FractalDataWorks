@@ -107,8 +107,8 @@ public sealed class WriteRowsNotSentTests
             new DeleteCommand { AllRows = true }, Teams(), Context, TestContext.Current.CancellationToken);
 
         translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        translated.Value.ShouldNotBeNull().Method.ShouldBe(HttpMethod.Delete);
-        translated.Value!.RequestUri!.ToString().ShouldBe("teams");
+        translated.ShouldHaveSucceeded().ShouldNotBeNull().Method.ShouldBe(HttpMethod.Delete);
+        translated.ShouldHaveSucceeded().RequestUri!.ToString().ShouldBe("teams");
     }
 
     [Fact]
@@ -120,6 +120,6 @@ public sealed class WriteRowsNotSentTests
             new QueryCommand<object> { Filter = TeamFive() }, Teams(), Context, TestContext.Current.CancellationToken);
 
         translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        translated.Value.ShouldNotBeNull().RequestUri!.ToString().ShouldContain("Id");
+        translated.ShouldHaveSucceeded().ShouldNotBeNull().RequestUri!.ToString().ShouldContain("Id");
     }
 }

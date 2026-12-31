@@ -8,6 +8,7 @@ using Fdw.Commands.Data;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Data.Options;
 using Fdw.Data.RowSources.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Pipelines.Loads;
@@ -65,7 +66,7 @@ public sealed class FlowReadDataOptions : IFlowStep
     private readonly string _column;
     private readonly int _maxRows;
     private readonly string _resultVariable;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowReadDataOptions"/> class.</summary>
     /// <param name="name">The step's name.</param>
@@ -92,7 +93,7 @@ public sealed class FlowReadDataOptions : IFlowStep
         string column,
         int maxRows,
         string resultVariable,
-        ILogger? logger = null)
+        ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(optionsDataStore);
@@ -115,49 +116,53 @@ public sealed class FlowReadDataOptions : IFlowStep
         _column = column;
         _maxRows = maxRows;
         _resultVariable = resultVariable;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
     }
 
     /// <inheritdoc />
     public string Name { get; }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
         var target = FlowVariableTarget.Check(context.Variables, Name, _resultVariable, _logger);
-        if (target.IsFailure)
+        if (!target.IsSuccess)
         {
             return target;
         }
 
         var rows = await Read(cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure || rows.Value is null)
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
         {
-            return rows;
+            return rows.PassUp();
         }
 
-        var applied = Apply(rows.Value, context.Variables.Snapshot());
-        if (applied.IsFailure || applied.Value is null)
+        var applied = Apply(rowsValue, context.Variables.Snapshot());
+        if (!applied.HasSucceeded(out var appliedValue) || appliedValue is null)
         {
-            return applied;
+            return applied.PassUp();
         }
 
-        context.Variables.TrySet(_resultVariable, applied.Value);
-        FlowDataOptionsLog.Read(_logger, Name, rows.Value.Count, _column, _container, applied.Value.Count, _resultVariable);
-        return GenericResult.Success();
+        context.Variables.TrySet(_resultVariable, appliedValue);
+        FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.Read(_logger, Name, rowsValue.Count, _column, _container, appliedValue.Count, _resultVariable);
+        return Result.Succeeded();
     }
 
     // One query for every value of every current, active rule of the column; the containers' names are rendered by ScriptTokens, which refuses anything but a name.
-    private async Task<IGenericResult<IReadOnlyList<RuleValueRow>>> Read(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<RuleValueRow>>> Read(CancellationToken cancellationToken)
     {
         var text = ScriptTokens.Render(
             Name,
             QueryText,
             new Dictionary<string, object?>(StringComparer.Ordinal) { [RulesToken] = _rulesContainer, [ValuesToken] = _valuesContainer },
             _logger);
-        if (text.IsFailure || text.Value is null)
+        if (!text.HasSucceeded(out var textValue) || textValue is null)
         {
-            return text.ToNewResult<IReadOnlyList<RuleValueRow>>();
+            return text.PassUp<IReadOnlyList<RuleValueRow>>();
         }
 
         ScriptParameter[] parameters =
@@ -173,17 +178,17 @@ public sealed class FlowReadDataOptions : IFlowStep
 
         // Why one more than the most: the row after the most is what shows the column has too many; this step fails on it with its own message.
         var opened = await _gateway
-            .Execute(new ScriptStreamCommand(text.Value, parameters, _maxRows + 1), _optionsDataStore, cancellationToken)
+            .Execute(new ScriptStreamCommand(textValue, parameters, _maxRows + 1), _optionsDataStore, cancellationToken)
             .ConfigureAwait(false);
-        if (opened.IsFailure)
+        if (!opened.HasSucceeded(out var openedValue))
         {
             return FlowFailures.Caused<IReadOnlyList<RuleValueRow>>(
-                FlowDataOptionsLog.ReadFailed(_logger, Name, _optionsDataStore, _rulesContainer, FlowFailureReason.Of(opened, _logger, Name, _optionsDataStore)), opened);
+                FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.ReadFailed(_logger, Name, _optionsDataStore, _rulesContainer, FlowFailureReason.Of(opened.WithoutValue(), _logger, Name, _optionsDataStore)), opened.WithoutValue());
         }
 
-        if (opened.Value is not { } source)
+        if (openedValue is not { } source)
         {
-            return GenericResult<IReadOnlyList<RuleValueRow>>.Failure(FlowDataOptionsLog.ReadReturnedNothing(_logger, Name, _optionsDataStore, _rulesContainer));
+            return Failure.From(FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.ReadReturnedNothing(_logger, Name, _optionsDataStore, _rulesContainer));
         }
 
         await using (source.ConfigureAwait(false))
@@ -192,55 +197,58 @@ public sealed class FlowReadDataOptions : IFlowStep
         }
     }
 
-    private async Task<IGenericResult<IReadOnlyList<RuleValueRow>>> Collect(IRecordSource<DataRecord> source, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<RuleValueRow>>> Collect(IRecordSource<DataRecord> source, CancellationToken cancellationToken)
     {
         List<RuleValueRow> rows = [];
         await foreach (var record in source.Read(cancellationToken).ConfigureAwait(false))
         {
-            if (record.IsFailure)
+            if (!record.HasSucceeded(out var recordValue))
             {
                 return FlowFailures.Caused<IReadOnlyList<RuleValueRow>>(
-                    FlowDataOptionsLog.ReadFailed(_logger, Name, _optionsDataStore, _rulesContainer, FlowFailureReason.Of(record, _logger, Name, _optionsDataStore)), record);
+                    FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.ReadFailed(_logger, Name, _optionsDataStore, _rulesContainer, FlowFailureReason.Of(record.WithoutValue(), _logger, Name, _optionsDataStore)), record.WithoutValue());
             }
 
             if (rows.Count == _maxRows)
             {
-                return GenericResult<IReadOnlyList<RuleValueRow>>.Failure(
-                    FlowDataOptionsLog.TooManyRows(_logger, Name, _optionsDataStore, _rulesContainer, _maxRows));
+                return Failure.From(FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.TooManyRows(_logger, Name, _optionsDataStore, _rulesContainer, _maxRows));
             }
 
-            var row = RuleValueRow.Of(record.Value);
+            var row = RuleValueRow.Of(recordValue);
             if (row.Reason is { } reason)
             {
-                return GenericResult<IReadOnlyList<RuleValueRow>>.Failure(FlowDataOptionsLog.RowInvalid(_logger, Name, _rulesContainer, rows.Count + 1, reason));
+                return Failure.From(FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.RowInvalid(_logger, Name, _rulesContainer, rows.Count + 1, reason));
             }
 
             rows.Add(row);
         }
 
-        return GenericResult<IReadOnlyList<RuleValueRow>>.Success(rows);
+        return Result<IReadOnlyList<RuleValueRow>>.Succeeded(rows);
     }
 
     // Applies every Include before every Exclude, each on the values the ones before it left, and within each the rows in the rule's and value's own order, so the list is
     // the same whatever order the store returned them in.
-    private IGenericResult<IReadOnlyList<string>> Apply(IReadOnlyList<RuleValueRow> rows, IReadOnlyDictionary<string, object?> run)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IReadOnlyList<string>> Apply(IReadOnlyList<RuleValueRow> rows, IReadOnlyDictionary<string, object?> run)
     {
         List<(RuleValueRow Row, IDataOption Option, string? Value)> chosen = [];
         foreach (var row in rows)
         {
             var option = OptionOf(row);
-            if (option.IsFailure || option.Value is null)
+            if (!option.HasSucceeded(out var optionValue) || optionValue is null)
             {
-                return option.ToNewResult<IReadOnlyList<string>>();
+                return option.PassUp<IReadOnlyList<string>>();
             }
 
             var value = ValueOf(row, run);
-            if (value.IsFailure)
+            if (!value.HasSucceeded(out var valueValue))
             {
-                return value.ToNewResult<IReadOnlyList<string>>();
+                return value.PassUp<IReadOnlyList<string>>();
             }
 
-            chosen.Add((row, option.Value, value.Value));
+            chosen.Add((row, optionValue, valueValue));
         }
 
         IReadOnlyList<string> values = [];
@@ -249,77 +257,87 @@ public sealed class FlowReadDataOptions : IFlowStep
             .ThenBy(item => item.Row.RuleId, StringComparer.Ordinal)
             .ThenBy(item => item.Row.Ordinal))
         {
-            var applied = option.Apply(new DataOptionContext(_dataStore, _container, _column, DataOptions.SelectList().Name, option.Name, value, true, values, _logger));
-            if (applied.IsFailure)
+            var applied = option.Apply(new DataOptionContext(_dataStore, _container, _column, DataOptions.SelectList().Name, option.Name, value, true, values, _logger.ForOwner<DataOptionContext>()));
+            if (!applied.HasSucceeded(out var appliedValue))
             {
                 return FlowFailures.Caused<IReadOnlyList<string>>(
-                    FlowDataOptionsLog.ApplyFailed(_logger, Name, DataOptions.SelectList().Name, option.Name, _column, _rulesContainer, FlowFailures.ReasonOf(applied)), applied);
+                    FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.ApplyFailed(_logger, Name, DataOptions.SelectList().Name, option.Name, _column, _rulesContainer, FlowFailures.ReasonOf(applied.WithoutValue())), applied.WithoutValue());
             }
 
-            if (applied.Value is not SelectListOutcome outcome)
+            if (appliedValue is not SelectListOutcome outcome)
             {
-                return GenericResult<IReadOnlyList<string>>.Failure(FlowDataOptionsLog.OutcomeNotAList(_logger, Name, DataOptions.SelectList().Name, option.Name));
+                return Failure.From(FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.OutcomeNotAList(_logger, Name, DataOptions.SelectList().Name, option.Name));
             }
 
             values = outcome.Values;
         }
 
-        return GenericResult<IReadOnlyList<string>>.Success(values);
+        return Result<IReadOnlyList<string>>.Succeeded(values);
     }
 
     // The select-list option a rule value stands for: its path resolves to a kind, In is Include and NotIn is Exclude.
-    private IGenericResult<IDataOption> OptionOf(RuleValueRow row)
+    [ReturnsResultCodes(30001, 30004, 91010)]
+    [ReturnsResultCodeRange(20002, 20003)]
+    [ReturnsResultCodeRange(21017, 21019)]
+    private Result<IDataOption> OptionOf(RuleValueRow row)
     {
         if (!RulePaths.TrySplit(row.RulePath, out var path, out var method))
         {
-            return GenericResult<IDataOption>.Failure(FlowDataOptionsLog.RuleRowInvalid(_logger, Name, _rulesContainer, row.RuleName, "RulePath is not a path and a method"));
+            return Failure.From(FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.RuleRowInvalid(_logger, Name, _rulesContainer, row.RuleName, "RulePath is not a path and a method"));
         }
 
         var kind = RulePaths.Resolve(_logger, path, method);
-        if (kind.IsFailure || kind.Value is null)
+        if (kind.IsCancelled)
         {
-            return FlowFailures.Caused<IDataOption>(FlowDataOptionsLog.RulePathUnresolved(_logger, Name, row.RuleName, row.RulePath, FlowFailures.ReasonOf(kind)), kind);
+            return kind.PassUp<IDataOption>();
+        }
+
+        if (!kind.HasSucceeded(out var kindValue) || kindValue is null)
+        {
+            return FlowFailures.Caused<IDataOption>(FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.RulePathUnresolved(_logger, Name, row.RuleName, row.RulePath, FlowFailures.ReasonOf(kind.WithoutValue())), kind.WithoutValue());
         }
 
         if (ReferenceEquals(DataOptionValueKinds.ByName(row.ValueKind), DataOptionValueKinds.NotFound))
         {
-            return GenericResult<IDataOption>.Failure(FlowDataOptionsLog.RuleRowInvalid(_logger, Name, _rulesContainer, row.RuleName, "ValueKind is not a value kind"));
+            return Failure.From(FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.RuleRowInvalid(_logger, Name, _rulesContainer, row.RuleName, "ValueKind is not a value kind"));
         }
 
         // The select-list option states the comparison it stands for; a comparison no option stands for is not a list of picked values.
-        return ReferenceEquals(SelectListOptions.ByComparison(kind.Value.Name), SelectListOptions.NotFound)
-            ? GenericResult<IDataOption>.Failure(FlowDataOptionsLog.RuleKindNotAList(_logger, Name, row.RuleName, row.RulePath))
-            : GenericResult<IDataOption>.Success(SelectListOptions.ByComparison(kind.Value.Name));
+        return ReferenceEquals(SelectListOptions.ByComparison(kindValue.Name), SelectListOptions.NotFound)
+            ? Failure.From(FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.RuleKindNotAList(_logger, Name, row.RuleName, row.RulePath))
+            : Result<IDataOption>.Succeeded(SelectListOptions.ByComparison(kindValue.Name));
     }
 
     // The text a rule's value stands for: a literal as stored; a parameter the value the run holds for it, placed by the resolver every expression of a run uses (FDW-6611).
     // The reference is built from the stored name, and a name the reference grammar would not read as one is refused here, because the resolver would leave that text as it is.
-    private IGenericResult<string?> ValueOf(RuleValueRow row, IReadOnlyDictionary<string, object?> run)
+    [ReturnsResultCodes(21017, 91010)]
+    [ReturnsResultCodeRange(20205, 20207)]
+    private Result<string?> ValueOf(RuleValueRow row, IReadOnlyDictionary<string, object?> run)
     {
         if (!ReferenceEquals(DataOptionValueKinds.ByName(row.ValueKind), DataOptionValueKinds.Parameter))
         {
-            return GenericResult<string?>.Success(row.Value);
+            return (row.Value) is { } found ? Result<string?>.Succeeded(found) : Result<string?>.NoValue();
         }
 
         if (string.IsNullOrWhiteSpace(row.Parameter))
         {
-            return GenericResult<string?>.Failure(FlowDataOptionsLog.RuleRowInvalid(_logger, Name, _rulesContainer, row.RuleName, "Parameter is missing"));
+            return Failure.From(FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.RuleRowInvalid(_logger, Name, _rulesContainer, row.RuleName, "Parameter is missing"));
         }
 
         var reference = "{{" + row.Parameter + "}}";
         if (!PipelineRunParameterReferences.Names(reference).SequenceEqual([row.Parameter], StringComparer.OrdinalIgnoreCase))
         {
-            return GenericResult<string?>.Failure(FlowDataOptionsLog.RuleRowInvalid(_logger, Name, _rulesContainer, row.RuleName, "Parameter is not a parameter name"));
+            return Failure.From(FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.RuleRowInvalid(_logger, Name, _rulesContainer, row.RuleName, "Parameter is not a parameter name"));
         }
 
         var resolved = PipelineRunParameterReferences.Resolve($"flow step '{Name}', rule '{row.RuleName}'", reference, run, _logger);
-        if (resolved.IsFailure)
+        if (!resolved.HasSucceeded(out var resolvedValue))
         {
-            return resolved.ToNewResult<string?>();
+            return resolved.PassUp<string?>();
         }
 
-        FlowDataOptionsLog.ParameterResolved(_logger, Name, row.RuleName, row.Parameter);
-        return GenericResult<string?>.Success(resolved.Value);
+        FlowDataOptionsLog<Graphs.Building.FlowBuildContext>.ParameterResolved(_logger, Name, row.RuleName, row.Parameter);
+        return resolvedValue is null ? Result<string?>.NoValue() : Result<string?>.Succeeded(resolvedValue);
     }
 
     // One stored value of a rule as the step reads it: the rule's Id, name and path are required text, the value kind is required text, the value and parameter are text or none,

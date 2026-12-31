@@ -17,14 +17,20 @@ public sealed class PermissionsOfWorkspace(IWorkspacePermissions permissions) : 
     public int Order => 10;
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Check(NewWorkspace request, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult>(GenericResult.Success());
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Check(NewWorkspace request, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Result.Succeeded());
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Make(NewWorkspace request, Guid createdId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Make(NewWorkspace request, Guid createdId, CancellationToken cancellationToken = default)
         => permissions.Create(createdId, request.Configuration.Name, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Remove(NewWorkspace request, Guid createdId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Remove(NewWorkspace request, Guid createdId, CancellationToken cancellationToken = default)
         => permissions.Remove(createdId, cancellationToken);
 }

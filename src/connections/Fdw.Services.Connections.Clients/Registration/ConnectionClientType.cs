@@ -26,7 +26,7 @@ public sealed class ConnectionClientType : ApiClientTypeBase<ConnectionApiClient
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -36,7 +36,7 @@ public sealed class ConnectionClientType : ApiClientTypeBase<ConnectionApiClient
                 var logger = sp.GetService<ILogger<ConnectionApiClient>>() ?? NullLogger<ConnectionApiClient>.Instance;
                 return new ConnectionApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

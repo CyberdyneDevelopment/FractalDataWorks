@@ -26,7 +26,7 @@ Tests that protect against **security vulnerabilities, data corruption, or syste
 | Configuration loading | `MsSqlConfigurationSource` correctness, `IsCurrent`/`IsDeleted` filtering |
 | TypeCollection registry | `All()`, `ById()`, `ByName()` correctness, FrozenDictionary integrity |
 | ServiceType registration | Three-phase DI (Configure/Register/Initialize) lifecycle |
-| GenericResult pattern | `Success`/`Failure` propagation, message attachment |
+| Result pattern | `Success`/`Failure` propagation, message attachment |
 | Data access | Query builder correctness, parameter binding, SQL generation |
 
 ### P1 - High
@@ -81,7 +81,7 @@ In addition to priority, tests are tagged by functional category for selective f
 |----------|--------|
 | `Security` | Authentication, authorization, input validation, credential handling, sanitization |
 | `DataIntegrity` | Data access, configuration loading, query building, transactions |
-| `CoreFramework` | TypeCollections, ServiceTypes, GenericResult, MessageLogging, source generators |
+| `CoreFramework` | TypeCollections, ServiceTypes, Result, MessageLogging, source generators |
 | `Api` | Endpoint behavior, HTTP clients, serialization, FastEndpoints |
 | `Etl` | Pipelines, transforms, row sources, data quality |
 | `Scheduling` | Triggers, schedules, dispatch |

@@ -7,13 +7,15 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Connections.RowQuery.FilterNodes;
 
 /// <summary>Checks and evaluates one kind of filter node of a record query; the collection is keyed by the node kind's name (<c>FilterNodeKinds</c>).</summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IRowQueryNodeHandler : ITypeOption<int, IRowQueryNodeHandler>
 {
     /// <summary>Checks that the operators the node uses are the ones a record query supports.</summary>
     /// <param name="node">The node, of the kind this handler is named for.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>Success, or the failure naming the operator a record query does not support.</returns>
-    IGenericResult ValidateOperators(IFilterNode node, ILogger logger);
+    Result ValidateOperators(IFilterNode node, ILogger logger);
 
     /// <summary>Checks that every column the node names is declared by the container it belongs to.</summary>
     /// <param name="node">The node, of the kind this handler is named for.</param>
@@ -21,7 +23,7 @@ public interface IRowQueryNodeHandler : ITypeOption<int, IRowQueryNodeHandler>
     /// <param name="joinedContainers">The containers the joins brought in, by name.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>Success, or the failure naming the column.</returns>
-    IGenericResult ValidateColumns(
+    Result ValidateColumns(
         IFilterNode node,
         IDataContainer primaryContainer,
         IReadOnlyDictionary<string, IDataContainer> joinedContainers,

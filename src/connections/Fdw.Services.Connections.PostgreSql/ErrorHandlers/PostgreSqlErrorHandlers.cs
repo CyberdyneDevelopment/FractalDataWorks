@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections;
 using Fdw.Collections.Attributes;
 using Fdw.Messages;
+using Fdw.Results;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
@@ -22,6 +23,8 @@ public abstract partial class PostgreSqlErrorHandlers : TypeCollectionBase<Postg
     /// <param name="commandText">The SQL command text that failed.</param>
     /// <param name="otherwise">Creates the message for an error that has none of its own.</param>
     /// <returns>The message for the failure.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
     public static IGenericMessage FailureMessage(ILogger logger, Exception exception, string commandText, Func<IGenericMessage> otherwise) =>
         exception is PostgresException error && ByError(error.SqlState) is var handler && !ReferenceEquals(handler, NotFound)
             ? handler.CreateFailureMessage(logger, error, commandText)

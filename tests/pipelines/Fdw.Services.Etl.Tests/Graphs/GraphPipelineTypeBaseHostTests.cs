@@ -36,8 +36,8 @@ public sealed class GraphPipelineTypeBaseHostTests
         var graph = new GraphPipelineType();
         var request = new RequestGraphPipelineType();
         var domain = new Mock<IPipelineConfigurationProvider>(MockBehavior.Strict);
-        domain.Setup(provider => provider.Register(GraphPipelineType.OptionName, It.IsAny<GraphPipelineConfigurationProvider>())).Returns(GenericResult.Success());
-        domain.Setup(provider => provider.Register(RequestGraphPipelineType.OptionName, It.IsAny<GraphPipelineConfigurationProvider>())).Returns(GenericResult.Success());
+        domain.Setup(provider => provider.Register(GraphPipelineType.OptionName, It.IsAny<GraphPipelineConfigurationProvider>())).Returns(Result.Succeeded());
+        domain.Setup(provider => provider.Register(RequestGraphPipelineType.OptionName, It.IsAny<GraphPipelineConfigurationProvider>())).Returns(Result.Succeeded());
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         builder.Services.AddLogging();
         PlatformHostServices.Add(builder.Services);

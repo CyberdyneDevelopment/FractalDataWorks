@@ -34,15 +34,15 @@ internal static class RealMsSqlSupport
     internal static async Task<int> Run(RealMsSqlFixture fixture, IDataCommand command, IDataContainer container)
     {
         var translated = await Translate(command, container, CancellationToken.None);
-        translated.IsSuccess.ShouldBeTrue($"translation failed: {translated.Code?.Name}");
+        translated.HasSucceeded(out var translatedValue).ShouldBeTrue($"translation failed: {translated.Code?.Name}");
 
         await using var connection = await fixture.Open();
-        var sql = translated.Value!;
+        var sql = translatedValue!;
         sql.Connection = connection;
         return await sql.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 
-    internal static Task<IGenericResult<SqlCommand>> Translate(IDataCommand command, IStorageContainer container, CancellationToken cancellationToken) =>
+    internal static Task<Result<SqlCommand>> Translate(IDataCommand command, IStorageContainer container, CancellationToken cancellationToken) =>
         MsSqlDataCommandTranslators.ByName(command.CommandType).Translate(command, container, NullLogger.Instance, cancellationToken);
 
     /// <summary>A transactional connection over one real SQL connection: each transaction it begins runs translated commands on a SqlTransaction.</summary>
@@ -50,8 +50,7 @@ internal static class RealMsSqlSupport
     {
         var mock = new Mock<ITransactionalDataConnection>();
         mock.Setup(c => c.BeginTransaction(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IDataConnectionTransaction>.Success(
-                new SqlServerTestTransaction(connection, connection.BeginTransaction())));
+            .ReturnsAsync(() => Result<IDataConnectionTransaction>.Succeeded(new SqlServerTestTransaction(connection, connection.BeginTransaction())));
         return mock;
     }
 
@@ -69,43 +68,41 @@ internal static class RealMsSqlSupport
 
         public bool IsActive { get; private set; }
 
-        public async Task<IGenericResult<T>> Execute<T>(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default)
+        public async Task<Result<T>> Execute<T>(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default)
         {
             var translated = await Translate(command, container, cancellationToken);
-            if (!translated.IsSuccess)
-                return translated.ToNewResult<T>();
+            if (!translated.HasSucceeded(out var translatedValue))
+                return translated.PassUp<T>();
 
-            var sql = translated.Value!;
+            var sql = translatedValue!;
             sql.Connection = _connection;
             sql.Transaction = _transaction;
             try
             {
                 var rows = await sql.ExecuteNonQueryAsync(cancellationToken);
-                return (IGenericResult<T>)(object)GenericResult<int>.Success(rows);
+                return (Result<T>)(object)Result<int>.Succeeded(rows);
             }
             catch (SqlException ex)
             {
-                return GenericResult<T>.Failure(
-                    MsSqlDataResultCodes.ByName("UpsertTranslationFailed"),
-                    ResultDetails.Create("ErrorMessage", ex.Message));
+                return Failure.From(MsSqlDataResultCodes.ByName("UpsertTranslationFailed"), ResultDetails.Create("ErrorMessage", ex.Message));
             }
         }
 
-        public async Task<IGenericResult> Execute(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default) =>
-            await Execute<int>(command, container, cancellationToken);
+        public async Task<Result> Execute(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default) =>
+            (await Execute<int>(command, container, cancellationToken)).WithoutValue();
 
-        public Task<IGenericResult> Commit(CancellationToken cancellationToken = default)
+        public Task<Result> Commit(CancellationToken cancellationToken = default)
         {
             _transaction.Commit();
             IsActive = false;
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
 
-        public Task<IGenericResult> Rollback(CancellationToken cancellationToken = default)
+        public Task<Result> Rollback(CancellationToken cancellationToken = default)
         {
             _transaction.Rollback();
             IsActive = false;
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
 
         public ValueTask DisposeAsync()

@@ -50,16 +50,16 @@ public sealed class DataSetAnnotationTagsTests
             var dataSet = new Mock<IDataSetImplementationConfiguration>();
             dataSet.SetupGet(d => d.Id).Returns(DataSet);
             DataSets.Setup(d => d.Get("NflTeams", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(dataSetExists ? dataSet.Object : null!));
+                .ReturnsAsync((dataSetExists ? Result<IDataSetImplementationConfiguration>.Succeeded(dataSet.Object) : Result<IDataSetImplementationConfiguration>.NoValue()));
 
             Tags.Setup(t => t.TagsOf("DataSet", DataSet, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<string>>.Success(current));
-            Tags.Setup(t => t.Link("DataSet", DataSet, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-            Tags.Setup(t => t.Unlink("DataSet", DataSet, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+                .ReturnsAsync(Result<IReadOnlyList<string>>.Succeeded(current));
+            Tags.Setup(t => t.Link("DataSet", DataSet, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+            Tags.Setup(t => t.Unlink("DataSet", DataSet, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         }
 
-        public Task<IGenericResult> Replace(params string[] wanted) =>
-            DataSetAnnotationTags.Replace(Tags.Object, DataSets.Object, Authentication, "NflTeams", wanted, NullLogger.Instance, TestContext.Current.CancellationToken);
+        public Task<Result> Replace(params string[] wanted) =>
+            DataSetAnnotationTags.Replace(Tags.Object, DataSets.Object, Authentication, "NflTeams", wanted, NullLogger<Rig>.Instance, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -69,10 +69,10 @@ public sealed class DataSetAnnotationTagsTests
     {
         var rig = new Rig(["finance", "q3"]);
 
-        var read = await DataSetAnnotationTags.Read(rig.Tags.Object, rig.DataSets.Object, "NflTeams", NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await DataSetAnnotationTags.Read(rig.Tags.Object, rig.DataSets.Object, "NflTeams", NullLogger<DataSetAnnotationTagsTests>.Instance, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value.ShouldBe(["finance", "q3"]);
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue.ShouldBe(["finance", "q3"]);
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public sealed class DataSetAnnotationTagsTests
     {
         var rig = new Rig([], dataSetExists: false);
 
-        var read = await DataSetAnnotationTags.Read(rig.Tags.Object, rig.DataSets.Object, "NflTeams", NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await DataSetAnnotationTags.Read(rig.Tags.Object, rig.DataSets.Object, "NflTeams", NullLogger<DataSetAnnotationTagsTests>.Instance, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
     }
@@ -124,10 +124,10 @@ public sealed class DataSetAnnotationTagsTests
     {
         var rig = new Rig([]);
         rig.Tags.SetupSequence(t => t.Link("DataSet", DataSet, "brand-new", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(TagsResultCodes.ByName("TagNotFound"), NullLogger.Instance, ResultDetails.Create("name", "brand-new")))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Failure.From(TagsResultCodes.ByName("TagNotFound"), NullLogger.Instance, ResultDetails.Create("name", "brand-new")))
+            .ReturnsAsync(Result.Succeeded());
         rig.Tags.Setup(t => t.Create("brand-new", TagOwnerKinds.Tenant.Name, Tenant, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<TagDomainConfiguration>.Success(new TagDomainConfiguration { Name = "brand-new" }));
+            .ReturnsAsync(Result<TagDomainConfiguration>.Succeeded(new TagDomainConfiguration { Name = "brand-new" }));
 
         var replaced = await rig.Replace("brand-new");
 

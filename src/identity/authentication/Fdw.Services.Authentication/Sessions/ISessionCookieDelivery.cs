@@ -15,6 +15,8 @@ namespace Fdw.Services.Authentication.Sessions;
 /// The one place an endpoint goes for anything that touches the session cookie, so every sign-in path
 /// sets the same cookie the same way, with attributes read from the Session service the flow names.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ISessionCookieDelivery
 {
     /// <summary>
@@ -24,7 +26,7 @@ public interface ISessionCookieDelivery
     /// <param name="flow">The flow that completed. It must name a Session service.</param>
     /// <param name="session">The flow's product: <see cref="IssuedToken.AccessToken"/> is the session id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    Task<IGenericResult> Deliver(
+    Task<Result> Deliver(
         HttpContext context, AuthenticationFlow flow, IssuedToken session, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -36,7 +38,7 @@ public interface ISessionCookieDelivery
     /// <param name="flow">The flow that completed. It must name a Session service.</param>
     /// <param name="session">The flow's product: the new session.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    Task<IGenericResult> Replace(
+    Task<Result> Replace(
         HttpContext context, AuthenticationFlow flow, IssuedToken session, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -47,7 +49,7 @@ public interface ISessionCookieDelivery
     /// <param name="session">The session the cookie is to name: <see cref="IssuedToken.AccessToken"/> is its id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success, or a failure when the request was not authenticated by a session or its service is not declared.</returns>
-    Task<IGenericResult> Set(HttpContext context, IssuedToken session, CancellationToken cancellationToken = default);
+    Task<Result> Set(HttpContext context, IssuedToken session, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Ends the session that authenticated this request, and clears its cookie.
@@ -55,13 +57,13 @@ public interface ISessionCookieDelivery
     /// <param name="context">The request, authenticated by a session.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success, or a failure when the request was not authenticated by a session.</returns>
-    Task<IGenericResult> End(HttpContext context, CancellationToken cancellationToken = default);
+    Task<Result> End(HttpContext context, CancellationToken cancellationToken = default);
 
     /// <summary>Issues a fresh CSRF token for the session that authenticated this request.</summary>
     /// <param name="context">The request, authenticated by a session.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The token, which the browser app echoes on each write.</returns>
-    Task<IGenericResult<string>> IssueCsrfToken(HttpContext context, CancellationToken cancellationToken = default);
+    Task<Result<string>> IssueCsrfToken(HttpContext context, CancellationToken cancellationToken = default);
 
     /// <summary>Whether this request was authenticated by a server-side session.</summary>
     /// <param name="context">The request.</param>

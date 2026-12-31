@@ -10,6 +10,8 @@ namespace Fdw.Data.Options;
 /// <c>DataOptions.ByName(optionType).ByName(option)</c> and calls <see cref="Apply"/> without knowing which option type it
 /// got. What a particular option type produces is a subtype of <see cref="DataOptionOutcome"/>.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 39999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IDataOption
 {
     /// <summary>Gets the option's name, which a stored row names as its option.</summary>
@@ -24,5 +26,5 @@ public interface IDataOption
     /// <summary>Applies the option to a context.</summary>
     /// <param name="context">The column, the stored row and the values selected so far.</param>
     /// <returns>What applying the option produced, or the failure that says why it could not be applied. Nothing the context holds is changed.</returns>
-    IGenericResult<DataOptionOutcome> Apply(DataOptionContext context);
+    Result<DataOptionOutcome> Apply(DataOptionContext context);
 }

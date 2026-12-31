@@ -76,7 +76,7 @@ public sealed class ConnectionDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Connection", "Text", Warehouse, "warehouse", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Connections().Written(
             new MsSqlConnectionConfiguration { Id = Warehouse, Name = "warehouse", Description = text }, null!, TestContext.Current.CancellationToken);
@@ -91,7 +91,7 @@ public sealed class ConnectionDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Connection", "Text", Warehouse, "warehouse", "Warehouse", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Connections().Written(
             new MsSqlConnectionConfiguration { Id = Warehouse, Name = "warehouse", Description = "Warehouse" }, null!, TestContext.Current.CancellationToken);
@@ -107,13 +107,12 @@ public sealed class ConnectionDescriptionsTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway
             .Setup(g => g.Execute<IEnumerable<ConnectionDomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<ConnectionDomainConfiguration>>.Success(
-                [new ConnectionDomainConfiguration { Id = record.Id, Name = record.Name, Domain = "Connection", Implementation = "Held", Environment = environment }]));
+            .ReturnsAsync(Result<IEnumerable<ConnectionDomainConfiguration>>.Succeeded([new ConnectionDomainConfiguration { Id = record.Id, Name = record.Name, Domain = "Connection", Implementation = "Held", Environment = environment }]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(p => p.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get("PlatformConfiguration")).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var implementation = new Mock<IImplementationConfigurationProvider<IConnectionImplementationConfiguration>>();
         implementation.Setup(p => p.Get(record.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(record));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(record));
         var provider = new ConnectionConfigurationProvider(
             NullLogger<ConnectionConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "conn", "Connection", new Lazy<Fdw.Services.Configuration.IConfigurationPlacement>(() => new Fdw.Services.Configuration.UnavailablePlacement()), _writer.Object, _queries.Object, new Fdw.Services.Configuration.UnavailableAppLinks(), new Lazy<IConnectionPurposeGate>(() => new PurposeGateDouble().Serving("Records")));
         provider.Register("Held", implementation.Object).IsSuccess.ShouldBeTrue();
@@ -148,12 +147,12 @@ public sealed class ConnectionDescriptionsTests
         var record = new MsSqlConnectionConfiguration { Id = Warehouse, Name = "warehouse" };
         _queries
             .Setup(q => q.OwnTexts("Connection", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string> { [record.Id] = "The warehouse database" }));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(new Dictionary<Guid, string> { [record.Id] = "The warehouse database" }));
 
         var read = await Holding(record).Get(record.Id, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Description.ShouldBe("The warehouse database");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldNotBeNull().Description.ShouldBe("The warehouse database");
     }
 
     [Fact]
@@ -163,12 +162,12 @@ public sealed class ConnectionDescriptionsTests
         var record = new MsSqlConnectionConfiguration { Id = Warehouse, Name = "warehouse" };
         _queries
             .Setup(q => q.OwnTexts("Connection", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string>()));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(new Dictionary<Guid, string>()));
 
         var read = await Holding(record, "staging").Get(record.Id, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Environment.ShouldBe("staging");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldNotBeNull().Environment.ShouldBe("staging");
     }
 
     [Fact]
@@ -178,7 +177,7 @@ public sealed class ConnectionDescriptionsTests
         var record = new MsSqlConnectionConfiguration { Id = Warehouse, Name = "warehouse" };
         _queries
             .Setup(q => q.OwnTexts("Connection", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var read = await Holding(record).Get(record.Id, TestContext.Current.CancellationToken);
 
@@ -192,8 +191,8 @@ public sealed class ConnectionDescriptionsTests
     {
         using var cancelled = new CancellationTokenSource();
         await cancelled.CancelAsync();
-        _writer.Setup(w => w.Describe("Connection", "Text", Warehouse, "warehouse", "Warehouse", It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult.Success());
-        _writer.Setup(w => w.DeleteAbout("Connection", Warehouse, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.Describe("Connection", "Text", Warehouse, "warehouse", "Warehouse", It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(Result.Succeeded());
+        _writer.Setup(w => w.DeleteAbout("Connection", Warehouse, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(Result.Succeeded());
 
         await Connections().Written(new MsSqlConnectionConfiguration { Id = Warehouse, Name = "warehouse", Description = "Warehouse" }, null!, cancelled.Token);
         await Connections().RemoveReferences(Warehouse, null!, cancelled.Token);
@@ -205,7 +204,7 @@ public sealed class ConnectionDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingAConnectionRemovesItsDescriptionsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("Connection", Warehouse, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("Connection", Warehouse, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         (await Connections().RemoveReferences(Warehouse, null!, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 

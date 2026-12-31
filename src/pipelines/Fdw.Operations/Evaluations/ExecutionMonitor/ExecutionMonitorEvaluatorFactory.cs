@@ -1,3 +1,4 @@
+using Fdw.MessageLogging;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
@@ -25,13 +26,15 @@ public sealed class ExecutionMonitorEvaluatorFactory : EvaluatorFactoryBase<Exec
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<ExecutionMonitorEvaluator> Create(ExecutionMonitorEvaluationConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Result<ExecutionMonitorEvaluator> Create(ExecutionMonitorEvaluationConfiguration configuration)
     {
         var expectation = ExecutionMonitorChecks.Expectation(configuration, Logger);
-        return expectation.IsFailure ? expectation.ToNewResult<ExecutionMonitorEvaluator>() : base.Create(configuration);
+        return !expectation.HasSucceeded(out _) ? expectation.PassUp<ExecutionMonitorEvaluator>() : base.Create(configuration);
     }
 
     /// <inheritdoc/>
     protected override ExecutionMonitorEvaluator Build(ExecutionMonitorEvaluationConfiguration configuration)
-        => new(configuration, ExpectationSources.ByName(configuration.ExpectationSource), _executions, _evaluations, Logger);
+        => new(configuration, ExpectationSources.ByName(configuration.ExpectationSource), _executions, _evaluations, Logger.ForOwner<ExecutionMonitorEvaluator>());
 }

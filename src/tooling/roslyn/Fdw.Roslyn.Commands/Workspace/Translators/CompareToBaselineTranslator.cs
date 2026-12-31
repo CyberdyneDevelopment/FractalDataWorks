@@ -33,19 +33,20 @@ public sealed class CompareToBaselineTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<ComparisonData>>> Translate(
+    [ReturnsResultCodes]
+    public override async Task<Result<QueryResult<ComparisonData>>> Translate(
         CompareToBaselineCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        CompareToBaselineTranslatorLog.Comparing(Logger);
+        CompareToBaselineTranslatorLog<RoslynCommandTranslatorBase>.Comparing(Logger);
 
         // Baseline comparison requires workspace access - handler provides baseline via command
         var baseline = command.BaselineSolution;
 
         if (baseline is null)
         {
-            CompareToBaselineTranslatorLog.NoBaseline(Logger);
+            CompareToBaselineTranslatorLog<RoslynCommandTranslatorBase>.NoBaseline(Logger);
 
             var data = new ComparisonData
             {
@@ -57,7 +58,7 @@ public sealed class CompareToBaselineTranslator
                 "No baseline set - cannot compare",
                 data);
 
-            return GenericResult<QueryResult<ComparisonData>>.Success(result);
+            return Result<QueryResult<ComparisonData>>.Succeeded(result);
         }
 
         var changes = new List<WorkspaceChange>();
@@ -137,8 +138,8 @@ public sealed class CompareToBaselineTranslator
             $"Found {changes.Count} changes from baseline",
             comparisonData);
 
-        CompareToBaselineTranslatorLog.Compared(Logger, changes.Count);
+        CompareToBaselineTranslatorLog<RoslynCommandTranslatorBase>.Compared(Logger, changes.Count);
 
-        return GenericResult<QueryResult<ComparisonData>>.Success(queryResult);
+        return Result<QueryResult<ComparisonData>>.Succeeded(queryResult);
     }
 }

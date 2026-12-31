@@ -55,7 +55,7 @@ internal sealed class QualityValueDescriptionStore : IDisposable
             []);
         _provider = new Lazy<EvaluationConfigurationProvider>(() => new EvaluationConfigurationProvider(
             NullLogger<EvaluationConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object, "PlatformConfiguration", "workflow",
-            "Evaluation", Writer(), Reader(), Queries()));
+            "Evaluation", Writer(), Reader(), Queries(), new Mock<IServiceScopeFactory>(MockBehavior.Strict).Object));
     }
 
     /// <summary>Gets the message the store answers a refused read of descriptions with.</summary>
@@ -84,7 +84,7 @@ internal sealed class QualityValueDescriptionStore : IDisposable
     /// <summary>Runs the provider's read observer over an evaluation, as a read that composes it does.</summary>
     /// <param name="evaluation">The evaluation.</param>
     /// <returns>The read's answer.</returns>
-    public Task<IGenericResult> Read(IEvaluationImplementationConfiguration evaluation) => Provider.Read([evaluation], null, TestContext.Current.CancellationToken);
+    public Task<Result> Read(IEvaluationImplementationConfiguration evaluation) => Provider.Read([evaluation], null, TestContext.Current.CancellationToken);
 
     /// <summary>Runs the provider's removal of an evaluation's references, as a delete does before it retires the row.</summary>
     /// <param name="evaluationId">The evaluation.</param>
@@ -121,17 +121,17 @@ internal sealed class QualityValueDescriptionStore : IDisposable
         List<IFilterNode> any =
         [
             .. Provider.SearchedFields.Select(field => new FilterCondition { PropertyName = field, Operator = search.Match, Value = search.Text }),
-            .. Assert.IsAssignableFrom<IReadOnlyList<IFilterNode>>(described.Value),
+            .. Assert.IsAssignableFrom<IReadOnlyList<IFilterNode>>(described.ShouldHaveSucceeded()),
         ];
         var query = new QueryCommand<Dictionary<string, object?>>
         {
             Filter = new FilterExpression { Root = new FilterGroup { Operator = LogicalOperator.Or, Nodes = any } },
             Ordering = new OrderingExpression { OrderedFields = [new OrderedField { PropertyName = "Name", Direction = SortDirections.ByName("Ascending") }] },
         };
-        var translated = await new SqliteQueryTranslator().Translate(query, EvaluationContainer(), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var translated = await new SqliteQueryTranslator().Translate(query, EvaluationContainer(), NullLogger<SqliteQueryTranslator>.Instance, TestContext.Current.CancellationToken);
         Assert.True(translated.IsSuccess, translated.CurrentMessage);
 
-        await using var command = Assert.IsAssignableFrom<SqliteCommand>(translated.Value);
+        await using var command = Assert.IsAssignableFrom<SqliteCommand>(translated.ShouldHaveSucceeded());
         command.Connection = _connection;
         await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
         List<string> found = [];
@@ -151,13 +151,13 @@ internal sealed class QualityValueDescriptionStore : IDisposable
     private Mock<IDescriptionWriter> WriterMock()
     {
         var writer = new Mock<IDescriptionWriter>(MockBehavior.Strict);
-        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success(Language));
+        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded(Language));
         writer.Setup(w => w.Describe(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Returns((string type, string subType, Guid thingId, string thingName, string? text, ConfigurationWriteScope _, CancellationToken _) =>
             {
                 Execute("DELETE FROM Description WHERE ThingId = $thing AND DescriptionType = $type", [("$thing", Key(thingId)), ("$type", type)]);
                 Keep(type, subType, thingId, thingName, null, text);
-                return Task.FromResult(GenericResult.Success());
+                return Task.FromResult(Result.Succeeded());
             });
         writer.Setup(w => w.DescribeOwned(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DescriptionOwner>(), It.IsAny<IReadOnlyList<OwnedDescription>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Returns((string type, string subType, DescriptionOwner owner, IReadOnlyList<OwnedDescription> things, ConfigurationWriteScope _, CancellationToken _) =>
@@ -168,19 +168,19 @@ internal sealed class QualityValueDescriptionStore : IDisposable
                     Keep(type, subType, thing.ThingId, thing.ThingName, owner, thing.Text);
                 }
 
-                return Task.FromResult(GenericResult.Success());
+                return Task.FromResult(Result.Succeeded());
             });
         writer.Setup(w => w.DeleteAbout(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Returns((string type, Guid thingId, ConfigurationWriteScope _, CancellationToken _) =>
             {
                 Execute("DELETE FROM Description WHERE ThingId = $thing AND DescriptionType = $type", [("$thing", Key(thingId)), ("$type", type)]);
-                return Task.FromResult(GenericResult.Success());
+                return Task.FromResult(Result.Succeeded());
             });
         writer.Setup(w => w.DeleteOwnedBy(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Returns((string type, Guid ownerId, ConfigurationWriteScope _, CancellationToken _) =>
             {
                 Execute("DELETE FROM Description WHERE OwnerId = $owner AND DescriptionType = $type", [("$owner", Key(ownerId)), ("$type", type)]);
-                return Task.FromResult(GenericResult.Success());
+                return Task.FromResult(Result.Succeeded());
             });
         return writer;
     }
@@ -196,7 +196,7 @@ internal sealed class QualityValueDescriptionStore : IDisposable
                 OwnedReads++;
                 if (ReadsRefused)
                 {
-                    return Task.FromResult(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Failure(ReadRefusal));
+                    return Task.FromResult<Result<IReadOnlyDictionary<Guid, DescriptionEntry>>>(Failure.From(ReadRefusal));
                 }
 
                 Dictionary<Guid, DescriptionEntry> read = [];
@@ -211,7 +211,7 @@ internal sealed class QualityValueDescriptionStore : IDisposable
                     }
                 }
 
-                return Task.FromResult(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(read));
+                return Task.FromResult(Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(read));
             });
         return reader.Object;
     }
@@ -222,7 +222,7 @@ internal sealed class QualityValueDescriptionStore : IDisposable
         var settings = new Mock<IInheritedSettings>(MockBehavior.Strict);
         settings
             .Setup(s => s.InForce(It.IsAny<SettingScope>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<EffectiveSetting>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<EffectiveSetting>>.Succeeded([]));
         var scopes = new ServiceCollection().AddScoped(_ => settings.Object).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         return new DescriptionQueries(
             WriterMock().Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object,
@@ -308,7 +308,7 @@ internal sealed class QualityValueDescriptionStore : IDisposable
         }).ToArray();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);

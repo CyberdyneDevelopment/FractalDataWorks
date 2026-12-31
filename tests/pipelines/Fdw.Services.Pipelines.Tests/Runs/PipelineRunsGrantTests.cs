@@ -42,15 +42,15 @@ public sealed class PipelineRunsGrantTests
         _pipeline.SetupGet(p => p.Name).Returns("ChatTurn");
         _pipeline.SetupGet(p => p.Implementation).Returns("Graph");
         _pipelines.Setup(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(_pipeline.Object));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(_pipeline.Object));
         _queued.SetupGet(r => r.RunMode).Returns(PipelineRunModes.ByName("Queued"));
         _queued
             .Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<IPipelineImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .Callback<PipelineStart, IPipelineImplementationConfiguration, CancellationToken>((start, _, _) => _handed = start)
-            .ReturnsAsync(GenericResult<Guid>.Success(Execution));
+            .ReturnsAsync(Result<Guid>.Succeeded(Execution));
         _judge.Setup(j => j.Judge(It.IsAny<GrantedRunStart>(), It.IsAny<CancellationToken>()))
             .Callback<GrantedRunStart, CancellationToken>((start, _) => _judged = start)
-            .ReturnsAsync(GenericResult<Guid>.Success(Person));
+            .ReturnsAsync(Result<Guid>.Succeeded(Person));
         _accessor.SetupGet(a => a.Current).Returns(new SystemAuthenticationContext(Tenant));
     }
 
@@ -146,7 +146,7 @@ public sealed class PipelineRunsGrantTests
     public async Task AGrantTheJudgeRefusesRefusesTheStartWithTheJudgesCode()
     {
         _judge.Setup(j => j.Judge(It.IsAny<GrantedRunStart>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Guid>.Failure(new GenericMessage("the grant has ended") { Code = "GRANTEDRUN-100869" }));
+            .ReturnsAsync(Failure.From(new GenericMessage("the grant has ended") { Code = "GRANTEDRUN-100869" }));
 
         var result = await Sut().Start(Start(), TestContext.Current.CancellationToken);
 

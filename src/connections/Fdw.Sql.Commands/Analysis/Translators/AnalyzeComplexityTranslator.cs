@@ -16,11 +16,12 @@ public sealed class AnalyzeComplexityTranslator : SqlCommandTranslatorBase<Analy
 {
     public AnalyzeComplexityTranslator() : base("AnalyzeComplexity", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(AnalyzeComplexityCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(AnalyzeComplexityCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<AnalyzeComplexityTranslator>.Instance;
-        AnalyzeComplexityTranslatorLog.Translating(logger, nameof(AnalyzeComplexityCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(AnalyzeComplexityTranslatorLog.NotYetImplemented(logger, nameof(AnalyzeComplexityCommand))));
+        AnalyzeComplexityTranslatorLog<AnalyzeComplexityTranslator>.Translating(logger, nameof(AnalyzeComplexityCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(AnalyzeComplexityTranslatorLog<AnalyzeComplexityTranslator>.NotYetImplemented(logger, nameof(AnalyzeComplexityCommand))));
     }
 }

@@ -10,6 +10,7 @@ namespace Fdw.Services.Abstractions.Tests;
 /// a host overrides them, through the same <see cref="ServiceTypeDefaults"/> a service type uses. Each test uses its own option type,
 /// because overrides are held per type for the process.
 /// </summary>
+[Collection(ServicesAbstractionsDeclaredDefaultsCollection.Name)]
 [Trait("Priority", "P1")]
 [Trait("Category", "CoreFramework")]
 public sealed class ServiceTypeDefaultsTypeOptionTests

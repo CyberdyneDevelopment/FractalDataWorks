@@ -17,7 +17,7 @@ public abstract class RemoveDataOptionRuleEndpointBase : DataOptionRulePayloadEn
     /// <param name="logger">The logger of the concrete endpoint.</param>
     /// <param name="rules">The rule service.</param>
     /// <param name="names">The names directory.</param>
-    protected RemoveDataOptionRuleEndpointBase(ILogger? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
+    protected RemoveDataOptionRuleEndpointBase(ILogger<RemoveDataOptionRuleEndpointBase>? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
         : base(logger, rules, names)
     {
     }
@@ -26,7 +26,9 @@ public abstract class RemoveDataOptionRuleEndpointBase : DataOptionRulePayloadEn
     protected override string RouteName => "RemoveDataOptionRule";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataOptionRulePayload>> Run(DataOptionRuleKeyRequest request, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataOptionRulePayload>> Run(DataOptionRuleKeyRequest request, CancellationToken cancellationToken)
     {
         return await Payload(await Rules.Remove(DataOptionRuleMapping.Key(request), cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
     }

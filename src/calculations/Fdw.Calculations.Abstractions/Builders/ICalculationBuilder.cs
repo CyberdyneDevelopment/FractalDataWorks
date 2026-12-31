@@ -10,6 +10,8 @@ namespace Fdw.Calculations.Builders;
 /// Provides a fluent API for building complex calculations with various operations.
 /// </summary>
 /// <typeparam name="TOutput">The output type of the calculation.</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ICalculationBuilder<TOutput>
 {
     /// <summary>
@@ -66,5 +68,5 @@ public interface ICalculationBuilder<TOutput>
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result containing the built calculation or validation errors.</returns>
-    Task<IGenericResult<ICalculation<object, TOutput>>> Build(CancellationToken cancellationToken = default);
+    Task<Result<ICalculation<object, TOutput>>> Build(CancellationToken cancellationToken = default);
 }

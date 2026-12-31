@@ -96,15 +96,15 @@ public sealed class DataSetOptionFactAgreementTests
     {
         var values = await new ValuesRoute().Values(collectionName, cancellationToken);
 
-        values.IsSuccess.ShouldBeTrue(values.CurrentMessage);
-        return values.Value.ShouldNotBeNull()
+        values.HasSucceeded(out var valuesValue).ShouldBeTrue(values.CurrentMessage);
+        return valuesValue.ShouldNotBeNull()
             .ToDictionary(value => value.Name, value => JsonSerializer.SerializeToElement(value, Web), StringComparer.Ordinal);
     }
 
     // A fact the answer leaves null is no boolean, and fails the test here.
     private static bool Answer(JsonElement option, string fact) => option.GetProperty(fact).GetBoolean();
 
-    private static bool Refused(IGenericResult result, string code) => string.Equals(result.Code?.Code, code, StringComparison.Ordinal);
+    private static bool Refused(Result result, string code) => string.Equals(result.Code?.Code, code, StringComparison.Ordinal);
 
     private static CompoundDataSetConfiguration TwoSources(string combination, params DataSetJoinConfiguration[] joins) => new()
     {
@@ -138,7 +138,7 @@ public sealed class DataSetOptionFactAgreementTests
         {
         }
 
-        public Task<IGenericResult<List<TypeCollectionValueSummaryDto>>> Values(string collectionName, CancellationToken cancellationToken) =>
+        public Task<Result<List<TypeCollectionValueSummaryDto>>> Values(string collectionName, CancellationToken cancellationToken) =>
             LoadItems(new GetTypeCollectionValuesRequest { CollectionName = collectionName }, cancellationToken);
     }
 }

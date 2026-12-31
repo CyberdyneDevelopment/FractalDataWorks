@@ -16,7 +16,7 @@ namespace Fdw.Services.Etl.Graphs.Building;
 /// <param name="Component">The component whose output carries the rows.</param>
 /// <param name="Output">The output of that component.</param>
 /// <param name="Write">Takes one batch; a failure it answers stops the run.</param>
-public sealed record GraphReadTerminal(string Component, string Output, Func<FlowBatch, CancellationToken, Task<IGenericResult>> Write)
+public sealed record GraphReadTerminal(string Component, string Output, Func<FlowBatch, CancellationToken, Task<Result>> Write)
 {
     /// <summary>Gets the end of the graph this terminal takes the rows of.</summary>
     public GraphEnd End => new(Component, Output);

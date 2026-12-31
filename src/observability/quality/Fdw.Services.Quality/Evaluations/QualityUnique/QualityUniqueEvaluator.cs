@@ -15,7 +15,7 @@ public sealed class QualityUniqueEvaluator : QualityEvaluatorBase<QualityUniqueE
     /// <summary>Initializes a new instance of the <see cref="QualityUniqueEvaluator"/> class.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger.</param>
-    public QualityUniqueEvaluator(QualityUniqueEvaluationConfiguration configuration, ILogger logger)
+    public QualityUniqueEvaluator(QualityUniqueEvaluationConfiguration configuration, ILogger<QualityUniqueEvaluator> logger)
         : base(configuration, logger)
     {
     }

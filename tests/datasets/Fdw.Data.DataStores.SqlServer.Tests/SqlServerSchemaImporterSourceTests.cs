@@ -39,7 +39,7 @@ public sealed class SqlServerSchemaImporterSourceTests
     private void Serve<TRow>(List<TRow> rows)
         => _connection
             .Setup(c => c.Execute<IEnumerable<TRow>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<TRow>>.Success(rows));
+            .ReturnsAsync(Result<IEnumerable<TRow>>.Succeeded(rows));
 
     private static SqlServerSchemaImporter CreateSut() => new(NullLogger<SqlServerSchemaImporter>.Instance);
 
@@ -102,7 +102,7 @@ public sealed class SqlServerSchemaImporterSourceTests
     {
         _provider
             .Setup(p => p.Get("Shop", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataConnection>.Failure(new GenericMessage(MessageSeverity.Error, "the provider failed", "TST-70001")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the provider failed", "TST-70001")));
 
         var result = await CreateSut().Import("Shop", OptionsWithProvider(), TestContext.Current.CancellationToken);
 
@@ -117,7 +117,7 @@ public sealed class SqlServerSchemaImporterSourceTests
     {
         _provider
             .Setup(p => p.Get("Shop", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataConnection>.Success(default!));
+            .ReturnsAsync(Result<IDataConnection>.NoValue());
 
         var result = await CreateSut().Import("Shop", OptionsWithProvider(), TestContext.Current.CancellationToken);
 
@@ -133,12 +133,12 @@ public sealed class SqlServerSchemaImporterSourceTests
     {
         _provider
             .Setup(p => p.Get("Shop", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataConnection>.Success(_connection.Object));
+            .ReturnsAsync(Result<IDataConnection>.Succeeded(_connection.Object));
 
         var result = await CreateSut().Import("Shop", OptionsWithProvider(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldNotBeNull().Name.ShouldBe("Shop");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldNotBeNull().Name.ShouldBe("Shop");
         _provider.Verify(p => p.Get("Shop", It.IsAny<CancellationToken>()), Times.Once);
         _connection.Verify(
             c => c.Execute<IEnumerable<InformationSchemaSchemata>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()),
@@ -165,14 +165,14 @@ public sealed class SqlServerSchemaImporterSourceTests
     {
         _provider
             .Setup(p => p.Get("Shop", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataConnection>.Success(_connection.Object));
+            .ReturnsAsync(Result<IDataConnection>.Succeeded(_connection.Object));
         var sut = CreateSut();
 
-        (await sut.Validate("Shop", OptionsWithProvider(), TestContext.Current.CancellationToken)).Value.ShouldBeTrue();
+        (await sut.Validate("Shop", OptionsWithProvider(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeTrue();
 
         _connection
             .Setup(c => c.Execute<IEnumerable<InformationSchemaSchemata>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<InformationSchemaSchemata>>.Failure(new GenericMessage(MessageSeverity.Error, "the catalog read failed", "TST-70001")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the catalog read failed", "TST-70001")));
 
         var failed = await sut.Validate("Shop", OptionsWithProvider(), TestContext.Current.CancellationToken);
 
@@ -204,10 +204,10 @@ public sealed class SqlServerSchemaImporterSourceTests
         var otherEngine = new Mock<IDataConnection>();
         otherEngine
             .Setup(c => c.Execute<IEnumerable<InformationSchemaSchemata>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<InformationSchemaSchemata>>.Failure(new GenericMessage(MessageSeverity.Error, "the engine has no such catalog view", "TST-70001")));
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the engine has no such catalog view", "TST-70001")));
         _provider
             .Setup(p => p.Get("Other", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataConnection>.Success(otherEngine.Object));
+            .ReturnsAsync(Result<IDataConnection>.Succeeded(otherEngine.Object));
 
         var result = await CreateSut().Import("Other", OptionsWithProvider(), TestContext.Current.CancellationToken);
 

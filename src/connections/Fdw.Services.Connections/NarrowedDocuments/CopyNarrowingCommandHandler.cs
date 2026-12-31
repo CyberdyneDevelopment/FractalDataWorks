@@ -18,6 +18,7 @@ public sealed class CopyNarrowingCommandHandler : NarrowingCommandHandlerBase<Co
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<IDocumentCommand> Rewrite(CopyCommand command, DocumentScope folder) =>
+    [ReturnsResultCodes(20450, 91010)]
+    protected override Result<IDocumentCommand> Rewrite(CopyCommand command, DocumentScope folder) =>
         NarrowedPaths.BelowBoth(folder, command.Source, command.Destination, (source, destination) => new CopyCommand(source, destination, command.CreateOnly));
 }

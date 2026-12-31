@@ -16,6 +16,9 @@ namespace Fdw.Services.Abstractions.Commands;
 /// interface for creating properly configured data commands. They enable fluent configuration
 /// and validation of command parameters, metadata, and execution options.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IGenericCommandBuilder<TCommand>
 {
     /// <summary>
@@ -139,7 +142,7 @@ public interface IGenericCommandBuilder<TCommand>
     /// attempting to build the actual command. Useful for providing user feedback
     /// during interactive command construction.
     /// </remarks>
-    IGenericResult ValidateBuilder();
+    Result ValidateBuilder();
 
     /// <summary>
     /// Builds the command using the current builder configuration.
@@ -152,7 +155,7 @@ public interface IGenericCommandBuilder<TCommand>
     /// metadata, and options. The builder validates the configuration and returns
     /// appropriate error information if the command cannot be constructed.
     /// </remarks>
-    IGenericResult<TCommand> Build();
+    Result<TCommand> Build();
 
     /// <summary>
     /// Resets the builder to its initial state, clearing all configured values.
@@ -175,6 +178,9 @@ public interface IGenericCommandBuilder<TCommand>
 /// Typed command builders provide compile-time type safety for both command construction
 /// and result type specification, eliminating runtime type checking and casting.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(60000, 69999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IGenericCommandBuilder<TCommand, TResult> : IGenericCommandBuilder<TCommand>
 {
     /// <summary>
@@ -187,6 +193,6 @@ public interface IGenericCommandBuilder<TCommand, TResult> : IGenericCommandBuil
     /// This method creates a strongly-typed command instance that eliminates the need
     /// for runtime type checking when processing command results.
     /// </remarks>
-    new IGenericResult<TCommand> Build();
+    new Result<TCommand> Build();
 }
 

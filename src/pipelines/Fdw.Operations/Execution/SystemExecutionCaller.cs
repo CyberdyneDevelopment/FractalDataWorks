@@ -20,6 +20,7 @@ public sealed class SystemExecutionCaller : ExecutionCallerKindBase
     public override bool Is(IAuthenticationContext? caller) => caller is { IsSystemContext: true };
 
     /// <inheritdoc />
-    public override Task<IGenericResult<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
-        => Reach(ExecutionTenantScope.Everything);
+    [ReturnsResultCodes]
+    public override Task<Result<ExecutionTenantScope>> Rows(IAuthenticationContext? caller, IExecutionReachFacts facts, CancellationToken cancellationToken = default)
+        => Reach(ExecutionTenantScope.Everything, cancellationToken);
 }

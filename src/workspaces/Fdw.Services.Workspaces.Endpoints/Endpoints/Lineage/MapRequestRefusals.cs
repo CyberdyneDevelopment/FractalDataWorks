@@ -8,12 +8,12 @@ namespace Fdw.Services.Workspaces.Endpoints;
 internal static class MapRequestRefusals
 {
     /// <summary>Refuses a request with the reason a caller can act on.</summary>
-    public static IGenericResult<T> Invalid<T>(ILogger logger, string reason)
-        => GenericResult<T>.Failure(
-            WorkspacesResultCodes.ByName("MapRequestInvalid"), logger, ResultDetails.Create("reason", reason));
+    [ReturnsResultCodes(20004)]
+    public static Result<T> Invalid<T>(ILogger logger, string reason)
+        => Failure.From(WorkspacesResultCodes.ByName("MapRequestInvalid"), logger, ResultDetails.Create("reason", reason));
 
     /// <summary>Refuses a request that names a node the caller cannot see, exactly as one that does not exist.</summary>
-    public static IGenericResult<T> NodeNotFound<T>(ILogger logger, string nodeId)
-        => GenericResult<T>.Failure(
-            WorkspacesResultCodes.ByName("MapNodeNotFound"), logger, ResultDetails.Create("node", nodeId));
+    [ReturnsResultCodes(30005)]
+    public static Result<T> NodeNotFound<T>(ILogger logger, string nodeId)
+        => Failure.From(WorkspacesResultCodes.ByName("MapNodeNotFound"), logger, ResultDetails.Create("node", nodeId));
 }

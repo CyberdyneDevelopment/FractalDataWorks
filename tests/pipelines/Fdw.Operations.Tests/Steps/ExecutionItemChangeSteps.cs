@@ -33,8 +33,8 @@ internal sealed class ExecutionItemChangeSteps
     private readonly Mock<IDataGateway> _gateway = new(MockBehavior.Strict);
     private readonly List<IDataCommand> _writes = [];
     private ExecutionItem? _item;
-    private IGenericResult? _answer;
-    private IGenericResult<IExecutionEvent>? _event;
+    private Result? _answer;
+    private Result<IExecutionEvent>? _event;
 
     [Given("an item that ended {string} with the code {string} and the message {string}")]
     public void AnItemThatEnded(string state, string code, string message)
@@ -48,14 +48,14 @@ internal sealed class ExecutionItemChangeSteps
     public void TheRunningWorkflowItemWhoseEventsCannotBeRead(string reason)
     {
         HoldsARunningWorkflow();
-        Events(GenericResult<IEnumerable<ExecutionEvent>>.Failure(new GenericMessage(reason)));
+        Events(Failure.From(new GenericMessage(reason)));
     }
 
     [Given("the running workflow item, which has no events")]
     public void TheRunningWorkflowItemWithNoEvents()
     {
         HoldsARunningWorkflow();
-        Events(GenericResult<IEnumerable<ExecutionEvent>>.Success([]));
+        Events(Result<IEnumerable<ExecutionEvent>>.Succeeded([]));
     }
 
     // What a plain read returns when TenantId is typed Metadata and ResultMessage Descriptive: both at their defaults.
@@ -66,7 +66,7 @@ internal sealed class ExecutionItemChangeSteps
         {
             ItemType = "Job", Name = "monthly-sales", State = "Running", StartedAt = DateTimeOffset.UtcNow.AddMinutes(-1), TenantId = Guid.Empty, ResultMessage = null,
         });
-        Events(GenericResult<IEnumerable<ExecutionEvent>>.Success([]));
+        Events(Result<IEnumerable<ExecutionEvent>>.Succeeded([]));
     }
 
     [When("the system ends the item again as failed with the code {string} and the message {string}")]
@@ -78,7 +78,7 @@ internal sealed class ExecutionItemChangeSteps
     public async Task TheSystemRecordsTheEvent(string eventType)
     {
         _event = await Tracker().RecordEvent(_item!.Id, eventType, cancellationToken: TestContext.Current.CancellationToken);
-        _answer = _event;
+        _answer = _event?.WithoutValue();
     }
 
     [When("the system moves the running workflow item to {string}")]
@@ -87,7 +87,7 @@ internal sealed class ExecutionItemChangeSteps
         => _answer = await Tracker().TransitionState(_item!.Id, ExecutionStateTypes.ByName(state), cancellationToken: TestContext.Current.CancellationToken);
 
     [Then("the second end is refused")]
-    public void TheSecondEndIsRefused() => Assert.True(_answer!.IsFailure);
+    public void TheSecondEndIsRefused() => Assert.True(Assert.IsAssignableFrom<Result>(_answer).IsFailure);
 
     [Then("the ended item is still {string} with the code {string} and the message {string}")]
     public void TheEndedItemIsStill(string state, string code, string message)
@@ -104,27 +104,27 @@ internal sealed class ExecutionItemChangeSteps
     [Then("the event is refused with the code {string} and the message {string}")]
     public void TheEventIsRefused(string code, string message)
     {
-        Assert.True(_answer!.IsFailure);
-        Assert.Contains(_answer.Messages, m => string.Equals(m.Code, code, StringComparison.Ordinal));
-        Assert.Contains(_answer.Messages, m => string.Equals(m.Message, message, StringComparison.Ordinal));
+        Assert.True(Assert.IsAssignableFrom<Result>(_answer).IsFailure);
+        Assert.Contains(Assert.IsAssignableFrom<Result>(_answer).Messages, m => string.Equals(m.Code, code, StringComparison.Ordinal));
+        Assert.Contains(Assert.IsAssignableFrom<Result>(_answer).Messages, m => string.Equals(m.Message, message, StringComparison.Ordinal));
     }
 
     [Then("the state change is refused with the code {string}")]
     public void TheStateChangeIsRefused(string code)
     {
-        Assert.True(_answer!.IsFailure);
-        Assert.Contains(_answer.Messages, m => string.Equals(m.Code, code, StringComparison.Ordinal));
+        Assert.True(Assert.IsAssignableFrom<Result>(_answer).IsFailure);
+        Assert.Contains(Assert.IsAssignableFrom<Result>(_answer).Messages, m => string.Equals(m.Code, code, StringComparison.Ordinal));
     }
 
     [Then("the event is recorded with the number {int}")]
     public void TheEventIsRecordedWithTheNumber(int number)
     {
-        Assert.True(_event!.IsSuccess, _event.CurrentMessage);
-        Assert.Equal(number, _event.Value!.SequenceNumber);
+        Assert.True(Assert.IsAssignableFrom<Result<IExecutionEvent>>(_event).IsSuccess, Assert.IsAssignableFrom<Result<IExecutionEvent>>(_event).CurrentMessage);
+        Assert.Equal(number, Assert.IsAssignableFrom<Result<IExecutionEvent>>(_event).ShouldHaveSucceeded()!.SequenceNumber);
     }
 
     [Then("the change of the withheld job succeeds")]
-    public void TheChangeSucceeds() => Assert.True(_answer!.IsSuccess, _answer.CurrentMessage);
+    public void TheChangeSucceeds() => Assert.True(Assert.IsAssignableFrom<Result>(_answer).IsSuccess, Assert.IsAssignableFrom<Result>(_answer).CurrentMessage);
 
     [Then("the updates of the withheld job state {string}")]
     public void TheUpdatesState(string fields) => Assert.Equal(new[] { Fields(fields) }, Updates());
@@ -158,15 +158,15 @@ internal sealed class ExecutionItemChangeSteps
         _item = item;
         _gateway
             .Setup(g => g.Execute<IEnumerable<ExecutionItem>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<ExecutionItem>>.Success([item]));
+            .ReturnsAsync(Result<IEnumerable<ExecutionItem>>.Succeeded([item]));
         _gateway
             .Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback((IDataCommand command, DataStoreTarget _, CancellationToken _) => _writes.Add(command))
-            .ReturnsAsync(GenericResult<int>.Success(1));
+            .ReturnsAsync(Result<int>.Succeeded(1));
         _gateway.WritesThroughUnits();
     }
 
-    private void Events(IGenericResult<IEnumerable<ExecutionEvent>> answer)
+    private void Events(Result<IEnumerable<ExecutionEvent>> answer)
         => _gateway
             .Setup(g => g.Execute<IEnumerable<ExecutionEvent>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(answer);

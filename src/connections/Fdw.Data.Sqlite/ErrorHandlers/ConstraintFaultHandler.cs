@@ -1,9 +1,11 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
 using Fdw.Data.Sqlite.Logging;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Data.Sqlite.ErrorHandlers;
 
@@ -19,6 +21,7 @@ public sealed class ConstraintFaultHandler : SqliteErrorHandlerBase
     }
 
     /// <inheritdoc />
+    [ReturnsResultCodes(22007)]
     public override IGenericMessage CreateFailureMessage(ILogger logger, SqliteException exception, string connectionName)
-        => SqliteConnectionLog.StatementFailed(logger, exception, connectionName, exception.SqliteExtendedErrorCode, exception.Message);
+        => SqliteConnectionLog<ConstraintFaultHandler>.StatementFailed(logger.ForOwner<ConstraintFaultHandler>(), exception, connectionName, exception.SqliteExtendedErrorCode, exception.Message);
 }

@@ -23,8 +23,7 @@ internal static class OwnershipDoubles
         var organizations = new Mock<IOrganizationConfigurationProvider>(MockBehavior.Strict);
         organizations.Setup(o => o.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .Callback(() => read?.Invoke())
-            .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<IReadOnlyList<IOrganizationImplementationConfiguration>>.Success(
-                [.. ids.Select(id => Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == id && o.Name == Organization))]));
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) => Result<IReadOnlyList<IOrganizationImplementationConfiguration>>.Succeeded([.. ids.Select(id => Mock.Of<IOrganizationImplementationConfiguration>(o => o.Id == id && o.Name == Organization))]));
         return organizations.Object;
     }
 
@@ -38,5 +37,5 @@ internal static class OwnershipDoubles
         provider.Setup(p => p.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .Callback(() => read?.Invoke())
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, int _, ConfigurationReadOptions _, CancellationToken _) =>
-                GenericResult<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Success([.. held.Where(workspace => ids.Contains(workspace.Id))]));
+                Result<IReadOnlyList<IWorkspaceImplementationConfiguration>>.Succeeded([.. held.Where(workspace => ids.Contains(workspace.Id))]));
 }

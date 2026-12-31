@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace Fdw.Operations.Abstractions.Evaluations;
 
 /// <summary>
-/// What the evaluations of an <c>Evaluate</c> came to, without a value (FDW-7477): the answer of a component's, and what a failed <c>Evaluate</c> carries on its
+/// What the evaluations of an <c>Evaluate</c> came to (FDW-7477): what <see cref="Evaluated"/> is made from, and what a failed <c>Evaluate</c> carries on its
 /// failure (<see cref="EvaluatedFailures.FindingsOf"/>).
 /// </summary>
 /// <param name="Fired">The rules that were not met and so fired, each with what its result policy came to.</param>

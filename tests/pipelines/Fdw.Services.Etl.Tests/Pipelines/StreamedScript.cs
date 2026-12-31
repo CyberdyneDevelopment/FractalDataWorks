@@ -49,8 +49,8 @@ internal sealed class StreamedScript : IRecordSource<DataRecord>
             table.Rows.Add([.. table.Columns.Cast<DataColumn>().Select(column => row.TryGetValue(column.ColumnName, out var value) ? value : null)]);
 
         var reader = table.CreateDataReader();
-        var opened = ScriptedRows.Open(reader, [reader], take, exception => [new GenericMessage(exception.Message)], NullLogger.Instance);
-        _inner = opened.Value!;
+        var opened = ScriptedRows.Open(reader, [reader], take, exception => [new GenericMessage(exception.Message)], NullLogger<StreamedScript>.Instance);
+        _inner = opened.ShouldHaveSucceeded()!;
         _holdAfter = holdAfter;
         _gate = gate;
         _failAfter = failAfter;
@@ -65,16 +65,16 @@ internal sealed class StreamedScript : IRecordSource<DataRecord>
 
     public RecordSchema Schema => _inner.Schema;
 
-    public IEnumerable<IGenericResult<DataRecord>> Read() => _inner.Read();
+    public IEnumerable<Result<DataRecord>> Read() => _inner.Read();
 
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         await foreach (var record in _inner.Read(cancellationToken).ConfigureAwait(false))
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (HandedOut == _failAfter && _failure is not null)
             {
-                yield return GenericResult<DataRecord>.Failure(_failure);
+                yield return Failure.From(_failure);
                 yield break;
             }
 

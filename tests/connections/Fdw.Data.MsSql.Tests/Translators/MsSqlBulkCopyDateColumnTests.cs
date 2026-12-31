@@ -36,12 +36,12 @@ public sealed class MsSqlBulkCopyDateColumnTests
         return field;
     }
 
-    private static IGenericResult<MsSqlBulkCopyPlan> PlanResult(IField field, object entity)
+    private static Result<MsSqlBulkCopyPlan> PlanResult(IField field, object entity)
     {
         var path = new DatabasePath("", "dbo", "Events");
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(new IField[] { field });
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(new IField[] { field });
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(new IField[] { field });
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns("Events");
         container.Setup(c => c.Path).Returns(path);
@@ -50,15 +50,15 @@ public sealed class MsSqlBulkCopyDateColumnTests
         command.As<IDataCommand>();
         command.Setup(c => c.InputData).Returns(new List<object> { entity });
 
-        return MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger.Instance);
+        return MsSqlInsertTranslator.Plan(command.Object, container.Object, NullLogger<MsSqlInsertTranslator>.Instance);
     }
 
     private static System.Data.DataTable Plan(IField field, object entity)
     {
         var result = PlanResult(field, entity);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        return result.Value!.Rows;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        return resultValue!.Rows;
     }
 
     [Fact]

@@ -26,8 +26,8 @@ public sealed class MsSqlRelatedRowsTests
         Negated = negated,
     };
 
-    private static async Task<IGenericResult<Microsoft.Data.SqlClient.SqlCommand>> Translate(QueryCommand<Dictionary<string, object?>> query) =>
-        await new MsSqlQueryTranslator().Translate(query, DataSets(), NullLogger.Instance, TestContext.Current.CancellationToken);
+    private static async Task<Result<Microsoft.Data.SqlClient.SqlCommand>> Translate(QueryCommand<Dictionary<string, object?>> query) =>
+        await new MsSqlQueryTranslator().Translate(query, DataSets(), NullLogger<MsSqlQueryTranslator>.Instance, TestContext.Current.CancellationToken);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -42,8 +42,8 @@ public sealed class MsSqlRelatedRowsTests
 
         var translated = await Translate(new QueryCommand<Dictionary<string, object?>> { Filter = new FilterExpression { Root = Described(nested) } });
 
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        translated.Value!.CommandText.ShouldContain(
+        translated.HasSucceeded(out var translatedValue).ShouldBeTrue(translated.CurrentMessage);
+        translatedValue!.CommandText.ShouldContain(
             "EXISTS (SELECT 1 FROM [catalog].[Description] AS [Related1] WHERE [Related1].[ThingId] = [DataSet].[Id] AND NOT EXISTS (SELECT 1 FROM " +
             "[catalog].[Description] AS [Related2] WHERE [Related2].[ThingId] = [Related1].[ThingId]))");
     }
@@ -58,9 +58,9 @@ public sealed class MsSqlRelatedRowsTests
             Aggregation = new AggregationExpression { GroupByFields = [], Aggregations = new Dictionary<string, string>(StringComparer.Ordinal) { ["Total"] = "COUNT(*)" } },
         });
 
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        translated.Value!.CommandText.ShouldContain("COUNT(*)");
-        translated.Value.CommandText.ShouldContain("EXISTS (SELECT 1 FROM [catalog].[Description] AS [Related1]");
+        translated.HasSucceeded(out var translatedValue).ShouldBeTrue(translated.CurrentMessage);
+        translatedValue!.CommandText.ShouldContain("COUNT(*)");
+        translatedValue.CommandText.ShouldContain("EXISTS (SELECT 1 FROM [catalog].[Description] AS [Related1]");
     }
 
     [Fact]
@@ -69,8 +69,8 @@ public sealed class MsSqlRelatedRowsTests
     {
         var translated = await Translate(new QueryCommand<Dictionary<string, object?>> { Joins = [Gathered("Left")] });
 
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        var text = translated.Value!.CommandText;
+        translated.HasSucceeded(out var translatedValue).ShouldBeTrue(translated.CurrentMessage);
+        var text = translatedValue!.CommandText;
         text.ShouldContain("STRING_AGG(CAST([OwnDescriptionRows].[Text] AS NVARCHAR(MAX)), N'') WITHIN GROUP (ORDER BY [OwnDescriptionRows].[Ordinal]) AS [OwnDescriptionText]");
         text.ShouldContain("COUNT(DISTINCT [OwnDescriptionRows].[Ordinal]) AS [OwnDescriptionDistinct]");
         text.ShouldContain("GROUP BY [OwnDescriptionRows].[ThingId]) AS [OwnDescription] ON [DataSet].[Id] = [OwnDescription].[ThingId]");
@@ -120,7 +120,7 @@ public sealed class MsSqlRelatedRowsTests
         }).ToArray();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);

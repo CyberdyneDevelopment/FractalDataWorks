@@ -60,10 +60,10 @@ public static class InheritDocTestHarness
             command.ProjectName = projectName;
 
         var result = await new ResolveInheritDocTranslator().Translate(command, solution, CancellationToken.None);
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
             return new HarnessRun(false, null, string.Empty);
 
-        var mutation = result.Value!;
+        var mutation = resultValue!;
         var newText = (await mutation.NewSolution.GetDocument(documentId)!.GetTextAsync()).ToString();
         return new HarnessRun(true, mutation.Data, newText);
     }

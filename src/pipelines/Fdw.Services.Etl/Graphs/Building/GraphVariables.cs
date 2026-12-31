@@ -15,12 +15,14 @@ namespace Fdw.Services.Etl.Graphs.Building;
 public static class GraphVariables
 {
     /// <summary>Declares the graph's parameters and variables.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The stored graph.</param>
     /// <param name="supplied">The typed values the run was started with, by parameter name; null when it was started with none.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The root scope, or the failure that names the parameter or variable that cannot be declared.</returns>
-    public static IGenericResult<FlowVariables> Declare(
-        GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?>? supplied, ILogger logger) =>
+    [ReturnsResultCodes(20964, 20966, 91010)]
+    public static Result<FlowVariables> Declare<TOwner>(
+        GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?>? supplied, ILogger<TOwner> logger) =>
         Declare(graph, supplied, null, logger);
 
     /// <summary>
@@ -28,36 +30,39 @@ public static class GraphVariables
     /// <c>RunStarted</c> are declared read-only by the engine. A fact the run has no value for is declared blank, so anything that names it
     /// fails saying the run was started without one; no time is invented.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The stored graph.</param>
     /// <param name="supplied">The run's typed parameter values by name, which may include <c>LastSuccessfulRun</c>.</param>
     /// <param name="runStarted">The instant the host stamped when it started the run; none when the run was not started by the host's queue.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The variables in scope when the run starts, or the failure naming what cannot be declared.</returns>
-    public static IGenericResult<FlowVariables> Declare(
-        GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?>? supplied, DateTimeOffset? runStarted, ILogger logger)
+    [ReturnsResultCodes(20964, 20966, 91010)]
+    public static Result<FlowVariables> Declare<TOwner>(
+        GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?>? supplied, DateTimeOffset? runStarted, ILogger<TOwner> logger)
     {
         var variables = new FlowVariables();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var parameters = DeclareParameters(graph, supplied, variables, seen, logger);
-        if (parameters.IsFailure)
+        if (!parameters.IsSuccess)
         {
-            return parameters.ToNewResult<FlowVariables>();
+            return parameters.PassUp<FlowVariables>();
         }
 
         var facts = DeclareRunFacts(graph, supplied, runStarted, variables, seen, logger);
-        return facts.IsFailure ? facts.ToNewResult<FlowVariables>() : DeclareVariables(graph, variables, seen, logger);
+        return !facts.IsSuccess ? facts.PassUp<FlowVariables>() : DeclareVariables(graph, variables, seen, logger);
     }
 
     // The facts the engine states about the run. A name the graph already declared is refused: the fact would be hidden behind it.
-    private static IGenericResult DeclareRunFacts(
+    [ReturnsResultCodes(20964)]
+    private static Result DeclareRunFacts<TOwner>(
         GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?>? supplied, DateTimeOffset? runStarted,
-        FlowVariables variables, HashSet<string> seen, ILogger logger)
+        FlowVariables variables, HashSet<string> seen, ILogger<TOwner> logger)
     {
         foreach (var fact in RunFacts.Names)
         {
             if (!seen.Add(fact))
             {
-                return GenericResult.Failure(GraphLog.ParameterInvalid(logger, graph.Name, fact, "it is a name a run reserves for a fact about the run"));
+                return Failure.From(GraphLog<TOwner>.ParameterInvalid(logger, graph.Name, fact, "it is a name a run reserves for a fact about the run"));
             }
         }
 
@@ -79,17 +84,18 @@ public static class GraphVariables
             variables.DeclareBlankParameter(RunFacts.RunStarted, true);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private static IGenericResult DeclareParameters(
-        GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?>? supplied, FlowVariables variables, HashSet<string> seen, ILogger logger)
+    [ReturnsResultCodes(20964)]
+    private static Result DeclareParameters<TOwner>(
+        GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?>? supplied, FlowVariables variables, HashSet<string> seen, ILogger<TOwner> logger)
     {
         foreach (var parameter in graph.Parameters)
         {
             if (!seen.Add(parameter.Name))
             {
-                return GenericResult.Failure(GraphLog.ParameterInvalid(logger, graph.Name, parameter.Name, "it is declared more than once"));
+                return Failure.From(GraphLog<TOwner>.ParameterInvalid(logger, graph.Name, parameter.Name, "it is declared more than once"));
             }
 
             if (supplied is not null && supplied.TryGetValue(parameter.Name, out var value))
@@ -102,11 +108,12 @@ public static class GraphVariables
             }
         }
 
-        return supplied is null ? GenericResult.Success() : RefuseUndeclared(graph, supplied, logger);
+        return supplied is null ? Result.Succeeded() : RefuseUndeclared(graph, supplied, logger);
     }
 
     // Why refused: a value the run supplied that no parameter takes would be dropped without a word.
-    private static IGenericResult RefuseUndeclared(GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?> supplied, ILogger logger)
+    [ReturnsResultCodes(20964)]
+    private static Result RefuseUndeclared<TOwner>(GraphPipelineConfiguration graph, IReadOnlyDictionary<string, object?> supplied, ILogger<TOwner> logger)
     {
         foreach (var name in supplied.Keys)
         {
@@ -117,33 +124,33 @@ public static class GraphVariables
 
             if (!graph.Parameters.Any(parameter => string.Equals(parameter.Name, name, StringComparison.OrdinalIgnoreCase)))
             {
-                return GenericResult.Failure(GraphLog.ParameterInvalid(logger, graph.Name, name, "the run supplied a value for it but the pipeline does not declare it"));
+                return Failure.From(GraphLog<TOwner>.ParameterInvalid(logger, graph.Name, name, "the run supplied a value for it but the pipeline does not declare it"));
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private static IGenericResult<FlowVariables> DeclareVariables(
-        GraphPipelineConfiguration graph, FlowVariables variables, HashSet<string> seen, ILogger logger)
+    [ReturnsResultCodes(20966)]
+    private static Result<FlowVariables> DeclareVariables<TOwner>(
+        GraphPipelineConfiguration graph, FlowVariables variables, HashSet<string> seen, ILogger<TOwner> logger)
     {
         foreach (var variable in graph.Variables)
         {
             if (!seen.Add(variable.Name))
             {
-                return GenericResult<FlowVariables>.Failure(
-                    GraphLog.VariableInvalid(logger, graph.Name, variable.Name, "it is declared more than once"));
+                return Failure.From(GraphLog<TOwner>.VariableInvalid(logger, graph.Name, variable.Name, "it is declared more than once"));
             }
 
             if (!GraphValues.TryRead(variable.DataType, variable.ValueText, out var value))
             {
-                return GenericResult<FlowVariables>.Failure(GraphLog.VariableInvalid(
+                return Failure.From(GraphLog<TOwner>.VariableInvalid(
                     logger, graph.Name, variable.Name, $"'{variable.ValueText}' is not a value of the type '{variable.DataType}'"));
             }
 
             variables.Declare(variable.Name, value, variable.DataType);
         }
 
-        return GenericResult<FlowVariables>.Success(variables);
+        return Result<FlowVariables>.Succeeded(variables);
     }
 }

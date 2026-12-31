@@ -27,7 +27,7 @@ public abstract class ReleasePipelineKeyHoldEndpointBase : Endpoint<ReleasePipel
     /// <param name="logger">The logger.</param>
     /// <param name="holds">Releases the hold.</param>
     /// <param name="authentication">Says who the caller is.</param>
-    protected ReleasePipelineKeyHoldEndpointBase(ILogger logger, IPipelineKeyHolds holds, IAuthenticationContextAccessor authentication)
+    protected ReleasePipelineKeyHoldEndpointBase(ILogger<ReleasePipelineKeyHoldEndpointBase> logger, IPipelineKeyHolds holds, IAuthenticationContextAccessor authentication)
     {
         EndpointLogger = logger;
         _holds = holds;
@@ -35,7 +35,7 @@ public abstract class ReleasePipelineKeyHoldEndpointBase : Endpoint<ReleasePipel
     }
 
     /// <summary>Gets the logger.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ReleasePipelineKeyHoldEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -58,18 +58,18 @@ public abstract class ReleasePipelineKeyHoldEndpointBase : Endpoint<ReleasePipel
     {
         if (RunPerson.Of(_authentication.Current) is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PipelineRunClaimLog.HoldCallerIsNoPerson(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(PipelineRunClaimLog<ReleasePipelineKeyHoldEndpointBase>.HoldCallerIsNoPerson(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         if (RunTenant.Of(_authentication.Current) is not { } tenant)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PipelineRunClaimLog.HoldCallerHasNoTenant(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(PipelineRunClaimLog<ReleasePipelineKeyHoldEndpointBase>.HoldCallerHasNoTenant(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var released = await _holds.Release(tenant, req.Key, ct).ConfigureAwait(false);
-        if (released.IsFailure || released.Value is not { } answer)
+        if (!released.HasSucceeded(out var releasedValue) || releasedValue is not { } answer)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(released, HttpContext)).ConfigureAwait(false);
             return;

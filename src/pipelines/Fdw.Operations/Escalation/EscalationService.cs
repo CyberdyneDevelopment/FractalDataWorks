@@ -20,7 +20,7 @@ namespace Fdw.Operations.Escalation;
 public sealed class EscalationService : IEscalationService
 {
     private readonly IPolicyConfigurationProvider _provider;
-    private readonly ILogger _logger;
+    private readonly ILogger<EscalationService> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="EscalationService"/> class.
@@ -35,86 +35,105 @@ public sealed class EscalationService : IEscalationService
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IEscalationPolicy>> GetPolicy(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IEscalationPolicy>> GetPolicy(
         Guid policyId,
         CancellationToken cancellationToken = default)
     {
-        OperationsLog.EscalationFetchingPolicy(_logger, policyId);
+        OperationsLog<EscalationService>.EscalationFetchingPolicy(_logger, policyId);
 
         var result = await _provider.Get(policyId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (!result.IsSuccess)
-            return result.ToNewResult<IEscalationPolicy>();
+            return result.PassUp<IEscalationPolicy>();
 
         // A policy of another type is not an escalation policy: answered as one that does not exist.
-        return result.Value is IAlertPolicyConfiguration alert
-            ? GenericResult<IEscalationPolicy>.Success(new EscalationPolicyRecord(alert))
-            : GenericResult<IEscalationPolicy>.Failure(OperationsLog.EscalationPolicyNotFound(_logger, policyId));
+        return result.HasSucceeded(out var resultValue) && resultValue is IAlertPolicyConfiguration alert
+            ? Result<IEscalationPolicy>.Succeeded(new EscalationPolicyRecord(alert))
+            : Failure.From(OperationsLog<EscalationService>.EscalationPolicyNotFound(_logger, policyId));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<IEscalationPolicy>>> GetAllPolicies(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<IEscalationPolicy>>> GetAllPolicies(
         CancellationToken cancellationToken = default)
         => ReadPolicies(enabledOnly: false, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<IEscalationPolicy>>> GetEnabledPolicies(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<IEscalationPolicy>>> GetEnabledPolicies(
         CancellationToken cancellationToken = default)
         => ReadPolicies(enabledOnly: true, cancellationToken);
 
     // The two reads differ only in which headers they read in full: the list wants every policy and its state, the alert engine only the enabled ones (FDW-4874).
-    private async Task<IGenericResult<IReadOnlyList<IEscalationPolicy>>> ReadPolicies(bool enabledOnly, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<IEscalationPolicy>>> ReadPolicies(bool enabledOnly, CancellationToken cancellationToken)
     {
-        OperationsLog.EscalationListingPolicies(_logger);
+        OperationsLog<EscalationService>.EscalationListingPolicies(_logger);
 
         var headers = await _provider.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (!headers.IsSuccess)
-            return headers.ToNewResult<IReadOnlyList<IEscalationPolicy>>();
+        // No policy rows is an empty list (FDW-8934), so it reads as no policies; a failed or cancelled read passes up.
+        if (!headers.HasSucceeded(out var headersValue) || headersValue is null)
+            return headers.PassUp<IReadOnlyList<IEscalationPolicy>>();
 
         var policies = new List<IEscalationPolicy>();
-        foreach (var header in (headers.Value ?? []).OfType<IAlertPolicyConfiguration>().Where(c => !enabledOnly || c.IsEnabled))
+        foreach (var header in headersValue.OfType<IAlertPolicyConfiguration>().Where(c => !enabledOnly || c.IsEnabled))
         {
             var full = await _provider.Get(header.Id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
             if (!full.IsSuccess)
-                return full.ToNewResult<IReadOnlyList<IEscalationPolicy>>();
-            if (full.Value is IAlertPolicyConfiguration alert)
+                return full.PassUp<IReadOnlyList<IEscalationPolicy>>();
+            if (full.HasSucceeded(out var fullValue) && fullValue is IAlertPolicyConfiguration alert)
                 policies.Add(new EscalationPolicyRecord(alert));
         }
 
-        OperationsLog.EscalationPoliciesFound(_logger, policies.Count);
-        return GenericResult<IReadOnlyList<IEscalationPolicy>>.Success(policies);
+        OperationsLog<EscalationService>.EscalationPoliciesFound(_logger, policies.Count);
+        return Result<IReadOnlyList<IEscalationPolicy>>.Succeeded(policies);
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IEscalationPolicy?>> GetPolicyForWorkflow(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IEscalationPolicy?>> GetPolicyForWorkflow(
         Guid workflowId,
         CancellationToken cancellationToken = default)
         => GetPolicyMatching(c => c.WorkflowId == workflowId, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IEscalationPolicy?>> GetPolicyForSchedule(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IEscalationPolicy?>> GetPolicyForSchedule(
         Guid scheduleId,
         CancellationToken cancellationToken = default)
         => GetPolicyMatching(c => c.ScheduleId == scheduleId, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<Guid>> TenantOf(Guid policyId, CancellationToken cancellationToken = default) => _provider.TenantOf(policyId, cancellationToken);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<Guid>> TenantOf(Guid policyId, CancellationToken cancellationToken = default) => _provider.TenantOf(policyId, cancellationToken);
 
-    private async Task<IGenericResult<IEscalationPolicy?>> GetPolicyMatching(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IEscalationPolicy?>> GetPolicyMatching(
         Func<IAlertPolicyConfiguration, bool> predicate,
         CancellationToken cancellationToken)
     {
         var headers = await _provider.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (!headers.IsSuccess)
-            return headers.ToNewResult<IEscalationPolicy?>();
+        if (!headers.HasSucceeded(out var headersValue) || headersValue is null)
+            return headers.PassUp<IEscalationPolicy?>();
 
-        var header = (headers.Value ?? []).OfType<IAlertPolicyConfiguration>().FirstOrDefault(c => c.IsEnabled && predicate(c));
+        var header = headersValue.OfType<IAlertPolicyConfiguration>().FirstOrDefault(c => c.IsEnabled && predicate(c));
         if (header is null)
-            return GenericResult<IEscalationPolicy?>.Success(null);
+            return Result<IEscalationPolicy?>.NoValue();
 
         var full = await _provider.Get(header.Id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         if (!full.IsSuccess)
-            return full.ToNewResult<IEscalationPolicy?>();
+            return full.PassUp<IEscalationPolicy?>();
 
-        return GenericResult<IEscalationPolicy?>.Success(full.Value is IAlertPolicyConfiguration alert ? new EscalationPolicyRecord(alert) : null);
+        return full.HasSucceeded(out var fullValue) && fullValue is IAlertPolicyConfiguration alert
+            ? Result<IEscalationPolicy?>.Succeeded(new EscalationPolicyRecord(alert))
+            : Result<IEscalationPolicy?>.NoValue();
     }
 }

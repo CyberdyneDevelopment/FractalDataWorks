@@ -51,29 +51,25 @@ public sealed class SlotRoleTests : IDisposable
     {
         var roleFile = RoleFile(roleFileContent);
         OnSlot($$"""{ "role_file": "{{roleFile.Replace("\\", "\\\\", StringComparison.Ordinal)}}" }""");
-        var created = SlotRole.Create(NullLogger.Instance);
-        created.IsSuccess.ShouldBeTrue();
-        var gate = created.Value;
+        var created = SlotRole.Create(NullLogger<SlotRoleTests>.Instance);
+        created.HasSucceeded(out var createdValue).ShouldBeTrue();
+        var gate = createdValue;
         gate.ShouldNotBeNull();
         return gate;
     }
 
-    private static string Codes(IGenericResult result) => string.Join(" ", result.Messages.Select(message => message.Code));
+    private static string Codes(Result result) => string.Join(" ", result.Messages.Select(message => message.Code));
 
-    private static string Text(IGenericResult result) => string.Join(" | ", result.Messages.Select(message => message.Message));
+    private static string Text(Result result) => string.Join(" | ", result.Messages.Select(message => message.Message));
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Slots")]
     public void AHostThatIsNotOnASlotMayRun()
     {
-        var created = SlotRole.Create(NullLogger.Instance);
+        var created = SlotRole.Create(NullLogger<SlotRoleTests>.Instance);
 
-        created.IsSuccess.ShouldBeTrue();
-        var answer = created.Value?.BackgroundWorkMayRun();
-        answer.ShouldNotBeNull();
-        answer.IsSuccess.ShouldBeTrue();
-        answer.Value.ShouldBe(true);
+        created.ShouldHaveSucceeded().BackgroundWorkMayRun().ShouldHaveSucceeded().ShouldBeTrue();
     }
 
     [Fact]
@@ -83,8 +79,8 @@ public sealed class SlotRoleTests : IDisposable
     {
         var answer = GateFor("live\n").BackgroundWorkMayRun();
 
-        answer.IsSuccess.ShouldBeTrue();
-        answer.Value.ShouldBe(true);
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue();
+        answerValue.ShouldBe(true);
     }
 
     [Fact]
@@ -94,8 +90,8 @@ public sealed class SlotRoleTests : IDisposable
     {
         var answer = GateFor("standby").BackgroundWorkMayRun();
 
-        answer.IsSuccess.ShouldBeTrue();
-        answer.Value.ShouldBe(false);
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue();
+        answerValue.ShouldBe(false);
     }
 
     [Fact]
@@ -104,11 +100,11 @@ public sealed class SlotRoleTests : IDisposable
     public void ASwapUnderARunningCopyChangesTheNextAnswer()
     {
         var gate = GateFor("live");
-        gate.BackgroundWorkMayRun().Value.ShouldBe(true);
+        gate.BackgroundWorkMayRun().ShouldHaveSucceeded().ShouldBe(true);
 
         File.WriteAllText(Path.Combine(_directory, "role"), "standby");
 
-        gate.BackgroundWorkMayRun().Value.ShouldBe(false);
+        gate.BackgroundWorkMayRun().ShouldHaveSucceeded().ShouldBe(false);
     }
 
     [Theory]
@@ -124,8 +120,8 @@ public sealed class SlotRoleTests : IDisposable
         var answer = gate.BackgroundWorkMayRun();
 
         answer.IsFailure.ShouldBeTrue();
-        Codes(answer).ShouldContain("DATA-61118");
-        Text(answer).ShouldContain(Path.Combine(_directory, "role"));
+        Codes(answer.WithoutValue()).ShouldContain("DATA-61118");
+        Text(answer.WithoutValue()).ShouldContain(Path.Combine(_directory, "role"));
     }
 
     [Fact]
@@ -139,8 +135,8 @@ public sealed class SlotRoleTests : IDisposable
         var answer = gate.BackgroundWorkMayRun();
 
         answer.IsFailure.ShouldBeTrue();
-        Codes(answer).ShouldContain("DATA-61117");
-        Text(answer).ShouldContain(Path.Combine(_directory, "role"));
+        Codes(answer.WithoutValue()).ShouldContain("DATA-61117");
+        Text(answer.WithoutValue()).ShouldContain(Path.Combine(_directory, "role"));
     }
 
     [Fact]
@@ -150,11 +146,11 @@ public sealed class SlotRoleTests : IDisposable
     {
         var slot = OnSlot("""{ "app": "techcom" }""");
 
-        var created = SlotRole.Create(NullLogger.Instance);
+        var created = SlotRole.Create(NullLogger<SlotRoleTests>.Instance);
 
         created.IsFailure.ShouldBeTrue();
-        Codes(created).ShouldContain("DATA-61116");
-        Text(created).ShouldContain(slot);
+        Codes(created.WithoutValue()).ShouldContain("DATA-61116");
+        Text(created.WithoutValue()).ShouldContain(slot);
     }
 
     [Fact]
@@ -165,11 +161,11 @@ public sealed class SlotRoleTests : IDisposable
         var missing = Path.Combine(_directory, "nothing.json");
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, missing);
 
-        var created = SlotRole.Create(NullLogger.Instance);
+        var created = SlotRole.Create(NullLogger<SlotRoleTests>.Instance);
 
         created.IsFailure.ShouldBeTrue();
-        Codes(created).ShouldContain("DATA-61110");
-        Text(created).ShouldContain(missing);
+        Codes(created.WithoutValue()).ShouldContain("DATA-61110");
+        Text(created.WithoutValue()).ShouldContain(missing);
     }
 
     [Fact]
@@ -180,10 +176,10 @@ public sealed class SlotRoleTests : IDisposable
         var roleFile = RoleFile("live");
         OnSlot($$"""{ "slot": "a", "role_file": "{{roleFile.Replace("\\", "\\\\", StringComparison.Ordinal)}}" }""");
 
-        var created = SlotRole.Create(NullLogger.Instance);
+        var created = SlotRole.Create(NullLogger<SlotRoleTests>.Instance);
 
-        created.IsSuccess.ShouldBeTrue();
-        created.Value.ShouldNotBeNull().SlotName.ShouldBe("a");
+        created.HasSucceeded(out var createdValue).ShouldBeTrue();
+        createdValue.ShouldNotBeNull().SlotName.ShouldBe("a");
     }
 
     [Fact]
@@ -201,9 +197,9 @@ public sealed class SlotRoleTests : IDisposable
     [Trait("Category", "Slots")]
     public void AHostThatIsNotOnASlotHasNoSlotName()
     {
-        var created = SlotRole.Create(NullLogger.Instance);
+        var created = SlotRole.Create(NullLogger<SlotRoleTests>.Instance);
 
-        created.IsSuccess.ShouldBeTrue();
-        created.Value.ShouldNotBeNull().SlotName.ShouldBeNull();
+        created.HasSucceeded(out var createdValue).ShouldBeTrue();
+        createdValue.ShouldNotBeNull().SlotName.ShouldBeNull();
     }
 }

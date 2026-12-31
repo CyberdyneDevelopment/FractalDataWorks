@@ -69,9 +69,9 @@ public sealed class FieldDescriptionSearchSqliteTests : IAsyncLifetime
     public async Task AFieldIsFoundOnceByAnyPartOfItsDescriptionWhateverTheReach(string reach)
     {
         var described = await Descriptions(reach).DescribedBy("premium", TestContext.Current.CancellationToken);
-        described.IsSuccess.ShouldBeTrue(described.CurrentMessage);
+        described.HasSucceeded(out var describedValue).ShouldBeTrue(described.CurrentMessage);
 
-        var names = await Names(Either("premium", described.Value!));
+        var names = await Names(Either("premium", describedValue!));
 
         names.ShouldBe(["Amount", "Placed", "PremiumTotal"]);
     }
@@ -82,7 +82,7 @@ public sealed class FieldDescriptionSearchSqliteTests : IAsyncLifetime
     {
         var described = await Descriptions("Everything").DescribedBy("was placed", TestContext.Current.CancellationToken);
 
-        (await Names(described.Value!)).ShouldBeEmpty();
+        (await Names(described.ShouldHaveSucceeded()!)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -92,15 +92,15 @@ public sealed class FieldDescriptionSearchSqliteTests : IAsyncLifetime
         // The reader and the gateways are strict mocks with nothing set up: a search that still read the descriptions apart, as RowsDescribedBy did, throws.
         var described = await Descriptions("Everything").DescribedBy("premium", TestContext.Current.CancellationToken);
 
-        described.IsSuccess.ShouldBeTrue(described.CurrentMessage);
-        described.Value.ShouldBeAssignableTo<IRelatedRowsFilter>();
+        described.HasSucceeded(out var describedValue).ShouldBeTrue(described.CurrentMessage);
+        describedValue.ShouldBeAssignableTo<IRelatedRowsFilter>();
     }
 
     [Fact]
     public async Task AHostThatStatesNoDescriptionLanguageFailsTheSearch()
     {
         var writer = new Mock<IDescriptionWriter>(MockBehavior.Strict);
-        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Failure(new GenericMessage("language not stated")));
+        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new GenericMessage("language not stated")));
 
         var described = await new DataSetFieldDescriptions(new Mock<IDescriptionReader>(MockBehavior.Strict).Object, Queries(writer.Object, "Everything"))
             .DescribedBy("premium", TestContext.Current.CancellationToken);
@@ -121,10 +121,10 @@ public sealed class FieldDescriptionSearchSqliteTests : IAsyncLifetime
             Filter = new FilterExpression { Root = condition },
             Ordering = new OrderingExpression { OrderedFields = [new OrderedField { PropertyName = "Name", Direction = SortDirections.ByName("Ascending") }] },
         };
-        var translated = await new SqliteQueryTranslator().Translate(query, Containers(), NullLogger.Instance, TestContext.Current.CancellationToken);
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
+        var translated = await new SqliteQueryTranslator().Translate(query, Containers(), NullLogger<SqliteQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+        translated.HasSucceeded(out var translatedValue).ShouldBeTrue(translated.CurrentMessage);
 
-        await using var command = translated.Value.ShouldNotBeNull();
+        await using var command = translatedValue.ShouldNotBeNull();
         command.Connection = _connection;
         await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
         var names = new List<string>();
@@ -137,7 +137,7 @@ public sealed class FieldDescriptionSearchSqliteTests : IAsyncLifetime
     private static DataSetFieldDescriptions Descriptions(string reach)
     {
         var writer = new Mock<IDescriptionWriter>(MockBehavior.Strict);
-        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success(Language));
+        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded(Language));
         return new DataSetFieldDescriptions(new Mock<IDescriptionReader>(MockBehavior.Strict).Object, Queries(writer.Object, reach));
     }
 
@@ -146,8 +146,7 @@ public sealed class FieldDescriptionSearchSqliteTests : IAsyncLifetime
         var settings = new Mock<IInheritedSettings>(MockBehavior.Strict);
         settings
             .Setup(s => s.InForce(It.IsAny<SettingScope>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<EffectiveSetting>>.Success(
-                [new EffectiveSetting(SettingDefinitions.DescriptionSearchReach, "String", null, reach, SettingScope.PlatformLevel, null)]));
+            .ReturnsAsync(Result<IReadOnlyList<EffectiveSetting>>.Succeeded([new EffectiveSetting(SettingDefinitions.DescriptionSearchReach, "String", null, reach, SettingScope.PlatformLevel, null)]));
         var scopes = new ServiceCollection().AddScoped(_ => settings.Object).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         return new DescriptionQueries(
             writer, new Mock<IDescriptionReader>(MockBehavior.Strict).Object, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object,
@@ -178,7 +177,7 @@ public sealed class FieldDescriptionSearchSqliteTests : IAsyncLifetime
         }).ToArray();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);

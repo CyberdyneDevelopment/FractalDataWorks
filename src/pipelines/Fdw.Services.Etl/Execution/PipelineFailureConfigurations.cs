@@ -20,19 +20,23 @@ public sealed class PipelineFailureConfigurations : IPipelineFailureConfiguratio
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<GraphPipelineConfiguration?>> Read(Guid pipelineId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<GraphPipelineConfiguration?>> Read(Guid pipelineId, CancellationToken cancellationToken = default)
     {
         // Record-only: disabling a pipeline reads the row, not its description; it needs no DescriptionLanguage (FDW-10803). The level and caller are unchanged.
         var read = await _pipelines.Get(pipelineId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        return read.IsFailure
-            ? read.ToNewResult<GraphPipelineConfiguration?>()
-            : GenericResult<GraphPipelineConfiguration?>.Success(read.Value as GraphPipelineConfiguration);
+        return !read.HasSucceeded(out var readValue)
+            ? read.PassUp<GraphPipelineConfiguration?>()
+            : (readValue as GraphPipelineConfiguration) is { } found ? Result<GraphPipelineConfiguration?>.Succeeded(found) : Result<GraphPipelineConfiguration?>.NoValue();
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Disable(GraphPipelineConfiguration graph, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Disable(GraphPipelineConfiguration graph, CancellationToken cancellationToken = default)
     {
         graph.IsEnabled = false;
-        return _pipelines.Update(graph, "Pipeline", graph.Implementation, graph.Name, cancellationToken);
+        return _pipelines.DisableByFailureRule(graph, cancellationToken);
     }
 }

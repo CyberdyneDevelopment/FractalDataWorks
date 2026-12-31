@@ -10,6 +10,8 @@ namespace Fdw.StateCollections;
 /// <see cref="IStateMachineFactory{TState, TEntity}.Build"/>; never resolve directly from DI.
 /// </summary>
 /// <typeparam name="TState">The state interface for this machine's domain.</typeparam>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IStateMachine<TState>
     where TState : IStateOption<TState>
 {
@@ -27,5 +29,5 @@ public interface IStateMachine<TState>
     /// the target is not in <see cref="IStateOption{TSelf}.CanProgressTo"/>; OnExit fails;
     /// persistence fails; OnEnter fails. Never throws for "expected" failure modes.
     /// </summary>
-    Task<IGenericResult> ProgressTo(TState target, CancellationToken cancellationToken = default);
+    Task<Result> ProgressTo(TState target, CancellationToken cancellationToken = default);
 }

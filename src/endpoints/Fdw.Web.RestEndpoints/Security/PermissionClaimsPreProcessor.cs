@@ -56,15 +56,15 @@ public sealed class PermissionClaimsPreProcessor : IGlobalPreProcessor
 
         if (!hasPermission)
         {
-            var logger = context.HttpContext.RequestServices.GetService(typeof(ILogger<PermissionClaimsPreProcessor>)) as ILogger
-                      ?? NullLogger.Instance;
+            var logger = context.HttpContext.RequestServices.GetService(typeof(ILogger<PermissionClaimsPreProcessor>)) as ILogger<PermissionClaimsPreProcessor>
+                      ?? NullLogger<PermissionClaimsPreProcessor>.Instance;
             // Why the refusal is built in PermissionRefusal: the authorization middleware refuses a policy before this runs, and answers through the same
             // builder (ProblemAuthorizationResultHandler), so a refusal reads the same wherever it is made: the status from the message's number
             // (101000 is band 10, a 403), the request's referenceId, the permission needed, and a journal line carrying the same referenceId.
             var (statusCode, problem) = PermissionRefusal.Of(context.HttpContext, logger, requiredPermission);
             // Through FastEndpoints' sender: that is what marks the response as sent, and a
             // pre-processor's sent response is what stops the handler from running at all.
-            return context.HttpContext.Response.SendResultAsync(TypedResults.Json(problem, statusCode: statusCode));
+            return context.HttpContext.Response.SendResultAsync(TypedResults.Json(problem, statusCode: statusCode)).WaitAsync(ct);
         }
 
         return Task.CompletedTask;

@@ -42,11 +42,11 @@ public sealed class DetachReleasesOwnershipTests
         var ct = TestContext.Current.CancellationToken;
 
         var owned = await ownership.Owners(StoreId, ct);
-        var whileOwned = await ownership.MayWrite(StoreId, item, owned.Value!.Of(Path(), Path().Containers[0]), ct);
+        var whileOwned = await ownership.MayWrite(StoreId, item, owned.ShouldHaveSucceeded()!.Of(Path(), Path().Containers[0]), ct);
 
         await rows.Release(rows.Rows.Single(), ct);
         var released = await ownership.Owners(StoreId, ct);
-        var afterDetach = await ownership.MayWrite(StoreId, item, released.Value!.Of(Path(), Path().Containers[0]), ct);
+        var afterDetach = await ownership.MayWrite(StoreId, item, released.ShouldHaveSucceeded()!.Of(Path(), Path().Containers[0]), ct);
 
         whileOwned.IsFailure.ShouldBeTrue();
         whileOwned.Messages.Select(m => m.Code).ShouldContain(code => code!.EndsWith("31763", StringComparison.Ordinal));
@@ -57,6 +57,7 @@ public sealed class DetachReleasesOwnershipTests
     {
         Id = PathId,
         Name = "vendor",
+        PathValue = "vendor",
         Containers = [new DataContainerConfiguration { Id = ContainerId, Name = "AcmeFeed" }],
     };
 
@@ -64,22 +65,22 @@ public sealed class DetachReleasesOwnershipTests
     private static DataStoreItemOwnership Ownership(InMemoryOwnsRows rows)
     {
         var stores = new Mock<IDataStoreConfigurationProvider>(MockBehavior.Strict);
-        stores.Setup(s => s.TenantOf(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(TenantId));
-        stores.Setup(s => s.PermitWrite(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        stores.Setup(s => s.TenantOf(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(TenantId));
+        stores.Setup(s => s.PermitWrite(StoreId, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         var vendorTeam = new WorkspaceConfiguration { Id = VendorTeamId, Name = "VendorTeam", OrganizationId = Guid.CreateVersion7(), TenantId = TenantId };
         var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
         workspaces.Setup(w => w.Get(VendorTeamId, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(vendorTeam));
+            .ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.Succeeded(vendorTeam));
 
         workspaces.HoldsWorkspaces(vendorTeam);
 
         var access = new Mock<IWorkspaceAccessPolicy>(MockBehavior.Strict);
         access.Setup(a => a.ManagesAsMember(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataStore", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Success(false));
+            .ReturnsAsync(Result<bool>.Succeeded(false));
         access.Setup(a => a.MayManageItems(It.IsAny<IWorkspaceImplementationConfiguration>(), "DataStore", It.IsAny<CancellationToken>()))
             .ReturnsAsync((IWorkspaceImplementationConfiguration w, string _, CancellationToken _) =>
-                GenericResult.Failure(DataStoreItemOwnershipLog.WorkspaceNotFound(NullLogger.Instance, w.Name)));
+                Failure.From(DataStoreItemOwnershipLog<DetachReleasesOwnershipTests>.WorkspaceNotFound(NullLogger<DetachReleasesOwnershipTests>.Instance, w.Name)));
 
         var caller = new Mock<IAuthenticationContext>(MockBehavior.Strict);
         caller.SetupGet(c => c.IsAuthenticated).Returns(true);
@@ -90,7 +91,7 @@ public sealed class DetachReleasesOwnershipTests
 
         var authorization = new Mock<IFrameworkAuthorizationService>(MockBehavior.Strict);
         authorization.Setup(a => a.Authorize(It.IsAny<IAuthenticationContext>(), "datastores", "write", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Success(true));
+            .ReturnsAsync(Result<bool>.Succeeded(true));
 
         return new DataStoreItemOwnership(
             stores.Object, workspaces.Object, access.Object, rows, authorization.Object, accessor.Object, OwnershipDoubles.Organizations(),
@@ -102,26 +103,26 @@ public sealed class DetachReleasesOwnershipTests
     {
         public List<WorkspaceResourceOwner> Rows { get; } = rows;
 
-        public Task<IGenericResult<IReadOnlyList<WorkspaceResourceOwner>>> Owners(string kind, Guid resourceId, Guid tenantId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<IReadOnlyList<WorkspaceResourceOwner>>>(
-                GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success([.. Rows.Where(row => row.ResourceId == resourceId)]));
+        public Task<Result<IReadOnlyList<WorkspaceResourceOwner>>> Owners(string kind, Guid resourceId, Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<IReadOnlyList<WorkspaceResourceOwner>>>(
+                Result<IReadOnlyList<WorkspaceResourceOwner>>.Succeeded([.. Rows.Where(row => row.ResourceId == resourceId)]));
 
-        public Task<IGenericResult<IReadOnlyList<WorkspaceResourceOwner>>> Owned(string kind, Guid tenantId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<IReadOnlyList<WorkspaceResourceOwner>>>(
-                GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success(
+        public Task<Result<IReadOnlyList<WorkspaceResourceOwner>>> Owned(string kind, Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Result<IReadOnlyList<WorkspaceResourceOwner>>>(
+                Result<IReadOnlyList<WorkspaceResourceOwner>>.Succeeded(
                     string.Equals(kind, DataContainerItemType.KindName, StringComparison.Ordinal) ? [.. Rows] : []));
 
-        public Task<IGenericResult<WorkspaceResourceConfiguration>> Own(
+        public Task<Result<WorkspaceResourceConfiguration>> Own(
             IWorkspaceImplementationConfiguration workspace, string kind, Guid resourceId, string label, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("This test records no new owner.");
 
-        public Task<IGenericResult> Release(WorkspaceResourceOwner owner, CancellationToken cancellationToken = default)
+        public Task<Result> Release(WorkspaceResourceOwner owner, CancellationToken cancellationToken = default)
         {
             Rows.Remove(owner);
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
 
-        public Task<IGenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>> ReleaseOnArchive(
+        public Task<Result<IReadOnlyList<WorkspaceResourceConfiguration>>> ReleaseOnArchive(
             IWorkspaceImplementationConfiguration workspace, ConfigurationWriteScope unit, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("This test archives nothing.");
     }

@@ -38,21 +38,23 @@ public sealed class DataViewSubjectLabelSource : IWorkspaceSubjectLabelSource
 
     /// <inheritdoc />
     /// <remarks>One read for all the variations of a list; only those of kind <c>DataView</c> are labelled.</remarks>
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
     {
         var read = await _variations().Get(subjectIds, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read.ToNewResult<IReadOnlyDictionary<Guid, string>>();
+        if (read.IsFailure || read.IsCancelled)
+            return read.PassUp<IReadOnlyDictionary<Guid, string>>();
 
         // A read that succeeds with no list is a fault of the provider, never answered as "no data view has a label".
-        if (read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            return GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), _logger, ResultDetails.Create("name", Kind));
         }
 
-        return GenericResult<IReadOnlyDictionary<Guid, string>>.Success(
-            read.Value
+        return Result<IReadOnlyDictionary<Guid, string>>.Succeeded(
+            readValue
                 .Where(variation => string.Equals(variation.VariationKind, VariationKinds.DataView, StringComparison.Ordinal) && variation.Name.Length > 0)
                 .ToDictionary(variation => variation.Id, variation => variation.Name));
     }

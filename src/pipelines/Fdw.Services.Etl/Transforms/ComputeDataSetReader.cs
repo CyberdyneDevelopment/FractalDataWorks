@@ -21,23 +21,25 @@ namespace Fdw.Services.Etl.Transforms;
 /// </remarks>
 internal static class ComputeDataSetReader
 {
-    internal static async Task<IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> ReadAll(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>> ReadAll(
         object? gatewayObject,
         string stageName,
         string tableName,
         string dataSet,
-        ILogger logger,
+        ILogger<ComputeTransformType> logger,
         CancellationToken cancellationToken)
     {
         if (gatewayObject is not IDataGateway gateway)
         {
-            return GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Failure(ComputeSetLog.NoGateway(logger, stageName, dataSet));
+            return Failure.From(ComputeSetLog<ComputeTransformType>.NoGateway(logger, stageName, dataSet));
         }
 
         var opened = await gateway.OpenRecordSource(new QueryCommand<Dictionary<string, object?>>(), new DataSetTarget(dataSet), cancellationToken).ConfigureAwait(false);
-        if (opened.IsFailure || opened.Value is not { } source)
+        if (!opened.HasSucceeded(out var openedValue) || openedValue is not { } source)
         {
-            return Unreadable(opened, stageName, tableName, dataSet, logger);
+            return Unreadable(opened.PassUp(), stageName, tableName, dataSet, logger);
         }
 
         await using (source.ConfigureAwait(false))
@@ -45,20 +47,26 @@ internal static class ComputeDataSetReader
             var rows = new List<IReadOnlyDictionary<string, object?>>();
             await foreach (var record in source.Read(cancellationToken).ConfigureAwait(false))
             {
-                if (record.IsFailure)
+                if (!record.HasSucceeded(out var recordValue))
                 {
-                    return Unreadable(record, stageName, tableName, dataSet, logger);
+                    return Unreadable(record.PassUp(), stageName, tableName, dataSet, logger);
                 }
 
-                rows.Add(record.Value.ToDictionary());
+                rows.Add(recordValue.ToDictionary());
             }
 
-            return GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success(rows);
+            return Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Succeeded(rows);
         }
     }
 
-    private static IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>> Unreadable(
-        IGenericResult cause, string stageName, string tableName, string dataSet, ILogger logger) =>
-        GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Failure(
-            ComputeSetLog.DataSetUnreadable(logger, stageName, dataSet, tableName, FlowFailures.ReasonOf(cause) ?? string.Empty));
+    // Why a cancel passes up whole: a read the caller cancelled did not fail, and DataSetUnreadable would answer the cancel as a failure (FDW-6067;
+    // FDW-7870, r332: opened and record reached it with a cancel). The test is for a cancel exactly: an open that succeeded with no source is
+    // unreadable too (FDW-7926).
+    [ReturnsResultCodes(70629, 91010)]
+    [ReturnsCodesOfArgument(nameof(cause))]
+    private static Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>> Unreadable(
+        Result cause, string stageName, string tableName, string dataSet, ILogger<ComputeTransformType> logger) =>
+        cause.IsCancelled
+            ? cause.PassUp<IReadOnlyList<IReadOnlyDictionary<string, object?>>>()
+            : Failure.From(ComputeSetLog<ComputeTransformType>.DataSetUnreadable(logger, stageName, dataSet, tableName, FlowFailures.ReasonOf(cause) ?? string.Empty));
 }

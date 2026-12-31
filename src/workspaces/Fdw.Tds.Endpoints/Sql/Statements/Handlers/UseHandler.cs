@@ -25,7 +25,8 @@ public sealed class UseHandler : SqlStatementHandlerBase<UseStatement>
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<SqlStatementOutcome>> Run(UseStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodes(20001)]
+    protected override Task<Result<SqlStatementOutcome>> Run(UseStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         var requested = statement.DatabaseName.Value;
         if (Databases.IdOf(requested, context) is not { } id)

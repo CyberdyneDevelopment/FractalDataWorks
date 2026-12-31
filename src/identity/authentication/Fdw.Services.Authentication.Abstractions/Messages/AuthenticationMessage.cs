@@ -19,7 +19,7 @@ public abstract class AuthenticationMessage : MessageTemplate<MessageSeverity>, 
     /// <param name="severity">The severity level of the message.</param>
     /// <param name="message">The human-readable message text.</param>
     /// <param name="code">The message code or identifier (optional).</param>
-    protected AuthenticationMessage(int id, string name, MessageSeverity severity,
+    protected AuthenticationMessage([Fdw.Collections.Attributes.TypeOptionId] int id, string name, MessageSeverity severity,
         string message, string? code = null)
         : base(id, name, severity, message, code, "Authentication", null, null) { }
 }

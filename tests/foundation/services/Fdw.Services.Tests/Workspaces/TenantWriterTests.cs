@@ -42,26 +42,26 @@ public sealed class TenantWriterTests
 
     public TenantWriterTests()
     {
-        _organizationWriter.Setup(w => w.CheckParts(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        _organizationWriter.Setup(w => w.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Guid.NewGuid()));
+        _organizationWriter.Setup(w => w.CheckParts(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        _organizationWriter.Setup(w => w.Create(It.IsAny<NewOrganization>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Guid.NewGuid()));
         ITenantImplementationConfiguration[] stored = [_global, _acme, _platform];
         _tenants.Setup(t => t.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ITenantImplementationConfiguration>>.Success(stored));
+            .ReturnsAsync(Result<IReadOnlyList<ITenantImplementationConfiguration>>.Succeeded(stored));
         _tenants.Setup(t => t.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
-            GenericResult<ITenantImplementationConfiguration>.Success(stored.SingleOrDefault(t => t.Id == id)!));
+            (stored.SingleOrDefault(t => t.Id == id) is { } found ? Result<ITenantImplementationConfiguration>.Succeeded(found) : Result<ITenantImplementationConfiguration>.NoValue()));
         _tenants.Setup(t => t.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string text, CancellationToken _) =>
-            GenericResult<ITenantImplementationConfiguration>.Success(stored.SingleOrDefault(t => t.Name == text || t.Slug == text)!));
-        _tenants.Setup(t => t.Change(It.IsAny<Guid>(), It.IsAny<Func<ITenantImplementationConfiguration, IGenericResult>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, Func<ITenantImplementationConfiguration, IGenericResult> change, CancellationToken _) =>
+            (stored.SingleOrDefault(t => t.Name == text || t.Slug == text) is { } found ? Result<ITenantImplementationConfiguration>.Succeeded(found) : Result<ITenantImplementationConfiguration>.NoValue()));
+        _tenants.Setup(t => t.Change(It.IsAny<Guid>(), It.IsAny<Func<ITenantImplementationConfiguration, Result>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, Func<ITenantImplementationConfiguration, Result> change, CancellationToken _) =>
             {
                 var record = stored.Single(t => t.Id == id);
                 var changed = change(record);
-                return changed.IsFailure ? changed.ToNewResult<ITenantImplementationConfiguration>() : GenericResult<ITenantImplementationConfiguration>.Success(record);
+                return !changed.IsSuccess ? changed.PassUp<ITenantImplementationConfiguration>() : Result<ITenantImplementationConfiguration>.Succeeded(record);
             });
         _tenants.Setup(t => t.Delete(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success()).Callback(() => _order.Add("tenant"));
+            .ReturnsAsync(Result.Succeeded()).Callback(() => _order.Add("tenant"));
         _organizationWriter.Setup(w => w.DeleteAll(Acme, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success()).Callback(() => _order.Add("organization"));
+            .ReturnsAsync(Result.Succeeded()).Callback(() => _order.Add("organization"));
     }
 
     private TenantWriter Writer() => new(_tenants.Object, _organizationWriter.Object, [new DefaultOrganizationOfTenant(_organizationWriter.Object)]);
@@ -97,14 +97,14 @@ public sealed class TenantWriterTests
     {
         ITenantImplementationConfiguration? written = null;
         _tenants.Setup(t => t.Create(It.IsAny<ITenantImplementationConfiguration>(), "Tenant", implementation, "Beta", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success())
+            .ReturnsAsync(Result.Succeeded())
             .Callback((ITenantImplementationConfiguration tenant, string _, string _, string _, CancellationToken _) => written = tenant);
 
         var made = await Writer().Create(New(implementation: implementation), TestContext.Current.CancellationToken);
 
-        made.IsSuccess.ShouldBeTrue(made.CurrentMessage);
+        made.HasSucceeded(out var madeValue).ShouldBeTrue(made.CurrentMessage);
         written.ShouldNotBeNull().ShouldBeOfType(record);
-        written.Id.ShouldBe(made.Value);
+        written.Id.ShouldBe(madeValue);
         written.Slug.ShouldBe("beta");
         written.IsActive.ShouldBeTrue();
         written.PrimaryColor.ShouldBe("#112233");
@@ -172,7 +172,7 @@ public sealed class TenantWriterTests
 
     private void Deleted(params ITenantImplementationConfiguration[] tenants)
         => _tenants.Setup(t => t.GetDeleted(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ITenantImplementationConfiguration>>.Success(tenants));
+            .ReturnsAsync(Result<IReadOnlyList<ITenantImplementationConfiguration>>.Succeeded(tenants));
 
     private static readonly Guid Gone = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000009");
 
@@ -244,7 +244,7 @@ public sealed class TenantWriterTests
         var departed = Departed();
         Deleted(departed);
         _tenants.Setup(t => t.Restore(Gone, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITenantImplementationConfiguration>.Success(departed));
+            .ReturnsAsync(Result<ITenantImplementationConfiguration>.Succeeded(departed));
 
         (await Writer().SetDeleted(Gone, false, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 

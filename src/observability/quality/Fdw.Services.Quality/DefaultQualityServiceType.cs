@@ -45,10 +45,10 @@ public sealed class DefaultQualityServiceType : QualityServiceTypeBase
 
         // The data set annotation provider describes each thing in the unit of its write (FDW-6208): a host without the Descriptions service type stops at
         // Initialize with its own message, never given a provider that fails on its first save.
-        Requires<IDescriptionWriter>(QualityDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
+        Requires<IDescriptionWriter>(QualityDescriptionsRegistrationLog<Fdw.Services.Abstractions.ServiceRequirement>.DescriptionWriterNotRegistered);
 
         // A quality rule is an evaluation attached to its data set (FDW-9497): a host without the operations service type stops at Initialize with its own message.
-        Requires<IEvaluationLinks>(QualityCheckLog.EvaluationsNotRegistered);
+        Requires<IEvaluationLinks>(QualityCheckLog<Fdw.Services.Abstractions.ServiceRequirement>.EvaluationsNotRegistered);
 
         Configuration(builder =>
         {
@@ -56,7 +56,7 @@ public sealed class DefaultQualityServiceType : QualityServiceTypeBase
             builder.Services.Configure<List<GlossaryTermImplementationConfiguration>>(builder.Configuration.GetSection("Catalog:GlossaryTerm"));
             builder.Services.Configure<List<GlossaryTermVersionImplementationConfiguration>>(builder.Configuration.GetSection("Catalog:GlossaryTermVersion"));
     
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         // The annotation list searches the descriptions and reads each one's own in its one query (FDW-8147): a store that holds the table and declares no
@@ -64,7 +64,7 @@ public sealed class DefaultQualityServiceType : QualityServiceTypeBase
         Initialization((host, loggerFactory) =>
         {
             var declared = host.Services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(QualityServiceTypes.ConfigurationConnection, "DataSetAnnotation");
-            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            return !declared.IsSuccess ? declared.PassUp<IHost>() : Result<IHost>.Succeeded(host);
         });
 
         Registration((builder, loggerFactory) =>
@@ -107,7 +107,7 @@ public sealed class DefaultQualityServiceType : QualityServiceTypeBase
             builder.Services.TryAddScoped<IQualityChecks, QualityChecks>();
 
             builder.Services.TryAddScoped<ICatalogService, CatalogService>();
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
     }

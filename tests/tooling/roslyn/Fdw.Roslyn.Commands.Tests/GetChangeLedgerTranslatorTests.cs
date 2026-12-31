@@ -23,7 +23,7 @@ public sealed class GetChangeLedgerTranslatorTests
 
         var result = await translator.Translate(command, NewSolution(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code.Name.ShouldBe("LedgerNotAvailable");
     }
@@ -38,8 +38,8 @@ public sealed class GetChangeLedgerTranslatorTests
 
         var result = await translator.Translate(command, NewSolution(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldNotBeNull().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldNotBeNull().Data;
         data.TotalEntries.ShouldBe(0);
         data.RenameCount.ShouldBe(0);
         data.MoveCount.ShouldBe(0);
@@ -64,8 +64,8 @@ public sealed class GetChangeLedgerTranslatorTests
 
         var result = await translator.Translate(command, NewSolution(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldNotBeNull().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldNotBeNull().Data;
         data.TotalEntries.ShouldBe(1);
         data.RenameCount.ShouldBe(1);
         data.MoveCount.ShouldBe(1);

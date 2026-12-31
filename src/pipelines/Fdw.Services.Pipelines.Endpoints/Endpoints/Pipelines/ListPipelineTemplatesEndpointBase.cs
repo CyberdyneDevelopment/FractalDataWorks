@@ -22,7 +22,7 @@ namespace Fdw.Services.Pipelines.Endpoints;
 /// before the page is cut, so a page holds the templates from its skip on and is full unless it is the last; a caller that reads one page without following hasMore
 /// still sees the first page of templates, wherever they stand among the pipelines.
 /// <para>
-/// The pipelines are read in batches of the size the paging settings give the caller (<see cref="PaginationQuery.ResolveBatchSize(Microsoft.AspNetCore.Http.HttpContext, ILogger, CancellationToken)"/>: the default page, cut at the largest
+/// The pipelines are read in batches of the size the paging settings give the caller (<see cref="PaginationQuery.ResolveBatchSize{TOwner}(Microsoft.AspNetCore.Http.HttpContext, ILogger{TOwner}, CancellationToken)"/>: the default page, cut at the largest
 /// page), so nothing here fixes a size, and a setting that is missing fails the list. A pipeline whose own record cannot be read fails the list with that failure: a
 /// shorter list would hide a template (FDW-8810).
 /// </para>
@@ -65,43 +65,45 @@ public abstract class ListPipelineTemplatesEndpointBase : ListPipelinesEndpointB
     /// <param name="paging">The page asked for.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The page of templates, with the number of templates as its total; the failure of a read or of a missing paging setting.</returns>
-    protected override async Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<DomainConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
     {
         var batch = await PaginationQuery.ResolveBatchSize(HttpContext, Logger, ct).ConfigureAwait(false);
-        if (batch.IsFailure)
+        if (!batch.HasSucceeded(out var batchValue))
         {
-            return batch.ToNewResult<ConfigurationPage<DomainConfiguration>>();
+            return batch.PassUp<ConfigurationPage<DomainConfiguration>>();
         }
 
         var templates = new List<DomainConfiguration>();
-        for (var skip = 0; ; skip += batch.Value)
+        for (var skip = 0; ; skip += batchValue)
         {
-            var read = await ReadPipelines(new PaginatedListRequest { Skip = skip, Take = batch.Value }, ct).ConfigureAwait(false);
-            if (!read.IsSuccess || read.Value is null)
+            var read = await ReadPipelines(new PaginatedListRequest { Skip = skip, Take = batchValue }, ct).ConfigureAwait(false);
+            if (!read.HasSucceeded(out var readValue) || readValue is null)
             {
                 return read;
             }
 
-            await foreach (var item in read.Value.Items.WithCancellation(ct).ConfigureAwait(false))
+            await foreach (var item in readValue.Items.WithCancellation(ct).ConfigureAwait(false))
             {
                 var template = await IsTemplate(item, ct).ConfigureAwait(false);
-                if (template.IsFailure)
+                if (!template.HasSucceeded(out var templateValue))
                 {
-                    return template.ToNewResult<ConfigurationPage<DomainConfiguration>>();
+                    return template.PassUp<ConfigurationPage<DomainConfiguration>>();
                 }
 
-                if (template.Value)
+                if (templateValue)
                 {
                     templates.Add(item);
                 }
             }
 
-            if (read.Value.Outcome.IsFailure)
+            if (!readValue.Outcome.IsSuccess)
             {
-                return read.Value.Outcome.ToNewResult<ConfigurationPage<DomainConfiguration>>();
+                return readValue.Outcome.PassUp<ConfigurationPage<DomainConfiguration>>();
             }
 
-            if (!read.Value.HasMore)
+            if (!readValue.HasMore)
             {
                 break;
             }
@@ -109,7 +111,7 @@ public abstract class ListPipelineTemplatesEndpointBase : ListPipelinesEndpointB
 
         var page = templates.Skip(paging.Skip).Take(paging.Take).ToList();
         var hasMore = templates.Count > (long)paging.Skip + paging.Take;
-        return GenericResult<ConfigurationPage<DomainConfiguration>>.Success(
+        return Result<ConfigurationPage<DomainConfiguration>>.Succeeded(
             new ConfigurationPage<DomainConfiguration>(paging.Skip, paging.Take, hasMore, _ => page.ToAsyncEnumerable(), templates.Count));
     }
 
@@ -117,30 +119,39 @@ public abstract class ListPipelineTemplatesEndpointBase : ListPipelinesEndpointB
     /// <param name="batch">The batch to read.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The batch, or the failure of its read.</returns>
-    protected virtual Task<IGenericResult<ConfigurationPage<DomainConfiguration>>> ReadPipelines(PaginatedListRequest batch, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result<ConfigurationPage<DomainConfiguration>>> ReadPipelines(PaginatedListRequest batch, CancellationToken ct)
         => base.LoadPage(batch, ct);
 
     /// <summary>Reads a pipeline's own record, without its components.</summary>
     /// <param name="name">The pipeline's name.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The record, or the failure of its read.</returns>
-    protected virtual Task<IGenericResult<IPipelineImplementationConfiguration>> ReadRecord(string name, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Task<Result<IPipelineImplementationConfiguration>> ReadRecord(string name, CancellationToken ct)
         => _provider.Get(name, ConfigurationLevels.RecordOnly, ct);
 
     /// <summary>Whether the pipeline is a template: its own record is read, without its components.</summary>
     /// <param name="item">The pipeline.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>True when the pipeline is named and is a template; the failure when its record cannot be read.</returns>
-    private async ValueTask<IGenericResult<bool>> IsTemplate(DomainConfiguration item, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async ValueTask<Result<bool>> IsTemplate(DomainConfiguration item, CancellationToken ct)
     {
         if (!await Include(item, ct).ConfigureAwait(false))
         {
-            return GenericResult<bool>.Success(false);
+            return Result<bool>.Succeeded(false);
         }
 
         var read = await ReadRecord(item.Name, ct).ConfigureAwait(false);
-        return read.IsFailure
-            ? read.ToNewResult<bool>()
-            : GenericResult<bool>.Success(read.Value is ITemplatePipelineConfiguration { IsTemplate: true });
+        if (!read.HasSucceeded(out var readValue))
+        {
+            return read.PassUp<bool>();
+        }
+
+        return Result<bool>.Succeeded(readValue is ITemplatePipelineConfiguration { IsTemplate: true });
     }
 }

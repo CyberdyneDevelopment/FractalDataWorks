@@ -30,7 +30,9 @@ public class DataStoreApiClient : ApiClientBase
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the list of DataStore summaries.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<DataStoreSummaryPayload>>> GetDataStores(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<DataStoreSummaryPayload>>> GetDataStores(CancellationToken ct = default)
         => GetList<DataStoreSummaryPayload>("datastores", ct);
 
     /// <summary>
@@ -39,7 +41,9 @@ public class DataStoreApiClient : ApiClientBase
     /// <param name="name">The DataStore name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the DataStore details.</returns>
-    public virtual Task<IGenericResult<DataStoreDetailPayload>> GetDataStore(string name, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<DataStoreDetailPayload>> GetDataStore(string name, CancellationToken ct = default)
         => Post<GetDataStorePayload, DataStoreDetailPayload>("datastores/get", new GetDataStorePayload { Name = name }, ct);
 
     /// <summary>
@@ -48,7 +52,9 @@ public class DataStoreApiClient : ApiClientBase
     /// <param name="request">The create request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the created DataStore details.</returns>
-    public virtual Task<IGenericResult<DataStoreDetailPayload>> CreateDataStore(CreateDataStoreWithPathsRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<DataStoreDetailPayload>> CreateDataStore(CreateDataStoreWithPathsRequest request, CancellationToken ct = default)
         => Post<CreateDataStoreWithPathsRequest, DataStoreDetailPayload>("datastores", request, ct);
 
     /// <summary>
@@ -58,7 +64,9 @@ public class DataStoreApiClient : ApiClientBase
     /// <param name="request">The update request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the updated DataStore details.</returns>
-    public virtual Task<IGenericResult<DataStoreDetailPayload>> UpdateDataStore(string name, UpdateDataStoreWithPathsRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<DataStoreDetailPayload>> UpdateDataStore(string name, UpdateDataStoreWithPathsRequest request, CancellationToken ct = default)
         => Patch<UpdateDataStoreWithPathsRequest, DataStoreDetailPayload>($"datastores/{name}", request, ct);
 
     /// <summary>
@@ -67,7 +75,9 @@ public class DataStoreApiClient : ApiClientBase
     /// <param name="name">The DataStore name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result indicating whether the deletion succeeded.</returns>
-    public virtual Task<IGenericResult> DeleteDataStore(string name, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> DeleteDataStore(string name, CancellationToken ct = default)
         => Delete($"datastores/{name}", ct);
 
     /// <summary>
@@ -77,7 +87,9 @@ public class DataStoreApiClient : ApiClientBase
     /// <param name="request">The discovery request identifying the data store and discovery options.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the discovery summary.</returns>
-    public virtual Task<IGenericResult<DiscoveryResultPayload>> DiscoverContainers(DiscoverDataStoreRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<DiscoveryResultPayload>> DiscoverContainers(DiscoverDataStoreRequest request, CancellationToken ct = default)
         => Post<DiscoverDataStoreRequest, DiscoveryResultPayload>("datastores/-/discover", request, ct);
 
     /// <summary>
@@ -87,7 +99,9 @@ public class DataStoreApiClient : ApiClientBase
     /// <param name="request">The add-container request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the created container details.</returns>
-    public virtual Task<IGenericResult<DataStoreContainerPayload>> AddDataStoreContainer(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<DataStoreContainerPayload>> AddDataStoreContainer(
         string dataStoreName,
         AddDataStoreContainerPayload request,
         CancellationToken ct = default)
@@ -101,7 +115,9 @@ public class DataStoreApiClient : ApiClientBase
     /// <param name="request">The setup request.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the setup outcome.</returns>
-    public virtual Task<IGenericResult<SetupDataStoreResult>> SetupDataStore(SetupDataStoreRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<SetupDataStoreResult>> SetupDataStore(SetupDataStoreRequest request, CancellationToken ct = default)
         => Post<SetupDataStoreRequest, SetupDataStoreResult>("datastores/setup", request, ct);
 
     /// <summary>
@@ -109,6 +125,8 @@ public class DataStoreApiClient : ApiClientBase
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the list of DataStore type summaries.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<DataStoreTypeSummaryPayload>>> GetTypes(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<DataStoreTypeSummaryPayload>>> GetTypes(CancellationToken ct = default)
         => GetList<DataStoreTypeSummaryPayload>("datastores/types", ct);
 }

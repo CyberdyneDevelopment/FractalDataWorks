@@ -32,7 +32,7 @@ public sealed class PostgreSqlInsertTranslatorTests
         var dbPath = new PostgreSqlDatabasePath(null, "public", name);
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields ?? []);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields ?? []);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns(name);
@@ -70,12 +70,12 @@ public sealed class PostgreSqlInsertTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("INSERT INTO \"public\".\"customers\"");
-        result.Value.CommandText.ShouldContain("(\"name\", \"email\")");
-        result.Value.CommandText.ShouldContain("VALUES (@p0, @p1)");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("INSERT INTO \"public\".\"customers\"");
+        resultValue.CommandText.ShouldContain("(\"name\", \"email\")");
+        resultValue.CommandText.ShouldContain("VALUES (@p0, @p1)");
         // Must NOT contain T-SQL SCOPE_IDENTITY()
-        result.Value.CommandText.ShouldNotContain("SCOPE_IDENTITY");
+        resultValue.CommandText.ShouldNotContain("SCOPE_IDENTITY");
     }
 
     [Fact]
@@ -97,9 +97,9 @@ public sealed class PostgreSqlInsertTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldNotContain("\"id\",");
-        result.Value.CommandText.ShouldContain("\"name\"");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldNotContain("\"id\",");
+        resultValue.CommandText.ShouldContain("\"name\"");
     }
 
     [Fact]
@@ -121,8 +121,8 @@ public sealed class PostgreSqlInsertTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldNotContain("\"full_name\"");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldNotContain("\"full_name\"");
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public sealed class PostgreSqlInsertTranslatorTests
         var mockPath = new Mock<IPath>();
         var mockSchema = new Mock<IContainerSchema>();
         mockSchema.Setup(s => s.Fields).Returns([]);
-        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
+        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns([]);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Path).Returns(mockPath.Object);

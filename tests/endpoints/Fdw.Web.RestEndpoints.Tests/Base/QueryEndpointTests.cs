@@ -11,12 +11,12 @@ namespace Fdw.Web.RestEndpoints.Tests.Base;
 // Test implementation for QueryEndpointBase with custom request
 public class TestQueryEndpoint : QueryEndpointBase<TestPagedRequest, TestQueryResult>
 {
-    private readonly System.Func<TestPagedRequest, CancellationToken, Task<IGenericResult<PagedResponse<TestQueryResult>>>> _executeFunc;
+    private readonly System.Func<TestPagedRequest, CancellationToken, Task<Result<PagedResponse<TestQueryResult>>>> _executeFunc;
     private readonly int? _defaultPageSize;
     private readonly int? _maxPageSize;
 
     public TestQueryEndpoint(
-        System.Func<TestPagedRequest, CancellationToken, Task<IGenericResult<PagedResponse<TestQueryResult>>>> executeFunc,
+        System.Func<TestPagedRequest, CancellationToken, Task<Result<PagedResponse<TestQueryResult>>>> executeFunc,
         int? defaultPageSize = null,
         int? maxPageSize = null)
         : base(NullLogger<GenericEndpointBase<TestPagedRequest, PagedResponse<TestQueryResult>>>.Instance)
@@ -26,7 +26,7 @@ public class TestQueryEndpoint : QueryEndpointBase<TestPagedRequest, TestQueryRe
         _maxPageSize = maxPageSize;
     }
 
-    protected override Task<IGenericResult<PagedResponse<TestQueryResult>>> ExecuteQuery(
+    protected override Task<Result<PagedResponse<TestQueryResult>>> ExecuteQuery(
         TestPagedRequest query,
         CancellationToken ct)
     {
@@ -45,16 +45,16 @@ public class TestQueryEndpoint : QueryEndpointBase<TestPagedRequest, TestQueryRe
 // Test implementation for QueryEndpointBase without custom request
 public class TestSimpleQueryEndpoint : QueryEndpointBase<TestQueryResult>
 {
-    private readonly System.Func<PagedRequest, CancellationToken, Task<IGenericResult<PagedResponse<TestQueryResult>>>> _executeFunc;
+    private readonly System.Func<PagedRequest, CancellationToken, Task<Result<PagedResponse<TestQueryResult>>>> _executeFunc;
 
     public TestSimpleQueryEndpoint(
-        System.Func<PagedRequest, CancellationToken, Task<IGenericResult<PagedResponse<TestQueryResult>>>> executeFunc)
+        System.Func<PagedRequest, CancellationToken, Task<Result<PagedResponse<TestQueryResult>>>> executeFunc)
         : base(NullLogger<GenericEndpointBase<PagedRequest, PagedResponse<TestQueryResult>>>.Instance)
     {
         _executeFunc = executeFunc;
     }
 
-    protected override Task<IGenericResult<PagedResponse<TestQueryResult>>> ExecuteQuery(
+    protected override Task<Result<PagedResponse<TestQueryResult>>> ExecuteQuery(
         PagedRequest query,
         CancellationToken ct)
     {
@@ -85,8 +85,8 @@ public class QueryEndpointTests
     {
         // Arrange & Act
         var endpoint = new TestQueryEndpoint(
-            (query, ct) => Task.FromResult<IGenericResult<PagedResponse<TestQueryResult>>>(
-                GenericResult<PagedResponse<TestQueryResult>>.Success(new PagedResponse<TestQueryResult>())));
+            (query, ct) => Task.FromResult<Result<PagedResponse<TestQueryResult>>>(
+                Result<PagedResponse<TestQueryResult>>.Succeeded(new PagedResponse<TestQueryResult>())));
 
         // Assert
         endpoint.ShouldNotBeNull();
@@ -99,8 +99,8 @@ public class QueryEndpointTests
     {
         // Arrange & Act
         var endpoint = new TestSimpleQueryEndpoint(
-            (query, ct) => Task.FromResult<IGenericResult<PagedResponse<TestQueryResult>>>(
-                GenericResult<PagedResponse<TestQueryResult>>.Success(new PagedResponse<TestQueryResult>())));
+            (query, ct) => Task.FromResult<Result<PagedResponse<TestQueryResult>>>(
+                Result<PagedResponse<TestQueryResult>>.Succeeded(new PagedResponse<TestQueryResult>())));
 
         // Assert
         endpoint.ShouldNotBeNull();
@@ -113,8 +113,8 @@ public class QueryEndpointTests
     {
         // Arrange
         var endpoint = new TestQueryEndpoint(
-            (query, ct) => Task.FromResult<IGenericResult<PagedResponse<TestQueryResult>>>(
-                GenericResult<PagedResponse<TestQueryResult>>.Success(new PagedResponse<TestQueryResult>())));
+            (query, ct) => Task.FromResult<Result<PagedResponse<TestQueryResult>>>(
+                Result<PagedResponse<TestQueryResult>>.Succeeded(new PagedResponse<TestQueryResult>())));
 
         // Act
         var pageSize = endpoint.PublicGetDefaultPageSize();
@@ -130,8 +130,8 @@ public class QueryEndpointTests
     {
         // Arrange
         var endpoint = new TestQueryEndpoint(
-            (query, ct) => Task.FromResult<IGenericResult<PagedResponse<TestQueryResult>>>(
-                GenericResult<PagedResponse<TestQueryResult>>.Success(new PagedResponse<TestQueryResult>())),
+            (query, ct) => Task.FromResult<Result<PagedResponse<TestQueryResult>>>(
+                Result<PagedResponse<TestQueryResult>>.Succeeded(new PagedResponse<TestQueryResult>())),
             defaultPageSize: 25);
 
         // Act
@@ -148,8 +148,8 @@ public class QueryEndpointTests
     {
         // Arrange
         var endpoint = new TestQueryEndpoint(
-            (query, ct) => Task.FromResult<IGenericResult<PagedResponse<TestQueryResult>>>(
-                GenericResult<PagedResponse<TestQueryResult>>.Success(new PagedResponse<TestQueryResult>())));
+            (query, ct) => Task.FromResult<Result<PagedResponse<TestQueryResult>>>(
+                Result<PagedResponse<TestQueryResult>>.Succeeded(new PagedResponse<TestQueryResult>())));
 
         // Act
         var maxPageSize = endpoint.PublicGetMaxPageSize();
@@ -165,8 +165,8 @@ public class QueryEndpointTests
     {
         // Arrange
         var endpoint = new TestQueryEndpoint(
-            (query, ct) => Task.FromResult<IGenericResult<PagedResponse<TestQueryResult>>>(
-                GenericResult<PagedResponse<TestQueryResult>>.Success(new PagedResponse<TestQueryResult>())),
+            (query, ct) => Task.FromResult<Result<PagedResponse<TestQueryResult>>>(
+                Result<PagedResponse<TestQueryResult>>.Succeeded(new PagedResponse<TestQueryResult>())),
             maxPageSize: 500);
 
         // Act
@@ -187,8 +187,8 @@ public class QueryEndpointTests
             (query, ct) =>
             {
                 capturedQuery = query;
-                return Task.FromResult<IGenericResult<PagedResponse<TestQueryResult>>>(
-                    GenericResult<PagedResponse<TestQueryResult>>.Success(new PagedResponse<TestQueryResult>()));
+                return Task.FromResult<Result<PagedResponse<TestQueryResult>>>(
+                    Result<PagedResponse<TestQueryResult>>.Succeeded(new PagedResponse<TestQueryResult>()));
             });
 
         var request = new TestPagedRequest { Page = 0 };
@@ -212,8 +212,8 @@ public class QueryEndpointTests
             (query, ct) =>
             {
                 capturedQuery = query;
-                return Task.FromResult<IGenericResult<PagedResponse<TestQueryResult>>>(
-                    GenericResult<PagedResponse<TestQueryResult>>.Success(new PagedResponse<TestQueryResult>()));
+                return Task.FromResult<Result<PagedResponse<TestQueryResult>>>(
+                    Result<PagedResponse<TestQueryResult>>.Succeeded(new PagedResponse<TestQueryResult>()));
             });
 
         var request = new TestPagedRequest { Page = -5 };
@@ -237,8 +237,8 @@ public class QueryEndpointTests
             (query, ct) =>
             {
                 capturedQuery = query;
-                return Task.FromResult<IGenericResult<PagedResponse<TestQueryResult>>>(
-                    GenericResult<PagedResponse<TestQueryResult>>.Success(new PagedResponse<TestQueryResult>()));
+                return Task.FromResult<Result<PagedResponse<TestQueryResult>>>(
+                    Result<PagedResponse<TestQueryResult>>.Succeeded(new PagedResponse<TestQueryResult>()));
             });
 
         var request = new TestPagedRequest { PageSize = 0 };
@@ -262,8 +262,8 @@ public class QueryEndpointTests
             (query, ct) =>
             {
                 capturedQuery = query;
-                return Task.FromResult<IGenericResult<PagedResponse<TestQueryResult>>>(
-                    GenericResult<PagedResponse<TestQueryResult>>.Success(new PagedResponse<TestQueryResult>()));
+                return Task.FromResult<Result<PagedResponse<TestQueryResult>>>(
+                    Result<PagedResponse<TestQueryResult>>.Succeeded(new PagedResponse<TestQueryResult>()));
             },
             maxPageSize: 100);
 
@@ -288,8 +288,8 @@ public class QueryEndpointTests
             (query, ct) =>
             {
                 capturedQuery = query;
-                return Task.FromResult<IGenericResult<PagedResponse<TestQueryResult>>>(
-                    GenericResult<PagedResponse<TestQueryResult>>.Success(new PagedResponse<TestQueryResult>()));
+                return Task.FromResult<Result<PagedResponse<TestQueryResult>>>(
+                    Result<PagedResponse<TestQueryResult>>.Succeeded(new PagedResponse<TestQueryResult>()));
             });
 
         var request = new TestPagedRequest { PageSize = 75 };
@@ -313,8 +313,8 @@ public class QueryEndpointTests
             (query, ct) =>
             {
                 called = true;
-                return Task.FromResult<IGenericResult<PagedResponse<TestQueryResult>>>(
-                    GenericResult<PagedResponse<TestQueryResult>>.Success(new PagedResponse<TestQueryResult>()));
+                return Task.FromResult<Result<PagedResponse<TestQueryResult>>>(
+                    Result<PagedResponse<TestQueryResult>>.Succeeded(new PagedResponse<TestQueryResult>()));
             });
 
         var request = new TestPagedRequest();

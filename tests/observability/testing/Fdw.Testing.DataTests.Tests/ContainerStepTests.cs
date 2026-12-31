@@ -76,8 +76,10 @@ public sealed class ContainerStepTests
 
         var read = _read.ShouldNotBeNull();
         read.Projection.ShouldBeNull();
-        read.IncludeKeys.ShouldBeTrue();
-        read.IncludeMetadata.ShouldBeTrue();
+        var returned = read.ReturnedDatumTypes.Select(type => type.Name).ToList();
+        returned.ShouldContain("DbKey");
+        returned.ShouldContain("Metadata");
+        returned.ShouldNotContain("Privileged");
     }
 
     [Theory]
@@ -138,18 +140,18 @@ public sealed class ContainerStepTests
             .Returns((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
             {
                 _read = (QueryCommand<Dictionary<string, object?>>)command;
-                return Task.FromResult<IGenericResult<IRecordSource<DataRecord>>>(
-                    GenericResult<IRecordSource<DataRecord>>.Success(new RowsRecordSource(fields, rows)));
+                return Task.FromResult<Result<IRecordSource<DataRecord>>>(
+                    Result<IRecordSource<DataRecord>>.Succeeded(new RowsRecordSource(fields, rows)));
             });
 
     private async Task<DataTestScenarioResult> Run(string step, string? given = null)
     {
         var document = DataTestFeatureReader.Read(
-            DataTestVocabulary.FromKeywords(NullLogger.Instance).Value!,
-            new DataTestSource("run.feature", "Feature: f\n  Scenario: s\n" + (given is null ? string.Empty : "    " + given + "\n") + "    Then " + step + "\n", "en"), NullLogger.Instance);
+            DataTestVocabulary.FromKeywords(NullLogger<ContainerStepTests>.Instance).ShouldHaveSucceeded(),
+            new DataTestSource("run.feature", "Feature: f\n  Scenario: s\n" + (given is null ? string.Empty : "    " + given + "\n") + "    Then " + step + "\n", "en"), NullLogger<ContainerStepTests>.Instance);
         document.IsSuccess.ShouldBeTrue(document.CurrentMessage);
         return await DataTestScenarioRunner.Run(
-            document.Value!.Pickles.Single(),
+            document.ShouldHaveSucceeded().Pickles.Single(),
             new DataTestRunContext(_gateway.Object, Mock.Of<IDataSetConfigurationProvider>(), Mock.Of<IConnectionConfigurationProvider>(), TimeProvider.System),
             TestContext.Current.CancellationToken);
     }

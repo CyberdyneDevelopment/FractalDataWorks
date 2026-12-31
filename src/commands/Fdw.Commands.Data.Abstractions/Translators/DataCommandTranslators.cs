@@ -44,16 +44,16 @@ public abstract partial class DataCommandTranslators : TypeCollectionBase<DataCo
     // Runtime-registered translators (connections register these at startup)
     private static readonly ConcurrentDictionary<string, Type> _runtimeTranslators = new(System.StringComparer.OrdinalIgnoreCase);
 
-    private static ILogger _logger = NullLogger.Instance;
+    private static ILogger<DataCommandTranslators> _logger = NullLogger<DataCommandTranslators>.Instance;
 
     /// <summary>
     /// Sets the logger for translator operations.
     /// Call this during application startup.
     /// </summary>
     /// <param name="logger">The logger to use.</param>
-    public static void SetLogger(ILogger logger)
+    public static void SetLogger(ILogger<DataCommandTranslators> logger)
     {
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<DataCommandTranslators>.Instance;
     }
 
     /// <summary>
@@ -79,7 +79,7 @@ public abstract partial class DataCommandTranslators : TypeCollectionBase<DataCo
 
         _runtimeTranslators[name] = translatorType;
 
-        DataCommandLog.TranslatorRegistered(_logger, name, translatorType.Name);
+        DataCommandLog<DataCommandTranslators>.TranslatorRegistered(_logger, name, translatorType.Name);
     }
 
     /// <summary>

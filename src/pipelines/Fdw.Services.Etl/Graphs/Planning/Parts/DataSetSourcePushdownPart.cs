@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
+using Fdw.Results;
 using Fdw.Services.Etl.Flow;
 
 namespace Fdw.Services.Etl.Graphs.Planning;
@@ -18,11 +19,13 @@ public sealed class DataSetSourcePushdownPart : PushdownPartBase
     }
 
     /// <inheritdoc />
-    public override Task<string> ReadStore(PushdownScope scope, PipelineComponentConfiguration component, CancellationToken cancellationToken = default) =>
-        Task.FromResult(component.DataSetName is { Length: > 0 } dataSet ? $"data set {dataSet}" : string.Empty);
+    [ReturnsResultCodes]
+    public override Task<Result<string>> ReadStore(PushdownScope scope, PipelineComponentConfiguration component, CancellationToken cancellationToken = default) =>
+        Task.FromResult(Result<string>.Succeeded(component.DataSetName is { Length: > 0 } dataSet ? $"data set {dataSet}" : string.Empty));
 
     /// <inheritdoc />
-    public override Task<PushdownAttempt> Resolve(
+    [ReturnsResultCodes]
+    public override Task<Result<PushdownAttempt>> Resolve(
         PushdownScope scope, PipelineComponentConfiguration component, bool top, CancellationToken cancellationToken = default) =>
-        Task.FromResult(PushdownAttempt.Stays("it reads a data set, which is read through that data set's own read"));
+        Task.FromResult(Result<PushdownAttempt>.Succeeded(PushdownAttempt.Stays("it reads a data set, which is read through that data set's own read")));
 }

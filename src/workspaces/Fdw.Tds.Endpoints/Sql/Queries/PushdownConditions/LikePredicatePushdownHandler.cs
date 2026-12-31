@@ -18,6 +18,8 @@ public sealed class LikePredicatePushdownHandler : PushdownConditionHandlerBase<
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<QueryFilterNode> Handle(LikePredicate condition, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result<QueryFilterNode> Handle(LikePredicate condition, SqlTable table, string qualifier, SqlScope scope)
         => PushdownFilter.Like(condition, table, qualifier, scope);
 }

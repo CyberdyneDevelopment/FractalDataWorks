@@ -18,5 +18,7 @@ public interface IConfigurationRenameGate
     /// <param name="newName">The name the write gives it.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success to go on; otherwise the refusal that is the write's result.</returns>
-    Task<IGenericResult> AdmitsRename(Guid id, string storedName, string newName, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> AdmitsRename(Guid id, string storedName, string newName, CancellationToken cancellationToken = default);
 }

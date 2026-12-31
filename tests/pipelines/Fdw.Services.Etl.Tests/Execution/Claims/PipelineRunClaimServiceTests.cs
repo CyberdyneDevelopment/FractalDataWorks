@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Fdw.Commands.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Results;
+using Fdw.Results.Testing;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
 using Fdw.Services.Etl.Execution;
@@ -44,7 +45,7 @@ public sealed class PipelineRunClaimServiceTests
                 _sent = command;
                 _target = target;
             })
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows));
 
     private static PipelineRunClaimRequest Request(params PipelineRunClaimKey[] keys) =>
         new(Tenant, Execution, Pipeline, keys, "FdwReference.Etl.Server", "a");
@@ -59,7 +60,7 @@ public sealed class PipelineRunClaimServiceTests
     {
         Answers(Row(("ExecutionId", Execution), ("State", "Claimed"), ("Ahead", 0)));
 
-        var outcome = await Sut().Claim(Request(Write("Teams"), PipelineRunClaimKeys.PipelineCap(Pipeline, 2, NullLogger.Instance).Value!), TestContext.Current.CancellationToken);
+        var outcome = await Sut().Claim(Request(Write("Teams"), PipelineRunClaimKeys.PipelineCap(Pipeline, 2, NullLogger<PipelineRunClaimServiceTests>.Instance).ShouldHaveSucceeded()), TestContext.Current.CancellationToken);
 
         outcome.IsSuccess.ShouldBeTrue(outcome.CurrentMessage);
         _target.ShouldBe(new DataStoreTarget(Connection, "etl", "ClaimPipelineRun"));
@@ -89,9 +90,29 @@ public sealed class PipelineRunClaimServiceTests
 
         var outcome = await Sut().Claim(Request(Write("Teams")), TestContext.Current.CancellationToken);
 
-        outcome.IsSuccess.ShouldBeTrue(outcome.CurrentMessage);
-        outcome.Value.ShouldNotBeNull().State.Name.ShouldBe("Waiting");
-        outcome.Value.Ahead.ShouldBe(3);
+        outcome.HasSucceeded(out var outcomeValue).ShouldBeTrue(outcome.CurrentMessage);
+        outcomeValue.ShouldNotBeNull().State.Name.ShouldBe("Waiting");
+        outcomeValue.Ahead.ShouldBe(3);
+    }
+
+    [Theory]
+    [InlineData("Claimed", true)]
+    [InlineData("Waiting", true)]
+    [InlineData("None", false)]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataGateway")]
+    public async Task ReadingTheClaimOfARunAsksWithNoKeyAndForNoHostSoNothingIsClaimedOrRenewed(string state, bool isHeld)
+    {
+        Answers(Row(("ExecutionId", Execution), ("State", state), ("Ahead", 0)));
+
+        var held = await Sut().IsHeld(Tenant, Execution, TestContext.Current.CancellationToken);
+
+        held.ShouldHaveSucceeded().ShouldBe(isHeld);
+        _target.ShouldBe(new DataStoreTarget(Connection, "etl", "ClaimPipelineRun"));
+        var call = _sent.ShouldBeAssignableTo<IExecuteProcedureCommand>().ShouldNotBeNull();
+        call.Parameters["ExecutionId"].ShouldBe(Execution);
+        call.Parameters["Keys"].ShouldBe("[]");
+        call.Parameters["ExecutingHost"].ShouldBe(string.Empty);
     }
 
     // The gateway is strict and answers nothing here, so a call that reached it would throw.
@@ -105,6 +126,7 @@ public sealed class PipelineRunClaimServiceTests
         (await theirs.Claim(Request(Write("Teams")), TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await theirs.Renew([Execution], "FdwReference.Etl.Server", "a", TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         (await theirs.Release(Execution, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
+        (await theirs.IsHeld(Tenant, Execution, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
         _gateway.VerifyNoOtherCalls();
     }
 
@@ -157,8 +179,8 @@ public sealed class PipelineRunClaimServiceTests
 
         var swept = await sut.Renew([], "FdwReference.Etl.Server", null, TestContext.Current.CancellationToken);
 
-        swept.IsSuccess.ShouldBeTrue(swept.CurrentMessage);
-        swept.Value.ShouldNotBeNull().Renewals.ShouldBeEmpty();
+        swept.HasSucceeded(out var sweptValue).ShouldBeTrue(swept.CurrentMessage);
+        sweptValue.ShouldNotBeNull().Renewals.ShouldBeEmpty();
         var handed = recovery.Handed.ShouldHaveSingleItem();
         handed.ExecutionId.ShouldBe(lapsed);
         handed.TenantId.ShouldBe(Tenant);
@@ -176,8 +198,8 @@ public sealed class PipelineRunClaimServiceTests
 
         var outcome = await Sut().Claim(Request(Write("Teams")), TestContext.Current.CancellationToken);
 
-        outcome.IsSuccess.ShouldBeTrue(outcome.CurrentMessage);
-        var returned = outcome.Value.ShouldNotBeNull().Lapsed.ShouldHaveSingleItem();
+        outcome.HasSucceeded(out var outcomeValue).ShouldBeTrue(outcome.CurrentMessage);
+        var returned = outcomeValue.ShouldNotBeNull().Lapsed.ShouldHaveSingleItem();
         returned.ExecutionId.ShouldBe(lapsed);
         returned.ExecutingSlot.ShouldBe("b");
         returned.State.ShouldBe("Claimed");
@@ -190,8 +212,8 @@ public sealed class PipelineRunClaimServiceTests
     {
         var outcome = await Sut().Claim(Request(), TestContext.Current.CancellationToken);
 
-        outcome.IsSuccess.ShouldBeTrue(outcome.CurrentMessage);
-        outcome.Value.ShouldNotBeNull().State.Name.ShouldBe("Claimed");
+        outcome.HasSucceeded(out var outcomeValue).ShouldBeTrue(outcome.CurrentMessage);
+        outcomeValue.ShouldNotBeNull().State.Name.ShouldBe("Claimed");
         _gateway.VerifyNoOtherCalls();
     }
 
@@ -202,7 +224,7 @@ public sealed class PipelineRunClaimServiceTests
     {
         _gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Failure(new GenericMessage("the claim lock was not taken")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the claim lock was not taken")));
 
         var outcome = await Sut().Claim(Request(Write("Teams")), TestContext.Current.CancellationToken);
 
@@ -261,12 +283,12 @@ public sealed class PipelineRunClaimServiceTests
 
         var renewed = await Sut().Renew([kept, lost], "FdwReference.Etl.Server", "a", TestContext.Current.CancellationToken);
 
-        renewed.IsSuccess.ShouldBeTrue(renewed.CurrentMessage);
+        renewed.HasSucceeded(out var renewedValue).ShouldBeTrue(renewed.CurrentMessage);
         _target.ShouldBe(new DataStoreTarget(Connection, "etl", "RenewPipelineRunClaims"));
         var call = _sent.ShouldBeAssignableTo<IExecuteProcedureCommand>().ShouldNotBeNull();
         JsonSerializer.Deserialize<Guid[]>((string)call.Parameters["ExecutionIds"]!).ShouldBe([kept, lost]);
         call.Parameters["LeaseSeconds"].ShouldBe(60);
-        renewed.Value.ShouldNotBeNull().Renewals.ShouldBe([new PipelineRunRenewal(kept, true), new PipelineRunRenewal(lost, false)]);
+        renewedValue.ShouldNotBeNull().Renewals.ShouldBe([new PipelineRunRenewal(kept, true), new PipelineRunRenewal(lost, false)]);
     }
 
     [Fact]
@@ -279,10 +301,10 @@ public sealed class PipelineRunClaimServiceTests
 
         var released = await Sut().Release(Execution, TestContext.Current.CancellationToken);
 
-        released.IsSuccess.ShouldBeTrue(released.CurrentMessage);
+        released.HasSucceeded(out var releasedValue).ShouldBeTrue(released.CurrentMessage);
         _target.ShouldBe(new DataStoreTarget(Connection, "etl", "ReleasePipelineRunClaims"));
         var call = _sent.ShouldBeAssignableTo<IExecuteProcedureCommand>().ShouldNotBeNull();
         call.Parameters["ExecutionId"].ShouldBe(Execution);
-        released.Value.ShouldNotBeNull().Promoted.ShouldHaveSingleItem().ExecutionId.ShouldBe(promoted);
+        releasedValue.ShouldNotBeNull().Promoted.ShouldHaveSingleItem().ExecutionId.ShouldBe(promoted);
     }
 }

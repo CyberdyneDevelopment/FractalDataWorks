@@ -31,7 +31,7 @@ public abstract class FollowPipelineRunEndpointBase : Endpoint<FollowPipelineRun
     /// <param name="logger">The logger.</param>
     /// <param name="stream">Reads the pieces.</param>
     /// <param name="authentication">Says who the caller is.</param>
-    protected FollowPipelineRunEndpointBase(ILogger logger, IRunStream stream, IAuthenticationContextAccessor authentication)
+    protected FollowPipelineRunEndpointBase(ILogger<FollowPipelineRunEndpointBase> logger, IRunStream stream, IAuthenticationContextAccessor authentication)
     {
         EndpointLogger = logger;
         _stream = stream;
@@ -39,7 +39,7 @@ public abstract class FollowPipelineRunEndpointBase : Endpoint<FollowPipelineRun
     }
 
     /// <summary>Gets the logger.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<FollowPipelineRunEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -62,18 +62,18 @@ public abstract class FollowPipelineRunEndpointBase : Endpoint<FollowPipelineRun
     {
         if (RunPerson.Of(_authentication.Current) is not { } person)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(RunStreamLog.CallerIsNoPerson(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(RunStreamLog<FollowPipelineRunEndpointBase>.CallerIsNoPerson(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         if (RunTenant.Of(_authentication.Current) is not { } tenant)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(RunStreamLog.CallerHasNoTenant(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(RunStreamLog<FollowPipelineRunEndpointBase>.CallerHasNoTenant(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var read = await _stream.ReadAfter(tenant, person, req.ExecutionId, req.After, req.Take, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } pieces)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } pieces)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(read, HttpContext)).ConfigureAwait(false);
             return;

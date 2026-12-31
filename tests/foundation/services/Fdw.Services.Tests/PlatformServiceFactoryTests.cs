@@ -52,10 +52,9 @@ public class PlatformServiceFactoryTests
         var result = factory.Create(config);
 
         // Assert
-        result.ShouldNotBeNull();
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Configuration.ShouldBe(config);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Configuration.ShouldBe(config);
     }
 
     [Fact]
@@ -72,10 +71,10 @@ public class PlatformServiceFactoryTests
         var result = factory.Create(config);
 
         // Assert
-        result.Value.ShouldNotBeNull();
-        result.Value.ShouldBeOfType<TestService>();
-        result.Value.Configuration.Id.ShouldBe(testId);
-        result.Value.Configuration.Name.ShouldBe("InstanceConfig");
+        result.ShouldHaveSucceeded().ShouldNotBeNull();
+        result.ShouldHaveSucceeded().ShouldBeOfType<TestService>();
+        result.ShouldHaveSucceeded().Configuration.Id.ShouldBe(testId);
+        result.ShouldHaveSucceeded().Configuration.Name.ShouldBe("InstanceConfig");
     }
 
     [Fact]
@@ -142,11 +141,11 @@ public class PlatformServiceFactoryTests
         var result2 = factory.Create(config2);
 
         // Assert
-        result1.Value.ShouldNotBeNull();
-        result2.Value.ShouldNotBeNull();
-        result1.Value.ShouldNotBe(result2.Value);
-        result1.Value.Configuration.Id.ShouldBe(testId1);
-        result2.Value.Configuration.Id.ShouldBe(testId2);
+        result1.ShouldHaveSucceeded().ShouldNotBeNull();
+        result2.ShouldHaveSucceeded().ShouldNotBeNull();
+        result1.ShouldHaveSucceeded().ShouldNotBe(result2.ShouldHaveSucceeded());
+        result1.ShouldHaveSucceeded().Configuration.Id.ShouldBe(testId1);
+        result2.ShouldHaveSucceeded().Configuration.Id.ShouldBe(testId2);
     }
 
     [Fact]
@@ -186,7 +185,7 @@ public class PlatformServiceFactoryTests
         var result = factory.Create(config);
 
         // Assert
-        result.Value.ShouldNotBeNull();
-        result.Value!.Configuration.Description.ShouldBe("Test description");
+        result.ShouldHaveSucceeded().ShouldNotBeNull();
+        result.ShouldHaveSucceeded()!.Configuration.Description.ShouldBe("Test description");
     }
 }

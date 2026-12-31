@@ -38,7 +38,7 @@ public sealed class PipelineRunClaiming(
     ILogger<PipelineRunClaiming>? logger = null,
     PipelineRunScheduler? scheduler = null)
 {
-    private readonly ILogger _logger = logger ?? NullLogger<PipelineRunClaiming>.Instance;
+    private readonly ILogger<PipelineRunClaiming> _logger = logger ?? NullLogger<PipelineRunClaiming>.Instance;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunClaiming"/> class over settings already in hand.</summary>
     /// <param name="pipelines">Finds the pipeline the run belongs to.</param>
@@ -68,7 +68,9 @@ public sealed class PipelineRunClaiming(
     /// <param name="request">The run.</param>
     /// <param name="cancellationToken">Cancels the wait; the rows the run left waiting are released and the cancellation reaches the caller.</param>
     /// <returns>The hold, to be disposed when the run ends, or the failure that refuses the run.</returns>
-    public async Task<IGenericResult<PipelineRunClaimHold>> Acquire(PipelineExecutionRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<PipelineRunClaimHold>> Acquire(PipelineExecutionRequest request, CancellationToken cancellationToken = default)
     {
         var pipeline = await pipelines.Get(request.PipelineId, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
         return await Acquire(request, pipeline, null, cancellationToken).ConfigureAwait(false);
@@ -80,23 +82,30 @@ public sealed class PipelineRunClaiming(
     /// <param name="known">The limits read for the run, or <see langword="null"/> to read them.</param>
     /// <param name="cancellationToken">Cancels the wait, as for the other form.</param>
     /// <returns>The hold, or the failure that refuses the run.</returns>
-    internal async Task<IGenericResult<PipelineRunClaimHold>> Acquire(
-        PipelineExecutionRequest request, IGenericResult<IPipelineImplementationConfiguration> pipeline, PipelineRunLimitValues? known, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<PipelineRunClaimHold>> Acquire(
+        PipelineExecutionRequest request, Result<IPipelineImplementationConfiguration> pipeline, PipelineRunLimitValues? known, CancellationToken cancellationToken)
     {
         var limits = known is { } given
-            ? GenericResult<PipelineRunLimitValues>.Success(given)
+            ? Result<PipelineRunLimitValues>.Succeeded(given)
             : await PipelineRunLimits.Read(settings, request.TenantId, _logger, cancellationToken).ConfigureAwait(false);
-        if (limits.IsFailure || limits.Value is not { } read)
-            return limits.ToNewResult<PipelineRunClaimHold>();
+        if (!limits.HasSucceeded(out var limitsValue) || limitsValue is not { } read)
+            return limits.PassUp<PipelineRunClaimHold>();
 
-        var configuration = pipeline.IsSuccess ? pipeline.Value : null;
+        if (!pipeline.HasSucceeded(out var configuration))
+        {
+            // The cap and the claim key of a pipeline that could not be read are not known, so its run does not start as one that has none.
+            return pipeline.PassUp<PipelineRunClaimHold>();
+        }
+
         var claim = PipelineRunClaims.For(request, configuration, read, _logger);
-        if (claim.IsFailure || claim.Value is not { } worked)
-            return claim.ToNewResult<PipelineRunClaimHold>();
+        if (!claim.HasSucceeded(out var claimValue) || claimValue is not { } worked)
+            return claim.PassUp<PipelineRunClaimHold>();
 
         var made = PipelineRunClaimRequests.Of(request, worked, (configuration as IClaimKeyPipelineConfiguration)?.ClaimKeyTemplate, environment.ApplicationName, slot.SlotName, _logger);
-        if (made.IsFailure || made.Value is not { } toClaim)
-            return made.ToNewResult<PipelineRunClaimHold>();
+        if (!made.HasSucceeded(out var madeValue) || madeValue is not { } toClaim)
+            return made.PassUp<PipelineRunClaimHold>();
 
         return await PipelineRunClaimHold.Acquire(
             scheduler is null ? claims : new ScheduledPipelineRunClaims(claims, scheduler), toClaim, claimHolder.Settings, clock, (span, token) => Task.Delay(span, clock, token), _logger,

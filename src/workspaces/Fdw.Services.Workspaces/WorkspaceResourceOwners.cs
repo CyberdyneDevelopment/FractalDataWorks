@@ -69,12 +69,16 @@ public sealed class WorkspaceResourceOwners : IWorkspaceResourceOwners
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<WorkspaceResourceOwner>>> Owners(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<WorkspaceResourceOwner>>> Owners(
         string kind, Guid resourceId, Guid tenantId, CancellationToken cancellationToken = default)
         => Read(kind, resourceId.ToString("D", CultureInfo.InvariantCulture), OwnsRows(kind).Where(nameof(WorkspaceResourceOwnerRow.ResourceId), resourceId), tenantId, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<WorkspaceResourceOwner>>> Owned(string kind, Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<WorkspaceResourceOwner>>> Owned(string kind, Guid tenantId, CancellationToken cancellationToken = default)
         => Read(kind, string.Concat("every ", kind), OwnsRows(kind), tenantId, cancellationToken);
 
     // The current Owns rows of one kind; a caller narrows it further.
@@ -86,53 +90,66 @@ public sealed class WorkspaceResourceOwners : IWorkspaceResourceOwners
             .Where(nameof(WorkspaceResourceOwnerRow.IsDeleted), false);
 
     // Reads the rows as the tenant they belong to: who owns a thing must not depend on which workspaces the asker may see.
-    private async Task<IGenericResult<IReadOnlyList<WorkspaceResourceOwner>>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<WorkspaceResourceOwner>>> Read(
         string kind, string described, QueryCommandBuilder<WorkspaceResourceOwnerRow> query, Guid tenantId, CancellationToken cancellationToken)
     {
         if (_pathName.Length == 0)
-            return GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Failure(WorkspaceResourceOwnersLog.PathNotDeclared(_logger, _target.DataStore, ResourceContainer));
+            return Failure.From(WorkspaceResourceOwnersLog<WorkspaceResourceOwners>.PathNotDeclared(_logger, _target.DataStore, ResourceContainer));
 
         var gateway = _gateways.Get(_target.DataStore);
-        if (gateway.IsFailure)
+        if (gateway.IsCancelled)
         {
-            return GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Failure(
-                WorkspaceResourceOwnersLog.OwnersNotRead(_logger, kind, described, gateway.FailureReason().Message));
+            return gateway.PassUp<IReadOnlyList<WorkspaceResourceOwner>>();
         }
 
-        IGenericResult<IEnumerable<WorkspaceResourceOwnerRow>> rows;
+        if (!gateway.HasSucceeded(out var gatewayValue))
+        {
+            return gateway.Caused(WorkspaceResourceOwnersLog<WorkspaceResourceOwners>.OwnersNotRead(_logger, kind, described, gateway.FailureReason().Message)).PassUp<IReadOnlyList<WorkspaceResourceOwner>>();
+        }
+
+        Result<IEnumerable<WorkspaceResourceOwnerRow>> rows;
         using (new SystemAuthenticationContextScope(_accessor, tenantId))
         {
-            rows = await gateway.Value!.Execute<IEnumerable<WorkspaceResourceOwnerRow>>(query.Build().Command, _target, useCache: false, cancellationToken).ConfigureAwait(false);
+            rows = await gatewayValue!.Execute<IEnumerable<WorkspaceResourceOwnerRow>>(query.Build().Command, _target, useCache: false, cancellationToken).ConfigureAwait(false);
         }
 
         if (rows.IsFailure)
         {
-            return GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Failure(
-                WorkspaceResourceOwnersLog.OwnersNotRead(_logger, kind, described, rows.FailureReason().Message));
+            return rows.Caused(WorkspaceResourceOwnersLog<WorkspaceResourceOwners>.OwnersNotRead(_logger, kind, described, rows.FailureReason().Message)).PassUp<IReadOnlyList<WorkspaceResourceOwner>>();
         }
 
-        List<WorkspaceResourceOwner> owners = [.. (rows.Value ?? []).Select(row => new WorkspaceResourceOwner(row.Id, row.ResourceId, row.WorkspaceConfigurationId))];
-        WorkspaceResourceOwnersLog.OwnersRead(_logger, kind, described, owners.Count);
-        return GenericResult<IReadOnlyList<WorkspaceResourceOwner>>.Success(owners);
+        // A cancel is not a failed read, and passes up whole.
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
+        {
+            return rows.PassUp<IReadOnlyList<WorkspaceResourceOwner>>();
+        }
+
+        List<WorkspaceResourceOwner> owners = [.. rowsValue.Select(row => new WorkspaceResourceOwner(row.Id, row.ResourceId, row.WorkspaceConfigurationId))];
+        WorkspaceResourceOwnersLog<WorkspaceResourceOwners>.OwnersRead(_logger, kind, described, owners.Count);
+        return Result<IReadOnlyList<WorkspaceResourceOwner>>.Succeeded(owners);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<WorkspaceResourceConfiguration>> Own(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<WorkspaceResourceConfiguration>> Own(
         IWorkspaceImplementationConfiguration workspace, string kind, Guid resourceId, string label, CancellationToken cancellationToken = default)
     {
         var declared = WorkspaceItemTypes.ByName(kind);
         if (ReferenceEquals(declared, WorkspaceItemTypes.NotFound))
-            return GenericResult<WorkspaceResourceConfiguration>.Failure(WorkspaceResourceOwnersLog.KindUnknown(_logger, workspace.Name, kind));
+            return Failure.From(WorkspaceResourceOwnersLog<WorkspaceResourceOwners>.KindUnknown(_logger, workspace.Name, kind));
 
         if (!declared.CanBeOwned)
-            return GenericResult<WorkspaceResourceConfiguration>.Failure(WorkspaceResourceOwnersLog.KindNotOwnable(_logger, workspace.Name, kind));
+            return Failure.From(WorkspaceResourceOwnersLog<WorkspaceResourceOwners>.KindNotOwnable(_logger, workspace.Name, kind));
 
         var allowed = WorkspaceItemAllowance.Check(workspace, declared, _logger);
-        if (allowed.IsFailure)
-            return allowed.ToNewResult<WorkspaceResourceConfiguration>();
+        if (!allowed.IsSuccess)
+            return allowed.PassUp<WorkspaceResourceConfiguration>();
 
         if (_accessor.Current is not { } caller || !Guid.TryParse(caller.UserId, out var addedByUserId))
-            return GenericResult<WorkspaceResourceConfiguration>.Failure(WorkspaceResourceOwnersLog.CallerUnresolved(_logger, workspace.Name));
+            return Failure.From(WorkspaceResourceOwnersLog<WorkspaceResourceOwners>.CallerUnresolved(_logger, workspace.Name));
 
         var resource = new WorkspaceResourceConfiguration
         {
@@ -150,37 +167,47 @@ public sealed class WorkspaceResourceOwners : IWorkspaceResourceOwners
         // A child of the workspace aggregate, saved with it as an attachment is; the list is upsert-only, so the rows already there are kept.
         workspace.Resources.Add(resource);
         var saved = await _workspaces.Update(workspace, workspace.Domain, workspace.Implementation, workspace.Name, cancellationToken).ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.IsSuccess)
         {
             workspace.Resources.Remove(resource);
-            return saved.ToNewResult<WorkspaceResourceConfiguration>();
+            return saved.PassUp<WorkspaceResourceConfiguration>();
         }
 
-        WorkspaceResourceOwnersLog.Owned(_logger, workspace.Name, declared.Name, resourceId.ToString("D", CultureInfo.InvariantCulture));
-        return GenericResult<WorkspaceResourceConfiguration>.Success(resource);
+        WorkspaceResourceOwnersLog<WorkspaceResourceOwners>.Owned(_logger, workspace.Name, declared.Name, resourceId.ToString("D", CultureInfo.InvariantCulture));
+        return Result<WorkspaceResourceConfiguration>.Succeeded(resource);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Release(WorkspaceResourceOwner owner, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Release(WorkspaceResourceOwner owner, CancellationToken cancellationToken = default)
     {
         var attachmentText = owner.AttachmentId.ToString("D", CultureInfo.InvariantCulture);
         if (_pathName.Length == 0)
-            return GenericResult.Failure(WorkspaceResourceOwnersLog.PathNotDeclared(_logger, _target.DataStore, ResourceContainer));
+            return Failure.From(WorkspaceResourceOwnersLog<WorkspaceResourceOwners>.PathNotDeclared(_logger, _target.DataStore, ResourceContainer));
 
         var gateway = _gateways.Get(_target.DataStore);
-        if (gateway.IsFailure)
-            return GenericResult.Failure(WorkspaceResourceOwnersLog.ReleaseFailed(_logger, attachmentText, gateway.FailureReason().Message));
+        if (gateway.IsCancelled)
+            return gateway.WithoutValue();
 
-        var retired = await gateway.Value!.Execute<ConfigurationWriteResult>(Retirement(owner.AttachmentId), _target, cancellationToken).ConfigureAwait(false);
+        if (!gateway.HasSucceeded(out var gatewayValue))
+            return gateway.Caused(WorkspaceResourceOwnersLog<WorkspaceResourceOwners>.ReleaseFailed(_logger, attachmentText, gateway.FailureReason().Message)).WithoutValue();
+
+        var retired = await gatewayValue!.Execute<ConfigurationWriteResult>(Retirement(owner.AttachmentId), _target, cancellationToken).ConfigureAwait(false);
+        if (retired.IsCancelled)
+            return retired.WithoutValue();
+
         if (retired.IsFailure)
-            return GenericResult.Failure(WorkspaceResourceOwnersLog.ReleaseFailed(_logger, attachmentText, retired.FailureReason().Message));
+            return retired.Caused(WorkspaceResourceOwnersLog<WorkspaceResourceOwners>.ReleaseFailed(_logger, attachmentText, retired.FailureReason().Message)).WithoutValue();
 
-        WorkspaceResourceOwnersLog.Released(_logger, owner.WorkspaceId.ToString("D", CultureInfo.InvariantCulture), attachmentText);
-        return GenericResult.Success();
+        WorkspaceResourceOwnersLog<WorkspaceResourceOwners>.Released(_logger, owner.WorkspaceId.ToString("D", CultureInfo.InvariantCulture), attachmentText);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>> ReleaseOnArchive(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<WorkspaceResourceConfiguration>>> ReleaseOnArchive(
         IWorkspaceImplementationConfiguration workspace, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         var owns = WorkspaceResourceRelationships.ByName("Owns").Name;
@@ -189,19 +216,22 @@ public sealed class WorkspaceResourceOwners : IWorkspaceResourceOwners
             && WorkspaceItemTypes.ByName(resource.ResourceType).ReleasedOnArchive)];
 
         if (released.Count > 0 && _pathName.Length == 0)
-            return GenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>.Failure(
-                WorkspaceResourceOwnersLog.PathNotDeclared(_logger, _target.DataStore, ResourceContainer));
+            return Failure.From(WorkspaceResourceOwnersLog<WorkspaceResourceOwners>.PathNotDeclared(_logger, _target.DataStore, ResourceContainer));
 
         foreach (var resource in released)
         {
             var retired = await unit.Write(Retirement(resource.Id), _target, cancellationToken).ConfigureAwait(false);
-            if (retired.IsFailure)
-                return GenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>.Failure(
-                    WorkspaceResourceOwnersLog.ReleaseFailed(_logger, resource.Id.ToString("D", CultureInfo.InvariantCulture), retired.FailureReason().Message));
+            if (retired.IsCancelled)
+                return retired.PassUp<IReadOnlyList<WorkspaceResourceConfiguration>>();
+            if (!retired.HasSucceeded(out _))
+            {
+                return retired.Caused(WorkspaceResourceOwnersLog<WorkspaceResourceOwners>.ReleaseFailed(_logger, resource.Id.ToString("D", CultureInfo.InvariantCulture), retired.FailureReason().Message))
+                    .PassUp<IReadOnlyList<WorkspaceResourceConfiguration>>();
+            }
         }
 
-        WorkspaceResourceOwnersLog.ReleasedOnArchive(_logger, workspace.Name, released.Count);
-        return GenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>.Success(released);
+        WorkspaceResourceOwnersLog<WorkspaceResourceOwners>.ReleasedOnArchive(_logger, workspace.Name, released.Count);
+        return Result<IReadOnlyList<WorkspaceResourceConfiguration>>.Succeeded(released);
     }
 
     // The retire of one resource row by its Id, marked deleted.

@@ -60,31 +60,39 @@ public sealed class NarrowedDocumentStore : IDocumentStore
     public IReadOnlyCollection<IDocumentCapability> Capabilities => _connection.Capabilities;
 
     /// <inheritdoc />
-    public async Task<IGenericResult<T>> Execute<T>(IDocumentCommand<T> command, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<T>> Execute<T>(IDocumentCommand<T> command, CancellationToken cancellationToken = default)
     {
         var rewritten = Rewrite(command);
-        if (rewritten.IsFailure || rewritten.Value is not IDocumentCommand<T> inner)
+        if (!rewritten.HasSucceeded(out var rewrittenValue) || rewrittenValue is not IDocumentCommand<T> inner)
         {
-            return rewritten.IsFailure ? rewritten.ToNewResult<T>() : GenericResult<T>.Failure(Refused(command));
+            return !rewritten.IsSuccess ? rewritten.PassUp<T>() : Failure.From(Refused(command));
         }
 
         var result = await _connection.Execute(inner, cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess && result.Value is { } value ? Narrow(command, (object)value, result) : result;
+        return result.HasSucceeded(out var resultValue) && resultValue is { } value ? Narrow(command, (object)value, result) : result;
     }
 
-    private IGenericMessage Refused(IDocumentCommand command) => DocumentStoreLog.CommandNotNarrowable(_logger, command.GetType().Name, _folder.Root.Value);
+    [ReturnsResultCodes(91994)]
+    private IGenericMessage Refused(IDocumentCommand command) => DocumentStoreLog<NarrowedDocumentStore>.CommandNotNarrowable(_logger, command.GetType().Name, _folder.Root.Value);
 
     // The command with its paths placed under the folder; a type this store does not know is refused.
-    private IGenericResult<IDocumentCommand> Rewrite(IDocumentCommand command)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<IDocumentCommand> Rewrite(IDocumentCommand command)
     {
         var handler = NarrowingCommandHandlers.ByName(command.CommandType);
         return ReferenceEquals(handler, NarrowingCommandHandlers.NotFound)
-            ? GenericResult<IDocumentCommand>.Failure(Refused(command))
+            ? Failure.From(Refused(command))
             : handler.Rewrite(command, _folder, () => Refused(command));
     }
 
     // The result with its paths made relative to the folder again; results that carry no path are returned as they are.
-    private IGenericResult<T> Narrow<T>(IDocumentCommand command, object value, IGenericResult<T> original)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [ReturnsCodesOfArgument(nameof(original))]
+    private Result<T> Narrow<T>(IDocumentCommand command, object value, Result<T> original)
     {
         var handler = NarrowedResultHandlers.ByName(value.GetType().Name);
         if (ReferenceEquals(handler, NarrowedResultHandlers.NotFound))
@@ -93,6 +101,6 @@ public sealed class NarrowedDocumentStore : IDocumentStore
         }
 
         var narrowed = handler.Narrow(value, _folder, () => Refused(command));
-        return narrowed.IsSuccess && narrowed.Value is T narrowedValue ? GenericResult<T>.Success(narrowedValue) : narrowed.ToNewResult<T>();
+        return narrowed.HasSucceeded(out var narrowedRead) && narrowedRead is T narrowedValue ? Result<T>.Succeeded(narrowedValue) : narrowed.PassUp<T>();
     }
 }

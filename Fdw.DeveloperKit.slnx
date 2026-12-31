@@ -265,6 +265,7 @@
   <Folder Name="/src/foundation/abstractions/">
     <Project Path="src/foundation/abstractions/Fdw.Abstractions/Fdw.Abstractions.csproj" />
     <Project Path="src/foundation/abstractions/Fdw.Types.Abstractions/Fdw.Types.Abstractions.csproj" />
+    <Project Path="src/foundation/abstractions/Fdw.Unions/Fdw.Unions.csproj" />
   </Folder>
   <Folder Name="/src/foundation/analyzers/">
     <Project Path="src/foundation/analyzers/Fdw.Analyzers/Fdw.Analyzers.csproj" />
@@ -578,6 +579,10 @@
       <BuildType Solution="Develop|*" Project="Debug" />
       <BuildType Solution="Test|*" Project="Debug" />
     </Project>
+    <Project Path="tests/ai/agents/Fdw.Intelligence.Tests/Fdw.Intelligence.Tests.csproj">
+      <BuildType Solution="Develop|*" Project="Debug" />
+      <BuildType Solution="Test|*" Project="Debug" />
+    </Project>
     <Project Path="tests/ai/agents/Fdw.Services.Agents.Tests/Fdw.Services.Agents.Tests.csproj">
       <BuildType Solution="Develop|*" Project="Debug" />
       <BuildType Solution="Test|*" Project="Debug" />
@@ -651,6 +656,10 @@
       <BuildType Solution="Test|*" Project="Debug" />
     </Project>
     <Project Path="tests/connections/Fdw.Services.Connections.Tests/Fdw.Services.Connections.Tests.csproj" />
+    <Project Path="tests/connections/Fdw.Sql.Commands.Tests/Fdw.Sql.Commands.Tests.csproj">
+      <BuildType Solution="Develop|*" Project="Debug" />
+      <BuildType Solution="Test|*" Project="Debug" />
+    </Project>
   </Folder>
   <Folder Name="/tests/data/">
     <Project Path="tests/data/Fdw.Data.Abstractions.Tests/Fdw.Data.Abstractions.Tests.csproj" />
@@ -736,6 +745,14 @@
       <BuildType Solution="Develop|*" Project="Debug" />
       <BuildType Solution="Test|*" Project="Debug" />
     </Project>
+    <Project Path="tests/foundation/analyzers/Fdw.LogOwners.Tests/Fdw.LogOwners.Tests.csproj">
+      <BuildType Solution="Develop|*" Project="Debug" />
+      <BuildType Solution="Test|*" Project="Debug" />
+    </Project>
+    <Project Path="tests/foundation/analyzers/Fdw.ResultCodeReport.Tests/Fdw.ResultCodeReport.Tests.csproj">
+      <BuildType Solution="Develop|*" Project="Debug" />
+      <BuildType Solution="Test|*" Project="Debug" />
+    </Project>
     <Project Path="tests/foundation/analyzers/Fdw.ServiceTypes.Analyzers.Tests/Fdw.ServiceTypes.Analyzers.Tests.csproj" />
   </Folder>
   <Folder Name="/tests/foundation/collections/">
@@ -762,6 +779,10 @@
   <Folder Name="/tests/foundation/results/">
     <Project Path="tests/foundation/results/Fdw.Results.Abstractions.Tests/Fdw.Results.Abstractions.Tests.csproj" />
     <Project Path="tests/foundation/results/Fdw.Results.Tests/Fdw.Results.Tests.csproj" />
+    <Project Path="tests/foundation/results/Fdw.Results.UnionOnNetStandard/Fdw.Results.UnionOnNetStandard.csproj">
+      <BuildType Solution="Develop|*" Project="Debug" />
+      <BuildType Solution="Test|*" Project="Debug" />
+    </Project>
   </Folder>
   <Folder Name="/tests/foundation/security/">
     <Project Path="tests/foundation/security/Fdw.Security.Encryption.Tests/Fdw.Security.Encryption.Tests.csproj">
@@ -1060,6 +1081,8 @@
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/Fdw.ApiSurface/Fdw.ApiSurface.csproj" />
+    <Project Path="tools/Fdw.LogOwners/Fdw.LogOwners.csproj" />
     <Project Path="tools/Fdw.PasswordHasher/Fdw.PasswordHasher.csproj" />
+    <Project Path="tools/Fdw.ResultCodeReport/Fdw.ResultCodeReport.csproj" />
   </Folder>
 </Solution>

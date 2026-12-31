@@ -23,20 +23,21 @@ public static class BuiltTransformationSetWriter
     /// <param name="definition">The set.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the refusal naming the literal that cannot be stored.</returns>
-    public static IGenericResult Apply(BuiltTransformationConfiguration built, CalculationSetDefinition definition, ILogger logger)
+    [ReturnsResultCodes(22027, 90002, 91010)]
+    public static Result Apply(BuiltTransformationConfiguration built, CalculationSetDefinition definition, ILogger logger)
     {
         WriteTables(built, definition);
         WriteDerived(built, definition);
         for (var order = 0; order < definition.Outputs.Count; order++)
         {
             var written = WriteOutput(built, definition.Outputs[order], order, definition.Name, logger);
-            if (written.IsFailure)
+            if (!written.IsSuccess)
             {
                 return written;
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private static void WriteTables(BuiltTransformationConfiguration built, CalculationSetDefinition definition)
@@ -76,7 +77,8 @@ public static class BuiltTransformationSetWriter
         }
     }
 
-    private static IGenericResult WriteOutput(BuiltTransformationConfiguration built, TableOutputDefinition output, int order, string set, ILogger logger)
+    [ReturnsResultCodes(22027, 90002, 91010)]
+    private static Result WriteOutput(BuiltTransformationConfiguration built, TableOutputDefinition output, int order, string set, ILogger logger)
     {
         built.TableOutputs.Add(new BuiltTransformationTableOutputConfiguration
         {
@@ -101,15 +103,16 @@ public static class BuiltTransformationSetWriter
         return WriteColumns(built, output, set, logger);
     }
 
-    private static IGenericResult WriteColumns(BuiltTransformationConfiguration built, TableOutputDefinition output, string set, ILogger logger)
+    [ReturnsResultCodes(22027, 90002, 91010)]
+    private static Result WriteColumns(BuiltTransformationConfiguration built, TableOutputDefinition output, string set, ILogger logger)
     {
         for (var position = 0; position < output.Columns.Count; position++)
         {
             var column = output.Columns[position];
             var literal = Literal(set, output.Name, column, logger);
-            if (literal.IsFailure)
+            if (!literal.HasSucceeded(out var literalValue))
             {
-                return literal;
+                return literal.PassUp();
             }
 
             built.TableOutputColumns.Add(new BuiltTransformationTableOutputColumnConfiguration
@@ -118,14 +121,14 @@ public static class BuiltTransformationSetWriter
                 Name = column.Name,
                 Kind = column.Kind,
                 SourceName = column.Source,
-                LiteralText = literal.Value.Text,
-                LiteralType = literal.Value.Type,
+                LiteralText = literalValue.Text,
+                LiteralType = literalValue.Type,
                 ExecutionOrder = position,
             });
             WriteFormula(built, output.Name, column.Name, ColumnRole, column.Formula);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private static void WriteFormula(BuiltTransformationConfiguration built, string output, string? column, string role, CalculationNode? formula)
@@ -144,18 +147,19 @@ public static class BuiltTransformationSetWriter
     }
 
     // A literal column's stated value is stored as text with its type; every other column kind has none.
-    private static IGenericResult<(string? Text, string? Type)> Literal(string set, string output, OutputColumnDefinition column, ILogger logger)
+    [ReturnsResultCodes(22027)]
+    private static Result<(string? Text, string? Type)> Literal(string set, string output, OutputColumnDefinition column, ILogger logger)
     {
         var stated = column.Literal;
         if (!string.Equals(column.Kind, "Literal", StringComparison.Ordinal) || stated is null)
         {
-            return GenericResult<(string? Text, string? Type)>.Success((null, null));
+            return Result<(string? Text, string? Type)>.Succeeded((null, null));
         }
 
         var literalType = LiteralTypes.OfValue(stated);
         return ReferenceEquals(literalType, LiteralTypes.NotFound)
             ? SetFailure.Of<(string? Text, string? Type)>(
                 "SetDefinitionInvalid", logger, set, $"column '{column.Name}' of output '{output}' states a {stated.GetType().Name}; only text, a number or a flag can be stored")
-            : GenericResult<(string? Text, string? Type)>.Success((literalType.Write(stated), literalType.Name));
+            : Result<(string? Text, string? Type)>.Succeeded((literalType.Write(stated), literalType.Name));
     }
 }

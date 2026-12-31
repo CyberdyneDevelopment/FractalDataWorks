@@ -1,5 +1,6 @@
 using System;
 using FluentValidation;
+using FluentValidation.Results;
 using Fdw.Services.Etl.Projects.Abstractions;
 using Fdw.Services.Etl.Projects.Abstractions.Configuration;
 using Fdw.Results;
@@ -57,9 +58,10 @@ public sealed class ProjectConfigurationValidator : AbstractValidator<ProjectCon
         RuleFor(x => x).CustomAsync(async (config, context, ct) =>
         {
             var defaults = await serverDefaults.GetCurrent(ct).ConfigureAwait(false);
-            if (defaults.IsFailure || defaults.Value is not { } current)
+            if (!defaults.HasSucceeded(out var defaultsValue) || defaultsValue is not { } current)
             {
-                context.AddFailure(defaults.NoValueReason().Message);
+                // The whole failure travels with the validation failure, so a reader has its code and cause.
+                context.AddFailure(new ValidationFailure(string.Empty, defaults.NoValueReason().Message) { CustomState = defaults.PassUp() });
                 return;
             }
 

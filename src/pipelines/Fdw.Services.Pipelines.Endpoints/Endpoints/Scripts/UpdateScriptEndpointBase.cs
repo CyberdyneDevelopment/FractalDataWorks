@@ -42,26 +42,30 @@ public abstract class UpdateScriptEndpointBase : CrudUpdateEndpointBase<ScriptPa
     protected override string GetResourceIdentifier(ScriptPayload request) => request.Name;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ScriptPayload?>> FindForUpdate(ScriptPayload request, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ScriptPayload?>> FindForUpdate(ScriptPayload request, CancellationToken ct) =>
         ScriptRead.Find(_provider, request.Name, Logger, ct);
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ScriptPayload>> Update(ScriptPayload request, ScriptPayload existing, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ScriptPayload>> Update(ScriptPayload request, ScriptPayload existing, CancellationToken ct)
     {
         // A failed read is passed up with its own code; only a script that is not there answers ConfigurationNotFound (FDW-8952).
         var original = (await _provider.Get(request.Name, ct).ConfigureAwait(false)).WhenAbsent(
-            () => GenericResult<ISqlScriptImplementationConfiguration>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound"), Logger));
-        if (original.IsFailure)
+            () => Failure.From(ServicesResultCodes.ByName("ConfigurationNotFound"), Logger));
+        if (!original.HasSucceeded(out var originalValue))
         {
-            return original.ToNewResult<ScriptPayload>();
+            return original.PassUp<ScriptPayload>();
         }
 
-        var script = ScriptPayloadReader.Read(request, original.Value!.Id, Logger);
-        if (script.IsFailure || script.Value is null)
+        var script = ScriptPayloadReader.Read(request, originalValue!.Id, Logger);
+        if (!script.HasSucceeded(out var scriptValue) || scriptValue is null)
         {
-            return script.ToNewResult<ScriptPayload>();
+            return script.PassUp<ScriptPayload>();
         }
 
-        return await ScriptSave.Update(_provider, script.Value, Logger, ct).ConfigureAwait(false);
+        return await ScriptSave.Update(_provider, scriptValue, Logger, ct).ConfigureAwait(false);
     }
 }

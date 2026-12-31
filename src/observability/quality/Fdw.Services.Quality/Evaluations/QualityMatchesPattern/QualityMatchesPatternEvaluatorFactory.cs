@@ -1,8 +1,10 @@
 using System;
 using System.Text.RegularExpressions;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Services.Quality.Logging;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Quality.Evaluations.QualityMatchesPattern;
 
@@ -17,6 +19,8 @@ public sealed class QualityMatchesPatternEvaluatorFactory : QualityEvaluatorFact
     }
 
     /// <inheritdoc/>
+    [ReturnsResultCodes(22002, 22012)]
+    [ReturnsResultCodeRange(22006, 22007)]
     protected override IGenericMessage? Refusal(QualityMatchesPatternEvaluationConfiguration configuration)
     {
         if (FieldRefusal(configuration, configuration.FieldName) is { } field)
@@ -26,12 +30,12 @@ public sealed class QualityMatchesPatternEvaluatorFactory : QualityEvaluatorFact
 
         if (string.IsNullOrWhiteSpace(configuration.Pattern))
         {
-            return QualityEvaluationLog.PatternNotStated(Logger, configuration.Name);
+            return QualityEvaluationLog<Operations.Evaluations.EvaluatorFactoryBase<QualityMatchesPatternEvaluator, QualityMatchesPatternEvaluationConfiguration>>.PatternNotStated(Logger, configuration.Name);
         }
 
         if (configuration.MatchTimeoutMs is <= 0)
         {
-            return QualityEvaluationLog.MatchTimeoutNotPositive(Logger, configuration.Name, configuration.MatchTimeoutMs.Value);
+            return QualityEvaluationLog<Operations.Evaluations.EvaluatorFactoryBase<QualityMatchesPatternEvaluator, QualityMatchesPatternEvaluationConfiguration>>.MatchTimeoutNotPositive(Logger, configuration.Name, configuration.MatchTimeoutMs.Value);
         }
 
         try
@@ -41,10 +45,10 @@ public sealed class QualityMatchesPatternEvaluatorFactory : QualityEvaluatorFact
         }
         catch (ArgumentException exception)
         {
-            return QualityEvaluationLog.PatternInvalid(Logger, configuration.Name, exception.Message);
+            return QualityEvaluationLog<Operations.Evaluations.EvaluatorFactoryBase<QualityMatchesPatternEvaluator, QualityMatchesPatternEvaluationConfiguration>>.PatternInvalid(Logger, configuration.Name, exception.Message);
         }
     }
 
     /// <inheritdoc/>
-    protected override QualityMatchesPatternEvaluator Build(QualityMatchesPatternEvaluationConfiguration configuration) => new(configuration, Logger);
+    protected override QualityMatchesPatternEvaluator Build(QualityMatchesPatternEvaluationConfiguration configuration) => new(configuration, Logger.ForOwner<QualityMatchesPatternEvaluator>());
 }

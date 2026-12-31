@@ -40,7 +40,7 @@ public sealed class TransformationDescriptionsTests
     private TransformationConfigurationProvider Provider()
         => new(
             NullLogger<TransformationConfigurationProvider>.Instance, new Mock<IConfigurationGatewayProvider>().Object, "PlatformConfiguration", "transform", "Transformation",
-            _writer.Object, _queries.Object);
+            _writer.Object, _queries.Object, Mock.Of<IRunContentSaveGate>(MockBehavior.Strict));
 
     private static FilterTransformationConfiguration Filter(Guid id, string name, string? description = null)
         => new() { Id = id, Name = name, Description = description, Implementation = FilterTransformationConfiguration.ImplementationName };
@@ -85,7 +85,7 @@ public sealed class TransformationDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Transformation", "Text", Trim, "trim", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Provider().Written(Filter(Trim, "trim", text), null!, TestContext.Current.CancellationToken);
 
@@ -99,7 +99,7 @@ public sealed class TransformationDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Transformation", "Text", Trim, "trim", "Keeps the rows a person trimmed", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(Filter(Trim, "trim", "Keeps the rows a person trimmed"), null!, TestContext.Current.CancellationToken);
 
@@ -114,15 +114,14 @@ public sealed class TransformationDescriptionsTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway
             .Setup(g => g.Execute<IEnumerable<DomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<DomainConfiguration>>.Success(
-                [new DomainConfiguration { Id = record.Id, Name = record.Name, Domain = "Transformation", Implementation = "Held" }]));
+            .ReturnsAsync(Result<IEnumerable<DomainConfiguration>>.Succeeded([new DomainConfiguration { Id = record.Id, Name = record.Name, Domain = "Transformation", Implementation = "Held" }]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(p => p.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get("PlatformConfiguration")).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var implementation = new Mock<IImplementationConfigurationProvider<ITransformationImplementationConfiguration>>();
         implementation.Setup(p => p.Get(record.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ITransformationImplementationConfiguration>.Success(record));
+            .ReturnsAsync(Result<ITransformationImplementationConfiguration>.Succeeded(record));
         var provider = new TransformationConfigurationProvider(
-            NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation", _writer.Object, _queries.Object);
+            NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation", _writer.Object, _queries.Object, Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded())));
         provider.Register("Held", implementation.Object).IsSuccess.ShouldBeTrue();
         return provider;
     }
@@ -134,12 +133,12 @@ public sealed class TransformationDescriptionsTests
         var record = Filter(Trim, "trim");
         _queries
             .Setup(q => q.OwnTexts("Transformation", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string> { [record.Id] = "Keeps the rows a person trimmed" }));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(new Dictionary<Guid, string> { [record.Id] = "Keeps the rows a person trimmed" }));
 
         var read = await Holding(record).Get(record.Id, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Description.ShouldBe("Keeps the rows a person trimmed");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldNotBeNull().Description.ShouldBe("Keeps the rows a person trimmed");
     }
 
     [Fact]
@@ -149,7 +148,7 @@ public sealed class TransformationDescriptionsTests
         var record = Filter(Trim, "trim");
         _queries
             .Setup(q => q.OwnTexts("Transformation", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var read = await Holding(record).Get(record.Id, TestContext.Current.CancellationToken);
 
@@ -161,7 +160,7 @@ public sealed class TransformationDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingATransformationRemovesItsDescriptionsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("Transformation", Trim, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("Transformation", Trim, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         var removed = await Provider().RemoveReferences(Trim, null!, TestContext.Current.CancellationToken);
 

@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Data.Abstractions;
+using Fdw.Services.Scheduling.Logging;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
@@ -26,7 +28,7 @@ public sealed class SchedulerBackgroundServiceBaseTests
     {
         var accessor = new AuthenticationContextAccessor();
         var previous = accessor.Current;
-        var loop = new RecordingLoop(accessor, new ScriptedRole(GenericResult<bool>.Success(true)), passes: 2);
+        var loop = new RecordingLoop(accessor, new ScriptedRole(Result<bool>.Succeeded(true)), passes: 2);
 
         await loop.StartAsync(TestContext.Current.CancellationToken);
         await loop.Done.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
@@ -41,7 +43,7 @@ public sealed class SchedulerBackgroundServiceBaseTests
     [Trait("Category", "Slots")]
     public async Task AStandbyCopyEvaluatesNothingButKeepsAskingTheRole()
     {
-        var role = new ScriptedRole(GenericResult<bool>.Success(false));
+        var role = new ScriptedRole(Result<bool>.Succeeded(false));
         var loop = new RecordingLoop(new AuthenticationContextAccessor(), role, passes: 1);
 
         await loop.StartAsync(TestContext.Current.CancellationToken);
@@ -56,7 +58,7 @@ public sealed class SchedulerBackgroundServiceBaseTests
     [Trait("Category", "Slots")]
     public async Task ASwapMakesTheNextPassEvaluate()
     {
-        var role = new ScriptedRole(GenericResult<bool>.Success(false), GenericResult<bool>.Success(false), GenericResult<bool>.Success(true));
+        var role = new ScriptedRole(Result<bool>.Succeeded(false), Result<bool>.Succeeded(false), Result<bool>.Succeeded(true));
         var loop = new RecordingLoop(new AuthenticationContextAccessor(), role, passes: 1);
 
         await loop.StartAsync(TestContext.Current.CancellationToken);
@@ -72,7 +74,7 @@ public sealed class SchedulerBackgroundServiceBaseTests
     [Trait("Category", "Slots")]
     public async Task ACopyThatCannotReadItsRoleEvaluatesNothing()
     {
-        var unknown = GenericResult<bool>.Failure(SchedulerLoopLog.PassSkippedRoleUnknown(NullLogger.Instance));
+        var unknown = Failure.From(SchedulerLoopLog<SchedulerBackgroundServiceBaseTests>.PassSkippedRoleUnknown(NullLogger<SchedulerBackgroundServiceBaseTests>.Instance));
         var role = new ScriptedRole(unknown);
         var loop = new RecordingLoop(new AuthenticationContextAccessor(), role, passes: 1);
 
@@ -89,17 +91,18 @@ public sealed class SchedulerBackgroundServiceBaseTests
     public async Task APassWhoseEvaluationFailedLogsTheCausesCodeAndNoCompletedLine()
     {
         var logger = new CapturingLogger();
-        var cause = SchedulerLoopLog.PassSkippedRoleUnknown(NullLogger.Instance);
-        var loop = new RecordingLoop(new AuthenticationContextAccessor(), new ScriptedRole(GenericResult<bool>.Success(true)), passes: 3, logger, GenericResult.Failure(cause));
+        // Why a failure-band cause (FDW-6067): Failure refuses a message numbered below 20000, and the skipped-pass line (11014) is a log line, not a failure.
+        var cause = ScheduleFailureLog<SchedulerBackgroundServiceBaseTests>.EvaluatorNotRegistered(NullLogger<SchedulerBackgroundServiceBaseTests>.Instance);
+        var loop = new RecordingLoop(new AuthenticationContextAccessor(), new ScriptedRole(Result<bool>.Succeeded(true)), passes: 3, logger.ForOwner<RecordingLoop>(), Failure.From(cause));
 
         await loop.StartAsync(TestContext.Current.CancellationToken);
         await loop.Done.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         await loop.StopAsync(TestContext.Current.CancellationToken);
 
-        var failures = logger.Entries.Where(entry => entry.EventId.Id == 549).ToList();
+        var failures = logger.Entries.Where(entry => entry.EventId.Id == 11021).ToList();
         failures.ShouldNotBeEmpty();
         failures.ShouldAllBe(entry => entry.Level == LogLevel.Error && entry.Text.Contains(cause.Code!, StringComparison.Ordinal));
-        logger.Entries.ShouldNotContain(entry => entry.EventId.Id == 543);
+        logger.Entries.ShouldNotContain(entry => entry.EventId.Id == 11009);
         loop.SystemDuringEvaluation.Count.ShouldBe(3);
     }
 
@@ -109,14 +112,14 @@ public sealed class SchedulerBackgroundServiceBaseTests
     public async Task APassThatSucceededLogsItsCompletedLineAndNoFailure()
     {
         var logger = new CapturingLogger();
-        var loop = new RecordingLoop(new AuthenticationContextAccessor(), new ScriptedRole(GenericResult<bool>.Success(true)), passes: 2, logger, GenericResult.Success());
+        var loop = new RecordingLoop(new AuthenticationContextAccessor(), new ScriptedRole(Result<bool>.Succeeded(true)), passes: 2, logger.ForOwner<RecordingLoop>(), Result.Succeeded());
 
         await loop.StartAsync(TestContext.Current.CancellationToken);
         await loop.Done.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         await loop.StopAsync(TestContext.Current.CancellationToken);
 
-        logger.Entries.ShouldContain(entry => entry.EventId.Id == 543);
-        logger.Entries.ShouldNotContain(entry => entry.EventId.Id == 549);
+        logger.Entries.ShouldContain(entry => entry.EventId.Id == 11009);
+        logger.Entries.ShouldNotContain(entry => entry.EventId.Id == 11021);
     }
 
     private static async Task WaitUntil(Func<bool> done)
@@ -126,7 +129,7 @@ public sealed class SchedulerBackgroundServiceBaseTests
             await Task.Delay(5, TestContext.Current.CancellationToken);
     }
 
-    private sealed class ScriptedRole(params IGenericResult<bool>[] answers) : ISlotRole
+    private sealed class ScriptedRole(params Result<bool>[] answers) : ISlotRole
     {
         public string? SlotName => null;
 
@@ -134,7 +137,7 @@ public sealed class SchedulerBackgroundServiceBaseTests
 
         public int Asked => _next;
 
-        public IGenericResult<bool> BackgroundWorkMayRun()
+        public Result<bool> BackgroundWorkMayRun()
         {
             var answer = answers[Math.Min(_next, answers.Length - 1)];
             _next++;
@@ -147,14 +150,14 @@ public sealed class SchedulerBackgroundServiceBaseTests
         private readonly IAuthenticationContextAccessor _accessor;
         private readonly int _passes;
 
-        private readonly IGenericResult _answer;
+        private readonly Result _answer;
 
-        public RecordingLoop(IAuthenticationContextAccessor accessor, ISlotRole role, int passes, ILogger? logger = null, IGenericResult? answer = null)
+        public RecordingLoop(IAuthenticationContextAccessor accessor, ISlotRole role, int passes, ILogger<RecordingLoop>? logger = null, Result? answer = null)
             : base(accessor, role, logger)
         {
             _accessor = accessor;
             _passes = passes;
-            _answer = answer ?? GenericResult.Success();
+            _answer = answer ?? Result.Succeeded();
         }
 
         public List<bool> SystemDuringEvaluation { get; } = [];
@@ -163,7 +166,7 @@ public sealed class SchedulerBackgroundServiceBaseTests
 
         protected override TimeSpan EvaluationInterval => TimeSpan.FromMilliseconds(1);
 
-        protected override Task<IGenericResult> Evaluate(CancellationToken cancellationToken)
+        protected override Task<Result> Evaluate(CancellationToken cancellationToken)
         {
             if (SystemDuringEvaluation.Count < _passes)
             {

@@ -20,13 +20,13 @@ namespace Fdw.Services.DataTests.Endpoints.Tests.Bindings;
 internal sealed class DataTestRegistrationSteps
 {
     private readonly HostApplicationBuilder _builder = Host.CreateApplicationBuilder();
-    private IGenericResult? _registered;
+    private Result? _registered;
 
     [Given("a host that registers data tests")]
     public void AHostThatRegisters()
     {
         Register();
-        _registered!.IsSuccess.ShouldBeTrue();
+        _registered.ShouldNotBeNull().IsSuccess.ShouldBeTrue();
     }
 
     [Given("the setting of data test runs at once is {string}")]
@@ -34,7 +34,7 @@ internal sealed class DataTestRegistrationSteps
 
     [When("the host registers data tests")]
     public void Register()
-        => _registered = new DefaultDataTestServiceType().Register(_builder, NullLoggerFactory.Instance);
+        => _registered = new DefaultDataTestServiceType().Register(_builder, NullLoggerFactory.Instance).WithoutValue();
 
     [Then("a request's scope resolves the run service")]
     public void AScopeResolvesTheRunService()
@@ -52,7 +52,7 @@ internal sealed class DataTestRegistrationSteps
     }
 
     [Then("the registration is refused")]
-    public void TheRegistrationIsRefused() => _registered!.IsFailure.ShouldBeTrue();
+    public void TheRegistrationIsRefused() => _registered.ShouldNotBeNull().IsFailure.ShouldBeTrue();
 
     private ServiceProvider Provider()
     {

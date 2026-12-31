@@ -21,7 +21,7 @@ public sealed class ODataQueryTranslatorTests
     {
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns([]);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns([]);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns(name);
@@ -54,7 +54,7 @@ public sealed class ODataQueryTranslatorTests
     {
         var command = CreateCommand();
         var result = await _sut.Translate(command.Object, null!, NullLogger.Instance, TestContext.Current.CancellationToken);
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -67,9 +67,9 @@ public sealed class ODataQueryTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Method.ShouldBe(HttpMethod.Get);
-        result.Value.RequestUri!.ToString().ShouldBe("/Customers");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Method.ShouldBe(HttpMethod.Get);
+        resultValue.RequestUri!.ToString().ShouldBe("/Customers");
     }
 
     [Fact]
@@ -91,8 +91,8 @@ public sealed class ODataQueryTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var uri = result.Value!.RequestUri!.ToString();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var uri = resultValue!.RequestUri!.ToString();
         uri.ShouldContain("$filter=");
         uri.ShouldContain("Name");
         uri.ShouldContain("eq");
@@ -112,8 +112,8 @@ public sealed class ODataQueryTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var uri = result.Value!.RequestUri!.ToString();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var uri = resultValue!.RequestUri!.ToString();
         uri.ShouldContain("$select=");
         uri.ShouldContain("Name");
         uri.ShouldContain("Email");
@@ -133,8 +133,8 @@ public sealed class ODataQueryTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var uri = result.Value!.RequestUri!.ToString();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var uri = resultValue!.RequestUri!.ToString();
         uri.ShouldContain("$orderby=");
         uri.ShouldContain("Name");
     }
@@ -150,8 +150,8 @@ public sealed class ODataQueryTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var uri = result.Value!.RequestUri!.ToString();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var uri = resultValue!.RequestUri!.ToString();
         uri.ShouldContain("$skip=10");
         uri.ShouldContain("$top=25");
     }
@@ -166,8 +166,8 @@ public sealed class ODataQueryTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldStartWith("/api/Customers");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldStartWith("/api/Customers");
     }
 
     [Fact]
@@ -192,8 +192,8 @@ public sealed class ODataQueryTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var uri = result.Value!.RequestUri!.ToString();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var uri = resultValue!.RequestUri!.ToString();
         uri.ShouldContain("$filter=");
     }
 
@@ -228,8 +228,8 @@ public sealed class ODataQueryTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var uri = result.Value!.RequestUri!.ToString();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var uri = resultValue!.RequestUri!.ToString();
         uri.ShouldContain("$filter=");
         uri.ShouldContain("$select=");
         uri.ShouldContain("$orderby=");
@@ -247,8 +247,8 @@ public sealed class ODataQueryTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var uri = result.Value!.RequestUri!.ToString();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var uri = resultValue!.RequestUri!.ToString();
         uri.ShouldNotContain("$skip=");
         uri.ShouldContain("$top=10");
     }

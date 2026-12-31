@@ -22,15 +22,15 @@ namespace Fdw.Services.Data.Slots;
 public abstract class RoleGatedBackgroundService : BackgroundService
 {
     private readonly ISlotRole _role;
-    private readonly ILogger _logger;
+    private readonly ILogger<RoleGatedBackgroundService> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="RoleGatedBackgroundService"/> class.</summary>
     /// <param name="role">The role of this copy.</param>
     /// <param name="logger">The logger; <see cref="NullLogger.Instance"/> when DI supplies none.</param>
-    protected RoleGatedBackgroundService(ISlotRole role, ILogger? logger)
+    protected RoleGatedBackgroundService(ISlotRole role, ILogger<RoleGatedBackgroundService>? logger)
     {
         _role = role;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<RoleGatedBackgroundService>.Instance;
     }
 
     /// <summary>Gets how long to wait between passes, read before each wait.</summary>
@@ -50,7 +50,7 @@ public abstract class RoleGatedBackgroundService : BackgroundService
             var interval = Interval;
             if (interval <= TimeSpan.Zero)
             {
-                SlotRoleLog.IntervalNotPositive(_logger, worker, interval);
+                SlotRoleLog<RoleGatedBackgroundService>.IntervalNotPositive(_logger, worker, interval);
                 return;
             }
 
@@ -70,15 +70,16 @@ public abstract class RoleGatedBackgroundService : BackgroundService
     private async Task RunOnePass(string worker, CancellationToken stoppingToken)
     {
         var mayRun = _role.BackgroundWorkMayRun();
-        if (mayRun.IsFailure)
+        if (!mayRun.HasSucceeded(out var mayRunValue))
         {
-            SlotRoleLog.PassSkippedRoleUnknown(_logger, worker);
+            // The pass has no caller, and the slot role has logged why it could not be read.
+            mayRun.LogAndEnd(_ => SlotRoleLog<RoleGatedBackgroundService>.PassSkippedRoleUnknown(_logger, worker));
             return;
         }
 
-        if (mayRun.Value is not true)
+        if (mayRunValue is not true)
         {
-            SlotRoleLog.PassSkippedStandby(_logger, worker);
+            SlotRoleLog<RoleGatedBackgroundService>.PassSkippedStandby(_logger, worker);
             return;
         }
 
@@ -92,7 +93,7 @@ public abstract class RoleGatedBackgroundService : BackgroundService
         }
         catch (Exception ex)
         {
-            SlotRoleLog.PassFailed(_logger, ex, worker);
+            SlotRoleLog<RoleGatedBackgroundService>.PassFailed(_logger, ex, worker);
         }
     }
 }

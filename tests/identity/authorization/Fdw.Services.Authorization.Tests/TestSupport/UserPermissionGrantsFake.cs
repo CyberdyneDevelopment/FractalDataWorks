@@ -50,10 +50,10 @@ internal sealed class UserPermissionGrantsFake : IUserPermissionGrants
     public static UserPermissionGrantsFake Unreadable(string reason) => new([], [], [], [], reason);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<UserPermissionGrant>>> Get(Guid userId, CancellationToken cancellationToken = default)
+    public Task<Result<IReadOnlyList<UserPermissionGrant>>> Get(Guid userId, CancellationToken cancellationToken = default)
         => Task.FromResult(_unreadable is null
-            ? GenericResult<IReadOnlyList<UserPermissionGrant>>.Success(Rows(userId))
-            : GenericResult<IReadOnlyList<UserPermissionGrant>>.Failure(new GenericMessage(_unreadable)));
+            ? Result<IReadOnlyList<UserPermissionGrant>>.Succeeded(Rows(userId))
+            : Failure.From(new GenericMessage(_unreadable)));
 
     private List<UserPermissionGrant> Rows(Guid userId)
     {

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>$(FdwAbstractionsTargetFramework)</TargetFramework>
     <RootNamespace>Fdw.Data.Options</RootNamespace>
     <AssemblyName>Fdw.Data.Options.Abstractions</AssemblyName>
     <ImplicitUsings>disable</ImplicitUsings>

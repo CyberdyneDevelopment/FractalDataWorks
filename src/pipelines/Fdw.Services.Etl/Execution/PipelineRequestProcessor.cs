@@ -4,8 +4,10 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Commands.Data.Extensions;
 using Fdw.Conventions;
+using Fdw.MessageLogging;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Operations.Execution;
@@ -23,6 +25,7 @@ using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Execution.AtOnceRecovery;
 using Fdw.Services.Etl.Execution.Claims;
+using Fdw.Services.Etl.Flow;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Etl.Logging;
 using Fdw.Services.Etl.Pipelines.Loads;
@@ -91,12 +94,12 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
     internal async Task ProcessRequest(
         PipelineExecutionRequest request, PipelineRunRefusal? refusal, PipelineRunHandle run, CancellationToken stoppingToken, PipelineRunReadings? admitted = null)
     {
-        EtlLog.ExecutionDequeued(_logger, request.PipelineName, request.ExecutionId);
+        EtlLog<PipelineRequestProcessor>.ExecutionDequeued(_logger, request.PipelineName, request.ExecutionId);
 
         var scope = _scopeFactory.CreateAsyncScope();
         await using (scope.ConfigureAwait(false))
         {
-            EtlLog.ExecutionScopeCreated(_logger, request.ExecutionId);
+            EtlLog<PipelineRequestProcessor>.ExecutionScopeCreated(_logger, request.ExecutionId);
 
             EstablishSystemAuthenticationContext(scope.ServiceProvider, request);
 
@@ -108,7 +111,8 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             // Why resolved here, after the run is elevated to the system: the writer's own loop writes the run's records as the run's bookkeeping context (FDW-9639).
             var recording = RecordingOf(scope.ServiceProvider, executionTracker);
             var readings = await ReadingsOf(scope.ServiceProvider, request, admitted, stoppingToken).ConfigureAwait(false);
-            var orgId = OwningOrgOf(request, readings.Pipeline);
+            var owner = OwningOrgOf(request, readings.Pipeline);
+            _ = owner.HasSucceeded(out var orgId);
 
             var keepsRequest = false;
             var claimLeftToLapse = false;
@@ -116,6 +120,10 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             PipelineRunClaimHold? held = null;
             try
             {
+                // Why first in the try (FDW-7829): a cancelled read of the owning organization ends the run through the cancel catches below, as any
+                // cancel does, never as a run that goes on with no organization.
+                ThrowIfCancelled(owner.WithoutValue(), run, stoppingToken);
+
                 // Why before the run is recorded as running (FDW-6939): a run that waits for its claim is not running, and a person's cancel reaches it here as it does a waiting run. The one
                 // place for a queued run and a run carried out at once alike; a host that does not run pipelines claims nothing.
                 var claimed = await ClaimRun(scope.ServiceProvider, request, readings, refusal, run, stoppingToken).ConfigureAwait(false);
@@ -134,13 +142,12 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
                 await GivenAndRunning(recording.Records, broadcaster, request, orgId, stoppingToken).ConfigureAwait(false);
                 if (refusal is not null)
                 {
-                    await CompleteWithMetrics(recording, broadcaster, _completionSignaler, _logger,
-                        request.ExecutionId, request.PipelineName, orgId, refusal.Reason.Succeeded, refusal.Reason.Name, refusal.Message, 0, 0, 0, 0).ConfigureAwait(false);
+                    await EndRefused(recording, broadcaster, request, orgId, refusal).ConfigureAwait(false);
                     return;
                 }
 
                 // The stop is written before the run is ended with it.
-                var stops = new PipelineRunStopKeeper(_scopeFactory, run, () => new PipelineRunStop(CodeOfStop(run), ReasonOfStop(run, request)), _logger);
+                var stops = new PipelineRunStopKeeper(_scopeFactory, run, () => new PipelineRunStop(CodeOfStop(run), ReasonOfStop(run, request)), _logger.ForOwner<PipelineRunStopKeeper>());
                 await using (stops.ConfigureAwait(false))
                 {
                     // Why here and not at the top (FDW-3805): the limit counts from the moment the run starts running, and a refused run never does.
@@ -152,7 +159,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             // request is forgotten; it is not left Interrupted to be started again.
             catch (OperationCanceledException ex) when (run.IsCancelled)
             {
-                PipelineRunControlLog.RunCancelledObserved(_logger, ex, request.ExecutionId, request.PipelineName);
+                PipelineRunControlLog<PipelineRequestProcessor>.RunCancelledObserved(_logger, ex, request.ExecutionId, request.PipelineName);
 
                 // Why drained first: the cancel reads the run's records and closes them, so the records the run queued (its move to Running) are written before.
                 await Drain(recording).ConfigureAwait(false);
@@ -163,7 +170,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested && request.IsStored && !begun)
             {
                 keepsRequest = true;
-                PipelineRunRecoveryLog.RunWaitsForNextStart(_logger, request.ExecutionId, request.PipelineName);
+                PipelineRunRecoveryLog<PipelineRequestProcessor>.RunWaitsForNextStart(_logger, request.ExecutionId, request.PipelineName);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -171,19 +178,19 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
                 // (FDW-3786), is marked Interrupted with the records under it, and keeps its stored request, so the next start finds it and applies the
                 // retry or leave rule (FDW-3787). A crash leaves the run Running with the same request, and the next start treats it the same way.
                 keepsRequest = true;
-                PipelineRunRecoveryLog.RunStoppedWithHost(_logger, request.ExecutionId, request.PipelineName);
+                PipelineRunRecoveryLog<PipelineRequestProcessor>.RunStoppedWithHost(_logger, request.ExecutionId, request.PipelineName);
                 await Drain(recording).ConfigureAwait(false);
                 claimLeftToLapse = !(await InterruptRun(scope.ServiceProvider, broadcaster, request, orgId).ConfigureAwait(false)).Settled;
             }
             catch (Exception ex)
             {
-                var unhandled = EtlLog.ExecutionExceptionInBackground(_logger, ex, request.PipelineName, request.ExecutionId);
+                var unhandled = EtlLog<PipelineRequestProcessor>.ExecutionExceptionInBackground(_logger, ex, request.PipelineName, request.ExecutionId);
 
                 // Why recorded too (FDW-3862): an unhandled exception is a failure of the Internal category (the logged message's own code), which an evaluation counts and does not treat as transient.
-                await recording.Records.FailureKind(request.ExecutionId, GenericResult.Failure(unhandled), CancellationToken.None).ConfigureAwait(false);
+                await recording.Records.FailureKind(request.ExecutionId, Failure.From(unhandled), CancellationToken.None).ConfigureAwait(false);
                 await CompleteWithMetrics(recording, broadcaster, _completionSignaler, _logger,
                     request.ExecutionId, request.PipelineName, orgId,
-                    false, PipelineRunOutcomes.Exception.Name, ex.Message, 0, 0, 0, 0).ConfigureAwait(false);
+                    false, PipelineRunOutcomes.Exception.Name, FailureRecordText.Of(Failure.From(unhandled)), 0, 0, 0, 0).ConfigureAwait(false);
             }
             finally
             {
@@ -203,6 +210,11 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         }
     }
 
+    [RunsToCompletion("The record is of a run that has ended; a stop would leave it open.")]
+    private Task EndRefused(RunRecording recording, IPipelineStatusBroadcaster broadcaster, PipelineExecutionRequest request, Guid? orgId, PipelineRunRefusal refusal)
+        => CompleteWithMetrics(recording, broadcaster, _completionSignaler, _logger,
+            request.ExecutionId, request.PipelineName, orgId, refusal.Reason.Succeeded, refusal.Reason.Name, refusal.Message, 0, 0, 0, 0);
+
     private static RunRecording RecordingOf(IServiceProvider services, IExecutionTracker tracker)
         => new(tracker, services.GetRequiredService<IPipelineRunRecords>(), services.GetRequiredService<BufferedRunWriters>());
 
@@ -210,6 +222,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         IServiceProvider services, PipelineExecutionRequest request, PipelineRunReadings? admitted, CancellationToken stoppingToken)
         => admitted is { AreFresh: true } ? admitted : await PipelineRunReadings.Read(services, request.PipelineId, null, stoppingToken).ConfigureAwait(false);
 
+    [RunsToCompletion("The record is of a run that has ended; a stop would leave it open.")]
     private async Task Finish(IServiceProvider services, RunRecording recording, PipelineExecutionRequest request, bool keepsRequest)
     {
         try
@@ -243,6 +256,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         }
     }
 
+    [RunsToCompletion("The run may have been moved; a stop would leave its claim and state wrong.")]
     private async Task<bool> MayStart(IServiceProvider services, IExecutionTracker tracker, PipelineExecutionRequest request, PipelineRunClaimHold? held)
     {
         if (!request.IsStored)
@@ -272,11 +286,12 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         // Why both tokens: a person's cancel and the host's stop each end the wait, as they end a run that waits for its place.
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(run.Token, stoppingToken);
         var acquired = await claiming.Acquire(request, readings.Pipeline, readings.Limits, waiting.Token).ConfigureAwait(false);
-        return acquired.IsSuccess && acquired.Value is { } hold
+        return acquired.HasSucceeded(out var acquiredValue) && acquiredValue is { } hold
             ? new ClaimedRun(hold, null)
-            : new ClaimedRun(null, new PipelineRunRefusal(PipelineRunOutcomes.RunClaimRefused, string.Concat(acquired.CurrentMessage)));
+            : new ClaimedRun(null, new PipelineRunRefusal(PipelineRunOutcomes.RunClaimRefused, acquired.PassUp()));
     }
 
+    [RunsToCompletion("The hold must be given back; a stop would leave it held.")]
     private static async Task ReleaseClaim(PipelineRunClaimHold? held)
     {
         if (held is not null)
@@ -308,12 +323,14 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         accessor.Current = request.TenantId is { } tenantId
             ? new SystemAuthenticationContext(tenantId)
             : new SystemAuthenticationContext();
-        EtlLog.ExecutionElevatedToSystemContext(_logger, request.ExecutionId, request.TenantId);
+        EtlLog<PipelineRequestProcessor>.ExecutionElevatedToSystemContext(_logger, request.ExecutionId, request.TenantId);
     }
 
     // The organization a run's live events are addressed by (FDW-4276). A read that fails is logged and the run's events go to no firehose group, as for a pipeline that
-    // states no organization; it is no longer the same answer silently.
-    internal async Task<Guid?> ResolveOwningOrg(
+    // states no organization; it is no longer the same answer silently. A cancelled read is passed up as the cancel, and the caller ends the run on it (FDW-7829).
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<Guid?>> ResolveOwningOrg(
         IServiceProvider services,
         PipelineExecutionRequest request,
         CancellationToken ct)
@@ -322,15 +339,23 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         return OwningOrgOf(request, readings.Pipeline);
     }
 
-    private Guid? OwningOrgOf(PipelineExecutionRequest request, IGenericResult<IPipelineImplementationConfiguration> pipeline)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<Guid?> OwningOrgOf(PipelineExecutionRequest request, Result<IPipelineImplementationConfiguration> pipeline)
     {
-        if (pipeline.IsFailure)
+        if (pipeline.IsCancelled)
         {
-            EtlLog.OwningOrgNotRead(_logger, request.PipelineId, request.ExecutionId, pipeline.CurrentMessage);
-            return null;
+            return pipeline.PassUp<Guid?>();
         }
 
-        return pipeline.Value?.OrganizationId;
+        if (!pipeline.HasSucceeded(out var read))
+        {
+            // The run goes on: the organization only addresses its live events.
+            pipeline.LogAndEnd(reason => EtlLog<PipelineRequestProcessor>.OwningOrgNotRead(_logger, request.PipelineId, request.ExecutionId, reason.Message));
+            return Result<Guid?>.NoValue();
+        }
+
+        return read?.OrganizationId is { } found ? Result<Guid?>.Succeeded(found) : Result<Guid?>.NoValue();
     }
 
     // What the run was given, then its move to Running, are queued on its records writer (FDW-9639), ahead of its end; anyone watching is told now. A run given no declared
@@ -350,14 +375,33 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
 
     // Why None: the run's records are written however the run ended; the drain limit its type declares is what ends the wait, and a drain that gives up says how
     // many it did not write. A drain of a scope already drained returns at once.
+    [RunsToCompletion("Writes the run's queued records however the run ended")]
     private static async Task Drain(RunRecording recording) => _ = await recording.Writers.Drain(CancellationToken.None).ConfigureAwait(false);
 
     // By id: the pipeline the trigger resolved in its caller's view. A name is unique only per tenant.
-    private static Task<IGenericResult<IEtlPipeline>> PipelineOf(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Task<Result<IEtlPipeline>> PipelineOf(
         IEtlPipelineProvider pipelines, PipelineExecutionRequest request, IPipelineImplementationConfiguration? read, CancellationToken stoppingToken)
         => read is null ? pipelines.Get(request.PipelineId, stoppingToken) : pipelines.Get(read, stoppingToken);
 
-    [ConventionOverride(MaxMethodLines = 95, MaxCyclomaticComplexity = 15)]  // One sequence of steps that each end the run with its reason: identity, pipeline, watermark read, execute, watermark write.
+    // Whether the pipeline is on (FDW-11088), then whether it is what the run was started with (FDW-11040); both on the same read.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<RunContentRead>> JudgePipeline(
+        IServiceProvider services, IAuthenticationContext runAs, PipelineExecutionRequest request, IPipelineImplementationConfiguration? read, CancellationToken stoppingToken)
+    {
+        var on = await PipelineRunOffCheck.Judge(services, request, read, _logger, stoppingToken).ConfigureAwait(false);
+        return !on.HasSucceeded(out var value) || value is null
+            ? on
+            : await PipelineRunContentCheck.Judge(services, runAs, request, value.Read, _logger, stoppingToken).ConfigureAwait(false);
+    }
+
+    // A pipeline that was not read here may name the last run.
+    private static bool UsesLastRun(IPipelineImplementationConfiguration? read)
+        => read is null || RunFacts.MayName(read, RunFacts.LastSuccessfulRun);
+
+    [ConventionOverride(MaxMethodLines = 110, MaxCyclomaticComplexity = 15)]  // One sequence of steps that each end the run with its reason: identity, pipeline, watermark read, execute, watermark write.
     private async Task RunPipeline(
         IServiceProvider services,
         RunRecording recording,
@@ -372,94 +416,155 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         CancellationToken stoppingToken)
     {
         var runAs = await ResolveRunIdentity(services, request, _logger, stoppingToken).ConfigureAwait(false);
-        if (!runAs.IsSuccess || runAs.Value is null)
+
+        // A cancelled identity ends the run as a cancel ends it (FDW-7829), never as RunIdentityRefused; a refusal stays one.
+        ThrowIfCancelled(runAs.WithoutValue(), run, stoppingToken);
+        if (!runAs.HasSucceeded(out var runAsValue) || runAsValue is null)
         {
-            await recording.Records.FailureKind(request.ExecutionId, runAs, stoppingToken).ConfigureAwait(false);
+            await recording.Records.FailureKind(request.ExecutionId, runAs.PassUp(), stoppingToken).ConfigureAwait(false);
             await CompleteWithMetrics(recording, broadcaster, _completionSignaler, _logger,
                 request.ExecutionId, request.PipelineName, orgId,
-                false, CodeOfIdentityNotResolved(runAs), runAs.CurrentMessage, 0, 0, 0, 0).ConfigureAwait(false);
+                false, CodeOfIdentityNotResolved(runAs.PassUp()), FailureRecordText.Of(runAs.PassUp()), 0, 0, 0, 0).ConfigureAwait(false);
             return;
         }
 
         // From the configuration the run's start read, unless the run waited for its claim since, or that read failed: then it is read here, and the failure is this read's.
-        var read = readings is { AreFresh: true, Pipeline: { IsSuccess: true, Value: { } configuration } } ? configuration : null;
-        var pipelineResult = await PipelineOf(pipelineProvider, request, read, stoppingToken).ConfigureAwait(false);
-        if (!pipelineResult.IsSuccess || pipelineResult.Value is null)
+        // Why judged before the build and built from the same read (FDW-11040): rights given for one content are never used on another.
+        var judged = await JudgePipeline(services, runAsValue, request, readings.FreshPipeline, stoppingToken).ConfigureAwait(false);
+        ThrowIfCancelled(judged.WithoutValue(), run, stoppingToken);
+        if (!judged.HasSucceeded(out var judgedValue) || judgedValue is null)
         {
-            var errorMsg = pipelineResult.NoValueReason().Message;
-            EtlLog.ExecutionFailedInBackground(_logger, request.PipelineName, request.ExecutionId, errorMsg);
-
+            await recording.Records.FailureKind(request.ExecutionId, judged.PassUp(), stoppingToken).ConfigureAwait(false);
             await CompleteWithMetrics(recording, broadcaster, _completionSignaler, _logger,
                 request.ExecutionId, request.PipelineName, orgId,
-                false, CodeOfPipelineNotRead(pipelineResult), errorMsg, 0, 0, 0, 0).ConfigureAwait(false);
+                false, CodeOfPipelineNotRead(judged), FailureRecordText.Of(judged.PassUp()), 0, 0, 0, 0).ConfigureAwait(false);
             return;
         }
 
-        using var pipeline = pipelineResult.Value;
+        var read = judgedValue.Read;
+        var pipelineResult = await PipelineOf(pipelineProvider, request, read, stoppingToken).ConfigureAwait(false);
+        if (!pipelineResult.HasSucceeded(out var pipelineResultValue) || pipelineResultValue is null)
+        {
+            var errorMsg = pipelineResult.NoValueReason().Message;
+            LogFailed(request, pipelineResult.PassUp(), errorMsg);
+            await recording.Records.FailureKind(request.ExecutionId, pipelineResult.PassUp(), stoppingToken).ConfigureAwait(false);
+
+            await CompleteWithMetrics(recording, broadcaster, _completionSignaler, _logger,
+                request.ExecutionId, request.PipelineName, orgId,
+                false, CodeOfPipelineNotRead(pipelineResult), FailureRecordText.Of(pipelineResult.PassUp()), 0, 0, 0, 0).ConfigureAwait(false);
+            return;
+        }
+
+        using var pipeline = pipelineResultValue;
 
         // Why the start instant is taken here: it is RunStarted for the run's steps and, after a successful run, the watermark the next run
         // reads as LastSuccessfulRun, so the next run's window begins where this one's began.
         var startedAt = DateTimeOffset.UtcNow;
-        var usesLastRun = read is null || RunFacts.MayName(read, RunFacts.LastSuccessfulRun);
-        var watermark = await ReadWatermark(dataGateways, request, usesLastRun, stoppingToken).ConfigureAwait(false);
-        if (watermark.IsFailure)
+        var watermark = await ReadWatermark(dataGateways, request, UsesLastRun(read), stoppingToken).ConfigureAwait(false);
+        if (!watermark.HasSucceeded(out var watermarkValue))
         {
-            await recording.Records.FailureKind(request.ExecutionId, watermark, stoppingToken).ConfigureAwait(false);
+            await recording.Records.FailureKind(request.ExecutionId, watermark.PassUp(), stoppingToken).ConfigureAwait(false);
             await CompleteWithMetrics(recording, broadcaster, _completionSignaler, _logger,
                 request.ExecutionId, request.PipelineName, orgId,
-                false, PipelineRunOutcomes.WatermarkReadFailed.Name, watermark.CurrentMessage, 0, 0, 0, 0).ConfigureAwait(false);
+                false, PipelineRunOutcomes.WatermarkReadFailed.Name, FailureRecordText.Of(watermark.PassUp()), 0, 0, 0, 0).ConfigureAwait(false);
             return;
         }
 
-        var options = OptionsOf(request, startedAt, watermark.Value?.LastSuccessfulRun) with { PauseGate = run.Gate, StepLimit = Fenced(StepLimitOf(request, startedAt), held) };
-        var executeResult = await ExecuteAs(services, runAs.Value, pipeline, options, run.Token).ConfigureAwait(false);
+        var options = OptionsOf(request, startedAt, watermarkValue?.LastSuccessfulRun) with { PauseGate = run.Gate, StepLimit = Fenced(StepLimitOf(request, startedAt), held) };
+        var executeResult = await ExecuteAs(services, runAsValue, pipeline, options, run.Token).ConfigureAwait(false);
 
         // A run a person cancelled ends as cancelled, not as the failure its runner reports for a stopped run (FDW-2950). A run the host's own stop cut off is
-        // not a failure either: it is passed up as a stop, so it stays Running for the next start to find (FDW-3236).
-        if (executeResult.IsFailure && (run.IsCancelled || stoppingToken.IsCancellationRequested))
+        // not a failure either: it is passed up as a stop, so it stays Running for the next start to find (FDW-3236). A result that is neither a success nor a failure
+        // with neither of those set is a stray cancel: thrown, the catch-all records it as an Internal failure, as it does a stray OperationCanceledException
+        // (FDW-6065). Read by its status, since IsFailure cannot tell a cancel apart until FDW-6067.
+        if (!executeResult.IsSuccess && (run.IsCancelled || stoppingToken.IsCancellationRequested || !executeResult.IsFailure))
         {
-            throw new OperationCanceledException(run.IsCancelled ? run.Token : stoppingToken);
+            throw new OperationCanceledException(
+                executeResult.CurrentMessage, new UnsuccessfulResultException(executeResult.WithoutValue()), run.IsCancelled ? run.Token : stoppingToken);
         }
 
-        if (executeResult.IsSuccess)
+        if (executeResult.HasSucceeded(out var execute))
         {
-            var metrics = executeResult.Value!;
-            var recorded = await RecordWatermark(dataGateways, request, watermark.Value, usesLastRun, startedAt, stoppingToken).ConfigureAwait(false);
-            if (recorded.IsFailure)
-            {
-                await recording.Records.FailureKind(request.ExecutionId, recorded, stoppingToken).ConfigureAwait(false);
-                await CompleteWithMetrics(recording, broadcaster, _completionSignaler, _logger,
-                    request.ExecutionId, request.PipelineName, orgId,
-                    false, PipelineRunOutcomes.WatermarkWriteFailed.Name, recorded.CurrentMessage,
-                    metrics.RecordsExtracted, metrics.RecordsLoaded, metrics.RecordsFailed,
-                    (long)metrics.TotalDuration.TotalMilliseconds).ConfigureAwait(false);
-                return;
-            }
-
-            await CompleteWithMetrics(recording, broadcaster, _completionSignaler, _logger,
-                request.ExecutionId, request.PipelineName, orgId,
-                true, PipelineRunOutcomes.Success.Name, null,
-                metrics.RecordsExtracted,
-                metrics.RecordsLoaded,
-                metrics.RecordsFailed,
-                (long)metrics.TotalDuration.TotalMilliseconds).ConfigureAwait(false);
+            await CompleteSucceededRun(dataGateways, recording, broadcaster, request, orgId, execute!, watermarkValue, UsesLastRun(read), startedAt, stoppingToken).ConfigureAwait(false);
         }
         else
         {
-            var errorMsg = executeResult.FailureReason().Message;
-            EtlLog.ExecutionFailedInBackground(_logger, request.PipelineName, request.ExecutionId, errorMsg);
-            await recording.Records.FailureKind(request.ExecutionId, executeResult, stoppingToken).ConfigureAwait(false);
+            await CompleteFailedRun(recording, broadcaster, request, orgId, executeResult, stoppingToken).ConfigureAwait(false);
+        }
+    }
 
-            // Metrics may be partially populated even on failure; treat as 0 when absent.
+    // A run that succeeded moves the watermark to when it started and completes with its figures; a watermark that cannot be written ends the run as that failure,
+    // with the figures the run reached.
+    private async Task CompleteSucceededRun(
+        IDataGatewayProvider dataGateways,
+        RunRecording recording,
+        IPipelineStatusBroadcaster broadcaster,
+        PipelineExecutionRequest request,
+        Guid? orgId,
+        IEtlPipelineExecutionResult metrics,
+        EtlPipelineWatermarkRecord? watermark,
+        bool watermarkWasRead,
+        DateTimeOffset startedAt,
+        CancellationToken stoppingToken)
+    {
+        var recorded = await RecordWatermark(dataGateways, request, watermark, watermarkWasRead, startedAt, stoppingToken).ConfigureAwait(false);
+
+        // Why thrown (FDW-6067): a cancelled watermark write ends the run through the cancel catches, as a cancelled run does, never as a run that succeeded.
+        if (recorded.IsCancelled)
+        {
+            throw new OperationCanceledException(stoppingToken);
+        }
+
+        if (recorded.IsFailure)
+        {
+            await recording.Records.FailureKind(request.ExecutionId, recorded, stoppingToken).ConfigureAwait(false);
             await CompleteWithMetrics(recording, broadcaster, _completionSignaler, _logger,
                 request.ExecutionId, request.PipelineName, orgId,
-                false, PipelineRunOutcomes.ExecutionFailed.Name, errorMsg, 0, 0, 0, 0).ConfigureAwait(false);
+                false, PipelineRunOutcomes.WatermarkWriteFailed.Name, FailureRecordText.Of(recorded),
+                metrics.RecordsExtracted, metrics.RecordsLoaded, metrics.RecordsFailed,
+                (long)metrics.TotalDuration.TotalMilliseconds).ConfigureAwait(false);
+            return;
         }
+
+        await CompleteWithMetrics(recording, broadcaster, _completionSignaler, _logger,
+            request.ExecutionId, request.PipelineName, orgId,
+            true, PipelineRunOutcomes.Success.Name, null,
+            metrics.RecordsExtracted,
+            metrics.RecordsLoaded,
+            metrics.RecordsFailed,
+            (long)metrics.TotalDuration.TotalMilliseconds).ConfigureAwait(false);
+    }
+
+    private void LogFailed(PipelineExecutionRequest request, Result failure, string words)
+    {
+        EtlLog<PipelineRequestProcessor>.ExecutionFailedInBackground(_logger, request.PipelineName, request.ExecutionId, FlowFailures.CodeOf(failure));
+        EtlLog<PipelineRequestProcessor>.ExecutionFailedSaying(_logger, request.PipelineName, request.ExecutionId, words);
+    }
+
+    // A run that failed completes with its failure's reason.
+    private async Task CompleteFailedRun(
+        RunRecording recording,
+        IPipelineStatusBroadcaster broadcaster,
+        PipelineExecutionRequest request,
+        Guid? orgId,
+        Result<IEtlPipelineExecutionResult> executeResult,
+        CancellationToken stoppingToken)
+    {
+        var errorMsg = executeResult.IsFailure ? executeResult.FailureReason().Message : executeResult.CurrentMessage ?? string.Empty;
+        LogFailed(request, executeResult.WithoutValue(), errorMsg);
+        await recording.Records.FailureKind(request.ExecutionId, executeResult.WithoutValue(), stoppingToken).ConfigureAwait(false);
+
+        // Metrics may be partially populated even on failure; treat as 0 when absent.
+        await CompleteWithMetrics(recording, broadcaster, _completionSignaler, _logger,
+            request.ExecutionId, request.PipelineName, orgId,
+            false, PipelineRunOutcomes.ExecutionFailed.Name, FailureRecordText.Of(executeResult.PassUp()), 0, 0, 0, 0).ConfigureAwait(false);
     }
 
     // The pipeline's work acts as its run identity (its person, or its tenant run); everything around it stays bookkeeping, and the
     // bookkeeping context comes back whatever the work does.
-    internal static async Task<IGenericResult<IEtlPipelineExecutionResult>> ExecuteAs(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IEtlPipelineExecutionResult>> ExecuteAs(
         IServiceProvider services,
         IAuthenticationContext runAs,
         IEtlPipeline pipeline,
@@ -488,7 +593,7 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
     // pipeline states no step limit has none.
     // A run that holds a durable claim asks before each step whether it still does (FDW-6939); a run that holds none takes its steps from its own limit alone.
     private IFlowStepLimit? Fenced(IFlowStepLimit? own, PipelineRunClaimHold? held) =>
-        held is null ? own : new PipelineRunClaimFence(own, held.Check, _logger);
+        held is null ? own : new PipelineRunClaimFence(own, held.Check, _logger.ForOwner<PipelineRunClaimFence>());
 
     private PipelineRunStepLimit? StepLimitOf(PipelineExecutionRequest request, DateTimeOffset startedAt) =>
         request.Limits is { } carried
@@ -497,18 +602,29 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
                 ? new PipelineRunStepLimit(PipelineRunTimeAndStepLimits.Start(startedAt, seconds, steps), request.PipelineName, _logger)
                 : null;
 
+    // A result that neither succeeded nor failed is a cancel (FDW-7829): the run ends the way its catches expect one, on the run's own token when a
+    // person cancelled it and on the host's stop token otherwise, the form the execute path's cancel takes.
+    internal static void ThrowIfCancelled(Result result, PipelineRunHandle run, CancellationToken stoppingToken)
+    {
+        if (result.IsCancelled)
+        {
+            throw new OperationCanceledException(run.IsCancelled ? run.Token : stoppingToken);
+        }
+    }
+
     /// <summary>The code a run closes with when the read of its pipeline gave no pipeline (FDW-9496).</summary>
+    /// <typeparam name="T">The type the read was declared to carry.</typeparam>
     /// <param name="read">The read of the run's pipeline, which gave none.</param>
     /// <returns><c>PipelineNotFound</c> for a read that found no pipeline; the read's own code for a read that failed, or none when it states no code.</returns>
     // Why two codes: a run a store outage stopped is not recorded as a run of a missing pipeline.
-    internal static string? CodeOfPipelineNotRead(IGenericResult read) => read.IsSuccess ? PipelineRunOutcomes.PipelineNotFound.Name : read.ReasonCode();
+    internal static string? CodeOfPipelineNotRead<T>(Result<T> read) => read.IsNone ? PipelineRunOutcomes.PipelineNotFound.Name : read.ReasonCode();
 
     /// <summary>The code a run closes with when its run identity was not resolved.</summary>
     /// <param name="resolved">The failed resolution of the run's identity.</param>
     /// <returns><c>RunIdentityUnreadable</c> when the failure's category is one a new try can pass; <c>RunIdentityRefused</c> otherwise.</returns>
     // Why two codes: a store or a service that did not answer is not a refusal of the person, and a caller tells the two apart by the code, not by the text. The run never
     // starts with permissions that could not be read either way.
-    internal static string CodeOfIdentityNotResolved(IGenericResult resolved) =>
+    internal static string CodeOfIdentityNotResolved(Result resolved) =>
         FailureCategory.Of(resolved) is { IsRetryable: true } ? PipelineRunOutcomes.RunIdentityUnreadable.Name : PipelineRunOutcomes.RunIdentityRefused.Name;
 
     internal static PipelineExecutionOptions OptionsOf(PipelineExecutionRequest request) => OptionsOf(request, null, null);
@@ -535,7 +651,8 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             ExecutionId = request.ExecutionId,
             RunRoles = request.RunRoles,
             PersonId = request.PersonId,
-            ContinuesRun = request.ContinuesRun
+            ContinuesRun = request.ContinuesRun,
+            Content = request.Content
         };
         return request.TestRowsPerSource is { } rows
             ? options with { IsTestMode = true, MaxRowsPerSource = rows, SkipDestinationWrites = true }
@@ -544,18 +661,19 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
 
     // The pipeline's watermark row for the run's tenant, read once as the run starts. ResolveTenantRun has already refused a run with no tenant, so
     // a request without one is refused here too and never reads a row for a made-up tenant.
-    private async Task<IGenericResult<EtlPipelineWatermarkRecord?>> ReadWatermark(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<EtlPipelineWatermarkRecord?>> ReadWatermark(
         IDataGatewayProvider dataGateways, PipelineExecutionRequest request, bool usesLastRun, CancellationToken stoppingToken)
     {
         if (request.TenantId is not { } tenantId)
         {
-            return GenericResult<EtlPipelineWatermarkRecord?>.Failure(
-                EtlLog.ExecutionRefusedNoTenant(_logger, request.ExecutionId, request.PipelineName));
+            return Failure.From(EtlLog<PipelineRequestProcessor>.ExecutionRefusedNoTenant(_logger, request.ExecutionId, request.PipelineName));
         }
 
         if (!usesLastRun)
         {
-            return GenericResult<EtlPipelineWatermarkRecord?>.Success(null);
+            return Result<EtlPipelineWatermarkRecord?>.NoValue();
         }
 
         return await PipelineWatermarks.Read(
@@ -564,18 +682,20 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
     }
 
     // A real run that succeeded moves the watermark to when it started. A test run writes nothing, so it never moves it.
-    private async Task<IGenericResult> RecordWatermark(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> RecordWatermark(
         IDataGatewayProvider dataGateways, PipelineExecutionRequest request, EtlPipelineWatermarkRecord? existing, bool wasRead,
         DateTimeOffset startedAt, CancellationToken stoppingToken)
     {
         if (request.TestRowsPerSource is not null)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         if (request.TenantId is not { } tenantId)
         {
-            return GenericResult.Failure(EtlLog.ExecutionRefusedNoTenant(_logger, request.ExecutionId, request.PipelineName));
+            return Failure.From(EtlLog<PipelineRequestProcessor>.ExecutionRefusedNoTenant(_logger, request.ExecutionId, request.PipelineName));
         }
 
         if (!wasRead)
@@ -592,32 +712,32 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
 
     // The identity a run's work acts as. A run a person started acts as that person (FDW-6137): their live membership and permissions in the run's
     // tenant, narrowed to what the run's roles carry, so the connection reads only the person's rows. A run with no person acts as its tenant run.
-    internal static async Task<IGenericResult<IAuthenticationContext>> ResolveRunIdentity(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IAuthenticationContext>> ResolveRunIdentity(
         IServiceProvider services,
         PipelineExecutionRequest request,
-        ILogger logger,
+        ILogger<PipelineRequestProcessor> logger,
         CancellationToken stoppingToken)
     {
         // A cancelled run resolves no identity and reads nothing; the token is passed to every read below as well.
         if (stoppingToken.IsCancellationRequested)
         {
-            return GenericResult<IAuthenticationContext>.Failure(
-                RunPersonLog.RunIdentityCancelled(logger, request.ExecutionId, request.PipelineName));
+            return Cancelled.From(RunPersonLog<PipelineRequestProcessor>.RunIdentityCancelled(logger, request.ExecutionId, request.PipelineName));
         }
 
         if (request.PersonId is not { } personId)
         {
             var tenantRun = await ResolveTenantRun(services, request, logger, stoppingToken).ConfigureAwait(false);
-            return tenantRun.IsSuccess && tenantRun.Value is { } run
-                ? GenericResult<IAuthenticationContext>.Success(run)
-                : tenantRun.ToNewResult<IAuthenticationContext>();
+            return tenantRun.HasSucceeded(out var tenantRunValue) && tenantRunValue is { } run
+                ? Result<IAuthenticationContext>.Succeeded(run)
+                : tenantRun.PassUp<IAuthenticationContext>();
         }
 
         // The empty tenant is no tenant (FDW-7989): a run acts in the tenant it runs for, and none is assumed.
         if (request.TenantId is not { } tenantId || tenantId == Guid.Empty)
         {
-            return GenericResult<IAuthenticationContext>.Failure(
-                EtlLog.ExecutionRefusedNoTenant(logger, request.ExecutionId, request.PipelineName));
+            return Failure.From(EtlLog<PipelineRequestProcessor>.ExecutionRefusedNoTenant(logger, request.ExecutionId, request.PipelineName));
         }
 
         return await PipelineRunPerson.Resolve(services, request, personId, tenantId, logger, stoppingToken).ConfigureAwait(false);
@@ -627,40 +747,47 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
     // for the pipeline, resolved now so a role change applies to the next run. A run with no tenant, a
     // pipeline with no roles in it, or a recorded role that no longer exists is refused -- never run as
     // the system, never as someone else. The empty tenant is no tenant: refused here with its code, where the context would throw (FDW-7989).
-    internal static async Task<IGenericResult<TenantRunAuthenticationContext>> ResolveTenantRun(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<TenantRunAuthenticationContext>> ResolveTenantRun(
         IServiceProvider services,
         PipelineExecutionRequest request,
-        ILogger logger,
+        ILogger<PipelineRequestProcessor> logger,
         CancellationToken stoppingToken)
     {
         if (request.TenantId is not { } tenantId || tenantId == Guid.Empty)
         {
-            return GenericResult<TenantRunAuthenticationContext>.Failure(
-                EtlLog.ExecutionRefusedNoTenant(logger, request.ExecutionId, request.PipelineName));
+            return Failure.From(EtlLog<PipelineRequestProcessor>.ExecutionRefusedNoTenant(logger, request.ExecutionId, request.PipelineName));
         }
 
         // The roles are the run's own (FDW-1161): expanded now, so a role changed since the run was accepted applies to this run,
         // and a role that no longer exists refuses it.
         var granted = await services.GetRequiredService<IRoleGrants>()
             .Get(request.RunRoles, stoppingToken).ConfigureAwait(false);
-        if (!granted.IsSuccess || granted.Value is null)
+        if (granted.IsCancelled)
         {
-            // Why the read's own failure is kept under the refusal: its category tells a role that no longer exists from a store that did not answer.
-            var notResolved = EtlLog.ExecutionRefusedRunRoles(logger, request.ExecutionId, request.PipelineName, granted.CurrentMessage);
-            return granted.IsFailure
-                ? GenericResult.Caused(granted, notResolved).ToNewResult<TenantRunAuthenticationContext>()
-                : GenericResult<TenantRunAuthenticationContext>.Failure(notResolved);
+            return granted.PassUp<TenantRunAuthenticationContext>();
         }
 
-        EtlLog.ExecutionActingAsTenantRun(logger, request.ExecutionId, request.PipelineId, tenantId,
+        if (!granted.HasSucceeded(out var grantedValue) || grantedValue is null)
+        {
+            // Why the read's own failure is kept under the refusal: its category tells a role that no longer exists from a store that did not answer.
+            var notResolved = EtlLog<PipelineRequestProcessor>.ExecutionRefusedRunRoles(logger, request.ExecutionId, request.PipelineName, granted.CurrentMessage);
+            return granted.IsFailure
+                ? granted.Caused(notResolved).PassUp<TenantRunAuthenticationContext>()
+                : Failure.From(notResolved);
+        }
+
+        EtlLog<PipelineRequestProcessor>.ExecutionActingAsTenantRun(logger, request.ExecutionId, request.PipelineId, tenantId,
             string.Join(", ", request.RunRoles));
-        return GenericResult<TenantRunAuthenticationContext>.Success(new TenantRunAuthenticationContext(
-            request.PipelineId, request.PipelineName, tenantId, request.RunRoles, [.. granted.Value]));
+        return Result<TenantRunAuthenticationContext>.Succeeded(new TenantRunAuthenticationContext(
+            request.PipelineId, request.PipelineName, tenantId, request.RunRoles, [.. grantedValue]));
     }
 
     // Ends a run the host stopped, by the run mode its own record states (FDW-7403). A run carried out at once keeps no stored request and is never started again, so it ends half done as its pipeline's
     // rule says, through the one judgment that ends a run whose host died (it writes the run's row and its records); a queued run keeps its stored request, its records are closed here, and the next
     // start decides what becomes of it. Anyone watching is told, unless the run could not be judged: it is then left open, and its claim lapses and brings it to the sweep.
+    [RunsToCompletion("The record is of a run that has ended; a stop would leave it open.")]
     internal async Task<IAtOnceRunEnd> InterruptRun(
         IServiceProvider services, IPipelineStatusBroadcaster broadcaster, PipelineExecutionRequest request, Guid? orgId)
     {
@@ -677,30 +804,35 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         }
 
         await broadcaster.BroadcastStatusChange(request.PipelineName, request.ExecutionId, "Interrupted", message, orgId).ConfigureAwait(false);
-        _completionSignaler?.Signal(request.ExecutionId, false, "Interrupted");
+        // Whoever waits on a run the host's stop cut off is told of a transient failure, not of a cancel (FDW-6065); what becomes of the run is its mode's (FDW-7403).
+        _completionSignaler?.Signal(
+            request.ExecutionId, Failure.From(PipelineRunControlLog<PipelineRequestProcessor>.RunInterruptedForWaiter(_logger, request.ExecutionId, request.PipelineName)));
         return ended;
     }
 
     // A run with no tenant cannot be a run carried out at once (it claims by its tenant), so it is a queued run, and the missing tenant is logged.
+    [RunsToCompletion("The record is of a run that has ended; a stop would leave it open.")]
     private async Task<IAtOnceRunEnd> EndRunCarriedOutAtOnce(IServiceProvider services, PipelineExecutionRequest request)
     {
         if (request.TenantId is not { } tenant)
         {
-            _ = PipelineRunRecoveryLog.RunHasNoTenant(_logger, request.ExecutionId, request.PipelineName);
+            _ = PipelineRunRecoveryLog<PipelineRequestProcessor>.RunHasNoTenant(_logger, request.ExecutionId, request.PipelineName);
             return AtOnceRunEnds.NotOpenAtOnce;
         }
 
         return await services.GetRequiredService<PipelineAtOnceRecovery>().EndStoppedRun(tenant, request.ExecutionId, CancellationToken.None).ConfigureAwait(false);
     }
 
+    [RunsToCompletion("The record is of a run that has ended; a stop would leave it open.")]
     private async Task CloseQueuedRunWithHost(IServiceProvider services, PipelineExecutionRequest request, string message)
     {
-        PipelineRunRecoveryLog.RunInterruptedByStop(_logger, request.ExecutionId, request.PipelineName, SettingDefinitions.MaxPipelineRunRestarts);
+        PipelineRunRecoveryLog<PipelineRequestProcessor>.RunInterruptedByStop(_logger, request.ExecutionId, request.PipelineName, SettingDefinitions.MaxPipelineRunRestarts);
         var closed = await OpenRunRecords.Of(services, _pipelineRuns.OperationalConnection, _logger)
             .Close(request.ExecutionId, ExecutionStateTypes.Interrupted, "ServerStopped", message, CancellationToken.None).ConfigureAwait(false);
         if (closed.IsFailure)
         {
-            PipelineRunRecoveryLog.RecordNotClosed(_logger, request.ExecutionId, closed.CurrentMessage);
+            // The host is stopping; the next start finds the open record and closes it.
+            closed.LogAndEnd(reason => PipelineRunRecoveryLog<PipelineRequestProcessor>.RecordNotClosed(_logger, request.ExecutionId, reason.Message));
         }
     }
 
@@ -719,7 +851,8 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
     // that says how far it got, the run's row in the metrics table is closed the same way, and anyone watching it is told. A run that passed its time limit ends TimedOut
     // (FDW-4278) and any other stop ends Cancelled; a timed-out run is not restarted, since its request is not kept for a run in a state that has ended. The figures are read before the closing,
     // from the events its stages wrote when they finished; a run whose records cannot be read is closed with the reason alone and the failure is logged.
-    internal static async Task HandleCancellation(
+    [RunsToCompletion("The run was cancelled; the cancel must not stop the writes that record it.")]
+    internal static async Task HandleCancellation<TOwner>(
         IServiceProvider services,
         IHostPipelineRuns pipelineRuns,
         PipelineExecutionRequest request,
@@ -727,16 +860,12 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
         IPipelineRunOutcome stop,
         string reason,
         IExecutionCompletionSignaler? completionSignaler,
-        ILogger logger)
+        ILogger<TOwner> logger)
     {
         var tracking = await RunTrackingReader.Read(services.GetRequiredService<IExecutionTracker>(), request.ExecutionId, CancellationToken.None).ConfigureAwait(false);
-        if (tracking.IsFailure)
-        {
-            PipelineRunRecoveryLog.CancelledRunNotRead(logger, request.ExecutionId, tracking.CurrentMessage);
-        }
-
-        // A run whose records cannot be read is closed with the reason alone (logged above); its records are read only when the read succeeded.
-        var read = tracking.IsSuccess ? tracking.Value : null;
+        // A run whose records cannot be read is closed all the same, with the reason alone.
+        tracking.LogAndEnd(notRead => PipelineRunRecoveryLog<TOwner>.CancelledRunNotRead(logger, request.ExecutionId, notRead.Message));
+        _ = tracking.HasSucceeded(out var read);
         var message = read is { } records ? CancelledRunMessage.Of(reason, records) : reason;
         // The stop states the state its run ends in: TimedOut for a run its time limit stopped, Cancelled for any other stop.
         var endState = stop.ClosesIn;
@@ -744,7 +873,8 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             .Close(request.ExecutionId, endState, stop.Name, message, CancellationToken.None).ConfigureAwait(false);
         if (closed.IsFailure)
         {
-            EtlLog.CancellationCompleteFailed(logger, request.ExecutionId, closed.CurrentMessage);
+            // The run has ended: its metrics row is still written, and whoever waits on it is told.
+            closed.LogAndEnd(notClosed => EtlLog<TOwner>.CancellationCompleteFailed(logger, request.ExecutionId, notClosed.Message));
         }
 
         await PipelineRunRecords.WriteMetricsRow(services.GetRequiredService<IDataGatewayProvider>(), pipelineRuns, logger, request.ExecutionId, new ExecutionUpdateRecord
@@ -755,22 +885,34 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             ErrorMessage = message,
         }).ConfigureAwait(false);
 
-        await services.GetRequiredService<IPipelineStatusBroadcaster>().BroadcastStatusChange(request.PipelineName, request.ExecutionId, endState.Name, message, orgId).ConfigureAwait(false);
+        await services.GetRequiredService<IPipelineStatusBroadcaster>().BroadcastStatusChange(request.PipelineName, request.ExecutionId, endState.Name, message, orgId, CancellationToken.None).ConfigureAwait(false);
 
-        completionSignaler?.Signal(request.ExecutionId, false, stop.Name);
+        // Whoever waits on the run is given how it ended (FDW-6065): a run that passed its time limit failed; a person's cancel and a threshold stop both end it
+        // Cancelled, so it is passed up as cancelled, whole.
+        completionSignaler?.Signal(request.ExecutionId, string.Equals(endState.Name, ExecutionStateTypes.TimedOut.Name, StringComparison.Ordinal)
+            ? Failure.From(PipelineRunControlLog<TOwner>.RunEndedFailedForWaiter(logger, request.ExecutionId, request.PipelineName, stop.Name, message))
+            : Cancelled.From(PipelineRunControlLog<TOwner>.RunEndedCancelledForWaiter(logger, request.ExecutionId, request.PipelineName, endState.Name, stop.Name)));
     }
 
     // Why a run's own end writes nothing to a record that is already closed (FDW-6986): the recovery of half-done runs may have ended it first, with its own state and reason, and the run's end must
     // neither reopen it nor overwrite it, so the row ends the same whichever of the two comes last. A record that cannot be read is not taken as closed.
-    private static async Task<bool> AlreadyClosed(IExecutionTracker executionTracker, Guid executionId, ILogger logger)
+    [RunsToCompletion("The record is of a run that has ended; a stop would leave it open.")]
+    private static async Task<bool> AlreadyClosed(IExecutionTracker executionTracker, Guid executionId, ILogger<PipelineRequestProcessor> logger)
     {
         var existing = await executionTracker.GetItem(executionId, CancellationToken.None).ConfigureAwait(false);
-        if (existing.IsFailure || existing.Value is not { } item || !item.State.IsTerminal)
+        if (!existing.HasSucceeded(out var existingValue))
+        {
+            // The run's own end is written all the same.
+            existing.LogAndEnd(reason => PipelineRunRecoveryLog<PipelineRequestProcessor>.EndedRunNotRead(logger, executionId, reason.Message));
+            return false;
+        }
+
+        if (existingValue is not { } item || !item.State.IsTerminal)
         {
             return false;
         }
 
-        _ = PipelineAtOnceRecoveryLog.RunAlreadyClosed(logger, executionId, item.State.Name);
+        _ = PipelineAtOnceRecoveryLog<PipelineRequestProcessor>.RunAlreadyClosed(logger, executionId, item.State.Name);
         return true;
     }
 
@@ -793,11 +935,12 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
     /// <param name="recordsFailed">The rows the run rejected.</param>
     /// <param name="durationMs">How long the run took, in milliseconds.</param>
     /// <returns>A task that completes when the run's end is written, broadcast and signaled.</returns>
+    [RunsToCompletion("The record is of a run that has ended; a stop would leave it open.")]
     internal static async Task CompleteWithMetrics(
         RunRecording recording,
         IPipelineStatusBroadcaster broadcaster,
         IExecutionCompletionSignaler? completionSignaler,
-        ILogger logger,
+        ILogger<PipelineRequestProcessor> logger,
         Guid executionId,
         string pipelineName,
         Guid? orgId,
@@ -832,6 +975,8 @@ public sealed class PipelineRequestProcessor : IPipelineRequestProcessor
             ErrorMessage = resultMessage
         }, orgId).ConfigureAwait(false);
 
-        completionSignaler?.Signal(executionId, success, resultMessage);
+        completionSignaler?.Signal(executionId, success
+            ? Result.Succeeded()
+            : Failure.From(PipelineRunControlLog<PipelineRequestProcessor>.RunEndedFailedForWaiter(logger, executionId, pipelineName, resultCode ?? string.Empty, resultMessage ?? string.Empty)));
     }
 }

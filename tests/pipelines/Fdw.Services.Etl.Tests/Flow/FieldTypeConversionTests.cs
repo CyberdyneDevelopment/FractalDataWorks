@@ -90,7 +90,7 @@ public sealed class FieldTypeConversionTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         rows.Select(row => row["Out"]).ShouldAllBe(value => value is int && (int)value == 7);
         rows.Count.ShouldBe(3);
     }

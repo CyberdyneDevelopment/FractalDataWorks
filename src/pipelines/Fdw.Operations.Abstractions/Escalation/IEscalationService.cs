@@ -9,6 +9,8 @@ namespace Fdw.Operations.Abstractions.Escalation;
 /// <summary>
 /// Service for managing escalation policies.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IEscalationService
 {
     /// <summary>
@@ -17,7 +19,7 @@ public interface IEscalationService
     /// <param name="policyId">The policy ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The escalation policy.</returns>
-    Task<IGenericResult<IEscalationPolicy>> GetPolicy(
+    Task<Result<IEscalationPolicy>> GetPolicy(
         Guid policyId,
         CancellationToken cancellationToken = default);
 
@@ -26,7 +28,7 @@ public interface IEscalationService
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>List of all escalation policies.</returns>
-    Task<IGenericResult<IReadOnlyList<IEscalationPolicy>>> GetAllPolicies(
+    Task<Result<IReadOnlyList<IEscalationPolicy>>> GetAllPolicies(
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -34,7 +36,7 @@ public interface IEscalationService
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>List of the enabled escalation policies.</returns>
-    Task<IGenericResult<IReadOnlyList<IEscalationPolicy>>> GetEnabledPolicies(
+    Task<Result<IReadOnlyList<IEscalationPolicy>>> GetEnabledPolicies(
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -43,7 +45,7 @@ public interface IEscalationService
     /// <param name="workflowId">The workflow ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The escalation policy, or null if none applies.</returns>
-    Task<IGenericResult<IEscalationPolicy?>> GetPolicyForWorkflow(
+    Task<Result<IEscalationPolicy?>> GetPolicyForWorkflow(
         Guid workflowId,
         CancellationToken cancellationToken = default);
 
@@ -53,7 +55,7 @@ public interface IEscalationService
     /// <param name="scheduleId">The schedule ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The escalation policy, or null if none applies.</returns>
-    Task<IGenericResult<IEscalationPolicy?>> GetPolicyForSchedule(
+    Task<Result<IEscalationPolicy?>> GetPolicyForSchedule(
         Guid scheduleId,
         CancellationToken cancellationToken = default);
 
@@ -61,5 +63,5 @@ public interface IEscalationService
     /// <param name="policyId">The policy's durable Id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The tenant; a failure when the policy or its tenant cannot be read.</returns>
-    Task<IGenericResult<Guid>> TenantOf(Guid policyId, CancellationToken cancellationToken = default);
+    Task<Result<Guid>> TenantOf(Guid policyId, CancellationToken cancellationToken = default);
 }

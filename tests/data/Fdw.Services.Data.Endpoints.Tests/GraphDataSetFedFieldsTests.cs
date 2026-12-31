@@ -63,7 +63,7 @@ public sealed class GraphDataSetFedFieldsTests
     private static StubGraphDataSetSources TeamsWith(params string[] fields) => new StubGraphDataSetSources().WithFields("NflTeams", fields);
 
     private static async Task<GraphDataSetValidationPayload> Validate(CreateGraphDataSetRequest request, StubGraphDataSetSources sources) =>
-        (await GraphDataSetValidator.Validate(request, sources, NullLogger.Instance, TestContext.Current.CancellationToken)).Value!;
+        (await GraphDataSetValidator.Validate(request, sources, NullLogger<ValidateGraphDataSetEndpointBase>.Instance, TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!;
 
     [Fact]
     public async Task AFieldTheDataSetDoesNotHaveIsReportedAtTheFieldOutAndTheDraftIsInvalid()
@@ -161,23 +161,40 @@ public sealed class GraphDataSetFedFieldsTests
         draft.GraphFields.Add(new GraphDataSetFieldConfiguration { Name = "Name", FedByComponent = "src", FedByField = "NoSuchField" });
 
         // The describer fails the way a deriver does: a coded failure made, and so logged, where it is made. The expected text is the failure's own, so it cannot drift from the code's wording.
-        var failure = GenericResult<IReadOnlyList<GraphNodeFields>>.Failure(
-            DataServiceResultCodes.ByName("GraphDataSetContainerNotFound"), logger, ResultDetails.Create("component", "src", "dataSet", "Teams", "container", "Team").With("dataStore", "NflDb"));
+        var failure = Failure.From(DataServiceResultCodes.ByName("GraphDataSetContainerNotFound"), logger, ResultDetails.Create("component", "src", "dataSet", "Teams", "container", "Team").With("dataStore", "NflDb"));
         var loggedWhenMade = logger.Entries.Count;
-        Func<GraphPipelineConfiguration, DescribeContext, ILogger, CancellationToken, Task<IGenericResult<IReadOnlyList<GraphNodeFields>>>> failing = (_, _, _, _) =>
-            Task.FromResult<IGenericResult<IReadOnlyList<GraphNodeFields>>>(failure);
+        Func<GraphPipelineConfiguration, DescribeContext, ILogger, CancellationToken, Task<Result<IReadOnlyList<GraphNodeFields>>>> failing = (_, _, _, _) =>
+            Task.FromResult<Result<IReadOnlyList<GraphNodeFields>>>(failure);
 
         var judged = await GraphDataSetFedFields.Judge(
             draft, GraphDataSetPipelines.Read(draft, 1), new StubGraphDataSetSources(), failing, logger, TestContext.Current.CancellationToken);
 
-        judged.IsSuccess.ShouldBeTrue(judged.CurrentMessage);
-        judged.Value.Problems.ShouldBeEmpty();
-        var note = judged.Value.Notes.ShouldHaveSingleItem();
+        judged.HasSucceeded(out var judgedValue).ShouldBeTrue(judged.CurrentMessage);
+        judgedValue.Problems.ShouldBeEmpty();
+        var note = judgedValue.Notes.ShouldHaveSingleItem();
         note.Code.ShouldBe(CodeOf("GraphDataSetFedFieldNotChecked"));
         failure.CurrentMessage.ShouldNotBeNullOrEmpty();
         note.Message.ShouldContain($"the describer failed: {failure.CurrentMessage}");
         loggedWhenMade.ShouldBeGreaterThan(0);
         logger.Entries.Take(loggedWhenMade).ShouldContain(entry => entry.Level == LogLevel.Error);
+    }
+
+    // FDW-7025: a describer its caller cancelled says nothing about the output, so it is no "not checked" note: the cancel passes up whole.
+    [Fact]
+    public async Task ADescriberThatIsCancelledPassesTheCancelUpInsteadOfANote()
+    {
+        var draft = new GraphDataSetConfiguration { Name = "Teams", FieldsOutComponent = "src", FieldsOutOutput = "output" };
+        draft.Components.Add(new GraphDataSetComponentConfiguration { Name = "src", ComponentType = "DataSetSource" });
+        draft.GraphFields.Add(new GraphDataSetFieldConfiguration { Name = "Name", FedByComponent = "src", FedByField = "NoSuchField" });
+        Func<GraphPipelineConfiguration, DescribeContext, ILogger, CancellationToken, Task<Result<IReadOnlyList<GraphNodeFields>>>> cancelled = (_, _, _, _) =>
+            Task.FromResult<Result<IReadOnlyList<GraphNodeFields>>>(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IReadOnlyList<GraphNodeFields>>());
+
+        var judged = await GraphDataSetFedFields.Judge(
+            draft, GraphDataSetPipelines.Read(draft, 1), new StubGraphDataSetSources(), cancelled, NullLogger.Instance, TestContext.Current.CancellationToken);
+
+        judged.IsFailure.ShouldBeFalse();
+        judged.IsSuccess.ShouldBeFalse();
+        judged.ResultCode().ShouldBe(CancelledResult.ResultCode);
     }
 
     [Fact]
@@ -195,15 +212,15 @@ public sealed class GraphDataSetFedFieldsTests
     public async Task SaveRefusesWhatValidateCallsUnsoundAndSavesAnUnknownOutputAsItDoes()
     {
         var missing = TeamsWith("Id", "Name");
-        var drafted = await GraphDataSetValidator.Draft(Request("NoSuchField", DataSetSource()), missing, NullLogger.Instance, TestContext.Current.CancellationToken);
-        var refused = await GraphDataSetSoundness.Judge(drafted.Value!.Draft, missing, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var drafted = await GraphDataSetValidator.Draft(Request("NoSuchField", DataSetSource()), missing, NullLogger<GraphDataSetFedFieldsTests>.Instance, TestContext.Current.CancellationToken);
+        var refused = await GraphDataSetSoundness.Judge(drafted.ShouldHaveSucceeded()!.Draft, missing, NullLogger<GraphDataSetFedFieldsTests>.Instance, TestContext.Current.CancellationToken);
 
         refused.IsFailure.ShouldBeTrue();
         refused.Code.ShouldBe(DataServiceResultCodes.ByName("GraphDataSetDraftNotSound"));
 
         var unknown = new StubGraphDataSetSources().WithContainer("NflDb", "Team", "NflData");
-        var unknownDraft = await GraphDataSetValidator.Draft(Request("NoSuchField", SqlSource()), unknown, NullLogger.Instance, TestContext.Current.CancellationToken);
-        var accepted = await GraphDataSetSoundness.Judge(unknownDraft.Value!.Draft, unknown, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var unknownDraft = await GraphDataSetValidator.Draft(Request("NoSuchField", SqlSource()), unknown, NullLogger<GraphDataSetFedFieldsTests>.Instance, TestContext.Current.CancellationToken);
+        var accepted = await GraphDataSetSoundness.Judge(unknownDraft.ShouldHaveSucceeded()!.Draft, unknown, NullLogger<GraphDataSetFedFieldsTests>.Instance, TestContext.Current.CancellationToken);
 
         accepted.IsSuccess.ShouldBeTrue();
     }
@@ -218,19 +235,19 @@ public sealed class GraphDataSetFedFieldsTests
         stored.GraphFields.Add(new GraphDataSetFieldConfiguration { Name = "Id", TypeName = "Int32", Ordinal = 1 });
         provider
             .Setup(p => p.Get("NflTeams", ConfigurationLevels.Children, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(stored));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(stored));
         // Why a second setup: the describer reads whole (GraphDataSetFields.Read) and the check reads without the filled members (GraphDataSetSources.Fields, FDW-7340).
         provider
             .Setup(p => p.Get("NflTeams", ConfigurationLevels.Children, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetImplementationConfiguration>.Success(stored));
+            .ReturnsAsync(Result<IDataSetImplementationConfiguration>.Succeeded(stored));
 
         var describe = await GraphDataSetFields.Read(provider.Object, "NflTeams", TestContext.Current.CancellationToken);
         var check = await new GraphDataSetSources(provider.Object, new Mock<IDataStoreConfigurationProvider>().Object).Fields(["NflTeams"], TestContext.Current.CancellationToken);
 
-        describe.IsSuccess.ShouldBeTrue(describe.CurrentMessage);
-        check.IsSuccess.ShouldBeTrue(check.CurrentMessage);
-        check.Value!["NflTeams"].Select(field => (field.Name, field.TypeName)).ShouldBe(describe.Value!.Select(field => (field.Name, field.Type)).ToList());
-        string.Join(",", check.Value["NflTeams"].Select(field => field.Name)).ShouldBe("Id,Name");
+        describe.HasSucceeded(out var describeValue).ShouldBeTrue(describe.CurrentMessage);
+        check.HasSucceeded(out var checkValue).ShouldBeTrue(check.CurrentMessage);
+        checkValue!["NflTeams"].Select(field => (field.Name, field.TypeName)).ShouldBe(describeValue!.Select(field => (field.Name, field.Type)).ToList());
+        string.Join(",", checkValue["NflTeams"].Select(field => field.Name)).ShouldBe("Id,Name");
         // Why the reads are counted: each route read the row through its own overload (the describe whole, the check without the filled members) and neither fell to the other's.
         provider.Verify(p => p.Get("NflTeams", ConfigurationLevels.Children, It.IsAny<CancellationToken>()), Times.Once);
         provider.Verify(p => p.Get("NflTeams", ConfigurationLevels.Children, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()), Times.Once);

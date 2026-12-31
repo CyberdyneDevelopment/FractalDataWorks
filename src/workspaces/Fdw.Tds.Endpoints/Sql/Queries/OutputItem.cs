@@ -38,10 +38,12 @@ internal sealed class OutputItem
     /// <summary>Reads the column's value for a row.</summary>
     /// <param name="scope">The row's scope.</param>
     /// <returns>The value, or the refusal.</returns>
-    public IGenericResult<object?> Read(SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<object?> Read(SqlScope scope)
     {
         return _expression is null
-            ? GenericResult<object?>.Success(scope.Row[_sourceIndex])
+            ? (scope.Row[_sourceIndex]) is { } found ? Result<object?>.Succeeded(found) : Result<object?>.NoValue()
             : SqlExpressions.Evaluate(_expression, scope);
     }
 }

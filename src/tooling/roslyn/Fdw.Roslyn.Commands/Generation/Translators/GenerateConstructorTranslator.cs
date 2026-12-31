@@ -33,27 +33,26 @@ public sealed class GenerateConstructorTranslator : RoslynCommandTranslatorBase<
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<MutationResult>> Translate(
+    [ReturnsResultCodes(31001, 31004, 31013, 91003)]
+    [ReturnsResultCodeRange(91008, 91009)]
+    public override async Task<Result<MutationResult>> Translate(
         GenerateConstructorCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        GenerateConstructorTranslatorLog.Generating(Logger, command.FilePath, command.Line, command.Column);
+        GenerateConstructorTranslatorLog<RoslynCommandTranslatorBase>.Generating(Logger, command.FilePath, command.Line, command.Column);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
-                ResultDetails.Create().With("FilePath", command.FilePath));
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"),
+                Logger, ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -62,8 +61,7 @@ public sealed class GenerateConstructorTranslator : RoslynCommandTranslatorBase<
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -76,15 +74,13 @@ public sealed class GenerateConstructorTranslator : RoslynCommandTranslatorBase<
 
         if (typeDecl is null)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("NoTypeDeclarationFoundAtPosition"), Logger);
         }
 
         var symbol = semanticModel.GetDeclaredSymbol(typeDecl, cancellationToken);
         if (symbol is not INamedTypeSymbol typeSymbol)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("FailedToGetTypeSymbol"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetTypeSymbol"), Logger);
         }
 
         var typeName = typeSymbol.Name;
@@ -98,8 +94,7 @@ public sealed class GenerateConstructorTranslator : RoslynCommandTranslatorBase<
 
         if (fields.Count == 0)
         {
-            return GenericResult<MutationResult>.Failure(
-                RoslynResultCodes.ByName("NoFieldsFoundToGenerateConstructorParameters"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("NoFieldsFoundToGenerateConstructorParameters"), Logger);
         }
 
         // Build constructor parameters
@@ -176,10 +171,9 @@ public sealed class GenerateConstructorTranslator : RoslynCommandTranslatorBase<
             }
         };
 
-        GenerateConstructorTranslatorLog.Generated(Logger, typeName, fields.Count);
+        GenerateConstructorTranslatorLog<RoslynCommandTranslatorBase>.Generated(Logger, typeName, fields.Count);
 
-        return GenericResult<MutationResult>.Success(
-            new MutationResult(
+        return Result<MutationResult>.Succeeded(new MutationResult(
                 $"Generated constructor for '{typeName}' with {fields.Count} parameters",
                 newSolution,
                 fileChanges));

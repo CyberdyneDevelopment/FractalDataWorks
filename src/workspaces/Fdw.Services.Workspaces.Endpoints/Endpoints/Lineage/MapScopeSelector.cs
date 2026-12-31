@@ -15,10 +15,10 @@ internal sealed class MapScopeSelector
 {
     private readonly IWorkspaceConfigurationProvider _workspaces;
     private readonly IWorkspaceAccessPolicy _access;
-    private readonly ILogger _logger;
+    private readonly ILogger<MapScopeSelector> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="MapScopeSelector"/> class.</summary>
-    public MapScopeSelector(IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, ILogger logger)
+    public MapScopeSelector(IWorkspaceConfigurationProvider workspaces, IWorkspaceAccessPolicy access, ILogger<MapScopeSelector> logger)
     {
         _workspaces = workspaces;
         _access = access;
@@ -26,7 +26,9 @@ internal sealed class MapScopeSelector
     }
 
     /// <summary>Picks the scope the request names; naming two is refused.</summary>
-    public async Task<IGenericResult<MapSelection>> Select(string? workspace, Guid? organization, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<MapSelection>> Select(string? workspace, Guid? organization, CancellationToken ct)
     {
         if (workspace is not null && organization is not null)
             return MapRequestRefusals.Invalid<MapSelection>(_logger, "name one scope: workspace or organization, not both");
@@ -42,10 +44,10 @@ internal sealed class MapScopeSelector
         {
             return organizationId == Guid.Empty
                 ? MapRequestRefusals.Invalid<MapSelection>(_logger, "organization is the empty id")
-                : GenericResult<MapSelection>.Success(new OrganizationMapSelection(organizationId, _logger));
+                : Result<MapSelection>.Succeeded(new OrganizationMapSelection(organizationId, _logger));
         }
 
-        return GenericResult<MapSelection>.Success(new EverythingMapSelection());
+        return Result<MapSelection>.Succeeded(new EverythingMapSelection());
     }
 
     /// <summary>
@@ -57,7 +59,9 @@ internal sealed class MapScopeSelector
     /// The data sets owned by a workspace the caller may view. A workspace that only uses or produces a data set is not its workspace, and a data set owned by
     /// none, or by one the caller may not view, is absent. A data set owned by several workspaces (the table allows it) is named by the first the read reaches.
     /// </returns>
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, MapWorkspaceRef>>> DataSetWorkspaces(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, MapWorkspaceRef>>> DataSetWorkspaces(CancellationToken ct)
     {
         var owns = WorkspaceResourceRelationships.ByName("Owns").Name;
         var found = new Dictionary<Guid, MapWorkspaceRef>();
@@ -65,15 +69,15 @@ internal sealed class MapScopeSelector
         while (true)
         {
             var page = await _workspaces.Get(skip, MapSources.PageSize, ConfigurationLevels.Children, ct).ConfigureAwait(false);
-            if (page.IsFailure) return page.ToNewResult<IReadOnlyDictionary<Guid, MapWorkspaceRef>>();
+            if (!page.HasSucceeded(out var pageValue)) return page.PassUp<IReadOnlyDictionary<Guid, MapWorkspaceRef>>();
 
-            await foreach (var workspace in page.Value!.Items.WithCancellation(ct).ConfigureAwait(false))
+            await foreach (var workspace in pageValue!.Items.WithCancellation(ct).ConfigureAwait(false))
             {
                 var permitted = await _access.ItemAccess(workspace, ct).ConfigureAwait(false);
-                if (permitted.IsFailure || permitted.Value is not { } items)
+                if (!permitted.HasSucceeded(out var permittedValue) || permittedValue is not { } items)
                 {
                     if (WorkspaceAccessRefusals.Hides(permitted)) continue;
-                    return permitted.ToNewResult<IReadOnlyDictionary<Guid, MapWorkspaceRef>>();
+                    return permitted.PassUp<IReadOnlyDictionary<Guid, MapWorkspaceRef>>();
                 }
 
                 if (!items.On(MapKinds.DataSet).MayView) continue;
@@ -83,8 +87,8 @@ internal sealed class MapScopeSelector
                     found.TryAdd(resource.ResourceId, new MapWorkspaceRef(workspace.Id, workspace.Name));
             }
 
-            if (page.Value.Outcome.IsFailure) return page.Value.Outcome.ToNewResult<IReadOnlyDictionary<Guid, MapWorkspaceRef>>();
-            if (!page.Value.HasMore) return GenericResult<IReadOnlyDictionary<Guid, MapWorkspaceRef>>.Success(found);
+            if (!pageValue.Outcome.IsSuccess) return pageValue.Outcome.PassUp<IReadOnlyDictionary<Guid, MapWorkspaceRef>>();
+            if (!pageValue.HasMore) return Result<IReadOnlyDictionary<Guid, MapWorkspaceRef>>.Succeeded(found);
 
             skip += MapSources.PageSize;
         }
@@ -92,26 +96,31 @@ internal sealed class MapScopeSelector
 
     // A workspace the caller may not view answers exactly as one that does not exist, so a name cannot be probed for
     // (FDW-936). An access decision that could not be made is passed on, not read as "hidden".
-    private async Task<IGenericResult<MapSelection>> Workspace(string name, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<MapSelection>> Workspace(string name, CancellationToken ct)
     {
         var found = await _workspaces.Get(name, ct).ConfigureAwait(false);
-        if (found.IsFailure) return found.ToNewResult<MapSelection>();
-        if (found.Value is null) return WorkspaceAccessRefusals.Absent<MapSelection>(name, _logger);
+        if (!found.HasSucceeded(out var foundValue)) return found.PassUp<MapSelection>();
+        if (foundValue is null) return WorkspaceAccessRefusals.Absent<MapSelection>(name, _logger);
 
-        var permitted = await _access.ItemAccess(found.Value, ct).ConfigureAwait(false);
-        if (permitted.IsFailure || permitted.Value is not { } items)
+        var permitted = await _access.ItemAccess(foundValue, ct).ConfigureAwait(false);
+        if (!permitted.HasSucceeded(out var permittedValue) || permittedValue is not { } items)
         {
             return WorkspaceAccessRefusals.Hides(permitted)
                 ? WorkspaceAccessRefusals.Absent<MapSelection>(name, _logger)
-                : permitted.ToNewResult<MapSelection>();
+                : permitted.PassUp<MapSelection>();
         }
 
         // Whether the caller may change the workspace is the policy's own decision, not a guess from the view decision.
-        // One that could not be made is passed on, not read as "no".
-        var write = await _access.MayWrite(found.Value, ct).ConfigureAwait(false);
-        if (write.IsFailure && WorkspaceAccessRefusals.IsUndetermined(write))
-            return write.ToNewResult<MapSelection>();
+        // One that could not be made, or a cancel, is passed on, not read as "no" (FDW-6830): only a refusal is "no".
+        var write = await _access.MayWrite(foundValue, ct).ConfigureAwait(false);
+        if (write.IsCancelled)
+            return write.PassUp<MapSelection>();
 
-        return GenericResult<MapSelection>.Success(new WorkspaceMapSelection(found.Value, items, _logger, write.IsSuccess));
+        if (!write.IsSuccess && !WorkspaceAccessRefusals.IsRefusal(write))
+            return write.PassUp<MapSelection>();
+
+        return Result<MapSelection>.Succeeded(new WorkspaceMapSelection(foundValue, items, _logger, write.IsSuccess));
     }
 }

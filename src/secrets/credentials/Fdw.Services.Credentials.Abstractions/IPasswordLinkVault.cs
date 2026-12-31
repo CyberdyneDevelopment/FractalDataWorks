@@ -17,6 +17,8 @@ namespace Fdw.Services.Credentials.Abstractions;
 /// the new one. <see cref="Redeem"/> is atomic: the first caller to present a live token uses it up, and
 /// every later attempt finds it used.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IPasswordLinkVault : IDataVault
 {
     /// <summary>Revokes the user's unused links, then peppers and stores the new one.</summary>
@@ -26,12 +28,12 @@ public interface IPasswordLinkVault : IDataVault
     /// <param name="createdBy">The administrator creating it.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
     /// <returns>The new link's id.</returns>
-    Task<IGenericResult<Guid>> Create(
+    Task<Result<Guid>> Create(
         Guid userId, string rawToken, DateTimeOffset expiresAt, Guid createdBy, CancellationToken cancellationToken = default);
 
     /// <summary>Uses up the live link the candidate token names, in one atomic step.</summary>
     /// <param name="rawToken">The token from the link.</param>
     /// <param name="cancellationToken">Propagated cancellation token.</param>
     /// <returns>Whether a live link matched and, if so, whose; no secret material.</returns>
-    Task<IGenericResult<PasswordLinkRedemption>> Redeem(string rawToken, CancellationToken cancellationToken = default);
+    Task<Result<PasswordLinkRedemption>> Redeem(string rawToken, CancellationToken cancellationToken = default);
 }

@@ -24,7 +24,8 @@ public static class EvaluationCriteriaReader
     /// <param name="rule">The stored rule.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The filter node; a failure naming what is wrong with the rows.</returns>
-    public static IGenericResult<IFilterNode> From(string evaluation, EvaluationRuleConfiguration rule, ILogger logger)
+    [ReturnsResultCodes(20005, 91010)]
+    public static Result<IFilterNode> From(string evaluation, EvaluationRuleConfiguration rule, ILogger logger)
     {
         var roots = rule.FilterGroups.Where(group => group.ParentGroupId is null).ToList();
         if (roots.Count != 1)
@@ -64,7 +65,8 @@ public static class EvaluationCriteriaReader
         return group.ParentGroupId is { } parentId ? rule.FilterGroups.FirstOrDefault(candidate => candidate.Id == parentId) : null;
     }
 
-    private static IGenericResult<IFilterNode> Group(EvaluationFilterGroupConfiguration group, EvaluationRuleConfiguration rule, HashSet<Guid> visited, string evaluation, ILogger logger)
+    [ReturnsResultCodes(20005, 91010)]
+    private static Result<IFilterNode> Group(EvaluationFilterGroupConfiguration group, EvaluationRuleConfiguration rule, HashSet<Guid> visited, string evaluation, ILogger logger)
     {
         if (!visited.Add(group.Id))
         {
@@ -81,31 +83,32 @@ public static class EvaluationCriteriaReader
         foreach (var condition in group.Conditions.OrderBy(condition => condition.Ordinal))
         {
             var node = Condition(condition, rule, evaluation, logger);
-            if (node.IsFailure || node.Value is null)
+            if (!node.HasSucceeded(out var nodeValue) || nodeValue is null)
             {
                 return node;
             }
 
-            children.Add(node.Value);
+            children.Add(nodeValue);
         }
 
         foreach (var child in rule.FilterGroups.Where(candidate => candidate.ParentGroupId == group.Id).OrderBy(candidate => candidate.Ordinal))
         {
             var node = Group(child, rule, visited, evaluation, logger);
-            if (node.IsFailure || node.Value is null)
+            if (!node.HasSucceeded(out var nodeValue) || nodeValue is null)
             {
                 return node;
             }
 
-            children.Add(node.Value);
+            children.Add(nodeValue);
         }
 
         return children.Count == 0
             ? Invalid(evaluation, rule, "a filter group has no condition and no group in it", logger)
-            : GenericResult<IFilterNode>.Success(new FilterGroup { Operator = groupOperator.Logical, Nodes = children });
+            : Result<IFilterNode>.Succeeded(new FilterGroup { Operator = groupOperator.Logical, Nodes = children });
     }
 
-    private static IGenericResult<IFilterNode> Condition(EvaluationFilterConditionConfiguration condition, EvaluationRuleConfiguration rule, string evaluation, ILogger logger)
+    [ReturnsResultCodes(20005, 91010)]
+    private static Result<IFilterNode> Condition(EvaluationFilterConditionConfiguration condition, EvaluationRuleConfiguration rule, string evaluation, ILogger logger)
     {
         if (string.IsNullOrWhiteSpace(condition.FieldName))
         {
@@ -125,13 +128,13 @@ public static class EvaluationCriteriaReader
 
         if (!filterOperator.RequiresValue)
         {
-            return GenericResult<IFilterNode>.Success(new FilterCondition { PropertyName = condition.FieldName, Operator = filterOperator });
+            return Result<IFilterNode>.Succeeded(new FilterCondition { PropertyName = condition.FieldName, Operator = filterOperator });
         }
 
         var value = ValueOf(condition);
         return value is null
             ? Invalid(evaluation, rule, $"the condition on '{condition.FieldName}' has a value that is missing or is not a {condition.DataType}", logger)
-            : GenericResult<IFilterNode>.Success(new FilterCondition { PropertyName = condition.FieldName, Operator = filterOperator, Value = value });
+            : Result<IFilterNode>.Succeeded(new FilterCondition { PropertyName = condition.FieldName, Operator = filterOperator, Value = value });
     }
 
     private static object? ValueOf(EvaluationFilterConditionConfiguration condition)
@@ -139,6 +142,7 @@ public static class EvaluationCriteriaReader
         return condition.Value is { } text ? EvaluationValueText.Read(condition.DataType, text) : null;
     }
 
-    private static IGenericResult<IFilterNode> Invalid(string evaluation, EvaluationRuleConfiguration rule, string reason, ILogger logger) =>
-        EvaluationRuleFailures.RuleInvalid(evaluation, rule.Ordinal, reason, logger).ToNewResult<IFilterNode>();
+    [ReturnsResultCodes(20005, 91010)]
+    private static Result<IFilterNode> Invalid(string evaluation, EvaluationRuleConfiguration rule, string reason, ILogger logger) =>
+        EvaluationRuleFailures.RuleInvalid(evaluation, rule.Ordinal, reason, logger).PassUp<IFilterNode>();
 }

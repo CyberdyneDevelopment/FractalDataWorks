@@ -28,15 +28,16 @@ public class PlaceNamesTests
         var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations
             .Setup(o => o.Get(Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(
-                organizationHeld ? new OrganizationImplementationConfiguration { Id = Finance, Name = "Finance" } : default!));
+            .ReturnsAsync(organizationHeld
+                ? Result<IOrganizationImplementationConfiguration>.Succeeded(new OrganizationImplementationConfiguration { Id = Finance, Name = "Finance" })
+                : Result<IOrganizationImplementationConfiguration>.NoValue());
         var workspace = new Mock<IWorkspaceImplementationConfiguration>();
         workspace.SetupGet(w => w.Name).Returns("Desk");
         workspace.SetupGet(w => w.IsDeleted).Returns(false);
         var workspaces = new Mock<IWorkspaceConfigurationProvider>();
         workspaces
             .Setup(w => w.Get(Desk, ConfigurationLevels.RecordOnly, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(workspaceHeld ? workspace.Object : default!));
+            .ReturnsAsync((workspaceHeld ? Result<IWorkspaceImplementationConfiguration>.Succeeded(workspace.Object) : Result<IWorkspaceImplementationConfiguration>.NoValue()));
         return new PlaceNames(organizations.Object, workspaces.Object, NullLogger<PlaceNames>.Instance);
     }
 
@@ -50,8 +51,8 @@ public class PlaceNamesTests
         var organization = await names.Get(PlaceKinds.Organization, Finance, TestContext.Current.CancellationToken);
         var workspace = await names.Get(PlaceKinds.Workspace, Desk, TestContext.Current.CancellationToken);
 
-        organization.Value.ShouldBe("Finance");
-        workspace.Value.ShouldBe("Desk");
+        organization.ShouldHaveSucceeded().ShouldBe("Finance");
+        workspace.ShouldHaveSucceeded().ShouldBe("Desk");
     }
 
     [Fact]

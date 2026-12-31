@@ -1,3 +1,4 @@
+using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Fdw.Collections.Attributes;
@@ -18,9 +19,10 @@ public sealed class CountRegexQuantifier : RegexQuantifierBase
     /// <inheritdoc />
     public override (int Min, int Max, int Consumed) Read(string pattern, int index)
     {
-        var close = pattern.IndexOf('}', index + 1);
-        if (close > index)
+        var found = pattern.AsSpan(index + 1).IndexOf('}');
+        if (found >= 0)
         {
+            var close = index + 1 + found;
             var body = pattern[(index + 1)..close];
             var parts = body.Split(',');
             var min = int.Parse(parts[0], CultureInfo.InvariantCulture);

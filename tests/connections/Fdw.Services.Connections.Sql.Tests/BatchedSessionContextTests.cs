@@ -41,9 +41,9 @@ public sealed class BatchedSessionContextTests
 
     private static BatchedSessionContext Attached(string contextName, SessionContextPlan plan, SqlCommand command)
     {
-        var attached = BatchedSessionContext.Attach(Context(contextName), plan, command, NullLogger.Instance);
-        attached.IsSuccess.ShouldBeTrue();
-        return attached.Value.ShouldNotBeNull();
+        var attached = BatchedSessionContext.Attach(Context(contextName), plan, command, NullLogger<BatchedSessionContext>.Instance);
+        attached.HasSucceeded(out var attachedValue).ShouldBeTrue();
+        return attachedValue.ShouldNotBeNull();
     }
 
     [Theory]
@@ -137,7 +137,7 @@ public sealed class BatchedSessionContextTests
         command.Parameters.AddWithValue(reservedName, "x");
 
         var attached = BatchedSessionContext.Attach(
-            Context("ForUser"), SessionContextPlan.ForUser(UserId, TenantId), command, NullLogger.Instance);
+            Context("ForUser"), SessionContextPlan.ForUser(UserId, TenantId), command, NullLogger<BatchedSessionContext>.Instance);
 
         attached.IsSuccess.ShouldBeFalse();
         command.CommandText.ShouldBe(Select);
@@ -155,7 +155,7 @@ public sealed class BatchedSessionContextTests
         var command = new SqlCommand("dbo.SomeProcedure") { CommandType = CommandType.StoredProcedure };
 
         var attached = BatchedSessionContext.Attach(
-            Context("SystemContext"), SessionContextPlan.ForSystem(null), command, NullLogger.Instance);
+            Context("SystemContext"), SessionContextPlan.ForSystem(null), command, NullLogger<BatchedSessionContext>.Instance);
 
         attached.IsSuccess.ShouldBeFalse();
         command.CommandText.ShouldBe("dbo.SomeProcedure");

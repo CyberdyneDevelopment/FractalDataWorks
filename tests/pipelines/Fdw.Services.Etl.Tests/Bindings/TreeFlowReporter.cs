@@ -39,7 +39,7 @@ internal sealed class TreeFlowReporter : IFlowReporter
     }
 
     /// <inheritdoc />
-    public Task StepFinished(Guid stage, IGenericResult outcome, DateTimeOffset endedAt, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task StepFinished(Guid stage, Result outcome, DateTimeOffset endedAt, CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     /// <inheritdoc />
     public Task StepCancelled(Guid stage, DateTimeOffset endedAt, CancellationToken cancellationToken = default) => Task.CompletedTask;

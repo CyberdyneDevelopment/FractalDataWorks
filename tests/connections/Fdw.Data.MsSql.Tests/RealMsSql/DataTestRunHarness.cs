@@ -43,7 +43,11 @@ internal sealed class DataTestRunHarness(DataTestSuiteDatabaseFixture fixture)
 
     public DataTestRunHost? Host { get; private set; }
 
-    public static void Succeeds(IGenericResult result)
+    public static void Succeeds(Result result)
+        => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
+
+    // Why not Succeeds(result.WithoutValue()): a None would pass as a success, and every read these tests check must find what it asked for.
+    public static void Succeeds<T>(Result<T> result)
         => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
 
     /// <summary>The report of a run that has ended. Fails when the host is done with the run and its record is not ended, and when the run hangs.</summary>
@@ -60,7 +64,7 @@ internal sealed class DataTestRunHarness(DataTestSuiteDatabaseFixture fixture)
                 var isHeld = Control.Holds(runId);
                 var read = await runs.Read(runId, limit.Token);
                 Succeeds(read);
-                last = read.Value.ShouldNotBeNull();
+                last = read.ShouldHaveSucceeded();
                 if (last.CompletedAt is not null)
                     return last;
 
@@ -129,9 +133,9 @@ internal sealed class DataTestRunHarness(DataTestSuiteDatabaseFixture fixture)
 
         var scopes = new Mock<IExecutionTenantScopes>();
         scopes.Setup(s => s.ToReadItems(It.IsAny<IAuthenticationContext?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ExecutionTenantScope>.Success(ExecutionTenantScope.Only(owner)));
+            .ReturnsAsync(Result<ExecutionTenantScope>.Succeeded(ExecutionTenantScope.Only(owner)));
         scopes.Setup(s => s.ToChangeItems(It.IsAny<IAuthenticationContext?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ExecutionTenantScope>.Success(ExecutionTenantScope.Only(owner)));
+            .ReturnsAsync(Result<ExecutionTenantScope>.Succeeded(ExecutionTenantScope.Only(owner)));
 
         var tracker = new ExecutionTrackingService(
             RunRecordGateway(await Gateway()), NullLoggerFactory.Instance, authentication.Object, scopes.Object,
@@ -142,8 +146,10 @@ internal sealed class DataTestRunHarness(DataTestSuiteDatabaseFixture fixture)
             .Returns(async (string name, CancellationToken _) =>
             {
                 await asked(name);
-                return GenericResult<IDataSetImplementationConfiguration>.Success(
-                    string.Equals(name, "Orders", StringComparison.Ordinal) ? Mock.Of<IDataSetImplementationConfiguration>() : null!);
+                // A name the store does not hold is a None, as the provider answers it.
+                return string.Equals(name, "Orders", StringComparison.Ordinal)
+                    ? Result<IDataSetImplementationConfiguration>.Succeeded(Mock.Of<IDataSetImplementationConfiguration>())
+                    : Result<IDataSetImplementationConfiguration>.NoValue();
             });
 
         // A submitted run takes its service from a scope of its own; here every scope hands back the one instance.
@@ -170,7 +176,7 @@ internal sealed class DataTestRunHarness(DataTestSuiteDatabaseFixture fixture)
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns(async (IDataCommand command, DataStoreTarget target, CancellationToken token) =>
             {
-                await using var unit = (await sql.BeginTransaction(DataTestSuiteDatabaseFixture.StoreName, token)).Value!;
+                await using var unit = (await sql.BeginTransaction(DataTestSuiteDatabaseFixture.StoreName, token)).ShouldHaveSucceeded();
                 var written = await unit.Execute<int>(command, target, token);
                 if (written.IsSuccess)
                     await unit.Commit(token);

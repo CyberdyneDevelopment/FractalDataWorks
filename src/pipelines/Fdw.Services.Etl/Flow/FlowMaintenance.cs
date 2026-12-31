@@ -17,9 +17,9 @@ public sealed class FlowMaintenance : IFlowStep
 {
     private readonly IEtlGateway _gateway;
     private readonly string _dataStore;
-    private readonly Func<FlowVariables, IGenericResult<IMaintenanceCommand>> _command;
+    private readonly Func<FlowVariables, Result<IMaintenanceCommand>> _command;
     private readonly string? _resultVariable;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowMaintenance"/> class.</summary>
     /// <param name="name">The step's name.</param>
@@ -32,9 +32,9 @@ public sealed class FlowMaintenance : IFlowStep
         string name,
         IEtlGateway gateway,
         string dataStore,
-        Func<FlowVariables, IGenericResult<IMaintenanceCommand>> command,
+        Func<FlowVariables, Result<IMaintenanceCommand>> command,
         string? resultVariable,
-        ILogger? logger = null)
+        ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataStore);
@@ -43,29 +43,31 @@ public sealed class FlowMaintenance : IFlowStep
         _dataStore = dataStore;
         _command = command;
         _resultVariable = resultVariable;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
     }
 
     /// <inheritdoc />
     public string Name { get; }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
         // Checked before the command runs: deleted rows cannot be taken back by a variable that is not there.
         if (_resultVariable is not null)
         {
             var target = FlowVariableTarget.Check(context.Variables, Name, _resultVariable, _logger);
-            if (target.IsFailure)
+            if (!target.IsSuccess)
             {
                 return target;
             }
         }
 
         var made = _command(context.Variables);
-        if (made.IsFailure || made.Value is not { } command)
+        if (!made.HasSucceeded(out var command) || command is null)
         {
-            return made;
+            return made.PassUp();
         }
 
         var actions = 0;
@@ -74,10 +76,15 @@ public sealed class FlowMaintenance : IFlowStep
         do
         {
             var ran = await _gateway.Execute(command, _dataStore, cancellationToken).ConfigureAwait(false);
-            if (ran.IsFailure || ran.Value is not { } outcome)
+            if (ran.IsCancelled)
+            {
+                return ran.WithoutValue();
+            }
+
+            if (!ran.HasSucceeded(out var outcome) || outcome is null)
             {
                 return FlowFailures.Caused(
-                    FlowMaintenanceLog.Failed(_logger, Name, command.CommandType, _dataStore, rows, FlowFailureReason.Of(ran, _logger, Name, _dataStore)), ran);
+                    FlowMaintenanceLog<Graphs.Building.FlowBuildContext>.Failed(_logger, Name, command.CommandType, _dataStore, rows, FlowFailureReason.Of(ran.WithoutValue(), _logger, Name, _dataStore)), ran.WithoutValue());
             }
 
             actions += outcome.Actions.Count;
@@ -85,18 +92,18 @@ public sealed class FlowMaintenance : IFlowStep
             full = command is PurgeRowsCommand purge && outcome.Rows >= purge.MostRows;
             if (command is PurgeRowsCommand)
             {
-                FlowMaintenanceLog.BatchDeleted(_logger, Name, _dataStore, outcome.Rows);
+                FlowMaintenanceLog<Graphs.Building.FlowBuildContext>.BatchDeleted(_logger, Name, _dataStore, outcome.Rows);
             }
         }
         while (full);
 
-        FlowMaintenanceLog.Finished(_logger, Name, command.CommandType, _dataStore, actions, rows);
+        FlowMaintenanceLog<Graphs.Building.FlowBuildContext>.Finished(_logger, Name, command.CommandType, _dataStore, actions, rows);
         if (_resultVariable is not null)
         {
             // An Int32 while it fits, as the setting asks of the variable; a larger count is kept whole.
             context.Variables.TrySet(_resultVariable, rows <= int.MaxValue ? (object)(int)rows : rows);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

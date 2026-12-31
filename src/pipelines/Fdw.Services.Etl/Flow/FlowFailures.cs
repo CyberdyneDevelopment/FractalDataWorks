@@ -19,22 +19,29 @@ internal static class FlowFailures
     /// <summary>The words that say why a failure happened: the first coded failure message, and when it carries none the failure's last message.</summary>
     /// <param name="cause">The failed result.</param>
     /// <returns>The reason. The last message alone is not it: a failed result can end with a message that is not a failure (a failed connection test on dev ended with "Success"), so a sentence built from it said "Success".</returns>
-    internal static string? ReasonOf(IGenericResult cause)
+    internal static string? ReasonOf(Result cause)
     {
         return cause.FirstFailureMessage() is { } coded ? coded.Message.Message : cause.CurrentMessage;
     }
+
+    /// <summary>The code that says what failed, for a log line that must not hold the words: a failure's words can quote a value.</summary>
+    /// <param name="cause">The failed result.</param>
+    /// <returns>The code of the first coded failure message, or that there is none.</returns>
+    internal static string CodeOf(Result cause) => cause.FirstFailureMessage()?.Code ?? FlowPlaceholders.NoCode;
 
     /// <summary>Builds the failure of a component from its own message and the failure that caused it.</summary>
     /// <param name="context">The flow's message for the component, which says where the failure happened.</param>
     /// <param name="cause">The failed result the component received.</param>
     /// <returns>A failed result whose messages are the cause's, then the context.</returns>
-    internal static IGenericResult Caused(IGenericMessage context, IGenericResult cause)
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(context), nameof(cause))]
+    internal static Result Caused(IGenericMessage context, Result cause)
     {
         IReadOnlyList<IGenericMessage> messages = [.. cause.Messages, context];
-        var failure = GenericResult.Failure(messages);
+        var failure = Failure.From(messages);
 
         // The cause's details travel with its messages: the connection that raised the failure is still named after the flow adds its sentence (FDW-4279).
-        return cause.Details is { } details ? GenericResult.WithDetails(failure, details) : failure;
+        return cause.Details is { } details ? failure.WithDetails(details) : failure;
     }
 
     /// <summary>Builds the failure of a component that returns a value from its own message and the failure that caused it.</summary>
@@ -42,5 +49,7 @@ internal static class FlowFailures
     /// <param name="context">The flow's message for the component, which says where the failure happened.</param>
     /// <param name="cause">The failed result the component received.</param>
     /// <returns>A failed result whose messages are the cause's, then the context.</returns>
-    internal static IGenericResult<T> Caused<T>(IGenericMessage context, IGenericResult cause) => Caused(context, cause).ToNewResult<T>();
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(context), nameof(cause))]
+    internal static Result<T> Caused<T>(IGenericMessage context, Result cause) => Caused(context, cause).PassUp<T>();
 }

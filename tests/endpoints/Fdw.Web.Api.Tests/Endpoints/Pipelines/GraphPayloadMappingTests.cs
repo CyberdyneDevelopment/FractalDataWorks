@@ -57,8 +57,8 @@ public sealed class GraphPayloadMappingTests
     {
         var read = GraphPayloadReader.Read(Sample(), System.Guid.NewGuid(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var graph = read.Value!;
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        var graph = readValue!;
         graph.Implementation.ShouldBe("Graph");
         graph.LinkCapacity.ShouldBe(4);
         var source = graph.Components.Single(c => c.Name == "src");
@@ -87,10 +87,10 @@ public sealed class GraphPayloadMappingTests
 
         var read = GraphPayloadReader.Read(payload, System.Guid.NewGuid(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.Components.Single(c => c.Name == "src").Stage.ShouldBe(1);
-        read.Value.Components.Single(c => c.Name == "map").Stage.ShouldBe(2);
-        GraphPayloadWriter.Write(read.Value).Components.Single(c => c.Name == "map").Settings["stage"].ShouldBe(2);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.Components.Single(c => c.Name == "src").Stage.ShouldBe(1);
+        readValue.Components.Single(c => c.Name == "map").Stage.ShouldBe(2);
+        GraphPayloadWriter.Write(readValue).Components.Single(c => c.Name == "map").Settings["stage"].ShouldBe(2);
     }
 
     [Fact]
@@ -103,11 +103,11 @@ public sealed class GraphPayloadMappingTests
         payload.Parameters.Add(new GraphParameterPayload { Name = "Which", DataType = "String", IsRequired = true });
 
         var read = GraphPayloadReader.Read(payload, System.Guid.NewGuid(), NullLogger.Instance);
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.Parameters.Single(parameter => parameter.Name == "File").DefaultText.ShouldBe("orders.csv");
-        read.Value.Parameters.Single(parameter => parameter.Name == "Which").DefaultText.ShouldBeNull();
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.Parameters.Single(parameter => parameter.Name == "File").DefaultText.ShouldBe("orders.csv");
+        readValue.Parameters.Single(parameter => parameter.Name == "Which").DefaultText.ShouldBeNull();
 
-        var written = GraphPayloadWriter.Write(read.Value);
+        var written = GraphPayloadWriter.Write(readValue);
 
         written.Parameters.Single(parameter => parameter.Name == "File").DefaultValue.ShouldBe("orders.csv");
         written.Parameters.Single(parameter => parameter.Name == "Which").DefaultValue.ShouldBeNull();
@@ -119,9 +119,9 @@ public sealed class GraphPayloadMappingTests
     public void AGraphThatIsReadAndWrittenBackStatesTheSameSettings()
     {
         var read = GraphPayloadReader.Read(Sample(), System.Guid.NewGuid(), NullLogger.Instance);
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
 
-        var written = GraphPayloadWriter.Write(read.Value!);
+        var written = GraphPayloadWriter.Write(readValue!);
 
         written.Name.ShouldBe("OrdersFlow");
         written.Components.Select(c => c.Name).ShouldBe(["src", "map", "split"]);
@@ -141,9 +141,9 @@ public sealed class GraphPayloadMappingTests
     public void AGraphThatIsReadPassesTheShapeCheck()
     {
         var read = GraphPayloadReader.Read(Sample(), System.Guid.NewGuid(), NullLogger.Instance);
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
 
-        var judged = GraphShapeValidator.Validate(read.Value!, NullLogger.Instance);
+        var judged = GraphShapeValidator.Validate(readValue!, NullLogger<GraphPayloadMappingTests>.Instance);
 
         judged.IsSuccess.ShouldBeTrue(judged.CurrentMessage);
     }
@@ -227,8 +227,8 @@ public sealed class GraphPayloadMappingTests
             WithTool("Validate", ("onFail", "\"Reject\""), ("checks", "[{\"name\":\"Adult\",\"expression\":\"Age >= 18\"}]")),
             System.Guid.NewGuid(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var stage = read.Value!.Components.Single(c => c.Name == "keep").Stages.Single();
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        var stage = readValue!.Components.Single(c => c.Name == "keep").Stages.Single();
         stage.OperationType.ShouldBe("Validate");
         stage.OnFail.ShouldBe("Reject");
         stage.Checks.Single().Name.ShouldBe("Adult");
@@ -240,12 +240,12 @@ public sealed class GraphPayloadMappingTests
     public void AToolIsReadAsTheStageOfItsComponentAndWrittenBackAsItsSettings()
     {
         var read = GraphPayloadReader.Read(WithTool("Filter", ("filterExpression", "\"Amount > 100\"")), System.Guid.NewGuid(), NullLogger.Instance);
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
 
-        var stage = read.Value!.Components.Single(c => c.Name == "keep").Stages.Single();
+        var stage = readValue!.Components.Single(c => c.Name == "keep").Stages.Single();
         stage.OperationType.ShouldBe("Filter");
         stage.FilterExpression.ShouldBe("Amount > 100");
-        var written = GraphPayloadWriter.Write(read.Value!).Components.Single(c => c.Name == "keep");
+        var written = GraphPayloadWriter.Write(readValue!).Components.Single(c => c.Name == "keep");
         ((System.Text.Json.JsonElement)written.Settings["filterExpression"]!).GetString().ShouldBe("Amount > 100");
     }
 
@@ -291,15 +291,15 @@ public sealed class GraphPayloadMappingTests
     {
         var read = GraphPayloadReader.Read(WithActions(), System.Guid.NewGuid(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var graph = read.Value!;
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        var graph = readValue!;
         graph.Variables.Single().ValueText.ShouldBe("0");
         graph.Components.Select(component => $"{component.Name}/{component.ParentComponent}").ShouldBe(
             ["src/", "map/", "split/", "again/", "advance/again", "start/"]);
         graph.Components.Single(component => component.Name == "again").MaxIterations.ShouldBe(5);
         var parameter = graph.Components.Single(component => component.Name == "start").Parameters.Single();
         (parameter.ParameterName, parameter.ValueText).ShouldBe(("Year", "{{Attempt}}"));
-        GraphShapeValidator.Validate(graph, NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        GraphShapeValidator.Validate(graph, NullLogger<GraphPayloadMappingTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -308,9 +308,9 @@ public sealed class GraphPayloadMappingTests
     public void ActionsAreWrittenBackWithTheirParent()
     {
         var read = GraphPayloadReader.Read(WithActions(), System.Guid.NewGuid(), NullLogger.Instance);
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
 
-        var written = GraphPayloadWriter.Write(read.Value!);
+        var written = GraphPayloadWriter.Write(readValue!);
 
         written.Components.Select(component => component.Name).ShouldBe(["src", "map", "split", "again", "advance", "start"]);
         written.Components.Single(component => component.Name == "advance").Parent.ShouldBe("again");
@@ -381,8 +381,8 @@ public sealed class GraphPayloadMappingTests
         var draft = GraphPayloadReader.ReadDraft(graph, System.Guid.NewGuid(), problems, NullLogger.Instance);
         var save = GraphPayloadReader.Read(graph, System.Guid.NewGuid(), NullLogger.Instance);
 
-        draft.IsSuccess.ShouldBeTrue(draft.CurrentMessage);
-        var sort = draft.Value!.Components.Single(c => c.Name == "keep");
+        draft.HasSucceeded(out var draftValue).ShouldBeTrue(draft.CurrentMessage);
+        var sort = draftValue!.Components.Single(c => c.Name == "keep");
         sort.Stages.ShouldBeEmpty();
         sort.BatchSize.ShouldBe(100);
         var problem = problems.ShouldHaveSingleItem();
@@ -451,15 +451,15 @@ public sealed class GraphPayloadMappingTests
 
         var read = GraphPayloadReader.Read(graph, System.Guid.NewGuid(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var load = read.Value!.Components.Single(c => c.Name == "load");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        var load = readValue!.Components.Single(c => c.Name == "load");
         load.EffectiveFromColumn.ShouldBe("ValidFrom");
         load.SoftDeleteMode.ShouldBe("AbsentFromSource");
         load.ValueSources.Select(v => v.ColumnName).ShouldBe(["Number", "Origin"]);
         load.ValueSources[0].OrderColumns.Single().ColumnName.ShouldBe("Id");
-        GraphShapeValidator.Problems(read.Value!, NullLogger.Instance).ShouldBeEmpty();
+        GraphShapeValidator.Problems(readValue!, NullLogger<GraphPayloadMappingTests>.Instance).ShouldBeEmpty();
 
-        var written = GraphPayloadWriter.Write(read.Value!).Components.Single(c => c.Name == "load");
+        var written = GraphPayloadWriter.Write(readValue!).Components.Single(c => c.Name == "load");
         written.Settings["effectiveToColumn"].ShouldBe("ValidTo");
         written.Settings["stageContainer"].ShouldBe("OrdersStage");
         written.Settings["stageKeyColumn"].ShouldBe("StageKey");
@@ -479,13 +479,13 @@ public sealed class GraphPayloadMappingTests
 
         var read = GraphPayloadReader.Read(graph, System.Guid.NewGuid(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var load = read.Value!.Components.Single(c => c.Name == "load");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        var load = readValue!.Components.Single(c => c.Name == "load");
         load.ValueSources.Single().SourceKind.ShouldBe("UuidV7");
         load.ValueSources.Single().ColumnName.ShouldBe("PublicId");
-        GraphShapeValidator.Problems(read.Value!, NullLogger.Instance).ShouldBeEmpty();
+        GraphShapeValidator.Problems(readValue!, NullLogger<GraphPayloadMappingTests>.Instance).ShouldBeEmpty();
 
-        var written = GraphPayloadWriter.Write(read.Value!).Components.Single(c => c.Name == "load");
+        var written = GraphPayloadWriter.Write(readValue!).Components.Single(c => c.Name == "load");
         var sources = (List<PipelineLoadColumnSource>)written.Settings["valueSources"]!;
         sources.Single().Source!.Kind.ShouldBe("UuidV7");
     }
@@ -496,9 +496,9 @@ public sealed class GraphPayloadMappingTests
     public void ADestinationWhoseVersionHasOneEndIsAProblemOnTheSettingWhenTheGraphIsChecked()
     {
         var read = GraphPayloadReader.Read(WithDestination(("effectiveFromColumn", "\"ValidFrom\"")), System.Guid.NewGuid(), NullLogger.Instance);
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
 
-        var problems = GraphShapeValidator.Problems(read.Value!, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(readValue!, NullLogger<GraphPayloadMappingTests>.Instance);
 
         problems.ShouldHaveSingleItem().Path.ShouldBe(["components", "load", "settings", "effectiveFromColumn"]);
     }
@@ -540,8 +540,8 @@ public sealed class GraphPayloadMappingTests
         var withIds = GraphPayloadReader.Read(graph, System.Guid.NewGuid(), ids, NullLogger.Instance);
         var without = GraphPayloadReader.Read(graph, System.Guid.NewGuid(), NullLogger.Instance);
 
-        withIds.IsSuccess.ShouldBeTrue(withIds.CurrentMessage);
-        withIds.Value!.Components.Single(c => c.Name == "tidy").Fields.Single().TransformationChain.Single().TransformationId.ShouldBe(id);
+        withIds.HasSucceeded(out var withIdsValue).ShouldBeTrue(withIds.CurrentMessage);
+        withIdsValue!.Components.Single(c => c.Name == "tidy").Fields.Single().TransformationChain.Single().TransformationId.ShouldBe(id);
         without.IsFailure.ShouldBeTrue();
         without.CurrentMessage.ShouldNotBeNull().ShouldContain("Trim");
     }
@@ -557,12 +557,12 @@ public sealed class GraphPayloadMappingTests
 
         var read = GraphPayloadReader.Read(graph, System.Guid.NewGuid(), ids, NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var field = read.Value!.Components.Single(c => c.Name == "tidy").Fields.Single();
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        var field = readValue!.Components.Single(c => c.Name == "tidy").Fields.Single();
         field.TargetType.ShouldBe("Int32");
         field.DefaultText.ShouldBe("0");
         field.IsRequired.ShouldBeTrue();
-        var written = ((System.Collections.IEnumerable)GraphPayloadWriter.Write(read.Value).Components.Single(c => c.Name == "tidy").Settings["mappings"]!).Cast<GraphFieldMapPayload>().Single();
+        var written = ((System.Collections.IEnumerable)GraphPayloadWriter.Write(readValue).Components.Single(c => c.Name == "tidy").Settings["mappings"]!).Cast<GraphFieldMapPayload>().Single();
         written.TargetType.ShouldBe("Int32");
         written.DefaultValue.ShouldBe("0");
         written.IsRequired.ShouldBe(true);
@@ -609,9 +609,29 @@ public sealed class GraphPayloadMappingTests
     [Trait("Category", "DataIntegrity")]
     public async System.Threading.Tasks.Task AGraphWhoseMappingsStateNoChainLooksUpNothing()
     {
-        var found = await GraphChainLookup.Resolve(new StageChainLookup(new Moq.Mock<Fdw.Data.Transformations.Configuration.ITransformationConfigurationProvider>().Object, NullLogger.Instance), Sample(), TestContext.Current.CancellationToken);
+        var found = await GraphChainLookup.Resolve(new StageChainLookup(new Moq.Mock<Fdw.Data.Transformations.Configuration.ITransformationConfigurationProvider>().Object, NullLogger<StageChainLookup>.Instance), Sample(), TestContext.Current.CancellationToken);
 
         found.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async System.Threading.Tasks.Task AComputeThatStatesItsTransformationByNameIsLookedUp()
+    {
+        var id = System.Guid.NewGuid();
+        var provider = new Moq.Mock<Fdw.Data.Transformations.Configuration.ITransformationConfigurationProvider>();
+        provider.Setup(p => p.Get("Margin", Moq.It.IsAny<System.Threading.CancellationToken>()))
+            .ReturnsAsync(Fdw.Results.Result<Fdw.Data.Transformations.Configuration.ITransformationImplementationConfiguration>.Succeeded(
+                new Fdw.Data.Transformations.Configuration.BuiltTransformationConfiguration { Id = id, Name = "Margin" }));
+        var payload = Sample();
+        var compute = new GraphComponentPayload { Name = "calc", Kind = "Compute" };
+        compute.Settings["compute"] = Json("{\"transformation\":\"Margin\"}");
+        payload.Components.Add(compute);
+
+        var found = await GraphChainLookup.Resolve(new StageChainLookup(provider.Object, NullLogger<StageChainLookup>.Instance), payload, TestContext.Current.CancellationToken);
+
+        found["Margin"].ShouldBe(id);
     }
 
     [Fact]
@@ -635,14 +655,14 @@ public sealed class GraphPayloadMappingTests
 
         var read = GraphPayloadReader.Read(payload, System.Guid.NewGuid(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var stored = read.Value!.Components.Single(component => component.Name == "src");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        var stored = readValue!.Components.Single(component => component.Name == "src");
         stored.DataSetName.ShouldBeNull();
         stored.BatchSize.ShouldBeNull();
         stored.SettingBindings.Select(binding => $"{binding.SettingName}={binding.ParameterName}").OrderBy(text => text).ShouldBe(["batchSize=Size", "dataSet=Which"]);
-        read.Value.Components.Single(component => component.Name == "loop").SettingBindings.Single().ParameterName.ShouldBe("Last");
+        readValue.Components.Single(component => component.Name == "loop").SettingBindings.Single().ParameterName.ShouldBe("Last");
 
-        var written = GraphPayloadWriter.Write(read.Value);
+        var written = GraphPayloadWriter.Write(readValue);
         var writtenSource = written.Components.Single(component => component.Name == "src");
         ((Dictionary<string, object?>)writtenSource.Settings["dataSet"]!)["parameter"].ShouldBe("Which");
         ((Dictionary<string, object?>)written.Components.Single(component => component.Name == "loop").Settings["end"]!)["parameter"].ShouldBe("Last");

@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Connections;
@@ -35,7 +36,7 @@ internal sealed class ChildrenMapStream : MapStream
     private readonly IDataStoreImplementationConfiguration? _dataStore;
     private readonly IDataSetImplementationConfiguration? _dataSet;
     private readonly MapSources _sources;
-    private readonly ILogger _logger;
+    private readonly ILogger<ChildrenMapStream> _logger;
     private readonly MapChildrenQuery _query;
     private readonly List<MapEdgeDto> _edges = [];
     private MapPageDto? _page;
@@ -47,7 +48,7 @@ internal sealed class ChildrenMapStream : MapStream
         MapSources sources,
         MapEditing editing,
         MapChildrenQuery query,
-        ILogger logger)
+        ILogger<ChildrenMapStream> logger)
         : base(new MapScopeDto { Kind = MapScopeKinds.Children, ParentNodeId = parentNodeId }, editing)
     {
         _parentNodeId = parentNodeId;
@@ -59,6 +60,7 @@ internal sealed class ChildrenMapStream : MapStream
     }
 
     /// <summary>Reads the node's own object, so the children can be streamed from it.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="nodeId">The node's id, as the map issued it.</param>
     /// <param name="kind">The node's kind, from its id.</param>
     /// <param name="id">The object's logical id, from the node's id.</param>
@@ -68,31 +70,33 @@ internal sealed class ChildrenMapStream : MapStream
     /// <param name="logger">The logger the stream reports through.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The stream, a failure when the read failed, or <see cref="MapNodeNotFoundCode"/> when the object is not there.</returns>
-    public static async Task<IGenericResult<ChildrenMapStream>> Open(
-        string nodeId, string kind, Guid id, MapSources sources, MapEditing editing, MapChildrenQuery query, ILogger logger, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<ChildrenMapStream>> Open<TOwner>(
+        string nodeId, string kind, Guid id, MapSources sources, MapEditing editing, MapChildrenQuery query, ILogger<TOwner> logger, CancellationToken ct)
     {
-        WorkspaceMapLog.NodeExploding(logger, nodeId);
+        WorkspaceMapLog<TOwner>.NodeExploding(logger, nodeId);
 
         if (string.Equals(kind, MapKinds.DataStore, StringComparison.Ordinal))
         {
             var read = await sources.DataStores.Get(id, PathsAndContainers, ct).ConfigureAwait(false);
-            if (read.IsFailure) return read.ToNewResult<ChildrenMapStream>();
-            return read.Value is null
+            if (!read.HasSucceeded(out var readValue)) return read.PassUp<ChildrenMapStream>();
+            return readValue is null
                 ? NotFound(nodeId, logger)
-                : GenericResult<ChildrenMapStream>.Success(new ChildrenMapStream(nodeId, read.Value, null, sources, editing, query, logger));
+                : Result<ChildrenMapStream>.Succeeded(new ChildrenMapStream(nodeId, readValue, null, sources, editing, query, logger.ForOwner<ChildrenMapStream>()));
         }
 
         if (string.Equals(kind, MapKinds.DataSet, StringComparison.Ordinal))
         {
             var read = await sources.DataSets.Get(id, ConfigurationLevels.Children, ct).ConfigureAwait(false);
-            if (read.IsFailure) return read.ToNewResult<ChildrenMapStream>();
-            return read.Value is null
+            if (!read.HasSucceeded(out var readValue)) return read.PassUp<ChildrenMapStream>();
+            return readValue is null
                 ? NotFound(nodeId, logger)
-                : GenericResult<ChildrenMapStream>.Success(new ChildrenMapStream(nodeId, null, read.Value, sources, editing, query, logger));
+                : Result<ChildrenMapStream>.Succeeded(new ChildrenMapStream(nodeId, null, readValue, sources, editing, query, logger.ForOwner<ChildrenMapStream>()));
         }
 
-        WorkspaceMapLog.NodeHasNoChildren(logger, nodeId, kind);
-        return GenericResult<ChildrenMapStream>.Success(new ChildrenMapStream(nodeId, null, null, sources, editing, query, logger));
+        WorkspaceMapLog<TOwner>.NodeHasNoChildren(logger, nodeId, kind);
+        return Result<ChildrenMapStream>.Succeeded(new ChildrenMapStream(nodeId, null, null, sources, editing, query, logger.ForOwner<ChildrenMapStream>()));
     }
 
     /// <inheritdoc />
@@ -103,7 +107,7 @@ internal sealed class ChildrenMapStream : MapStream
     {
         var candidates = new List<MapChild>();
         if (_query.Containers) candidates.AddRange(await ContainerChildren(ct).ConfigureAwait(false));
-        if (State.Outcome.IsFailure) yield break;
+        if (!State.Outcome.IsSuccess) yield break;
         if (_query.DataSetFields && _dataSet is not null) candidates.AddRange(FieldChildren(_dataSet));
 
         var matching = _query.Match(candidates.DistinctBy(child => child.Node.Id, StringComparer.Ordinal));
@@ -124,7 +128,7 @@ internal sealed class ChildrenMapStream : MapStream
             if (State.AddEdge(edge.Id))
                 yield return Editing.Apply(edge);
 
-        WorkspaceMapLog.NodeExploded(_logger, _parentNodeId, State.NodeCount, State.EdgeCount, State.Unresolved);
+        WorkspaceMapLog<ChildrenMapStream>.NodeExploded(_logger, _parentNodeId, State.NodeCount, State.EdgeCount, State.Unresolved);
     }
 
     // A data store's containers, or the containers a data set is stored in: every one, before any is filtered or paged.
@@ -144,7 +148,7 @@ internal sealed class ChildrenMapStream : MapStream
             var store = MapSources.Resolve(read, MapKinds.DataStore, storeName, DataSetReference(_dataSet), State, _logger);
             if (store is null)
             {
-                if (State.Outcome.IsFailure) return children;
+                if (!State.Outcome.IsSuccess) return children;
                 continue;
             }
 
@@ -175,7 +179,7 @@ internal sealed class ChildrenMapStream : MapStream
             if (found.Container is null)
             {
                 State.NoteUnresolved();
-                WorkspaceMapLog.ReferenceUnresolved(
+                WorkspaceMapLog<ChildrenMapStream>.ReferenceUnresolved(
                     _logger, MapKinds.Container, ContainerReference(source), DataSetReference(_dataSet) + " in data store '" + store.Name + "'");
                 continue;
             }
@@ -214,7 +218,7 @@ internal sealed class ChildrenMapStream : MapStream
     private static string DataSetReference(IDataSetImplementationConfiguration dataSet)
         => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"data set '{dataSet.Name}'");
 
-    private static IGenericResult<ChildrenMapStream> NotFound(string nodeId, ILogger logger)
-        => GenericResult<ChildrenMapStream>.Failure(
-            WorkspacesResultCodes.ByName("MapNodeNotFound"), logger, ResultDetails.Create("node", nodeId));
+    [ReturnsResultCodes(30005)]
+    private static Result<ChildrenMapStream> NotFound(string nodeId, ILogger logger)
+        => Failure.From(WorkspacesResultCodes.ByName("MapNodeNotFound"), logger, ResultDetails.Create("node", nodeId));
 }

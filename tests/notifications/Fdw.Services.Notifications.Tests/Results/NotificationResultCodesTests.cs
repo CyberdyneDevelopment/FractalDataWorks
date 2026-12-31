@@ -223,10 +223,9 @@ public sealed class NotificationResultCodesTests
         var code = NotificationResultCodes.ByName("NoRecipients");
 
         // Act
-        var result = GenericResult.Failure(code);
+        Result result = Failure.From(code);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsSuccess.ShouldBeFalse();
     }
 
@@ -240,10 +239,9 @@ public sealed class NotificationResultCodesTests
         var details = ResultDetails.Create().With("EmailAddress", "invalid-email");
 
         // Act
-        var result = GenericResult.Failure(code, details);
+        Result result = Failure.From(code, details);
 
         // Assert
-        result.ShouldNotBeNull();
         result.IsSuccess.ShouldBeFalse();
     }
 }

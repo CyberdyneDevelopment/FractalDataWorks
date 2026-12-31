@@ -16,5 +16,8 @@ public interface IMsSqlStagingTranslator
     /// <param name="container">The target.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The staged write, or the coded failure the inline translation would give.</returns>
-    IGenericResult<MsSqlStagedWrite> Stage(IDataCommand command, IStorageContainer container, ILogger logger);
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<MsSqlStagedWrite> Stage(IDataCommand command, IStorageContainer container, ILogger logger);
 }

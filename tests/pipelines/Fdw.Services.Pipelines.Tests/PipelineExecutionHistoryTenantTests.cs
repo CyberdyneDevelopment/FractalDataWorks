@@ -27,7 +27,9 @@ namespace Fdw.Services.Pipelines.Tests;
 /// FDW-9209: every read of the run history carries the term of the caller's tenant scope, and the answer to a caller is the runs of the tenants it reaches and no others.
 /// The store holds the runs of two tenants, one pipeline name used by both, and the tests count what each caller reads.
 /// </summary>
-[Collection(nameof(PipelineOperationalConnectionCollection))]
+// It sets PipelineServiceTypes.OperationalConnection, a value the whole process reads, so it runs one after another with the other classes that set it or
+// register the pipeline options, in one collection (FDW-8934: a class can be in one collection only, and one class does both).
+[Collection("PipelineTypes.Registration")]
 public sealed class PipelineExecutionHistoryTenantTests
 {
     private static readonly Guid TenantA = Guid.Parse("11111111-1111-1111-1111-111111111111");
@@ -46,64 +48,62 @@ public sealed class PipelineExecutionHistoryTenantTests
     public async Task A_page_for_one_tenant_reads_only_its_runs_even_when_another_tenant_uses_the_same_pipeline_name()
     {
         var read = await PipelineExecutionHistory.Page(
-            Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantB), Equal("PipelineName", "Orders"), 0, 100, TestContext.Current.CancellationToken);
+            Gateway(), Runs, NullLogger<PipelineExecutionHistoryTenantTests>.Instance, ExecutionTenantScope.Only(TenantB), Equal("PipelineName", "Orders"), 0, 100, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue();
-        read.Value!.Select(run => run.Id).ShouldBe([OrdersOfB.Id]);
+        read.ShouldHaveSucceeded().Select(run => run.Id).ShouldBe([OrdersOfB.Id]);
     }
 
     [Fact]
     public async Task A_page_asked_with_no_condition_still_reads_only_the_callers_tenant()
     {
         var read = await PipelineExecutionHistory.Page(
-            Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantA), null, 0, 100, TestContext.Current.CancellationToken);
+            Gateway(), Runs, NullLogger<PipelineExecutionHistoryTenantTests>.Instance, ExecutionTenantScope.Only(TenantA), null, 0, 100, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue();
-        read.Value!.Select(run => run.Id).ShouldBe([OrdersOfA.Id, BillingOfA.Id], ignoreOrder: true);
+        read.ShouldHaveSucceeded().Select(run => run.Id).ShouldBe([OrdersOfA.Id, BillingOfA.Id], ignoreOrder: true);
     }
 
     [Fact]
     public async Task A_count_for_one_tenant_counts_only_its_runs()
     {
         var counted = await PipelineExecutionHistory.Count(
-            Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantB), Equal("PipelineName", "Orders"), TestContext.Current.CancellationToken);
+            Gateway(), Runs, NullLogger<ListPipelineHistoryEndpointBase>.Instance, ExecutionTenantScope.Only(TenantB), Equal("PipelineName", "Orders"), TestContext.Current.CancellationToken);
 
         counted.IsSuccess.ShouldBeTrue();
-        counted.Value.ShouldBe(1);
+        counted.ShouldHaveSucceeded().ShouldBe(1);
     }
 
     [Fact]
     public async Task A_run_of_another_tenant_read_by_its_id_is_no_run_at_all()
     {
-        var ofOther = await PipelineExecutionHistory.ById(Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantB), OrdersOfA.Id, TestContext.Current.CancellationToken);
-        var missing = await PipelineExecutionHistory.ById(Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantB), Guid.CreateVersion7(), TestContext.Current.CancellationToken);
-        var own = await PipelineExecutionHistory.ById(Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Only(TenantA), OrdersOfA.Id, TestContext.Current.CancellationToken);
+        var ofOther = await PipelineExecutionHistory.ById(Gateway(), Runs, NullLogger<GetPipelineExecutionEndpointBase>.Instance, ExecutionTenantScope.Only(TenantB), OrdersOfA.Id, TestContext.Current.CancellationToken);
+        var missing = await PipelineExecutionHistory.ById(Gateway(), Runs, NullLogger<GetPipelineExecutionEndpointBase>.Instance, ExecutionTenantScope.Only(TenantB), Guid.CreateVersion7(), TestContext.Current.CancellationToken);
+        var own = await PipelineExecutionHistory.ById(Gateway(), Runs, NullLogger<GetPipelineExecutionEndpointBase>.Instance, ExecutionTenantScope.Only(TenantA), OrdersOfA.Id, TestContext.Current.CancellationToken);
 
-        ofOther.IsSuccess.ShouldBeTrue();
-        ofOther.Value.ShouldBeNull();
-        missing.IsSuccess.ShouldBeTrue();
-        missing.Value.ShouldBeNull();
-        own.Value!.Id.ShouldBe(OrdersOfA.Id);
+        ofOther.IsNone.ShouldBeTrue(ofOther.CurrentMessage);
+        missing.IsNone.ShouldBeTrue(missing.CurrentMessage);
+        own.ShouldHaveSucceeded().ShouldNotBeNull().Id.ShouldBe(OrdersOfA.Id);
     }
 
     [Fact]
     public async Task A_caller_that_reaches_every_tenant_reads_every_run_and_one_that_reaches_every_tenant_but_the_system_tenant_reads_all_the_others()
     {
-        var everything = await PipelineExecutionHistory.Page(Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.Everything, null, 0, 100, TestContext.Current.CancellationToken);
+        var everything = await PipelineExecutionHistory.Page(Gateway(), Runs, NullLogger<PipelineExecutionHistoryTenantTests>.Instance, ExecutionTenantScope.Everything, null, 0, 100, TestContext.Current.CancellationToken);
         var everyBut = await PipelineExecutionHistory.Page(
-            Gateway(), Runs, NullLogger.Instance, ExecutionTenantScope.EveryBut(AuthConstants.SystemTenantId), null, 0, 100, TestContext.Current.CancellationToken);
+            Gateway(), Runs, NullLogger<PipelineExecutionHistoryTenantTests>.Instance, ExecutionTenantScope.EveryBut(AuthConstants.SystemTenantId), null, 0, 100, TestContext.Current.CancellationToken);
 
-        everything.Value!.Count.ShouldBe(4);
-        everyBut.Value!.Select(run => run.Id).ShouldBe([OrdersOfA.Id, BillingOfA.Id, OrdersOfB.Id], ignoreOrder: true);
+        everything.ShouldHaveSucceeded().Count.ShouldBe(4);
+        everyBut.ShouldHaveSucceeded().Select(run => run.Id).ShouldBe([OrdersOfA.Id, BillingOfA.Id, OrdersOfB.Id], ignoreOrder: true);
     }
 
     [Fact]
     public async Task A_caller_that_acts_in_no_tenant_is_refused_with_a_code()
     {
-        var reach = await PipelineExecutionHistory.ReachOf(Services(ExecutionTenantScope.Nothing), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var reach = await PipelineExecutionHistory.ReachOf(Services(ExecutionTenantScope.Nothing), NullLogger<PipelineExecutionHistoryTenantTests>.Instance, TestContext.Current.CancellationToken);
 
         reach.IsFailure.ShouldBeTrue();
-        reach.IsEmpty.ShouldBeTrue();
+        reach.HasSucceeded(out _).ShouldBeFalse();
         reach.Messages[^1].Code.ShouldBe("PIPELINESANSWERS-100014");
     }
 
@@ -112,12 +112,12 @@ public sealed class PipelineExecutionHistoryTenantTests
     {
         var scopes = new Mock<IExecutionTenantScopes>();
         scopes.Setup(s => s.ToReachRows(It.IsAny<IAuthenticationContext?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ExecutionTenantScope>.Failure(new GenericMessage("the setting could not be read")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the setting could not be read")));
 
-        var reach = await PipelineExecutionHistory.ReachOf(Services(scopes.Object), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var reach = await PipelineExecutionHistory.ReachOf(Services(scopes.Object), NullLogger<PipelineExecutionHistoryTenantTests>.Instance, TestContext.Current.CancellationToken);
 
         reach.IsFailure.ShouldBeTrue();
-        reach.IsEmpty.ShouldBeTrue();
+        reach.HasSucceeded(out _).ShouldBeFalse();
         reach.Messages.Select(message => message.Message).ShouldContain("the setting could not be read");
         reach.Messages.Select(message => message.Code).ShouldNotContain("PIPELINESANSWERS-100014");
     }
@@ -125,10 +125,10 @@ public sealed class PipelineExecutionHistoryTenantTests
     [Fact]
     public async Task A_caller_that_reaches_a_tenant_is_given_that_scope()
     {
-        var reach = await PipelineExecutionHistory.ReachOf(Services(ExecutionTenantScope.Only(TenantB)), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var reach = await PipelineExecutionHistory.ReachOf(Services(ExecutionTenantScope.Only(TenantB)), NullLogger<PipelineExecutionHistoryTenantTests>.Instance, TestContext.Current.CancellationToken);
 
         reach.IsSuccess.ShouldBeTrue();
-        reach.Value!.TenantId.ShouldBe(TenantB);
+        reach.ShouldHaveSucceeded().TenantId.ShouldBe(TenantB);
     }
 
     private static PipelineExecutionDbRecord Run(Guid tenant, string pipeline, string status) =>
@@ -141,7 +141,7 @@ public sealed class PipelineExecutionHistoryTenantTests
     {
         var scopes = new Mock<IExecutionTenantScopes>();
         scopes.Setup(s => s.ToReachRows(It.IsAny<IAuthenticationContext?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ExecutionTenantScope>.Success(scope));
+            .ReturnsAsync(Result<ExecutionTenantScope>.Succeeded(scope));
         return Services(scopes.Object);
     }
 
@@ -162,13 +162,13 @@ public sealed class PipelineExecutionHistoryTenantTests
                 IEnumerable<PipelineExecutionDbRecord> rows = Store.Where(run => Holds(query.Filter?.Root, run));
                 if (query.Paging is { Take: { } take } paging)
                     rows = rows.Skip(paging.Skip).Take(take);
-                return Task.FromResult<IGenericResult<IEnumerable<PipelineExecutionDbRecord>>>(GenericResult<IEnumerable<PipelineExecutionDbRecord>>.Success(rows.ToList()));
+                return Task.FromResult<Result<IEnumerable<PipelineExecutionDbRecord>>>(Result<IEnumerable<PipelineExecutionDbRecord>>.Succeeded(rows.ToList()));
             });
         gateway.Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns<IDataCommand, DataStoreTarget, CancellationToken>((command, _, _) =>
             {
                 var query = (QueryCommand<Dictionary<string, object?>>)command;
-                return Task.FromResult<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+                return Task.FromResult<Result<IEnumerable<Dictionary<string, object?>>>>(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(
                     [new Dictionary<string, object?> { ["Total"] = Store.Count(run => Holds(query.Filter?.Root, run)) }]));
             });
         return gateway.Object;

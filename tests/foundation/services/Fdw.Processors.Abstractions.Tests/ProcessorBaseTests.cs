@@ -20,15 +20,15 @@ public class ProcessorBaseTests
         {
         }
 
-        public override IGenericResult<string> Process(string command, TestContext context)
+        public override Result<string> Process(string command, TestContext context)
         {
             var validationResult = Validate(context);
             if (!validationResult.IsSuccess)
             {
-                return GenericResult<string>.Failure(new GenericMessage(validationResult.CurrentMessage ?? "Validation failed"));
+                return Failure.From(new GenericMessage(validationResult.CurrentMessage ?? "Validation failed"));
             }
 
-            return GenericResult<string>.Success($"{command}:{context.Username}");
+            return Result<string>.Succeeded($"{command}:{context.Username}");
         }
     }
 
@@ -39,9 +39,9 @@ public class ProcessorBaseTests
         {
         }
 
-        public override IGenericResult<string> Process(string command, TestContext context)
+        public override Result<string> Process(string command, TestContext context)
         {
-            return GenericResult<string>.Success(command);
+            return Result<string>.Succeeded(command);
         }
     }
 
@@ -51,9 +51,9 @@ public class ProcessorBaseTests
         {
         }
 
-        public override IGenericResult<string> Process(string command, TestContext context)
+        public override Result<string> Process(string command, TestContext context)
         {
-            return GenericResult<string>.Failure(new GenericMessage("Empty processor cannot process"));
+            return Failure.From(new GenericMessage("Empty processor cannot process"));
         }
     }
 
@@ -195,8 +195,8 @@ public class ProcessorBaseTests
         var result = processor.Process(command, context);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("test-command:testuser");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("test-command:testuser");
     }
 
     #endregion

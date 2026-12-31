@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Fdw.Schema;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -26,57 +27,62 @@ internal static class DataTestContainerRows
     /// Whole rows are read, keys and metadata included, and the query states no projection: a container read in pages of its primary key refuses a
     /// projection that leaves the key out, and a step does not know the key.
     /// </remarks>
-    public static async Task<IGenericResult> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Read(
         DataTestRunContext context,
         DataTestContainerAddress address,
         IReadOnlyList<string> fields,
         string? filter,
-        Func<object?[], IGenericResult> check,
+        Func<object?[], Result> check,
         CancellationToken cancellationToken)
     {
         var query = Query(context, address, filter);
-        if (query.IsFailure) return query;
+        if (!query.HasSucceeded(out var queryValue)) return query.PassUp();
 
         var opened = await context.Gateway.OpenRecordSource(
-            query.Value!, new DataStoreTarget(address.DataStore, address.Path, address.Container), cancellationToken).ConfigureAwait(false);
-        if (opened.IsFailure) return opened;
-        if (opened.Value is not { } source)
-            return GenericResult.Failure(DataTestRunLog.NoContainerSource(context.Logger, address.ToString()));
+            queryValue!, new DataStoreTarget(address.DataStore, address.Path, address.Container), cancellationToken).ConfigureAwait(false);
+        if (!opened.HasSucceeded(out var openedValue)) return opened.PassUp();
+        if (openedValue is not { } source)
+            return Failure.From(DataTestRunLog<DataTestRunContext>.NoContainerSource(context.Logger, address.ToString()));
 
         await using (source.ConfigureAwait(false))
         {
             int[] ordinals = [.. fields.Select(source.Schema.GetFieldOrdinal)];
             if (Array.FindIndex(ordinals, ordinal => ordinal < 0) is var absent and >= 0)
-                return GenericResult.Failure(DataTestRunLog.FieldNotReturned(context.Logger, address.ToString(), fields[absent]));
+                return Failure.From(DataTestRunLog<DataTestRunContext>.FieldNotReturned(context.Logger, address.ToString(), fields[absent]));
 
             await foreach (var record in source.Read(cancellationToken).ConfigureAwait(false))
             {
-                if (record.IsFailure) return record;
+                if (!record.HasSucceeded(out var recordValue)) return record.PassUp();
 
-                var checkedRow = check([.. ordinals.Select(ordinal => record.Value[ordinal])]);
-                if (checkedRow.IsFailure) return checkedRow;
+                var checkedRow = check([.. ordinals.Select(ordinal => recordValue[ordinal])]);
+                if (!checkedRow.IsSuccess) return checkedRow;
             }
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
     }
 
-    private static IGenericResult<QueryCommand<Dictionary<string, object?>>> Query(
+    [ReturnsResultCodes(20216, 91010)]
+    [ReturnsResultCodeRange(20205, 20207)]
+    private static Result<QueryCommand<Dictionary<string, object?>>> Query(
         DataTestRunContext context, DataTestContainerAddress address, string? filter)
     {
         if (filter is null)
-            return GenericResult<QueryCommand<Dictionary<string, object?>>>.Success(
-                new QueryCommand<Dictionary<string, object?>> { IncludeKeys = true, IncludeMetadata = true, IncludeDescriptions = true });
+            return Result<QueryCommand<Dictionary<string, object?>>>.Succeeded(
+                new QueryCommand<Dictionary<string, object?>> { ReturnedDatumTypes = AllButPrivileged() });
 
         var parsed = context.Filter(address.ToString(), filter);
-        return parsed.IsFailure
-            ? parsed.ToNewResult<QueryCommand<Dictionary<string, object?>>>()
-            : GenericResult<QueryCommand<Dictionary<string, object?>>>.Success(new QueryCommand<Dictionary<string, object?>>
+        return !parsed.HasSucceeded(out var parsedValue)
+            ? parsed.PassUp<QueryCommand<Dictionary<string, object?>>>()
+            : Result<QueryCommand<Dictionary<string, object?>>>.Succeeded(new QueryCommand<Dictionary<string, object?>>
             {
-                Filter = parsed.Value,
-                IncludeKeys = true,
-                IncludeMetadata = true,
-                IncludeDescriptions = true,
+                Filter = parsedValue,
+                ReturnedDatumTypes = AllButPrivileged(),
             });
     }
+
+    private static IDatumType[] AllButPrivileged() =>
+        [.. DatumTypes.All().Where(type => !string.Equals(type.Name, DatumTypes.Privileged.Name, StringComparison.Ordinal))];
 }

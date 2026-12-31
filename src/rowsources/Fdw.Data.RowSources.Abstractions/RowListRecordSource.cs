@@ -68,19 +68,19 @@ public sealed class RowListRecordSource : IRecordSource<DataRecord>
     }
 
     /// <inheritdoc />
-    public IEnumerable<IGenericResult<DataRecord>> Read()
+    public IEnumerable<Result<DataRecord>> Read()
     {
         foreach (var row in _rows)
-            yield return GenericResult<DataRecord>.Success(Record(Schema, row));
+            yield return Result<DataRecord>.Succeeded(Record(Schema, row));
     }
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         foreach (var row in _rows)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            yield return GenericResult<DataRecord>.Success(Record(Schema, row));
+            yield return Result<DataRecord>.Succeeded(Record(Schema, row));
         }
 
         await Task.CompletedTask.ConfigureAwait(false);

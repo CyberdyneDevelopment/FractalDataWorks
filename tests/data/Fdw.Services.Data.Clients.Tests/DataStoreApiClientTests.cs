@@ -53,10 +53,10 @@ public sealed class DataStoreApiClientTests
 
         var result = await sut.GetDataStores(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(1);
-        result.Value[0].Name.ShouldBe("store1");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(1);
+        resultValue[0].Name.ShouldBe("store1");
     }
 
     [Fact]
@@ -114,10 +114,10 @@ public sealed class DataStoreApiClientTests
 
         var result = await sut.GetDataStore("store1", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("store1");
-        result.Value.StoreType.ShouldBe("SqlServer");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("store1");
+        resultValue.StoreType.ShouldBe("SqlServer");
     }
 
     [Fact]
@@ -169,9 +169,9 @@ public sealed class DataStoreApiClientTests
 
         var result = await sut.CreateDataStore(new CreateDataStoreWithPathsRequest { Name = "new" }, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("new");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("new");
     }
 
     [Fact]
@@ -237,9 +237,9 @@ public sealed class DataStoreApiClientTests
 
         var result = await sut.UpdateDataStore("store1", new UpdateDataStoreWithPathsRequest(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.ConnectionName.ShouldBe("updated");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.ConnectionName.ShouldBe("updated");
     }
 
     [Fact]
@@ -391,11 +391,11 @@ public sealed class DataStoreApiClientTests
 
         var result = await sut.DiscoverContainers(new DiscoverDataStoreRequest { Name = "store1" }, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.DataStoreName.ShouldBe("store1");
-        result.Value.ContainerCount.ShouldBe(3);
-        result.Value.FieldCount.ShouldBe(12);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.DataStoreName.ShouldBe("store1");
+        resultValue.ContainerCount.ShouldBe(3);
+        resultValue.FieldCount.ShouldBe(12);
     }
 
     [Fact]

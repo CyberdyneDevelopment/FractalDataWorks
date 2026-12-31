@@ -34,7 +34,9 @@ public sealed class SqliteFindTranslator : SqliteDataCommandTranslatorBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<SqliteCommand>> Translate(
+    [ReturnsResultCodes(21009, 21014)]
+    [ReturnsResultCodeRange(21000, 21001)]
+    public override Task<Result<SqliteCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
@@ -44,24 +46,27 @@ public sealed class SqliteFindTranslator : SqliteDataCommandTranslatorBase
             (command.GetType().IsGenericType &&
              command.GetType().GetGenericTypeDefinition() == typeof(FindCommand<>)))
         {
-            return TranslateFind(command, container, logger);
+            return TranslateFind(command, container, logger, cancellationToken);
         }
 
-        return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidCommandType"), logger));
+        return Task.FromResult<Result<SqliteCommand>>(Failure.From(SqliteDataResultCodes.ByName("InvalidCommandType"), logger));
     }
 
-    private static Task<IGenericResult<SqliteCommand>> TranslateFind(
+    [ReturnsResultCodes(21014)]
+    [ReturnsResultCodeRange(21000, 21001)]
+    private static Task<Result<SqliteCommand>> TranslateFind(
         IDataCommand command,
         IStorageContainer container,
-        ILogger logger)
+        ILogger logger,
+        CancellationToken cancellationToken)
     {
         try
         {
             if (container == null)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("ContainerNull"), logger));
+                return Task.FromResult<Result<SqliteCommand>>(Failure.From(SqliteDataResultCodes.ByName("ContainerNull"), logger));
 
             if (container.Path is not IDatabasePath dbPath)
-                return Task.FromResult(GenericResult<SqliteCommand>.Failure(SqliteDataResultCodes.ByName("InvalidContainerPath"), logger));
+                return Task.FromResult<Result<SqliteCommand>>(Failure.From(SqliteDataResultCodes.ByName("InvalidContainerPath"), logger));
 
             var commandType = command.GetType();
             var searchTerm = (string)(commandType.GetProperty("SearchTerm")!.GetValue(command) ?? string.Empty);
@@ -70,21 +75,16 @@ public sealed class SqliteFindTranslator : SqliteDataCommandTranslatorBase
             var maxResults = commandType.GetProperty("MaxResults")!.GetValue(command) as int?;
 
             if (string.IsNullOrWhiteSpace(searchTerm))
-                return Task.FromResult(
-                    GenericResult<SqliteCommand>.Failure(
-                        SqliteDataResultCodes.ByName("FindTranslationFailed"), logger,
-                        ResultDetails.Create("ErrorMessage", "SearchTerm cannot be empty")));
+                return Task.FromResult<Result<SqliteCommand>>(
+                    Failure.From(SqliteDataResultCodes.ByName("FindTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", "SearchTerm cannot be empty")));
 
-            return Task.FromResult(GenericResult<SqliteCommand>.Success(
-                BuildFindStatement(container, dbPath, searchTerm, fieldNames, caseSensitive, maxResults)));
+            return Task.FromResult(Result<SqliteCommand>.Succeeded(BuildFindStatement(container, dbPath, searchTerm, fieldNames, caseSensitive, maxResults)));
         }
         catch (Exception ex)
         {
-            SqliteConnectionLog.TranslationFailed(TranslatorLogger, ex, "Find", ex.Message);
-            return Task.FromResult(
-                GenericResult<SqliteCommand>.Failure(
-                    SqliteDataResultCodes.ByName("FindTranslationFailed"), logger,
-                    ResultDetails.Create("ErrorMessage", ex.Message)));
+            SqliteConnectionLog<SqliteDataCommandTranslatorBase>.TranslationFailed(TranslatorLogger, ex, "Find", ex.Message);
+            return Task.FromResult<Result<SqliteCommand>>(
+                Failure.From(SqliteDataResultCodes.ByName("FindTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
@@ -117,9 +117,9 @@ public sealed class SqliteFindTranslator : SqliteDataCommandTranslatorBase
             ? $"{dialect.QuoteIdentifier(column)} GLOB {dialect.ParameterPrefix}searchTerm"
             : $"{dialect.QuoteIdentifier(column)} LIKE {dialect.ParameterPrefix}searchTerm";
 
-        // A search returns the detail columns: each field's datum type decides, and a search includes no
-        // Metadata, Description or DbKey columns (FDW-988).
-        var returnedFields = container.Schema.GetReturnedFields(includeMetadata: false, includeDescriptions: false, includeKeys: false, includePrivileged: false);
+        // A search returns the detail columns: a search states no datum types, so each field's datum type
+        // decides (FDW-988).
+        var returnedFields = container.Schema.GetReturnedFields(returned: [], leftOut: []);
         if (returnedFields.Count > 0)
         {
             var fields = string.Join(", ", returnedFields.Select(f => dialect.QuoteIdentifier(f.Name)));

@@ -32,7 +32,7 @@ internal static class CallerInWorkspace
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupGet(a => a.Current).Returns(caller.Object);
         var roles = new Mock<IRoleConfigurationProvider>();
-        roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IRoleImplementationConfiguration>>.Success([]));
+        roles.Setup(r => r.Get(It.IsAny<int>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<IRoleImplementationConfiguration>>.Succeeded([]));
         return new WorkspaceAccessPolicy(accessor.Object, roles.Object, Mock.Of<IDataSetConfigurationProvider>());
     }
 

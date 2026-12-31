@@ -25,8 +25,9 @@ public sealed class CountValue : AggregateValueDefinition
     /// <param name="raw">The cell's value.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>One for a cell that holds a value, none for an empty one.</returns>
-    protected override IGenericResult<decimal?> Read(string output, object? raw, ILogger logger) =>
-        GenericResult<decimal?>.Success(raw is null || raw is DBNull ? null : 1m);
+    [ReturnsResultCodes]
+    protected override Result<decimal?> Read(string output, object? raw, ILogger logger) =>
+        raw is null || raw is DBNull ? Result<decimal?>.NoValue() : Result<decimal?>.Succeeded(1m);
 
     /// <inheritdoc />
     protected override decimal? Fold(IReadOnlyList<decimal> values)

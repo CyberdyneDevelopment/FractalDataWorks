@@ -12,6 +12,8 @@ namespace Fdw.Commands.Abstractions;
 /// Translator types define the capabilities and metadata for command translators
 /// that convert between different command formats (e.g., LINQ to SQL, LINQ to HTTP).
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ITranslatorType : ITypeOption<int, TranslatorTypeBase>
 {
     /// <summary>
@@ -43,5 +45,5 @@ public interface ITranslatorType : ITypeOption<int, TranslatorTypeBase>
     /// </summary>
     /// <param name="services">The service provider for dependency resolution.</param>
     /// <returns>A result containing the translator instance or failure message.</returns>
-    IGenericResult<IGenericCommandTranslator> CreateTranslator(IServiceProvider services);
+    Result<IGenericCommandTranslator> CreateTranslator(IServiceProvider services);
 }

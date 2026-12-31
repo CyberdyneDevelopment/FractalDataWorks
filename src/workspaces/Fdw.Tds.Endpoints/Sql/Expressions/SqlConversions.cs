@@ -65,7 +65,8 @@ public static class SqlConversions
     /// <param name="line">The line it was written on.</param>
     /// <param name="logger">The logger a refusal is recorded through.</param>
     /// <returns>The conversion target, or the refusal.</returns>
-    public static IGenericResult<SqlConversionTarget> Resolve(DataTypeReference reference, bool inCast, int line, ILogger logger)
+    [ReturnsResultCodes(20001)]
+    public static Result<SqlConversionTarget> Resolve(DataTypeReference reference, bool inCast, int line, ILogger logger)
     {
         var name = reference is SqlDataTypeReference sql
             ? sql.SqlDataTypeOption.ToString()
@@ -76,7 +77,7 @@ public static class SqlConversions
 
         IList<Literal> parameters = reference is ParameterizedDataTypeReference parameterized ? parameterized.Parameters : [];
         return SqlTypeFacets.TryRead(parameters, inCast ? CastDefaultLength : DeclareDefaultLength, out var facets)
-            ? GenericResult<SqlConversionTarget>.Success(target(facets))
+            ? Result<SqlConversionTarget>.Succeeded(target(facets))
             : SqlRefusal.Refuse<SqlConversionTarget>(SqlServerErrors.NotSupported($"the length or precision given to {name}", line), logger);
     }
 

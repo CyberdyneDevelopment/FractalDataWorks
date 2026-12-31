@@ -15,11 +15,13 @@ public static class PipelineDraft
     /// <param name="provider">The pipeline configuration provider.</param>
     /// <param name="name">The name the draft would take.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns><see langword="true"/> when the name is taken; a read that failed is passed up with its own code.</returns>
-    public static async Task<IGenericResult<bool>> NameTaken(
+    /// <returns><see langword="true"/> when the name is taken; a read that did not succeed is passed up whole.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<bool>> NameTaken(
         IPipelineConfigurationProvider provider, string name, CancellationToken cancellationToken = default)
     {
         var existing = await provider.Get(name, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value != null);
+        return !existing.HasSucceeded(out var existingValue) ? existing.PassUp<bool>() : Result<bool>.Succeeded(existingValue != null);
     }
 }

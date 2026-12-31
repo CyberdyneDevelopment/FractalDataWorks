@@ -21,12 +21,12 @@ namespace Fdw.Services.Authentication.Tests.Endpoints;
 [Trait("Category", "Authentication")]
 public sealed class GetMeFailedLookupTests
 {
-    private sealed class Probe(IGenericResult<GetMePayload> lookup) : GetMeEndpointBase<GetMePayload>(NullLogger.Instance)
+    private sealed class Probe(Result<GetMePayload> lookup) : GetMeEndpointBase<GetMePayload>(NullLogger<GetMeEndpointBase<GetMePayload>>.Instance)
     {
-        protected override Task<IGenericResult<GetMePayload>> GetUserInfo(string username, CancellationToken ct) => Task.FromResult(lookup);
+        protected override Task<Result<GetMePayload>> GetUserInfo(string username, CancellationToken ct) => Task.FromResult(lookup);
     }
 
-    private static Probe Create(IGenericResult<GetMePayload> lookup)
+    private static Probe Create(Result<GetMePayload> lookup)
         => Factory.Create<Probe>(
             ctx =>
             {
@@ -44,7 +44,7 @@ public sealed class GetMeFailedLookupTests
     [Fact]
     public async Task ALookupThatFailedIsAnsweredWithItsOwnCodeNotAsMeNotFound()
     {
-        var failed = GenericResult<GetMePayload>.Failure(new GenericMessage(MessageSeverity.Error, "SQL permission denied on SELECT of auth.User", "MSSQL-70229"));
+        var failed = Failure.From(new GenericMessage(MessageSeverity.Error, "SQL permission denied on SELECT of auth.User", "MSSQL-70229"));
         var endpoint = Create(failed);
 
         await endpoint.HandleAsync(TestContext.Current.CancellationToken);
@@ -57,7 +57,7 @@ public sealed class GetMeFailedLookupTests
     [Fact]
     public async Task ALookupThatIsANotFoundIsStillAnswered404ByItsOwnCode()
     {
-        var notFound = GenericResult<GetMePayload>.Failure(new GenericMessage(MessageSeverity.Warning, "the user was not found", "AUTH-30001"));
+        var notFound = Failure.From(new GenericMessage(MessageSeverity.Warning, "the user was not found", "AUTH-30001"));
         var endpoint = Create(notFound);
 
         await endpoint.HandleAsync(TestContext.Current.CancellationToken);

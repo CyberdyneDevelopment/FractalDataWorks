@@ -43,7 +43,9 @@ internal static class LineageSearchReader
     /// <param name="query">What to find and which page.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The page, or the failure of the read that could not be answered.</returns>
-    public static async Task<IGenericResult<LineageSearchPage>> Search(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<LineageSearchPage>> Search(
         MapSelection selection, MapSources sources, LineageSearchQuery query, CancellationToken ct)
     {
         var scope = selection.Describe();
@@ -51,9 +53,9 @@ internal static class LineageSearchReader
         foreach (var kind in KindsOf(query.Kinds))
         {
             var rows = await ReadKind(kind.Name, selection, sources, query, ct).ConfigureAwait(false);
-            if (rows.IsFailure) return rows.ToNewResult<LineageSearchPage>();
+            if (!rows.HasSucceeded(out var rowsValue)) return rows.PassUp<LineageSearchPage>();
 
-            matches.AddRange(rows.Value!.Select(row => new LineageNode(kind.NodeId(row.Id), kind.Name, row.Name, scope.Workspace)));
+            matches.AddRange(rowsValue!.Select(row => new LineageNode(kind.NodeId(row.Id), kind.Name, row.Name, scope.Workspace)));
         }
 
         var ordered = matches
@@ -62,8 +64,7 @@ internal static class LineageSearchReader
             .ThenBy(node => node.Kind, StringComparer.Ordinal)
             .ToList();
         var page = ordered.Skip(query.Skip).Take(query.Take).ToList();
-        return GenericResult<LineageSearchPage>.Success(
-            new LineageSearchPage(page, query.Skip, query.Take, ordered.Count > query.Skip + query.Take, Root(selection, scope)));
+        return Result<LineageSearchPage>.Succeeded(new LineageSearchPage(page, query.Skip, query.Take, ordered.Count > query.Skip + query.Take, Root(selection, scope)));
     }
 
     private static IEnumerable<IMapKindOption> KindsOf(LineageKindSelection kinds)
@@ -73,7 +74,9 @@ internal static class LineageSearchReader
         if (kinds.Pipelines) yield return MapKindOptions.ByName(MapKinds.Pipeline);
     }
 
-    private static Task<IGenericResult<List<DomainConfiguration>>> ReadKind(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static Task<Result<List<DomainConfiguration>>> ReadKind(
         string kind, MapSelection selection, MapSources sources, LineageSearchQuery query, CancellationToken ct)
     {
         if (string.Equals(kind, MapKinds.DataStore, StringComparison.Ordinal))
@@ -84,7 +87,9 @@ internal static class LineageSearchReader
             selection.Held(kind), query, ct);
     }
 
-    private static async Task<IGenericResult<List<DomainConfiguration>>> Read<TDomain>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<List<DomainConfiguration>>> Read<TDomain>(
         IDomainRecordProvider<TDomain> records, IReadOnlyCollection<Guid>? held, LineageSearchQuery query, CancellationToken ct)
         where TDomain : DomainConfiguration
     {
@@ -92,13 +97,15 @@ internal static class LineageSearchReader
         var read = held is null
             ? await ReadNamed(records, query, rows, ct).ConfigureAwait(false)
             : await ReadHeld(records, held, rows, ct).ConfigureAwait(false);
-        if (read.IsFailure) return read.ToNewResult<List<DomainConfiguration>>();
+        if (!read.IsSuccess) return read.PassUp<List<DomainConfiguration>>();
 
-        return GenericResult<List<DomainConfiguration>>.Success(rows.Where(row => Matches(row, query)).ToList());
+        return Result<List<DomainConfiguration>>.Succeeded(rows.Where(row => Matches(row, query)).ToList());
     }
 
     // The store filters on the name and pages the rows; every page is read, since the closest names come first only after all matches are known.
-    private static async Task<IGenericResult> ReadNamed<TDomain>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> ReadNamed<TDomain>(
         IDomainRecordProvider<TDomain> records, LineageSearchQuery query, List<DomainConfiguration> rows, CancellationToken ct)
         where TDomain : DomainConfiguration
     {
@@ -106,31 +113,33 @@ internal static class LineageSearchReader
         while (true)
         {
             var page = await records.Get(Named(query, skip), ct).ConfigureAwait(false);
-            if (page.IsFailure) return page;
+            if (!page.HasSucceeded(out var pageValue)) return page.PassUp();
 
-            await foreach (var row in page.Value!.Items.WithCancellation(ct).ConfigureAwait(false))
+            await foreach (var row in pageValue!.Items.WithCancellation(ct).ConfigureAwait(false))
                 rows.Add(row);
 
-            if (page.Value.Outcome.IsFailure) return page.Value.Outcome;
-            if (!page.Value.HasMore) return GenericResult.Success();
+            if (!pageValue.Outcome.IsSuccess) return pageValue.Outcome;
+            if (!pageValue.HasMore) return Result.Succeeded();
 
             skip += PageSize;
         }
     }
 
-    private static async Task<IGenericResult> ReadHeld<TDomain>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result> ReadHeld<TDomain>(
         IDomainRecordProvider<TDomain> records, IReadOnlyCollection<Guid> held, List<DomainConfiguration> rows, CancellationToken ct)
         where TDomain : DomainConfiguration
     {
         foreach (var ids in held.Chunk(IdsPerRead))
         {
             var read = await records.Get(ids, ct).ConfigureAwait(false);
-            if (read.IsFailure) return read;
+            if (!read.HasSucceeded(out var readValue)) return read.PassUp();
 
-            rows.AddRange(read.Value!);
+            rows.AddRange(readValue!);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private static DomainQuery Named(LineageSearchQuery query, int skip) => new(

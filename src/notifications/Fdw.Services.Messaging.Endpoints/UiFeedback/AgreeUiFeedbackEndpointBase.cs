@@ -17,7 +17,7 @@ public abstract class AgreeUiFeedbackEndpointBase : Endpoint<UiFeedbackIdRequest
     /// </summary>
     /// <param name="feedback">The UI comment service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected AgreeUiFeedbackEndpointBase(IUiFeedbackService feedback, ILogger logger)
+    protected AgreeUiFeedbackEndpointBase(IUiFeedbackService feedback, ILogger<AgreeUiFeedbackEndpointBase> logger)
     {
         Feedback = feedback;
         EndpointLogger = logger;
@@ -27,7 +27,7 @@ public abstract class AgreeUiFeedbackEndpointBase : Endpoint<UiFeedbackIdRequest
     protected IUiFeedbackService Feedback { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<AgreeUiFeedbackEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -48,12 +48,12 @@ public abstract class AgreeUiFeedbackEndpointBase : Endpoint<UiFeedbackIdRequest
     /// <inheritdoc/>
     public override async Task HandleAsync(UiFeedbackIdRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.TraceUiFeedbackEndpoint(EndpointLogger, "agree");
+        MessagingEndpointLog<AgreeUiFeedbackEndpointBase>.TraceUiFeedbackEndpoint(EndpointLogger, "agree");
 
         var moved = await Feedback.Agree(req.Id, ct).ConfigureAwait(false);
-        if (!moved.IsSuccess || moved.Value is not { } comment)
+        if (!moved.HasSucceeded(out var movedValue) || movedValue is not { } comment)
         {
-            await Send.ResultAsync(MessagingFailures.Of(moved, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(moved.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

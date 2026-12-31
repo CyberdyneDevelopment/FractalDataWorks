@@ -228,7 +228,8 @@ public sealed class DataLocation : IEquatable<DataLocation>
     /// This method is the inverse of ToCanonicalString, allowing DataLocation
     /// instances to be reconstructed from string representations.
     /// </remarks>
-    public static IGenericResult<DataLocation> Parse(string canonicalString, ILogger logger)
+    [ReturnsResultCodes(20001)]
+    public static Result<DataLocation> Parse(string canonicalString, ILogger logger)
     {
         if (string.IsNullOrWhiteSpace(canonicalString))
             throw new ArgumentException("Canonical string cannot be null or empty", nameof(canonicalString));
@@ -241,18 +242,14 @@ public sealed class DataLocation : IEquatable<DataLocation>
         // Parse the path part: storeId://pathId@containerType
         var pathSegments = pathPart.Split(["://"], 2, StringSplitOptions.None);
         if (pathSegments.Length != 2)
-            return GenericResult<DataLocation>.Failure(
-                DataStoresResultCodes.ByName("InvalidCanonicalLocationFormat"),
-                logger,
-                ResultDetails.Create("Input", canonicalString, "Reason", "Missing '://' separator"));
+            return Failure.From(DataStoresResultCodes.ByName("InvalidCanonicalLocationFormat"),
+                logger, ResultDetails.Create("Input", canonicalString, "Reason", "Missing '://' separator"));
 
         var storeId = pathSegments[0];
         var pathAndContainer = pathSegments[1].Split(['@'], 2);
         if (pathAndContainer.Length != 2)
-            return GenericResult<DataLocation>.Failure(
-                DataStoresResultCodes.ByName("InvalidCanonicalLocationFormat"),
-                logger,
-                ResultDetails.Create("Input", canonicalString, "Reason", "Missing '@' separator"));
+            return Failure.From(DataStoresResultCodes.ByName("InvalidCanonicalLocationFormat"),
+                logger, ResultDetails.Create("Input", canonicalString, "Reason", "Missing '@' separator"));
 
         var pathId = pathAndContainer[0];
         var containerType = pathAndContainer[1];
@@ -274,7 +271,7 @@ public sealed class DataLocation : IEquatable<DataLocation>
             }
         }
 
-        return GenericResult<DataLocation>.Success(new DataLocation(storeId, pathId, containerType, parameters));
+        return Result<DataLocation>.Succeeded(new DataLocation(storeId, pathId, containerType, parameters));
     }
 
     #region IEquatable<DataLocation> Implementation

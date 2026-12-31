@@ -49,55 +49,61 @@ public sealed class AccessRecheck : IAccessRecheck
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Confirm(Guid userId, DateTimeOffset? accessReadAt, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Confirm(Guid userId, DateTimeOffset? accessReadAt, CancellationToken cancellationToken = default)
     {
         var on = await IsOn(cancellationToken).ConfigureAwait(false);
-        if (on.IsFailure)
-            return on;
+        if (!on.HasSucceeded(out var onValue))
+            return on.PassUp();
 
-        if (!on.Value)
+        if (!onValue)
         {
-            AccessRecheckLog.SwitchedOff(_logger, userId);
-            return GenericResult.Success();
+            AccessRecheckLog<AccessRecheck>.SwitchedOff(_logger, userId);
+            return Result.Succeeded();
         }
 
         if (accessReadAt is not { } readAt)
-            return Overtaken(AccessRecheckLog.ReadMomentNotRecorded(_logger, userId));
+            return Overtaken(AccessRecheckLog<AccessRecheck>.ReadMomentNotRecorded(_logger, userId));
 
         var ended = await _revocations.EndedSince(userId, readAt, cancellationToken).ConfigureAwait(false);
-        if (ended.IsFailure)
-            return ended;
+        if (!ended.HasSucceeded(out var endedValue))
+            return ended.PassUp();
 
-        if (ended.Value)
-            return Overtaken(AccessRecheckLog.SignInsEndedSinceTheRead(_logger, userId, readAt));
+        if (endedValue)
+            return Overtaken(AccessRecheckLog<AccessRecheck>.SignInsEndedSinceTheRead(_logger, userId, readAt));
 
-        AccessRecheckLog.Unchanged(_logger, userId, readAt);
-        return GenericResult.Success();
+        AccessRecheckLog<AccessRecheck>.Unchanged(_logger, userId, readAt);
+        return Result.Succeeded();
     }
 
-    private IGenericResult Overtaken(Fdw.Messages.IGenericMessage why)
-        => GenericResult.Chain(AuthenticationResultCodes.ByName("SignInOvertaken"), GenericResult.Failure(why), _logger);
+    [ReturnsResultCodes(41005)]
+    [ReturnsCodesOfArgument(nameof(why))]
+    private Result Overtaken(Fdw.Messages.IGenericMessage why)
+        => Failure.From(why).Chain(AuthenticationResultCodes.ByName("SignInOvertaken"), _logger);
 
-    private async Task<IGenericResult<bool>> IsOn(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<bool>> IsOn(CancellationToken cancellationToken)
     {
         if (_settings is not null)
         {
             using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
             var read = await _settings.Get(AccessRecheckOption.RecheckAccessAfterIssue, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure)
-                return read.ToNewResult<bool>();
+            if (!read.HasSucceeded(out var readValue))
+                return read.PassUp<bool>();
 
-            if (read.Value is { IsActive: true } row)
+            if (readValue is { IsActive: true } row)
             {
                 return bool.TryParse(row.SettingValue, out var stated)
-                    ? GenericResult<bool>.Success(stated)
-                    : GenericResult<bool>.Failure(AccessRecheckLog.SettingUnreadable(_logger, row.SettingValue));
+                    ? Result<bool>.Succeeded(stated)
+                    : Failure.From(AccessRecheckLog<AccessRecheck>.SettingUnreadable(_logger, row.SettingValue));
             }
         }
 
         return ServiceTypeDefaults.TryResolve(AccessRecheckOption.Instance, AccessRecheckOption.RecheckAccessAfterIssue, out var declared) && declared is bool answer
-            ? GenericResult<bool>.Success(answer)
-            : GenericResult<bool>.Failure(AccessRecheckLog.SettingNotDeclared(_logger));
+            ? Result<bool>.Succeeded(answer)
+            : Failure.From(AccessRecheckLog<AccessRecheck>.SettingNotDeclared(_logger));
     }
 }

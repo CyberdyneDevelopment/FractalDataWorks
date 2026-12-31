@@ -15,7 +15,7 @@ public sealed class PipelineRunOrigins : IPipelineRunOrigins
 {
     private readonly IHostEnvironment _environment;
     private readonly ISlotRole _slot;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineRunOrigins> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunOrigins"/> class.</summary>
     /// <param name="environment">The host environment, whose application name is the executing host.</param>
@@ -29,14 +29,15 @@ public sealed class PipelineRunOrigins : IPipelineRunOrigins
     }
 
     /// <inheritdoc />
-    public IGenericResult<PipelineRunOrigin> Of(Guid? actingPersonId, string? runMode)
+    [ReturnsResultCodes(60842)]
+    public Result<PipelineRunOrigin> Of(Guid? actingPersonId, string? runMode)
     {
         if (string.IsNullOrWhiteSpace(runMode))
-            return GenericResult<PipelineRunOrigin>.Failure(PipelineRunStartLog.RunOriginIncomplete(_logger, "the run mode"));
+            return Failure.From(PipelineRunStartLog<PipelineRunOrigins>.RunOriginIncomplete(_logger, "the run mode"));
 
         if (string.IsNullOrWhiteSpace(_environment.ApplicationName))
-            return GenericResult<PipelineRunOrigin>.Failure(PipelineRunStartLog.RunOriginIncomplete(_logger, "the host's application name"));
+            return Failure.From(PipelineRunStartLog<PipelineRunOrigins>.RunOriginIncomplete(_logger, "the host's application name"));
 
-        return GenericResult<PipelineRunOrigin>.Success(new PipelineRunOrigin(actingPersonId, runMode, _environment.ApplicationName, _slot.SlotName));
+        return Result<PipelineRunOrigin>.Succeeded(new PipelineRunOrigin(actingPersonId, runMode, _environment.ApplicationName, _slot.SlotName));
     }
 }

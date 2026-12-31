@@ -20,12 +20,14 @@ public sealed class FloorFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var value = call.Value(0);
-        if (value.IsFailure || value.Value is null)
+        if (!value.HasSucceeded(out var valueValue) || valueValue is null)
             return value;
 
-        return NumberFunctions.Map(call, value.Value, static n => n, decimal.Floor, Math.Floor);
+        return NumberFunctions.Map(call, valueValue, static n => n, decimal.Floor, Math.Floor);
     }
 }

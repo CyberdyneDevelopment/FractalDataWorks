@@ -80,7 +80,7 @@ public sealed class WorkspaceDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Workspace", "Text", Quakes, "Quakes", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Provider().Written(Workspace(Quakes, "Quakes", text), null!, TestContext.Current.CancellationToken);
 
@@ -94,7 +94,7 @@ public sealed class WorkspaceDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Workspace", "Text", Quakes, "Quakes", "Where the earthquake data lives", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(Workspace(Quakes, "Quakes", "Where the earthquake data lives"), null!, TestContext.Current.CancellationToken);
 
@@ -109,13 +109,13 @@ public sealed class WorkspaceDescriptionsTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway
             .Setup(g => g.Execute<IEnumerable<WorkspaceDomainConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<WorkspaceDomainConfiguration>>.Success(
+            .ReturnsAsync(Result<IEnumerable<WorkspaceDomainConfiguration>>.Succeeded(
                 [new WorkspaceDomainConfiguration { Id = record.Id, Name = record.Name, Domain = "Workspace", Implementation = "Held" }]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(p => p.Get("PlatformConfiguration")).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get("PlatformConfiguration")).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var implementation = new Mock<IImplementationConfigurationProvider<IWorkspaceImplementationConfiguration>>();
         implementation.Setup(p => p.Get(record.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(record));
+            .ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.Succeeded(record));
         var provider = new WorkspaceConfigurationProvider(
             NullLogger<WorkspaceConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "workspace", "Workspace", _writer.Object, _queries.Object);
         provider.Register("Held", implementation.Object).IsSuccess.ShouldBeTrue();
@@ -129,12 +129,12 @@ public sealed class WorkspaceDescriptionsTests
         var record = Workspace(Quakes, "Quakes");
         _queries
             .Setup(q => q.OwnTexts("Workspace", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Success(new Dictionary<Guid, string> { [record.Id] = "Where the earthquake data lives" }));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, string>>.Succeeded(new Dictionary<Guid, string> { [record.Id] = "Where the earthquake data lives" }));
 
         var read = await Holding(record).Get(record.Id, TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Description.ShouldBe("Where the earthquake data lives");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldNotBeNull().Description.ShouldBe("Where the earthquake data lives");
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class WorkspaceDescriptionsTests
         var record = Workspace(Quakes, "Quakes");
         _queries
             .Setup(q => q.OwnTexts("Workspace", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var read = await Holding(record).Get(record.Id, TestContext.Current.CancellationToken);
 
@@ -156,7 +156,7 @@ public sealed class WorkspaceDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingAWorkspaceRemovesItsDescriptionsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("Workspace", Quakes, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("Workspace", Quakes, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         var removed = await Provider().RemoveReferences(Quakes, null!, TestContext.Current.CancellationToken);
 

@@ -14,7 +14,7 @@ internal sealed class PolicyFailureLogSteps
 {
     private readonly CapturingLogger _logger = new();
     private StopRunPolicy? _policy;
-    private IGenericResult? _acted;
+    private Result? _acted;
 
     private static PolicyFiring<IEvaluationSubject> Firing(Guid? runId) =>
         new(new PipelineRun(Guid.NewGuid(), "Orders", Guid.NewGuid(), runId, DateTimeOffset.UnixEpoch, "Failed", null, null, null, null, null, null, null, null, string.Empty), "Runs", 1, new Dictionary<string, object?>(), "consecutiveFailures >= 3");
@@ -36,7 +36,7 @@ internal sealed class PolicyFailureLogSteps
     [Then("it fails, and the line {string} is written")]
     public void ItFailsAndTheLineIsWritten(string code)
     {
-        Assert.True(Assert.IsAssignableFrom<IGenericResult>(_acted).IsFailure);
+        Assert.True(Assert.IsAssignableFrom<Result>(_acted).IsFailure);
         Assert.Contains(_logger.Entries, entry => string.Equals(entry.Event.Name, OperationsResultCodes.ByName(code).Code, StringComparison.Ordinal));
     }
 }

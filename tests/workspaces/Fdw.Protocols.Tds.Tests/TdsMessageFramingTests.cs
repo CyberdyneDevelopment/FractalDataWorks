@@ -22,7 +22,7 @@ public sealed class TdsMessageFramingTests
     public async Task AMessageLargerThanAPacketIsSplitAndNumberedFromOne()
     {
         using var stream = new MemoryStream();
-        var writer = new TdsMessageWriter(stream, NullLogger.Instance) { SessionId = 51 };
+        var writer = new TdsMessageWriter(stream, NullLogger<TdsMessageWriter>.Instance) { SessionId = 51 };
         var payload = Enumerable.Range(0, 10_000).Select(i => (byte)i).ToArray();
 
         var written = await writer.Write(TdsPacketTypes.TabularResult, payload, TestContext.Current.CancellationToken);
@@ -41,7 +41,7 @@ public sealed class TdsMessageFramingTests
     public async Task AnEmptyMessageIsOneHeaderOnlyPacket()
     {
         using var stream = new MemoryStream();
-        var writer = new TdsMessageWriter(stream, NullLogger.Instance);
+        var writer = new TdsMessageWriter(stream, NullLogger<TdsMessageWriter>.Instance);
 
         await writer.Write(TdsPacketTypes.TabularResult, ReadOnlyMemory<byte>.Empty, TestContext.Current.CancellationToken);
 
@@ -55,15 +55,15 @@ public sealed class TdsMessageFramingTests
     public async Task APartWritesOnlyWholePacketsAndIdsRunOnAcrossParts()
     {
         using var stream = new MemoryStream();
-        var writer = new TdsMessageWriter(stream, NullLogger.Instance);
+        var writer = new TdsMessageWriter(stream, NullLogger<TdsMessageWriter>.Instance);
         var body = TdsMessageWriter.InitialPacketSize - HeaderLength;
         var payload = new byte[body + 100];
 
         var part = await writer.WritePart(TdsPacketTypes.TabularResult, payload, endOfMessage: false, TestContext.Current.CancellationToken);
-        var rest = await writer.WritePart(TdsPacketTypes.TabularResult, payload.AsMemory(part.Value), endOfMessage: true, TestContext.Current.CancellationToken);
+        var rest = await writer.WritePart(TdsPacketTypes.TabularResult, payload.AsMemory(part.ShouldHaveSucceeded()), endOfMessage: true, TestContext.Current.CancellationToken);
 
-        part.Value.ShouldBe(body);
-        rest.Value.ShouldBe(100);
+        part.ShouldHaveSucceeded().ShouldBe(body);
+        rest.ShouldHaveSucceeded().ShouldBe(100);
         var packets = Packets(stream.ToArray());
         packets.Select(p => p[6]).ShouldBe(new byte[] { 1, 2 });
         packets[1][1].ShouldBe(TdsPacketStatus.EndOfMessage);
@@ -74,15 +74,15 @@ public sealed class TdsMessageFramingTests
     {
         using var stream = new MemoryStream();
         var payload = Enumerable.Range(0, 9_000).Select(i => (byte)(i * 7)).ToArray();
-        await new TdsMessageWriter(stream, NullLogger.Instance).Write(TdsPacketTypes.SqlBatch, payload, TestContext.Current.CancellationToken);
+        await new TdsMessageWriter(stream, NullLogger<TdsMessageWriter>.Instance).Write(TdsPacketTypes.SqlBatch, payload, TestContext.Current.CancellationToken);
         stream.Position = 0;
 
-        var message = await new TdsMessageReader(stream, 1_000_000, NullLogger.Instance).Read(TestContext.Current.CancellationToken);
+        var message = await new TdsMessageReader(stream, 1_000_000, NullLogger<TdsMessageReader>.Instance).Read(TestContext.Current.CancellationToken);
 
-        message.IsSuccess.ShouldBeTrue();
-        message.Value!.PacketType.ShouldBe(TdsPacketTypes.SqlBatch);
-        message.Value.Payload.ShouldBe(payload);
-        message.Value.ResetsConnection.ShouldBeFalse();
+        message.HasSucceeded(out var messageValue).ShouldBeTrue();
+        messageValue!.PacketType.ShouldBe(TdsPacketTypes.SqlBatch);
+        messageValue.Payload.ShouldBe(payload);
+        messageValue.ResetsConnection.ShouldBeFalse();
     }
 
     [Fact]
@@ -90,20 +90,20 @@ public sealed class TdsMessageFramingTests
     {
         using var stream = new MemoryStream();
 
-        var message = await new TdsMessageReader(stream, TdsMessageReader.SmallestLimit, NullLogger.Instance).Read(TestContext.Current.CancellationToken);
+        var message = await new TdsMessageReader(stream, TdsMessageReader.SmallestLimit, NullLogger<TdsMessageReader>.Instance).Read(TestContext.Current.CancellationToken);
 
-        message.IsSuccess.ShouldBeTrue();
-        ReferenceEquals(message.Value, TdsMessage.Closed).ShouldBeTrue();
+        message.HasSucceeded(out var messageValue).ShouldBeTrue();
+        ReferenceEquals(messageValue, TdsMessage.Closed).ShouldBeTrue();
     }
 
     [Fact]
     public async Task AMessageOverTheLimitIsRefused()
     {
         using var stream = new MemoryStream();
-        await new TdsMessageWriter(stream, NullLogger.Instance).Write(TdsPacketTypes.SqlBatch, new byte[TdsMessageReader.SmallestLimit + 1], TestContext.Current.CancellationToken);
+        await new TdsMessageWriter(stream, NullLogger<TdsMessageWriter>.Instance).Write(TdsPacketTypes.SqlBatch, new byte[TdsMessageReader.SmallestLimit + 1], TestContext.Current.CancellationToken);
         stream.Position = 0;
 
-        var message = await new TdsMessageReader(stream, TdsMessageReader.SmallestLimit, NullLogger.Instance).Read(TestContext.Current.CancellationToken);
+        var message = await new TdsMessageReader(stream, TdsMessageReader.SmallestLimit, NullLogger<TdsMessageReader>.Instance).Read(TestContext.Current.CancellationToken);
 
         message.IsFailure.ShouldBeTrue();
     }
@@ -115,7 +115,7 @@ public sealed class TdsMessageFramingTests
         var second = Packet(TdsPacketTypes.Rpc, TdsPacketStatus.EndOfMessage, new byte[10]);
         using var stream = new MemoryStream([.. first, .. second]);
 
-        var message = await new TdsMessageReader(stream, TdsMessageReader.SmallestLimit, NullLogger.Instance).Read(TestContext.Current.CancellationToken);
+        var message = await new TdsMessageReader(stream, TdsMessageReader.SmallestLimit, NullLogger<TdsMessageReader>.Instance).Read(TestContext.Current.CancellationToken);
 
         message.IsFailure.ShouldBeTrue();
     }
@@ -125,9 +125,9 @@ public sealed class TdsMessageFramingTests
     {
         using var stream = new MemoryStream(Packet(TdsPacketTypes.SqlBatch, (byte)(TdsPacketStatus.EndOfMessage | TdsPacketStatus.ResetConnection), new byte[4]));
 
-        var message = await new TdsMessageReader(stream, TdsMessageReader.SmallestLimit, NullLogger.Instance).Read(TestContext.Current.CancellationToken);
+        var message = await new TdsMessageReader(stream, TdsMessageReader.SmallestLimit, NullLogger<TdsMessageReader>.Instance).Read(TestContext.Current.CancellationToken);
 
-        message.Value!.ResetsConnection.ShouldBeTrue();
+        message.ShouldHaveSucceeded()!.ResetsConnection.ShouldBeTrue();
     }
 
     private static byte[] Packet(byte type, byte status, byte[] body)

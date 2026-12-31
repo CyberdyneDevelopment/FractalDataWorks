@@ -15,10 +15,11 @@ namespace Fdw.Services.Etl.Graphs;
 public static class DecisionProblems
 {
     /// <summary>Lists every rule the graph's decisions and loop tests break.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="graph">The stored graph.</param>
     /// <param name="logger">The logger each refusal is written to.</param>
     /// <returns>The problems, each with its path; empty when they are sound.</returns>
-    public static IReadOnlyList<GraphProblem> Of(IGraphPipelineConfiguration graph, ILogger logger)
+    public static IReadOnlyList<GraphProblem> Of<TOwner>(IGraphPipelineConfiguration graph, ILogger<TOwner> logger)
     {
         var problems = new List<GraphProblem>();
         foreach (var component in graph.Components)
@@ -49,7 +50,7 @@ public static class DecisionProblems
     private static GraphProblem At(PipelineComponentConfiguration component, string reason) => new(["components", component.Name], reason);
 
     // An output nothing reads: no line leaves it, and no loop takes it as its test.
-    private static IEnumerable<GraphProblem> OutputProblems(IGraphPipelineConfiguration graph, PipelineComponentConfiguration component, IDecisionComponentType kind, ILogger logger)
+    private static IEnumerable<GraphProblem> OutputProblems<TOwner>(IGraphPipelineConfiguration graph, PipelineComponentConfiguration component, IDecisionComponentType kind, ILogger<TOwner> logger)
     {
         foreach (var output in DecisionTests.OutputsOf(component))
         {
@@ -59,17 +60,17 @@ public static class DecisionProblems
                 && string.Equals(signal.Component, component.Name, StringComparison.OrdinalIgnoreCase) && string.Equals(signal.Output, output, StringComparison.OrdinalIgnoreCase));
             if (!led && !tested)
             {
-                yield return At(component, FlowLog.ComponentOutputUnused(logger, component.Name, kind.Name, output).Message);
+                yield return At(component, FlowLog<TOwner>.ComponentOutputUnused(logger, component.Name, kind.Name, output).Message);
             }
         }
     }
 
-    private static IEnumerable<GraphProblem> GateProblems(IGraphPipelineConfiguration graph, PipelineComponentConfiguration gate, ILogger logger)
+    private static IEnumerable<GraphProblem> GateProblems<TOwner>(IGraphPipelineConfiguration graph, PipelineComponentConfiguration gate, ILogger<TOwner> logger)
     {
         var inputs = graph.Links.Count(link => string.Equals(link.ToComponent, gate.Name, StringComparison.OrdinalIgnoreCase) && CompletionLines.IsSignal(link, graph.Components));
         if (inputs == 0)
         {
-            yield return At(gate, FlowLog.GateInputUnfed(logger, gate.Name, "no line leads into it").Message);
+            yield return At(gate, FlowLog<TOwner>.GateInputUnfed(logger, gate.Name, "no line leads into it").Message);
         }
 
         if (DecisionTests.StatedText(gate, GateComponentType.LogicSetting) is not { } text)
@@ -80,16 +81,16 @@ public static class DecisionProblems
         var logic = GateLogics.ByName(text);
         if (ReferenceEquals(logic, GateLogics.NotFound))
         {
-            yield return At(gate, FlowLog.GateLogicInvalid(logger, gate.Name, text, $"is not one of {string.Join(", ", GateLogics.All().Select(known => known.Name))}").Message);
+            yield return At(gate, FlowLog<TOwner>.GateLogicInvalid(logger, gate.Name, text, $"is not one of {string.Join(", ", GateLogics.All().Select(known => known.Name))}").Message);
         }
         else if (inputs > 0 && (inputs < logic.MinimumInputs || (logic.MaximumInputs is { } most && inputs > most)))
         {
             var takes = logic.MaximumInputs == logic.MinimumInputs ? $"exactly {logic.MinimumInputs}" : $"at least {logic.MinimumInputs}";
-            yield return At(gate, FlowLog.GateLogicInvalid(logger, gate.Name, text, $"takes {takes} input line(s), and the gate has {inputs}").Message);
+            yield return At(gate, FlowLog<TOwner>.GateLogicInvalid(logger, gate.Name, text, $"takes {takes} input line(s), and the gate has {inputs}").Message);
         }
     }
 
-    private static IEnumerable<GraphProblem> SwitchProblems(PipelineComponentConfiguration component, ILogger logger)
+    private static IEnumerable<GraphProblem> SwitchProblems<TOwner>(PipelineComponentConfiguration component, ILogger<TOwner> logger)
     {
         if (DecisionTests.StatedText(component, SwitchComponentType.OutcomesSetting) is not { } text)
         {
@@ -99,30 +100,30 @@ public static class DecisionProblems
         var outcomes = SwitchComponentType.OutcomesOf(text);
         if (outcomes.Count == 0)
         {
-            yield return At(component, FlowLog.SwitchOutcomeMissing(logger, component.Name, "it names no outcome").Message);
+            yield return At(component, FlowLog<TOwner>.SwitchOutcomeMissing(logger, component.Name, "it names no outcome").Message);
             yield break;
         }
 
         foreach (var repeated in outcomes.GroupBy(outcome => outcome, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1))
         {
-            yield return At(component, FlowLog.SwitchOutcomeMissing(logger, component.Name, $"the outcome '{repeated.Key}' is named more than once").Message);
+            yield return At(component, FlowLog<TOwner>.SwitchOutcomeMissing(logger, component.Name, $"the outcome '{repeated.Key}' is named more than once").Message);
         }
 
         if (DecisionTests.StatedText(component, SwitchComponentType.OtherwiseSetting) is { } otherwise
             && string.Equals(otherwise, bool.TrueString, StringComparison.OrdinalIgnoreCase)
             && outcomes.Any(outcome => string.Equals(outcome, SwitchComponentType.Otherwise, StringComparison.OrdinalIgnoreCase)))
         {
-            yield return At(component, FlowLog.SwitchOutcomeMissing(logger, component.Name, $"an outcome is named '{SwitchComponentType.Otherwise}', which is the output of a value no outcome names").Message);
+            yield return At(component, FlowLog<TOwner>.SwitchOutcomeMissing(logger, component.Name, $"an outcome is named '{SwitchComponentType.Otherwise}', which is the output of a value no outcome names").Message);
         }
     }
 
-    private static IEnumerable<GraphProblem> LoopTestProblems(IGraphPipelineConfiguration graph, PipelineComponentConfiguration loop, ILogger logger)
+    private static IEnumerable<GraphProblem> LoopTestProblems<TOwner>(IGraphPipelineConfiguration graph, PipelineComponentConfiguration loop, ILogger<TOwner> logger)
     {
         var testOutput = DecisionTests.TestOutputOf(loop);
         var condition = !string.IsNullOrWhiteSpace(loop.ConditionExpression);
         if (condition == (testOutput is not null))
         {
-            yield return At(loop, FlowLog.LoopTestAmbiguous(logger, loop.Name, condition ? "both" : "neither").Message);
+            yield return At(loop, FlowLog<TOwner>.LoopTestAmbiguous(logger, loop.Name, condition ? "both" : "neither").Message);
             yield break;
         }
 
@@ -135,20 +136,20 @@ public static class DecisionProblems
         var decision = signal is null ? null : graph.Components.FirstOrDefault(component => string.Equals(component.Name, signal.Component, StringComparison.OrdinalIgnoreCase));
         if (signal is null)
         {
-            yield return At(loop, FlowLog.LoopTestNotInBody(logger, loop.Name, testOutput, "is not written component.output").Message);
+            yield return At(loop, FlowLog<TOwner>.LoopTestNotInBody(logger, loop.Name, testOutput, "is not written component.output").Message);
         }
         else if (decision is null || !string.Equals(decision.ParentComponent, loop.Name, StringComparison.OrdinalIgnoreCase))
         {
-            yield return At(loop, FlowLog.LoopTestNotInBody(logger, loop.Name, testOutput, $"names '{signal.Component}', which is not a component inside the loop").Message);
+            yield return At(loop, FlowLog<TOwner>.LoopTestNotInBody(logger, loop.Name, testOutput, $"names '{signal.Component}', which is not a component inside the loop").Message);
         }
         else if (!DecisionTests.OutputsOf(decision).Contains(signal.Output, StringComparer.OrdinalIgnoreCase))
         {
-            yield return At(loop, FlowLog.LoopTestNotInBody(logger, loop.Name, testOutput, $"names '{signal.Component}', which is not a decision with the output '{signal.Output}'").Message);
+            yield return At(loop, FlowLog<TOwner>.LoopTestNotInBody(logger, loop.Name, testOutput, $"names '{signal.Component}', which is not a decision with the output '{signal.Output}'").Message);
         }
     }
 
     // Decisions that feed one another in a circle: found by taking away every decision no other decision it still depends on holds back, until none can go.
-    private static IEnumerable<GraphProblem> CycleProblems(IGraphPipelineConfiguration graph, ILogger logger)
+    private static IEnumerable<GraphProblem> CycleProblems<TOwner>(IGraphPipelineConfiguration graph, ILogger<TOwner> logger)
     {
         var decisions = graph.Components.Where(component => ComponentTypes.ByName(component.ComponentType) is IDecisionComponentType).Select(component => component.Name)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -169,7 +170,7 @@ public static class DecisionProblems
         if (remaining.Count > 0)
         {
             var names = string.Join(", ", remaining.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).Select(name => $"'{name}'"));
-            yield return new GraphProblem(["components", remaining.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).First()], FlowLog.DecisionCycle(logger, names).Message);
+            yield return new GraphProblem(["components", remaining.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).First()], FlowLog<TOwner>.DecisionCycle(logger, names).Message);
         }
     }
 }

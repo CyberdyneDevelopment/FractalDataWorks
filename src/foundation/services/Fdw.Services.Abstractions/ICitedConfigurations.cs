@@ -12,6 +12,8 @@ namespace Fdw.Services.Abstractions;
 /// The check reads and the caller then writes, so a member retired between the two is not caught, and it reads as the caller, so a row hidden
 /// from them by row-level security reads as absent. The owning domain turns an absent member and a retired one into a coded refusal each.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ICitedConfigurations
 {
     /// <summary>Asks where a cited member stands.</summary>
@@ -23,7 +25,7 @@ public interface ICitedConfigurations
     /// <see cref="UncheckedCitedState"/> when the citation is not checked here (the database enforces it, or it cites no domain). A failure when no provider is
     /// registered for the container, two are, a read failed, or the token was cancelled.
     /// </returns>
-    Task<IGenericResult<ICitedState>> StateOf(Citation citation, Guid id, CancellationToken cancellationToken = default);
+    Task<Result<ICitedState>> StateOf(Citation citation, Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>States the tenant of a current member a record cites, so a link can be kept inside one tenant whoever reads it (FDW-8979).</summary>
     /// <param name="citation">What the citing record says about the member.</param>
@@ -33,5 +35,5 @@ public interface ICitedConfigurations
     /// Success with the tenant in the member's domain row. A failure when the citation names no container, no provider is registered for it or two are, no current row has
     /// the id, the row states no tenant, a read failed, or the token was cancelled.
     /// </returns>
-    Task<IGenericResult<Guid>> TenantOf(Citation citation, Guid id, CancellationToken cancellationToken = default);
+    Task<Result<Guid>> TenantOf(Citation citation, Guid id, CancellationToken cancellationToken = default);
 }

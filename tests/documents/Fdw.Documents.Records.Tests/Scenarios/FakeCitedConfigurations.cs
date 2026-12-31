@@ -32,31 +32,31 @@ internal sealed class FakeCitedConfigurations : ICitedConfigurations
     public void Fail(string container) => _failing.Add(container);
 
     /// <inheritdoc />
-    public Task<IGenericResult<ICitedState>> StateOf(Citation citation, Guid id, CancellationToken cancellationToken = default)
+    public Task<Result<ICitedState>> StateOf(Citation citation, Guid id, CancellationToken cancellationToken = default)
     {
         var container = citation.Container.ShouldNotBeNull();
         Asked.Add((container, id));
         if (_failing.Contains(container))
         {
-            return Task.FromResult(GenericResult<ICitedState>.Failure(
+            return Task.FromResult<Result<ICitedState>>(Failure.From(
                 DocumentRecordResultCodes.ByName("DocumentRecordCommandRefused"), ResultDetails.Create("command", "StateOf", "reason", "the configuration database is unreadable")));
         }
 
-        return Task.FromResult(GenericResult<ICitedState>.Success(_states.TryGetValue((container, id), out var state) ? state : CitedStates.Absent));
+        return Task.FromResult(Result<ICitedState>.Succeeded(_states.TryGetValue((container, id), out var state) ? state : CitedStates.Absent));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<Guid>> TenantOf(Citation citation, Guid id, CancellationToken cancellationToken = default)
+    public Task<Result<Guid>> TenantOf(Citation citation, Guid id, CancellationToken cancellationToken = default)
     {
         var container = citation.Container.ShouldNotBeNull();
         if (_failing.Contains(container))
         {
-            return Task.FromResult(GenericResult<Guid>.Failure(
+            return Task.FromResult<Result<Guid>>(Failure.From(
                 DocumentRecordResultCodes.ByName("DocumentRecordCommandRefused"), ResultDetails.Create("command", "TenantOf", "reason", "the configuration database is unreadable")));
         }
 
         return Task.FromResult(_tenants.TryGetValue((container, id), out var tenant)
-            ? GenericResult<Guid>.Success(tenant)
-            : GenericResult<Guid>.Failure(DocumentRecordResultCodes.ByName("DocumentLinkTargetNotChecked"), ResultDetails.Create("TargetKind", container, "Reason", "no tenant was stated")));
+            ? Result<Guid>.Succeeded(tenant)
+            : Failure.From(DocumentRecordResultCodes.ByName("DocumentLinkTargetNotChecked"), ResultDetails.Create("TargetKind", container, "Reason", "no tenant was stated")));
     }
 }

@@ -42,11 +42,10 @@ public abstract class DataOptionTypeBase : TypeOptionBase<DataOptionTypeBase>, I
 
         public int ApplyOrder => 0;
 
-        public IGenericResult<DataOptionOutcome> Apply(DataOptionContext context)
+        [ReturnsResultCodes(31000)]
+        public Result<DataOptionOutcome> Apply(DataOptionContext context)
         {
-            return GenericResult<DataOptionOutcome>.Failure(
-                DataOptionResultCodes.ByName("DataOptionTypeNotFound"),
-                context.Logger,
+            return Failure.From(DataOptionResultCodes.ByName("DataOptionTypeNotFound"), context.Logger,
                 ResultDetails.Create("OptionType", context.OptionType));
         }
     }

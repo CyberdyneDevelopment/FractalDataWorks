@@ -104,11 +104,11 @@ internal sealed class PromotedThingReadsSteps
 
     [When("the notes of {string} are asked for with a subject kind only")]
     public void KindOnly(string workspace) =>
-        _scenario.Refusal = WorkspaceSubjectFilter.Stated(workspace, "DataSet", null, NullLogger.Instance);
+        _scenario.Refusal = WorkspaceSubjectFilter.Stated(workspace, "DataSet", null, NullLogger.Instance).WithoutValue();
 
     [When("the notes of {string} are asked for with a subject id only")]
     public void IdOnly(string workspace) =>
-        _scenario.Refusal = WorkspaceSubjectFilter.Stated(workspace, null, Guid.CreateVersion7(), NullLogger.Instance);
+        _scenario.Refusal = WorkspaceSubjectFilter.Stated(workspace, null, Guid.CreateVersion7(), NullLogger.Instance).WithoutValue();
 
     [When("{string} and {string} are judged for promotion from {string} into {string}")]
     public async Task JudgedTogether(string first, string second, string from, string into) => await Judge([first, second], from, into);
@@ -144,8 +144,7 @@ internal sealed class PromotedThingReadsSteps
     [Then("it answers no promoted-from")]
     public void NoPromotedFrom()
     {
-        _scenario.PromotedFrom!.IsSuccess.ShouldBeTrue(_scenario.PromotedFrom.CurrentMessage);
-        _scenario.PromotedFrom.Value.ShouldBeNull();
+        _scenario.PromotedFrom.ShouldNotBeNull().IsNone.ShouldBeTrue();
     }
 
     [Then("it answers that it was promoted and names no workspace, nobody and no time")]
@@ -170,9 +169,8 @@ internal sealed class PromotedThingReadsSteps
     [Then("nothing in the answer mentions {string}")]
     public void NothingMentions(string workspace)
     {
-        var read = _scenario.Notes!;
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.Any(about => about.WorkspaceName == workspace || about.Note.WorkspaceId == _scenario.Workspace(workspace).Id).ShouldBeFalse();
+        var read = _scenario.Notes.ShouldNotBeNull().ShouldHaveSucceeded();
+        read.Any(about => about.WorkspaceName == workspace || about.Note.WorkspaceId == _scenario.Workspace(workspace).Id).ShouldBeFalse();
     }
 
     // Worded apart from UnattachedRowSteps' 'the read is refused with the code {string}' (FDW-8360), which compares the full code number: this one compares the
@@ -180,13 +178,13 @@ internal sealed class PromotedThingReadsSteps
     [Then("the read is refused with the code named {string}")]
     public void RefusedWith(string code)
     {
-        IGenericResult refused = _scenario.Refusal is { } stated ? stated : _scenario.Notes.ShouldNotBeNull("The scenario read neither a refusal nor the notes.");
+        Result refused = _scenario.Refusal is { } stated ? stated : _scenario.Notes.ShouldNotBeNull().WithoutValue();
         refused.IsFailure.ShouldBeTrue("The read was expected to be refused.");
         refused.Code.ShouldNotBeNull("The refusal carries no code.").Name.ShouldBe(code);
     }
 
     [Then("the refusal says the {string} is not stated")]
-    public void SaysMissing(string missing) => _scenario.Refusal!.CurrentMessage!.ShouldContain(missing);
+    public void SaysMissing(string missing) => _scenario.Refusal.ShouldNotBeNull().CurrentMessage!.ShouldContain(missing);
 
     [Then("the promotion is refused with the code {string}")]
     public void PromotionRefused(string code)
@@ -220,14 +218,12 @@ internal sealed class PromotedThingReadsSteps
 
     private WorkspacePromotedFrom Answer()
     {
-        _scenario.PromotedFrom!.IsSuccess.ShouldBeTrue(_scenario.PromotedFrom.CurrentMessage);
-        return _scenario.PromotedFrom.Value.ShouldNotBeNull();
+        return _scenario.PromotedFrom.ShouldNotBeNull().ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     private (string Body, string Workspace)[] Notes()
     {
-        _scenario.Notes!.IsSuccess.ShouldBeTrue(_scenario.Notes.CurrentMessage);
-        return [.. _scenario.Notes.Value!.Select(about => (about.Note.Body, about.WorkspaceName))];
+        return [.. _scenario.Notes.ShouldNotBeNull().ShouldHaveSucceeded().Select(about => (about.Note.Body, about.WorkspaceName))];
     }
 
     private async Task ReadPromotedFrom(string thing)
@@ -255,8 +251,7 @@ internal sealed class PromotedThingReadsSteps
             new Mock<IWorkspaceResourceMovers>(MockBehavior.Strict).Object, NullLogger.Instance, services);
 
         var judged = await new OpenQuestionsPromotionRefusal().Judge(judgement, TestContext.Current.CancellationToken);
-        judged.IsSuccess.ShouldBeTrue(judged.CurrentMessage);
-        _scenario.Refusals.AddRange(judged.Value!);
+        _scenario.Refusals.AddRange(judged.ShouldHaveSucceeded());
     }
 
     private async Task CountReadiness(string workspace)

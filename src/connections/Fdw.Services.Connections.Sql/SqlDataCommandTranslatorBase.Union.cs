@@ -8,6 +8,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Messages;
 using Fdw.Services.Connections.Abstractions;
 using Microsoft.Extensions.Logging;
+using Fdw.Results;
 
 namespace Fdw.Services.Connections.Sql;
 
@@ -35,10 +36,10 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
     /// stacked rows', so all three are written once, outside.
     /// </remarks>
     protected static (IGenericMessage? Refusal, string Sql) BuildUnionStatement(
-        IQueryCommand query, IDataContainer container, ISqlDialect dialect, Action<string, object?> addParam, ILogger logger)
+        IQueryCommand query, IDataContainer container, ISqlDialect dialect, Action<string, object?> addParam, ILogger<SqlDataCommandTranslatorBase<TCommand>> logger)
     {
         if (query.Joins.Count > 0 || query.Aggregation is not null)
-            return (QueryCommandLog.UnionWithJoinsOrGrouping(logger, container.Name, query.Joins.Count, query.Aggregation is not null), string.Empty);
+            return (QueryCommandLog<SqlDataCommandTranslatorBase<TCommand>>.UnionWithJoinsOrGrouping(logger, container.Name, query.Joins.Count, query.Aggregation is not null), string.Empty);
 
         IReadOnlyList<ProjectionField> first = query.Projection?.Fields is { } projected ? projected : [];
         // The first branch is the query's own container, in its own path; each other branch states the path it states, or none (FDW-8945).
@@ -49,7 +50,7 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
             return (refusal, string.Empty);
 
         if (query.Paging is not null && query.Ordering?.OrderedFields is not { Count: > 0 })
-            return (QueryCommandLog.UnionPagedWithoutOrder(logger, container.Name), string.Empty);
+            return (QueryCommandLog<SqlDataCommandTranslatorBase<TCommand>>.UnionPagedWithoutOrder(logger, container.Name), string.Empty);
 
         return (null, StackedSql(query, container, dialect, addParam, branches));
     }
@@ -95,7 +96,9 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
 
     // The first refusal of the branches' names or columns, or null: every name a plain one, every container declared once in the query
     // container's store, and every branch giving the first branch's aliases in its order.
-    private static IGenericMessage? UnionRefusal(List<UnionSide> branches, IDataContainer container, ILogger logger)
+    [ReturnsResultCodes(22041)]
+    [ReturnsResultCodeRange(22033, 22035)]
+    private static IGenericMessage? UnionRefusal(List<UnionSide> branches, IDataContainer container, ILogger<SqlDataCommandTranslatorBase<TCommand>> logger)
     {
         var expected = string.Join(", ", branches[0].Fields.Select(field => field.Alias));
         foreach (var (name, pathName, fields) in branches)
@@ -103,14 +106,14 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
             var invalid = !IsValidColumnName(name) ? name
                 : fields.SelectMany(field => new[] { field.PropertyName, field.Alias ?? string.Empty }).FirstOrDefault(identifier => !IsValidColumnName(identifier));
             if (invalid is not null)
-                return QueryCommandLog.UnionIdentifierInvalid(logger, container.Name, invalid);
+                return QueryCommandLog<SqlDataCommandTranslatorBase<TCommand>>.UnionIdentifierInvalid(logger, container.Name, invalid);
 
             if (UnionContainerRefusal(container, name, pathName, logger) is { } unheld)
                 return unheld;
 
             var columns = string.Join(", ", fields.Select(field => field.Alias));
             if (fields.Count == 0 || !string.Equals(columns, expected, StringComparison.Ordinal))
-                return QueryCommandLog.UnionBranchesDoNotFit(logger, container.Name, name, columns, expected);
+                return QueryCommandLog<SqlDataCommandTranslatorBase<TCommand>>.UnionBranchesDoNotFit(logger, container.Name, name, columns, expected);
         }
 
         return null;
@@ -118,15 +121,16 @@ public abstract partial class SqlDataCommandTranslatorBase<TCommand>
 
     // The refusal of a branch whose container the store does not hold exactly once in the path it states (FDW-8880, FDW-8945), or null: a stated path that holds none
     // is told apart from a name that no path, or several paths, hold.
-    private static IGenericMessage? UnionContainerRefusal(IDataContainer container, string name, string? pathName, ILogger logger)
+    [ReturnsResultCodes(22035, 22041)]
+    private static IGenericMessage? UnionContainerRefusal(IDataContainer container, string name, string? pathName, ILogger<SqlDataCommandTranslatorBase<TCommand>> logger)
     {
         var declared = StoreContainers.Held(container, name, pathName);
         if (declared.Count == 1)
             return null;
 
         return pathName is not null && declared.Count == 0
-            ? QueryCommandLog.UnionContainerNotInPath(logger, container.Name, name, pathName, StoreContainers.PathsHolding(container, name))
-            : QueryCommandLog.UnionContainerNotDeclaredOnce(logger, container.Name, name, declared.Count, StoreContainers.PathsHolding(container, name));
+            ? QueryCommandLog<SqlDataCommandTranslatorBase<TCommand>>.UnionContainerNotInPath(logger, container.Name, name, pathName, StoreContainers.PathsHolding(container, name))
+            : QueryCommandLog<SqlDataCommandTranslatorBase<TCommand>>.UnionContainerNotDeclaredOnce(logger, container.Name, name, declared.Count, StoreContainers.PathsHolding(container, name));
     }
 
     // One side of a union: the container's name, the path it states (null states the name only), and its columns.

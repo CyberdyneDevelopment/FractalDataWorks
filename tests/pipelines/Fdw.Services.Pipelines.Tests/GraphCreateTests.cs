@@ -38,15 +38,14 @@ public sealed class GraphCreateTests
         // Strict: a Save or an Update fails the test.
         var pipelines = new Mock<IPipelineConfigurationProvider>(MockBehavior.Strict);
         pipelines.Setup(p => p.Create(It.IsAny<GraphPipelineConfiguration>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
-        pipelines.Setup(p => p.Get("Sample", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(graph));
+            .ReturnsAsync(Result.Succeeded());
+        pipelines.Setup(p => p.Get("Sample", It.IsAny<CancellationToken>())).ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(graph));
 
         var saved = await GraphSave.Save(
             pipelines.Object, graph, Owner(), null, Mock.Of<IDataSetConfigurationProvider>(), Mock.Of<IDataStoreConfigurationProvider>(), _ => Task.FromResult(true),
-            new GraphHostStoreAccess(Mock.Of<IDataStoreProvider>(), null), NullLogger.Instance, TestContext.Current.CancellationToken);
+            new GraphHostStoreAccess(Mock.Of<IDataStoreProvider>(), null), NullLogger<GraphCreateTests>.Instance, TestContext.Current.CancellationToken);
 
-        saved.IsSuccess.ShouldBeTrue(saved.CurrentMessage);
-        saved.Value!.OrgId.ShouldBe(Organization);
+        saved.ShouldHaveSucceeded().OrgId.ShouldBe(Organization);
         pipelines.Verify(p => p.Create(graph, "Pipeline", "Graph", "Sample", It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -56,10 +55,10 @@ public sealed class GraphCreateTests
         caller.SetupGet(c => c.ActiveOrgId).Returns(Organization);
         caller.SetupGet(c => c.ActiveTenantId).Returns(Tenant);
         var scope = new Mock<IOrganizationScope>();
-        scope.Setup(s => s.TenantOf("pipelines:write", Organization, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Tenant));
+        scope.Setup(s => s.TenantOf("pipelines:write", Organization, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Tenant));
         var organizations = new Mock<IOrganizationConfigurationProvider>();
         organizations.Setup(o => o.Get(Organization, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(Mock.Of<IOrganizationImplementationConfiguration>(o => o.TenantId == Tenant && o.IsActive)));
+            .ReturnsAsync(Result<IOrganizationImplementationConfiguration>.Succeeded(Mock.Of<IOrganizationImplementationConfiguration>(o => o.TenantId == Tenant && o.IsActive)));
         return new PipelineOwner(Mock.Of<IAuthenticationContextAccessor>(a => a.Current == caller.Object), scope.Object, organizations.Object, NullLogger<PipelineOwner>.Instance);
     }
 }

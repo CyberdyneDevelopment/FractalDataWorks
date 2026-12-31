@@ -148,10 +148,10 @@ public sealed class AegisTestFixture : IAsyncLifetime
 
         var provider = new Mock<IAegisCommandConfigurationProvider>();
         provider.Setup(p => p.Get(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IApprovalPolicyConfiguration>>.Success(commands));
+            .ReturnsAsync(Result<IReadOnlyList<IApprovalPolicyConfiguration>>.Succeeded(commands));
         // The host builds the domain providers it declares at start and asks each whether its attaches were accepted (FDW-8314), so the stand-in
         // is a domain provider too and answers that they were.
-        provider.As<IDomainConfigurationProvider>().Setup(p => p.AttachedImplementations()).Returns(GenericResult.Success());
+        provider.As<IDomainConfigurationProvider>().Setup(p => p.AttachedImplementations()).Returns(Result.Succeeded());
         return provider.Object;
     }
 
@@ -160,7 +160,7 @@ public sealed class AegisTestFixture : IAsyncLifetime
         var provider = new Mock<ISecretManagerConfigurationProvider>();
         provider.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string name, CancellationToken _) => name == "EnvSecrets"
-                ? GenericResult<ISecretManagerImplementationConfiguration>.Success(new SyntheticSecretManagerConfiguration
+                ? Result<ISecretManagerImplementationConfiguration>.Succeeded(new SyntheticSecretManagerConfiguration
                 {
                     Name = "EnvSecrets",
                     Domain = "SecretManager",
@@ -170,7 +170,7 @@ public sealed class AegisTestFixture : IAsyncLifetime
                 : throw new InvalidOperationException($"The fixture declares no secret manager named '{name}'."));
         // The host builds the domain providers it declares at start and asks each whether its attaches were accepted (FDW-8314), so the stand-in
         // is a domain provider too and answers that they were.
-        provider.As<IDomainConfigurationProvider>().Setup(p => p.AttachedImplementations()).Returns(GenericResult.Success());
+        provider.As<IDomainConfigurationProvider>().Setup(p => p.AttachedImplementations()).Returns(Result.Succeeded());
         return provider.Object;
     }
 

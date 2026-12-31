@@ -36,22 +36,26 @@ public abstract class CreateScriptEndpointBase : CrudCreateEndpointBase<ScriptPa
     protected override string GetResourceName(ScriptPayload request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExists(ScriptPayload request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExists(ScriptPayload request, CancellationToken ct)
     {
         var existing = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(existing.Value is not null);
+        return !existing.HasSucceeded(out var existingValue) ? existing.PassUp<bool>() : Result<bool>.Succeeded(existingValue is not null);
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ScriptPayload>> Create(ScriptPayload request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ScriptPayload>> Create(ScriptPayload request, CancellationToken ct)
     {
         var script = ScriptPayloadReader.Read(request, Guid.CreateVersion7(), Logger);
-        if (script.IsFailure || script.Value is null)
+        if (!script.HasSucceeded(out var scriptValue) || scriptValue is null)
         {
-            return script.ToNewResult<ScriptPayload>();
+            return script.PassUp<ScriptPayload>();
         }
 
-        return await ScriptSave.Save(_provider, script.Value, Logger, ct).ConfigureAwait(false);
+        return await ScriptSave.Save(_provider, scriptValue, Logger, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

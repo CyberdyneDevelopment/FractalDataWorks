@@ -35,8 +35,8 @@ internal sealed class LoadingGateway
             .Returns((IDataCommand command, DataSetTarget target, CancellationToken cancellationToken) =>
             {
                 events.Add("open");
-                return Task.FromResult<IGenericResult<IRecordSource<DataRecord>>>(
-                    GenericResult<IRecordSource<DataRecord>>.Success(new CountingRecordSource([.. source], events)));
+                return Task.FromResult<Result<IRecordSource<DataRecord>>>(
+                    Result<IRecordSource<DataRecord>>.Succeeded(new CountingRecordSource([.. source], events)));
             });
 
         gateway
@@ -52,8 +52,8 @@ internal sealed class LoadingGateway
                 events.Add(label == "truncate" ? "truncate" : $"{label}:{count}");
                 Loads.Add(command);
                 return Task.FromResult(failLoads && label != "truncate"
-                    ? GenericResult<int>.Failure(new GenericMessage("load refused"))
-                    : GenericResult<int>.Success(count));
+                    ? Failure.From(new GenericMessage("load refused"))
+                    : Result<int>.Succeeded(count));
             });
 
         gateway
@@ -62,8 +62,8 @@ internal sealed class LoadingGateway
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken) =>
             {
                 events.Add("watermark:read");
-                IGenericResult<IEnumerable<EtlPipelineWatermarkRecord>> rows =
-                    GenericResult<IEnumerable<EtlPipelineWatermarkRecord>>.Success(watermarks is null ? new List<EtlPipelineWatermarkRecord>() : watermarks.ToList());
+                Result<IEnumerable<EtlPipelineWatermarkRecord>> rows =
+                    Result<IEnumerable<EtlPipelineWatermarkRecord>>.Succeeded(watermarks is null ? new List<EtlPipelineWatermarkRecord>() : watermarks.ToList());
                 return Task.FromResult(rows);
             });
 
@@ -80,8 +80,8 @@ internal sealed class LoadingGateway
                 events.Add(command is InsertCommand<EtlPipelineWatermarkRecord> ? "watermark:insert" : "watermark:update");
                 WatermarkWrites.Add(record);
                 return Task.FromResult(failWatermarkWrite
-                    ? GenericResult<int>.Failure(new GenericMessage("watermark refused"))
-                    : GenericResult<int>.Success(1));
+                    ? Failure.From(new GenericMessage("watermark refused"))
+                    : Result<int>.Succeeded(1));
             });
 
         var provider = new Mock<IDataGatewayProvider>();

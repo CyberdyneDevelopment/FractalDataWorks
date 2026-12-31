@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Commands.Data.Abstractions;
+using Fdw.Commands.Data.Abstractions.Logging;
 using Fdw.Commands.Data.Deletes;
 using Fdw.Commands.Data.Logging;
 using Fdw.Commands.Data.Updates;
@@ -20,11 +21,13 @@ namespace Fdw.Services.Connections.Sql;
 public static class SetBasedColumns
 {
     /// <summary>Describes the first thing wrong with a bulk update's options for the container, or returns <see langword="null"/>.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="options">The bulk update's options.</param>
     /// <param name="container">The target.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The refusal, or <see langword="null"/>.</returns>
-    public static IGenericMessage? Problem(BulkUpdateOptions options, IStorageContainer container, ILogger logger)
+    [ReturnsResultCodeRange(22070, 22075)]
+    public static IGenericMessage? Problem<TOwner>(BulkUpdateOptions options, IStorageContainer container, ILogger<TOwner> logger)
     {
         var general = options.FirstProblem();
         if (general is not null)
@@ -32,18 +35,17 @@ public static class SetBasedColumns
 
         var unknown = Undeclared(container, options.StagedColumns);
         if (unknown is not null)
-            return CommandOptionsLog.BulkUpdateOptionsInconsistent(logger, unknown);
+            return BulkUpdateOptionsLog<TOwner>.ColumnNotDeclared(logger, container.Name, unknown);
 
         var unsettable = options.SetColumns.FirstOrDefault(column => Field(container, column) is { } field && (field.IsIdentity || field.IsComputed));
-        return unsettable is null
-            ? null
-            : CommandOptionsLog.BulkUpdateOptionsInconsistent(logger, $"column '{unsettable}' is numbered or computed by the database and cannot be written");
+        return unsettable is null ? null : BulkUpdateOptionsLog<TOwner>.ColumnNotSettable(logger, unsettable);
     }
 
     /// <summary>
     /// Resolves the write columns of a bulk update whose columns a selection chooses (FDW-8719): the column list, datum type list or all, read against the
     /// container's updatable fields and the first source row, which is every row's shape. Options that list their columns are returned as they are.
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="options">The bulk update's options.</param>
     /// <param name="container">The target.</param>
     /// <param name="rows">The source rows.</param>
@@ -53,16 +55,17 @@ public static class SetBasedColumns
     /// </param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Options that list their columns, or the refusal.</returns>
-    public static IGenericResult<BulkUpdateOptions> Resolved(
-        BulkUpdateOptions options, IStorageContainer container, IEnumerable rows, Func<IStorageContainer, IReadOnlyList<IField>> updatable, ILogger logger)
+    [ReturnsResultCodes(20101)]
+    public static Result<BulkUpdateOptions> Resolved<TOwner>(
+        BulkUpdateOptions options, IStorageContainer container, IEnumerable rows, Func<IStorageContainer, IReadOnlyList<IField>> updatable, ILogger<TOwner> logger)
     {
         if (options.Selection is not { } selection)
-            return GenericResult<BulkUpdateOptions>.Success(options);
+            return Result<BulkUpdateOptions>.Succeeded(options);
 
         var choice = UpdateScope.Chosen(selection, FirstRowOf(rows, container), container.Schema.Fields, updatable(container));
         return choice.Problem is { } problem
-            ? GenericResult<BulkUpdateOptions>.Failure(CommandOptionsLog.BulkUpdateOptionsInconsistent(logger, problem))
-            : GenericResult<BulkUpdateOptions>.Success(options.WithResolvedColumns([.. choice.Fields.Select(field => field.Name)]));
+            ? Failure.From(UpdateScopeLog<TOwner>.Refused(logger, container.Name, problem))
+            : Result<BulkUpdateOptions>.Succeeded(options.WithResolvedColumns([.. choice.Fields.Select(field => field.Name)]));
     }
 
     /// <summary>
@@ -86,18 +89,22 @@ public static class SetBasedColumns
     }
 
     /// <summary>Describes the first thing wrong with a bulk delete's options for the container, or returns <see langword="null"/>.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="options">The bulk delete's options.</param>
     /// <param name="container">The target.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The refusal, or <see langword="null"/>.</returns>
-    public static IGenericMessage? Problem(BulkDeleteOptions options, IStorageContainer container, ILogger logger)
+    [ReturnsResultCodeRange(22110, 22113)]
+    public static IGenericMessage? Problem<TOwner>(BulkDeleteOptions options, IStorageContainer container, ILogger<TOwner> logger)
     {
         var general = options.FirstProblem();
         if (general is not null)
             return general;
 
         var unknown = Undeclared(container, options.KeyColumns);
-        return unknown is null ? null : CommandOptionsLog.BulkDeleteOptionsInconsistent(logger, unknown);
+        return unknown is null
+            ? null
+            : BulkDeleteOptionsLog<TOwner>.ColumnNotDeclared(logger, container.Name, unknown);
     }
 
     /// <summary>Gives the name the container declares for a column, matched ignoring case.</summary>
@@ -123,9 +130,7 @@ public static class SetBasedColumns
     private static IField? Field(IStorageContainer container, string column)
         => container.Schema.Fields.FirstOrDefault(field => string.Equals(field.Name, column, StringComparison.OrdinalIgnoreCase));
 
-    // Why the column is refused, naming it, or null when the container declares every column.
+    // The first column the container does not declare, or null when it declares every one.
     private static string? Undeclared(IStorageContainer container, IReadOnlyList<string> columns)
-        => columns.FirstOrDefault(column => Field(container, column) is null) is { } unknown
-            ? $"container {container.Name} does not declare column '{unknown}'"
-            : null;
+        => columns.FirstOrDefault(column => Field(container, column) is null);
 }

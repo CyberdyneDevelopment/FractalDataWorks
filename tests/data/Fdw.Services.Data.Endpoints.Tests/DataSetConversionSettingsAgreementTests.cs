@@ -73,7 +73,7 @@ public sealed class DataSetConversionSettingsAgreementTests
         var converted = JoinedToGraph.Convert(stored, 100, NoChains, NullLogger.Instance);
 
         converted.IsSuccess.ShouldBeTrue(converted.CurrentMessage);
-        var components = converted.Value.ShouldNotBeNull().Components;
+        var components = converted.ShouldHaveSucceeded().ShouldNotBeNull().Components;
         components.ShouldNotBeEmpty();
         foreach (var component in components)
         {

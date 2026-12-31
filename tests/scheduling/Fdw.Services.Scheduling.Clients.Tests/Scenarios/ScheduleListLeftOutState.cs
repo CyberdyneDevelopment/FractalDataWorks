@@ -9,5 +9,5 @@ internal sealed class ScheduleListLeftOutState
     /// <summary>The JSON the host answers the list with.</summary>
     public string Body { get; set; } = string.Empty;
 
-    public IGenericResult<IReadOnlyList<ScheduleInfoDto>>? Listed { get; set; }
+    public Result<IReadOnlyList<ScheduleInfoDto>>? Listed { get; set; }
 }

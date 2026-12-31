@@ -39,8 +39,8 @@ public sealed class DefaultWorkspaceServiceTypeTests
         workspaces
             .Setup(w => w.Create(It.IsAny<IWorkspaceImplementationConfiguration>(), "Workspace", WorkspaceConfigurationProvider.ImplementationName, It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .Callback((IWorkspaceImplementationConfiguration workspace, string _, string _, string _, CancellationToken _) => saved = workspace)
-            .ReturnsAsync(GenericResult.Success());
-        permissions.Setup(p => p.Create(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
+        permissions.Setup(p => p.Create(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
         Doubles(builder.Services);
         builder.Services.AddSingleton(workspaces.Object);

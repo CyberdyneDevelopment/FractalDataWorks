@@ -18,12 +18,18 @@ public sealed class SmtpAddressTests
     private const string NotAllowed = "SERVICES-20190";
     private const string Malformed = "SERVICES-90190";
 
+    private static Uri Address(Result<Uri> address)
+    {
+        address.HasSucceeded(out var uri).ShouldBeTrue(address.CurrentMessage);
+        return uri.ShouldNotBeNull();
+    }
+
     private static OutboundAddressPolicy Listing(string list)
     {
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
         settings
             .Setup(s => s.Read<string>(SettingDefinitions.AllowedOutboundAddresses, null, null, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<string>>.Success(StatedSetting<string>.Of(list)));
+            .ReturnsAsync(Result<StatedSetting<string>>.Succeeded(StatedSetting<string>.Of(list)));
         return new OutboundAddressPolicy(NullLogger<OutboundAddressPolicy>.Instance, settings.Object);
     }
 
@@ -35,7 +41,7 @@ public sealed class SmtpAddressTests
         var address = SmtpAddresses.Of("mail.example.com", 587, NullLogger.Instance);
 
         address.IsSuccess.ShouldBeTrue();
-        var allowed = await Listing("https://site.api.espn.com:443,smtp://mail.example.com:587").Check(address.Value!, TestContext.Current.CancellationToken);
+        var allowed = await Listing("https://site.api.espn.com:443,smtp://mail.example.com:587").Check(Address(address), TestContext.Current.CancellationToken);
         allowed.IsSuccess.ShouldBeTrue();
     }
 
@@ -50,7 +56,7 @@ public sealed class SmtpAddressTests
     {
         var address = SmtpAddresses.Of("mail.example.com", 587, NullLogger.Instance);
 
-        var allowed = await Listing(list).Check(address.Value!, TestContext.Current.CancellationToken);
+        var allowed = await Listing(list).Check(Address(address), TestContext.Current.CancellationToken);
 
         allowed.IsFailure.ShouldBeTrue();
         allowed.Messages.ShouldContain(message => message.Code == NotAllowed);
@@ -63,7 +69,7 @@ public sealed class SmtpAddressTests
     {
         var address = SmtpAddresses.Of("mail.example.com", 443, NullLogger.Instance);
 
-        var allowed = await Listing("https://mail.example.com:443").Check(address.Value!, TestContext.Current.CancellationToken);
+        var allowed = await Listing("https://mail.example.com:443").Check(Address(address), TestContext.Current.CancellationToken);
 
         allowed.IsFailure.ShouldBeTrue();
     }
@@ -77,7 +83,7 @@ public sealed class SmtpAddressTests
     {
         var address = SmtpAddresses.Of("mail.example.com", 587, NullLogger.Instance);
 
-        var allowed = await Listing(list).Check(address.Value!, TestContext.Current.CancellationToken);
+        var allowed = await Listing(list).Check(Address(address), TestContext.Current.CancellationToken);
 
         allowed.IsFailure.ShouldBeTrue();
         allowed.Messages.ShouldContain(message => message.Code == Malformed);

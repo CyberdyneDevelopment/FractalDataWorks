@@ -40,46 +40,49 @@ public sealed class DataStoreItemLinkTargetSource : ILinkTargetSource
     public IReadOnlyList<string> Kinds => [.. DataStoreItemLinkTargetKinds.All().Select(kind => kind.Name)];
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> Exists(Guid tenantId, Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> Exists(Guid tenantId, Guid organizationId, string targetKind, Guid targetId, CancellationToken cancellationToken = default)
     {
         var kind = DataStoreItemLinkTargetKinds.All().FirstOrDefault(option => string.Equals(option.Name, targetKind, StringComparison.OrdinalIgnoreCase));
         if (kind is null)
         {
-            return GenericResult<bool>.Failure(
+            return Failure.From(
                 DocumentRecordResultCodes.ByName("DocumentLinkTargetKindUnknown"), _logger,
                 ResultDetails.Create("TargetKind", targetKind, "Kinds", string.Join(", ", Kinds)));
         }
 
         var read = await _stores.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (read.IsFailure || read.IsCancelled)
         {
-            return read.ToNewResult<bool>();
+            return read.PassUp<bool>();
         }
 
-        if (read.Value is not { } stores)
+        if (!read.HasSucceeded(out var storesValue) || storesValue is not { } stores)
         {
             return NotChecked(kind.Name, "the store provider answered no stores");
         }
 
         var holders = stores.Where(store => kind.Holds(store, targetId)).Select(store => store.Id).ToList();
-        DataStoreItemLinkTargetLog.Checked(_logger, kind.Name, targetId, organizationId, holders.Count);
+        DataStoreItemLinkTargetLog<DataStoreItemLinkTargetSource>.Checked(_logger, kind.Name, targetId, organizationId, holders.Count);
         if (holders.Count == 0)
         {
-            return GenericResult<bool>.Success(false);
+            return Result<bool>.Succeeded(false);
         }
 
         var tenants = await _stores.TenantsOf(holders, cancellationToken).ConfigureAwait(false);
-        if (tenants.IsFailure)
+        if (tenants.IsFailure || tenants.IsCancelled)
         {
-            return tenants.ToNewResult<bool>();
+            return tenants.PassUp<bool>();
         }
 
-        return tenants.Value is not { } byStore
+        return !tenants.HasSucceeded(out var byStoreValue) || byStoreValue is not { } byStore
             ? NotChecked(kind.Name, "the store provider stated no tenants")
-            : GenericResult<bool>.Success(byStore.Values.Any(holder => holder == tenantId));
+            : Result<bool>.Succeeded(byStore.Values.Any(holder => holder == tenantId));
     }
 
-    private IGenericResult<bool> NotChecked(string targetKind, string reason) =>
-        GenericResult<bool>.Failure(
+    [ReturnsResultCodes(90450)]
+    private Result<bool> NotChecked(string targetKind, string reason) =>
+        Failure.From(
             DocumentRecordResultCodes.ByName("DocumentLinkTargetNotChecked"), _logger, ResultDetails.Create("TargetKind", targetKind, "Reason", reason));
 }

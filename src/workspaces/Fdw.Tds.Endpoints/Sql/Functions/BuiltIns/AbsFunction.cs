@@ -20,12 +20,14 @@ public sealed class AbsFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         var value = call.Value(0);
-        if (value.IsFailure || value.Value is null)
+        if (!value.HasSucceeded(out var valueValue) || valueValue is null)
             return value;
 
-        return NumberFunctions.Map(call, value.Value, Math.Abs, Math.Abs, Math.Abs);
+        return NumberFunctions.Map(call, valueValue, Math.Abs, Math.Abs, Math.Abs);
     }
 }

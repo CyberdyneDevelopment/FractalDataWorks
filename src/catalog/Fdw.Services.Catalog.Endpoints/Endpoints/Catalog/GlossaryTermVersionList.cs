@@ -16,18 +16,20 @@ namespace Fdw.Services.Catalog.Endpoints;
 /// </summary>
 internal static class GlossaryTermVersionList
 {
-    internal static async Task<IGenericResult<GlossaryTermVersionsResponse>> Run(
-        GlossaryTermVersionServices services, IPlaceNames names, Guid termId, CallerPlace origin, string readRight, int maxVersions, ILogger logger, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<GlossaryTermVersionsResponse>> Run<TOwner>(
+        GlossaryTermVersionServices services, IPlaceNames names, Guid termId, CallerPlace origin, string readRight, int maxVersions, ILogger<TOwner> logger, CancellationToken cancellationToken)
     {
         var term = await services.Terms.Get(termId, cancellationToken).ConfigureAwait(false);
-        if (term.IsFailure)
+        if (!term.HasSucceeded(out var termValue))
         {
-            return term.ToNewResult<GlossaryTermVersionsResponse>();
+            return term.PassUp<GlossaryTermVersionsResponse>();
         }
 
-        if (term.Value is not { } baseTerm)
+        if (termValue is not { } baseTerm)
         {
-            return GenericResult<GlossaryTermVersionsResponse>.Failure(GlossaryTermVersionLog.TermNotFound(logger, termId.ToString("D")));
+            return Failure.From(GlossaryTermVersionLog<TOwner>.TermNotFound(logger, termId.ToString("D")));
         }
 
         var versions = await PlaceVersions.Entries(
@@ -44,16 +46,16 @@ internal static class GlossaryTermVersionList
             maxVersions,
             logger,
             cancellationToken).ConfigureAwait(false);
-        if (versions.IsFailure || versions.Value is not { } found)
+        if (!versions.HasSucceeded(out var versionsValue) || versionsValue is not { } found)
         {
-            return versions.ToNewResult<GlossaryTermVersionsResponse>();
+            return versions.PassUp<GlossaryTermVersionsResponse>();
         }
 
         var entries = found
             .Select(version => new GlossaryTermVersionResponse(
                 version.PlaceKind, version.PlaceId, version.Depth, version.Payload.Definition, version.Payload.Owner, version.Label, version.IsBase, version.Applies))
             .ToList();
-        GlossaryTermVersionLog.Listed(logger, baseTerm.Name, entries.Count, $"{origin.Kind} '{origin.Id:D}'");
-        return GenericResult<GlossaryTermVersionsResponse>.Success(new GlossaryTermVersionsResponse(baseTerm.Id, baseTerm.Name, origin.Kind, origin.Id, entries));
+        GlossaryTermVersionLog<TOwner>.Listed(logger, baseTerm.Name, entries.Count, $"{origin.Kind} '{origin.Id:D}'");
+        return Result<GlossaryTermVersionsResponse>.Succeeded(new GlossaryTermVersionsResponse(baseTerm.Id, baseTerm.Name, origin.Kind, origin.Id, entries));
     }
 }

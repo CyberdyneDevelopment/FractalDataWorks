@@ -20,45 +20,51 @@ public static class PipelineRunClaimKeys
     private const int StoredClaimKeyLength = 400;
 
     /// <summary>Builds a key the pipeline states, always beginning with the tenant's id.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="tenantId">The tenant the run acts for.</param>
     /// <param name="expandedKey">The pipeline's key template, expanded for this run.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The key, or the failure naming what is missing.</returns>
-    public static IGenericResult<PipelineRunClaimKey> Stated(Guid tenantId, string expandedKey, ILogger logger)
+    [ReturnsResultCodeRange(60861, 60862)]
+    public static Result<PipelineRunClaimKey> Stated<TOwner>(Guid tenantId, string expandedKey, ILogger<TOwner> logger)
     {
         if (tenantId == Guid.Empty)
-            return GenericResult<PipelineRunClaimKey>.Failure(PipelineRunClaimLog.TenantMissing(logger));
+            return Failure.From(PipelineRunClaimLog<TOwner>.TenantMissing(logger));
         if (string.IsNullOrWhiteSpace(expandedKey))
-            return GenericResult<PipelineRunClaimKey>.Failure(PipelineRunClaimLog.StatedKeyTextMissing(logger));
+            return Failure.From(PipelineRunClaimLog<TOwner>.StatedKeyTextMissing(logger));
 
-        return GenericResult<PipelineRunClaimKey>.Success(new PipelineRunClaimKey(ClaimKeyTypes.ByName("StatedKey"), string.Concat(TenantPrefix(tenantId), expandedKey), null));
+        return Result<PipelineRunClaimKey>.Succeeded(new PipelineRunClaimKey(ClaimKeyTypes.ByName("StatedKey"), string.Concat(TenantPrefix(tenantId), expandedKey), null));
     }
 
     // A claim key as the operational database holds it (FDW-8087): the procedures cut a longer key to the column's width, so a read of stored keys asks for, and matches on, the cut text.
     internal static string StoredForm(string claimKey) => claimKey.Length > StoredClaimKeyLength ? claimKey[..StoredClaimKeyLength] : claimKey;
 
     /// <summary>Reads back the key a pipeline states from a stated claim key of a tenant (FDW-8012): what follows the tenant's id and the colon that <see cref="Stated"/> begins it with.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="tenantId">The tenant the claim key is of.</param>
     /// <param name="claimKey">The claim key, as it is stored.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The key as the pipeline states it, or the failure when the stored key does not begin with the tenant's id.</returns>
-    public static IGenericResult<string> TextOf(Guid tenantId, string claimKey, ILogger logger)
+    [ReturnsResultCodes(60882)]
+    public static Result<string> TextOf<TOwner>(Guid tenantId, string claimKey, ILogger<TOwner> logger)
     {
         var begins = TenantPrefix(tenantId);
         return claimKey.Length > begins.Length && claimKey.StartsWith(begins, StringComparison.OrdinalIgnoreCase)
-            ? GenericResult<string>.Success(claimKey[begins.Length..])
-            : GenericResult<string>.Failure(PipelineRunClaimLog.StoredKeyNotTenants(logger, claimKey, tenantId));
+            ? Result<string>.Succeeded(claimKey[begins.Length..])
+            : Failure.From(PipelineRunClaimLog<TOwner>.StoredKeyNotTenants(logger, claimKey, tenantId));
     }
 
     private static string TenantPrefix(Guid tenantId) => string.Concat(tenantId.ToString("D", CultureInfo.InvariantCulture), ":");
 
     /// <summary>Builds the cap key of a pipeline.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="pipelineId">The pipeline.</param>
     /// <param name="cap">How many of its runs may be claimed at once; at least 1.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The key, or the failure naming the cap.</returns>
-    public static IGenericResult<PipelineRunClaimKey> PipelineCap(Guid pipelineId, int cap, ILogger logger)
+    [ReturnsResultCodes(60864)]
+    public static Result<PipelineRunClaimKey> PipelineCap<TOwner>(Guid pipelineId, int cap, ILogger<TOwner> logger)
         => cap < 1
-            ? GenericResult<PipelineRunClaimKey>.Failure(PipelineRunClaimLog.CapNotPositive(logger, cap))
-            : GenericResult<PipelineRunClaimKey>.Success(new PipelineRunClaimKey(ClaimKeyTypes.ByName("PipelineCap"), pipelineId.ToString("D", CultureInfo.InvariantCulture), cap));
+            ? Failure.From(PipelineRunClaimLog<TOwner>.CapNotPositive(logger, cap))
+            : Result<PipelineRunClaimKey>.Succeeded(new PipelineRunClaimKey(ClaimKeyTypes.ByName("PipelineCap"), pipelineId.ToString("D", CultureInfo.InvariantCulture), cap));
 }

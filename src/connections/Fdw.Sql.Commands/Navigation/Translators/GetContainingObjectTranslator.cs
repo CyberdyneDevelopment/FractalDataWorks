@@ -16,11 +16,12 @@ public sealed class GetContainingObjectTranslator : SqlCommandTranslatorBase<Get
 {
     public GetContainingObjectTranslator() : base("GetContainingObject", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(GetContainingObjectCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(GetContainingObjectCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<GetContainingObjectTranslator>.Instance;
-        GetContainingObjectTranslatorLog.Translating(logger, nameof(GetContainingObjectCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(GetContainingObjectTranslatorLog.NotYetImplemented(logger, nameof(GetContainingObjectCommand))));
+        GetContainingObjectTranslatorLog<GetContainingObjectTranslator>.Translating(logger, nameof(GetContainingObjectCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(GetContainingObjectTranslatorLog<GetContainingObjectTranslator>.NotYetImplemented(logger, nameof(GetContainingObjectCommand))));
     }
 }

@@ -16,14 +16,16 @@ public sealed class NoEmptyFieldStepExecutor : DataTestStepExecutorBase
         : base("NoEmptyField", typeof(DataTestNoEmptyFieldStep)) { }
 
     /// <inheritdoc />
-    public override Task<IGenericResult> Execute(IDataTestStep step, DataTestRunContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result> Execute(IDataTestStep step, DataTestRunContext context, CancellationToken cancellationToken = default)
     {
         var typed = (DataTestNoEmptyFieldStep)step;
         return DataTestContainerRows.Read(
             context, typed.Address, [typed.Field], filter: null,
             values => values[0] is null
-                ? GenericResult.Failure(DataTestRunLog.FieldEmpty(context.Logger, typed.Address.ToString(), typed.Field))
-                : GenericResult.Success(),
+                ? Failure.From(DataTestRunLog<DataTestRunContext>.FieldEmpty(context.Logger, typed.Address.ToString(), typed.Field))
+                : Result.Succeeded(),
             cancellationToken);
     }
 }

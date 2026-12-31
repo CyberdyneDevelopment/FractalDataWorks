@@ -98,13 +98,13 @@ public sealed class ConnectionProviderPurposeTests
         IDataConnectionProvider data = fixture.Provider;
         IPlatformConnectionProvider platform = fixture.Provider;
 
-        foreach (var refused in new IGenericResult[]
+        foreach (var refused in new Result[]
         {
-            await general.Get("operations", token),
-            await general.Get(PlatformId, token),
-            await data.Get("operations", token),
-            await data.Get(PlatformId, token),
-            await data.Get<IDataConnection>("operations", token),
+            (await general.Get("operations", token)).WithoutValue(),
+            (await general.Get(PlatformId, token)).WithoutValue(),
+            (await data.Get("operations", token)).WithoutValue(),
+            (await data.Get(PlatformId, token)).WithoutValue(),
+            (await data.Get<IDataConnection>("operations", token)).WithoutValue(),
         })
         {
             refused.IsFailure.ShouldBeTrue();
@@ -175,7 +175,7 @@ public sealed class ConnectionProviderPurposeTests
         fixture.Limited.ShouldBeEmpty();
     }
 
-    private static void Refused(IGenericResult result)
+    private static void Refused<T>(Result<T> result)
     {
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldBe("'records' serves a purpose");
@@ -195,13 +195,13 @@ public sealed class ConnectionProviderPurposeTests
 
             var store = new Mock<IDomainConfigurationProvider<IConnectionImplementationConfiguration>>();
             store.Setup(s => s.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((string name, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<IConnectionImplementationConfiguration>.Success(
+                .ReturnsAsync((string name, int _, ConfigurationReadOptions _, CancellationToken _) => Result<IConnectionImplementationConfiguration>.Succeeded(
                     Configurations.Single(c => string.Equals(c.Name, name, StringComparison.Ordinal))));
             store.Setup(s => s.Get(It.IsAny<Guid>(), ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-                .ReturnsAsync((Guid id, int _, ConfigurationReadOptions _, CancellationToken _) => GenericResult<IConnectionImplementationConfiguration>.Success(
+                .ReturnsAsync((Guid id, int _, ConfigurationReadOptions _, CancellationToken _) => Result<IConnectionImplementationConfiguration>.Succeeded(
                     Configurations.Single(c => c.Id == id)));
             store.Setup(s => s.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success(Configurations));
+                .ReturnsAsync(Result<IReadOnlyList<IConnectionImplementationConfiguration>>.Succeeded(Configurations));
 
             var implementation = new Mock<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>();
             implementation.Setup(i => i.Create(It.IsAny<IConnectionImplementationConfiguration>(), It.IsAny<CancellationToken>()))
@@ -211,9 +211,9 @@ public sealed class ConnectionProviderPurposeTests
                     var connection = new Mock<IDocumentConnection>();
                     connection.As<IDataConnection>();
                     connection.As<ISessionLimitedConnection>()
-                        .Setup(c => c.KeepSessionsInOwnDatabase(It.IsAny<Func<CancellationToken, Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>>>>()))
+                        .Setup(c => c.KeepSessionsInOwnDatabase(It.IsAny<Func<CancellationToken, Task<Result<IReadOnlyList<IConnectionImplementationConfiguration>>>>>()))
                         .Callback(() => Limited.Add(configuration.Name));
-                    return GenericResult<IGenericConnection>.Success(connection.Object);
+                    return Result<IGenericConnection>.Succeeded(connection.Object);
                 });
 
             Provider = new ConnectionProvider(States, new PurposeGateDouble().Serving("records").HoldingPlatformRows(PlatformId), NullLogger<ConnectionProvider>.Instance);

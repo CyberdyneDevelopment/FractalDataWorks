@@ -6,7 +6,9 @@ using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Data.Transformations.Configuration;
+using Fdw.MessageLogging;
 using Fdw.Results;
+using Fdw.Services.Data.Endpoints.Logging;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Etl.Graphs.Describing;
 using Fdw.Services.Pipelines.Clients.Abstractions;
@@ -51,7 +53,7 @@ public abstract class DescribeGraphDataSetEndpointBase : Endpoint<CreateGraphDat
         _logger = logger;
         _dataSets = dataSets;
         _sources = new GraphDataSetSources(dataSets, dataStores);
-        _chains = new StageChainLookup(transformations, logger);
+        _chains = new StageChainLookup(transformations, logger.ForOwner<StageChainLookup>());
     }
 
     /// <inheritdoc />
@@ -78,18 +80,19 @@ public abstract class DescribeGraphDataSetEndpointBase : Endpoint<CreateGraphDat
         // The graph is read as POST /pipelines/graph/describe reads it: from the body's name, components and links.
         var graphPayload = new GraphPayload { Name = req.Name, Components = req.Components, Links = req.Links };
         var checkedDraft = await GraphDataSetValidator.Draft(req, _sources, _logger, ct).ConfigureAwait(false);
-        if (checkedDraft.IsFailure || checkedDraft.Value is null)
+        if (!checkedDraft.HasSucceeded(out var checkedDraftValue) || checkedDraftValue is null)
         {
-            await SendFailure(checkedDraft).ConfigureAwait(false);
+            await SendFailure(checkedDraft.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
-        var problems = new List<GraphDataSetProblemPayload>(checkedDraft.Value.Payload.Problems);
+        var problems = new List<GraphDataSetProblemPayload>(checkedDraftValue.Payload.Problems);
         var unread = new List<GraphProblem>();
         var graph = GraphPayloadReader.ReadDraft(graphPayload, Guid.Empty, unread, await GraphChainLookup.Resolve(_chains, graphPayload, ct).ConfigureAwait(false), _logger);
-        if (graph.IsFailure || graph.Value is null)
+        if (!graph.HasSucceeded(out var graphValue) || graphValue is null)
         {
-            // The check already says the graph could not be read, with no path; there is nothing to describe.
+            // The answer is decided: the check's problems, sent below, hold this refusal, and there is nothing to describe.
+            graph.LogAndEnd(reason => DataSetEndpointLog<DescribeGraphDataSetEndpointBase>.GraphNotDescribed(_logger, req.Name, reason.Message));
             await Send.OkAsync(new GraphDataSetDescriptionPayload { IsValid = false, Problems = problems }, ct).ConfigureAwait(false);
             return;
         }
@@ -97,10 +100,10 @@ public abstract class DescribeGraphDataSetEndpointBase : Endpoint<CreateGraphDat
         var context = new DescribeContext(
             (name, token) => GraphDataSetFields.Read(_dataSets, name, token),
             (request, token) => GraphContainerFields.Read(_sources, request, _logger, token));
-        var described = await GraphDescriber.Describe(graph.Value, context, _logger, ct).ConfigureAwait(false);
-        if (described.IsFailure || described.Value is null)
+        var described = await GraphDescriber.Describe(graphValue, context, _logger, ct).ConfigureAwait(false);
+        if (!described.HasSucceeded(out var describedValue) || describedValue is null)
         {
-            await SendFailure(described).ConfigureAwait(false);
+            await SendFailure(described.PassUp(), ct).ConfigureAwait(false);
             return;
         }
 
@@ -109,8 +112,8 @@ public abstract class DescribeGraphDataSetEndpointBase : Endpoint<CreateGraphDat
             new GraphDataSetDescriptionPayload
             {
                 IsValid = problems.Count == 0,
-                Nodes = [.. described.Value.Select(GraphNodePayloads.Of)],
-                Scope = [.. GraphScopeEntries.Of(graph.Value)],
+                Nodes = [.. describedValue.Select(GraphNodePayloads.Of)],
+                Scope = [.. GraphScopeEntries.Of(graphValue)],
                 Problems = problems,
             },
             ct).ConfigureAwait(false);
@@ -119,9 +122,9 @@ public abstract class DescribeGraphDataSetEndpointBase : Endpoint<CreateGraphDat
     private static GraphDataSetProblemPayload Payload(GraphDataSetProblem problem) =>
         new() { Code = problem.Code, Message = problem.Message, Path = [.. problem.Path] };
 
-    private async Task SendFailure(IGenericResult failure)
+    private async Task SendFailure(Result failure, CancellationToken cancellationToken)
     {
         var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(failure, HttpContext);
-        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
+        await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 }

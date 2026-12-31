@@ -95,10 +95,10 @@ public sealed class ListSettingBindingTests
 
         var applied = BoundSettings.Apply(stored, context);
 
-        applied.IsSuccess.ShouldBeTrue(applied.CurrentMessage);
-        applied.Value!.Columns.Where(column => column.SettingName == "writeColumns").OrderBy(column => column.Ordinal).Select(column => column.ColumnName)
+        applied.HasSucceeded(out var appliedValue).ShouldBeTrue(applied.CurrentMessage);
+        appliedValue!.Columns.Where(column => column.SettingName == "writeColumns").OrderBy(column => column.Ordinal).Select(column => column.ColumnName)
             .ShouldBe(["City", "State", "Name"]);
-        applied.Value.Columns.Where(column => column.SettingName == "keyColumns").Select(column => column.ColumnName).ShouldBe(["Id"]);
+        appliedValue.Columns.Where(column => column.SettingName == "keyColumns").Select(column => column.ColumnName).ShouldBe(["Id"]);
         stored.Columns.ShouldBeSameAs(storedRows);
         stored.Columns.Count.ShouldBe(2);
         stored.Columns.Single(column => column.SettingName == "writeColumns").ColumnName.ShouldBe("Name");

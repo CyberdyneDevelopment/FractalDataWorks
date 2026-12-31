@@ -22,7 +22,7 @@ namespace Fdw.Calculations.Endpoints;
 public abstract class WindowedCalculationEndpointBase : Endpoint<WindowedCalculationRequest, WindowedCalculationResponse>
 {
     /// <summary>Initializes a new instance of the <see cref="WindowedCalculationEndpointBase"/> class.</summary>
-    protected WindowedCalculationEndpointBase(ILogger logger)
+    protected WindowedCalculationEndpointBase(ILogger<WindowedCalculationEndpointBase> logger)
     {
         EndpointLogger = logger;
     }
@@ -30,7 +30,7 @@ public abstract class WindowedCalculationEndpointBase : Endpoint<WindowedCalcula
     /// <summary>
     /// Gets the logger instance. Resolved during HandleAsync.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<WindowedCalculationEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -56,21 +56,21 @@ public abstract class WindowedCalculationEndpointBase : Endpoint<WindowedCalcula
         var missing = MissingField(req);
         if (missing is not null)
         {
-            CalculationEndpointLog.ValidationFailed(EndpointLogger, $"{missing} is required");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CalculationsAnswerLog.WindowedCalculationFieldRequired(EndpointLogger, missing)), HttpContext)).ConfigureAwait(false);
+            CalculationEndpointLog<WindowedCalculationEndpointBase>.ValidationFailed(EndpointLogger, $"{missing} is required");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(CalculationsAnswerLog<WindowedCalculationEndpointBase>.WindowedCalculationFieldRequired(EndpointLogger, missing)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         if (WindowedCalculationTypes.ByName(req.WindowFunction).Id == 0)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                GenericResult.Failure(CalculationEndpointLog.WindowFunctionNotOffered(
+                Failure.From(CalculationEndpointLog<WindowedCalculationEndpointBase>.WindowFunctionNotOffered(
                     EndpointLogger, req.WindowFunction, WindowedCalculationTypes.OfferedNames)),
                 HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        CalculationEndpointLog.PreviewingCalculation(EndpointLogger, $"Windowed:{req.WindowFunction}");
+        CalculationEndpointLog<WindowedCalculationEndpointBase>.PreviewingCalculation(EndpointLogger, $"Windowed:{req.WindowFunction}");
 
         var stopwatch = Stopwatch.StartNew();
 
@@ -78,15 +78,15 @@ public abstract class WindowedCalculationEndpointBase : Endpoint<WindowedCalcula
 
         stopwatch.Stop();
 
-        if (!executed.IsSuccess || executed.Value is not { } result)
+        if (!executed.HasSucceeded(out var executedValue) || executedValue is not { } result)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                executed.ToNewResult<WindowedCalculationResponse>(), HttpContext)).ConfigureAwait(false);
+                executed.PassUp<WindowedCalculationResponse>(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         result.DurationMs = stopwatch.ElapsedMilliseconds;
-        CalculationEndpointLog.CalculationPreviewCompleted(EndpointLogger, $"Windowed:{req.WindowFunction}");
+        CalculationEndpointLog<WindowedCalculationEndpointBase>.CalculationPreviewCompleted(EndpointLogger, $"Windowed:{req.WindowFunction}");
 
         await Send.OkAsync(result, ct).ConfigureAwait(false);
     }
@@ -116,7 +116,9 @@ public abstract class WindowedCalculationEndpointBase : Endpoint<WindowedCalcula
     /// fields and output field are the request's, and the calculation supplies its inputs. Override in concrete endpoints to
     /// provide the actual implementation. A failed result is answered with its own status and structured error body.
     /// </summary>
-    protected abstract Task<IGenericResult<WindowedCalculationResponse>> ExecuteWindowed(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result<WindowedCalculationResponse>> ExecuteWindowed(
         WindowedCalculationSpec spec,
         WindowedCalculationRequest request,
         CancellationToken cancellationToken);
@@ -129,13 +131,14 @@ public abstract class WindowedCalculationEndpointBase : Endpoint<WindowedCalcula
     /// <param name="spec">The window the request asked for.</param>
     /// <param name="resultJson">The JSON the calculation returned, carrying <c>PartitionCount</c>, <c>RowCount</c> and <c>Rows</c>.</param>
     /// <returns>The response, or an internal failure when the JSON does not state both counts; a count is never defaulted.</returns>
-    protected IGenericResult<WindowedCalculationResponse> ToResponse(
+    [ReturnsResultCodeRange(91030, 91031)]
+    protected Result<WindowedCalculationResponse> ToResponse(
         string calculationName, WindowedCalculationSpec spec, string resultJson)
     {
         if (CountsProblem(calculationName, resultJson, out var partitionCount, out var rowCount) is { } problem)
-            return GenericResult<WindowedCalculationResponse>.Failure(problem);
+            return Failure.From(problem);
 
-        return GenericResult<WindowedCalculationResponse>.Success(new WindowedCalculationResponse
+        return Result<WindowedCalculationResponse>.Succeeded(new WindowedCalculationResponse
         {
             CalculationName = calculationName,
             WindowFunction = spec.WindowFunction,
@@ -148,6 +151,7 @@ public abstract class WindowedCalculationEndpointBase : Endpoint<WindowedCalcula
 
     // Reads both counts from the result JSON, or returns why it cannot: the JSON states them not (WindowedResultCountsMissing), or is not
     // JSON at all (WindowedResultNotJson, carrying the parser's exception, FDW-5189).
+    [ReturnsResultCodeRange(91030, 91031)]
     private IGenericMessage? CountsProblem(string calculationName, string resultJson, out int partitionCount, out int rowCount)
     {
         partitionCount = 0;
@@ -159,11 +163,11 @@ public abstract class WindowedCalculationEndpointBase : Endpoint<WindowedCalcula
                 && document.RootElement.TryGetProperty("PartitionCount", out var partitions) && partitions.TryGetInt32(out partitionCount)
                 && document.RootElement.TryGetProperty("RowCount", out var rows) && rows.TryGetInt32(out rowCount)
                 ? null
-                : CalculationEndpointLog.WindowedResultCountsMissing(EndpointLogger, calculationName);
+                : CalculationEndpointLog<WindowedCalculationEndpointBase>.WindowedResultCountsMissing(EndpointLogger, calculationName);
         }
         catch (JsonException ex)
         {
-            return CalculationEndpointLog.WindowedResultNotJson(EndpointLogger, ex, calculationName);
+            return CalculationEndpointLog<WindowedCalculationEndpointBase>.WindowedResultNotJson(EndpointLogger, ex, calculationName);
         }
     }
 
@@ -174,17 +178,18 @@ public abstract class WindowedCalculationEndpointBase : Endpoint<WindowedCalcula
     /// <param name="spec">The spec the request states.</param>
     /// <param name="cancellationToken">Cancels the read of the row cap setting.</param>
     /// <returns>The parameters, or the failure when the row cap cannot be resolved.</returns>
-    protected async Task<IGenericResult<IReadOnlyDictionary<string, object?>>> ContextParameters(WindowedCalculationSpec spec, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected async Task<Result<IReadOnlyDictionary<string, object?>>> ContextParameters(WindowedCalculationSpec spec, CancellationToken cancellationToken = default)
     {
         var rowCap = await PaginationQuery.ResolveCalculatedRowCap(HttpContext, EndpointLogger, cancellationToken).ConfigureAwait(false);
-        if (rowCap.IsFailure)
-            return rowCap.ToNewResult<IReadOnlyDictionary<string, object?>>();
+        if (!rowCap.HasSucceeded(out var rowCapValue))
+            return rowCap.PassUp<IReadOnlyDictionary<string, object?>>();
 
-        return GenericResult<IReadOnlyDictionary<string, object?>>.Success(
-            new Dictionary<string, object?>(StringComparer.Ordinal)
+        return Result<IReadOnlyDictionary<string, object?>>.Succeeded(new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 [WindowedCalculationSpec.ParameterName] = spec,
-                [CalculationDataSetRead.RowCapParameterName] = rowCap.Value
+                [CalculationDataSetRead.RowCapParameterName] = rowCapValue
             });
     }
 }

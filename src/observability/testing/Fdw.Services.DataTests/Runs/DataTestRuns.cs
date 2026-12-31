@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
@@ -65,44 +66,48 @@ public sealed class DataTestRuns : IDataTestRuns
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<DataTestRun>> Run(string suiteName, string triggerSource, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataTestRun>> Run(string suiteName, string triggerSource, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(suiteName);
         ArgumentException.ThrowIfNullOrWhiteSpace(triggerSource);
 
         var ready = await Ready(suiteName, cancellationToken).ConfigureAwait(false);
-        if (ready.IsFailure || ready.Value is not { } planned)
-            return ready.ToNewResult<DataTestRun>();
+        if (!ready.HasSucceeded(out var readyValue) || readyValue is not { } planned)
+            return ready.PassUp<DataTestRun>();
 
         var opened = await Open(planned.Tenant, suiteName, triggerSource, cancellationToken).ConfigureAwait(false);
-        if (opened.IsFailure || opened.Value is not { } started)
-            return opened.ToNewResult<DataTestRun>();
+        if (!opened.HasSucceeded(out var openedValue) || openedValue is not { } started)
+            return opened.PassUp<DataTestRun>();
 
         using var held = _control.Hold(started.Item.Id, cancellationToken);
         return await Finish(started, suiteName, triggerSource, planned.Document, held).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<Guid>> Submit(string suiteName, string triggerSource, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Guid>> Submit(string suiteName, string triggerSource, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(suiteName);
         ArgumentException.ThrowIfNullOrWhiteSpace(triggerSource);
 
         var ready = await Ready(suiteName, cancellationToken).ConfigureAwait(false);
-        if (ready.IsFailure || ready.Value is not { } planned)
-            return ready.ToNewResult<Guid>();
+        if (!ready.HasSucceeded(out var readyValue) || readyValue is not { } planned)
+            return ready.PassUp<Guid>();
 
         // The place is taken before the run is recorded, so a refused submit records nothing.
         var place = _host.Take(suiteName);
-        if (place.IsFailure || place.Value is not { } taken)
-            return place.ToNewResult<Guid>();
+        if (!place.HasSucceeded(out var placeValue) || placeValue is not { } taken)
+            return place.PassUp<Guid>();
 
         var handedOn = false;
         try
         {
             var opened = await Open(planned.Tenant, suiteName, triggerSource, cancellationToken).ConfigureAwait(false);
-            if (opened.IsFailure || opened.Value is not { } started)
-                return opened.ToNewResult<Guid>();
+            if (!opened.HasSucceeded(out var openedValue) || openedValue is not { } started)
+                return opened.PassUp<Guid>();
 
             // Held before the id is answered, so the caller can cancel the run as soon as they know it.
             var held = _control.Hold(started.Item.Id, _host.Stopping);
@@ -110,7 +115,7 @@ public sealed class DataTestRuns : IDataTestRuns
                 started.Item.Id, taken, held,
                 services => services.GetRequiredService<DataTestRuns>().Finish(started, suiteName, triggerSource, planned.Document, held));
             handedOn = true;
-            return GenericResult<Guid>.Success(started.Item.Id);
+            return Result<Guid>.Succeeded(started.Item.Id);
         }
         finally
         {
@@ -120,29 +125,31 @@ public sealed class DataTestRuns : IDataTestRuns
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<DataTestRunReport>> Read(Guid executionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataTestRunReport>> Read(Guid executionId, CancellationToken cancellationToken = default)
     {
         var found = await _tracker.GetItem(executionId, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found.ToNewResult<DataTestRunReport>();
-        if (found.Value is not { } run || run.ItemType.Id != ExecutionItemTypes.Test.Id)
-            return GenericResult<DataTestRunReport>.Failure(DataTestRunsLog.RunNotFound(_logger, executionId));
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<DataTestRunReport>();
+        if (foundValue is not { } run || run.ItemType.Id != ExecutionItemTypes.Test.Id)
+            return Failure.From(DataTestRunsLog<DataTestRuns>.RunNotFound(_logger, executionId));
 
         var recorded = await _tracker.GetItems(Correlation(executionId), cancellationToken).ConfigureAwait(false);
-        if (recorded.IsFailure || recorded.Value is not { } items)
-            return recorded.ToNewResult<DataTestRunReport>();
+        if (!recorded.HasSucceeded(out var recordedValue) || recordedValue is not { } items)
+            return recorded.PassUp<DataTestRunReport>();
 
         var scenarios = new List<DataTestScenarioReport>();
         foreach (var scenario in items.Where(item => item.ParentId == executionId))
         {
             if (Ordinal(scenario) is not { } place)
-                return GenericResult<DataTestRunReport>.Failure(DataTestRunsLog.RecordIncomplete(_logger, executionId, scenario.Id));
+                return Failure.From(DataTestRunsLog<DataTestRuns>.RecordIncomplete(_logger, executionId, scenario.Id));
 
             var steps = new List<DataTestStepReport>();
             foreach (var step in items.Where(item => item.ParentId == scenario.Id))
             {
                 if (StepReport(step) is not { } read)
-                    return GenericResult<DataTestRunReport>.Failure(DataTestRunsLog.RecordIncomplete(_logger, executionId, step.Id));
+                    return Failure.From(DataTestRunsLog<DataTestRuns>.RecordIncomplete(_logger, executionId, step.Id));
 
                 steps.Add(read);
             }
@@ -152,7 +159,7 @@ public sealed class DataTestRuns : IDataTestRuns
                 [.. steps.OrderBy(step => step.Ordinal)]));
         }
 
-        return GenericResult<DataTestRunReport>.Success(new DataTestRunReport(
+        return Result<DataTestRunReport>.Succeeded(new DataTestRunReport(
             run.Id, run.Name, run.State, run.StartedAt, run.CompletedAt, run.ResultMessage, [.. scenarios.OrderBy(scenario => scenario.Ordinal)]));
     }
 
@@ -195,25 +202,29 @@ public sealed class DataTestRuns : IDataTestRuns
     private static long? Ticks(IExecutionItem item, string name)
         => long.TryParse(Parameter(item, name), NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) ? ticks : null;
 
-    private async Task<IGenericResult<PlannedRun>> Ready(string suiteName, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<PlannedRun>> Ready(string suiteName, CancellationToken cancellationToken)
     {
         if (_authentication.Current?.ActiveTenantId is not { } tenant || tenant == Guid.Empty)
-            return GenericResult<PlannedRun>.Failure(DataTestRunsLog.CallerHasNoTenant(_logger, suiteName));
+            return Failure.From(DataTestRunsLog<DataTestRuns>.CallerHasNoTenant(_logger, suiteName));
 
         var found = await _suites.Get(suiteName, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found.ToNewResult<PlannedRun>();
-        if (found.Value is not { } suite)
-            return GenericResult<PlannedRun>.Failure(DataTestRunsLog.SuiteNotFound(_logger, suiteName));
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<PlannedRun>();
+        if (foundValue is not { } suite)
+            return Failure.From(DataTestRunsLog<DataTestRuns>.SuiteNotFound(_logger, suiteName));
 
         var read = DataTestSuiteText.Read(suite, _logger);
-        return read.IsFailure || read.Value is not { } document
-            ? read.ToNewResult<PlannedRun>()
-            : GenericResult<PlannedRun>.Success(new PlannedRun(tenant, document));
+        return !read.HasSucceeded(out var readValue) || readValue is not { } document
+            ? read.PassUp<PlannedRun>()
+            : Result<PlannedRun>.Succeeded(new PlannedRun(tenant, document));
     }
 
     // The run starts as running: it runs now, and was never scheduled.
-    private Task<IGenericResult<HeldExecutionItem>> Open(Guid tenant, string suiteName, string triggerSource, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<HeldExecutionItem>> Open(Guid tenant, string suiteName, string triggerSource, CancellationToken cancellationToken)
     {
         var runId = Guid.CreateVersion7();
         return _tracker.CreateItem(
@@ -227,7 +238,10 @@ public sealed class DataTestRuns : IDataTestRuns
             cancellationToken);
     }
 
-    private async Task<IGenericResult<DataTestRun>> Finish(
+    [RunsToCompletion("The record is of a run that has ended; a stop would leave it open.")]
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DataTestRun>> Finish(
         HeldExecutionItem started, string suiteName, string triggerSource, DataTestDocument document, DataTestRunHandle held)
     {
         var run = started.Item;
@@ -235,28 +249,33 @@ public sealed class DataTestRuns : IDataTestRuns
 
         // The record is written with no token from here on: a cancelled run has to say that it was cancelled, and what it did not run.
         var recorded = await RunScenarios(started, triggerSource, suiteName, document.Pickles, held, results).ConfigureAwait(false);
-        if (recorded.IsFailure)
+        if (!recorded.IsSuccess)
         {
             var closed = await End(run.Id, ExecutionStateTypes.Failed, ExecutionStateTypes.Failed.Name, recorded.CurrentMessage).ConfigureAwait(false);
-            return closed.IsFailure
-                ? GenericResult<DataTestRun>.Failure([.. recorded.Messages, .. closed.Messages])
-                : recorded.ToNewResult<DataTestRun>();
+            if (recorded.IsCancelled)
+                return recorded.PassUp<DataTestRun>();
+            if (closed.IsCancelled)
+                return closed.PassUp<DataTestRun>();
+
+            return closed.IsSuccess
+                ? recorded.PassUp<DataTestRun>()
+                : Failure.Combine([recorded, closed]);
         }
 
         var scenarios = document.Pickles.Count;
         var notPassed = results.Count(result => result.Outcome.Id != ScenarioOutcomes.Passed.Id);
         IExecutionStateType state;
-        IGenericResult ended;
+        Result ended;
         if (held.Token.IsCancellationRequested)
         {
             state = ExecutionStateTypes.Cancelled;
-            ended = await End(run.Id, state, state.Name, DataTestRunsLog.RunCancelled(_logger, run.Id, results.Count, scenarios).Message)
+            ended = await End(run.Id, state, state.Name, DataTestRunsLog<DataTestRuns>.RunCancelled(_logger, run.Id, results.Count, scenarios).Message)
                 .ConfigureAwait(false);
         }
         else if (notPassed > 0)
         {
             state = ExecutionStateTypes.Failed;
-            ended = await End(run.Id, state, state.Name, DataTestRunsLog.RunNotPassed(_logger, run.Id, notPassed, scenarios).Message)
+            ended = await End(run.Id, state, state.Name, DataTestRunsLog<DataTestRuns>.RunNotPassed(_logger, run.Id, notPassed, scenarios).Message)
                 .ConfigureAwait(false);
         }
         else
@@ -265,19 +284,22 @@ public sealed class DataTestRuns : IDataTestRuns
             ended = await _tracker.Close(run.Id, state, cancellationToken: CancellationToken.None).ConfigureAwait(false);
         }
 
-        if (ended.IsFailure)
-            return ended.ToNewResult<DataTestRun>();
+        if (!ended.IsSuccess)
+            return ended.PassUp<DataTestRun>();
 
-        DataTestRunsLog.RunEnded(_logger, run.Id, suiteName, state.Name);
-        return GenericResult<DataTestRun>.Success(new DataTestRun(run.Id, state, results));
+        DataTestRunsLog<DataTestRuns>.RunEnded(_logger, run.Id, suiteName, state.Name);
+        return Result<DataTestRun>.Succeeded(new DataTestRun(run.Id, state, results));
     }
 
-    private async Task<IGenericResult> RunScenarios(
+    [RunsToCompletion("The record is of a run that has ended; a stop would leave it open.")]
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> RunScenarios(
         HeldExecutionItem run, string triggerSource, string suiteName, IReadOnlyList<DataTestPickle> pickles,
         DataTestRunHandle held, List<DataTestScenarioResult> results)
     {
         var runId = run.Item.Id;
-        DataTestRunsLog.RunStarted(_logger, runId, suiteName, pickles.Count);
+        DataTestRunsLog<DataTestRuns>.RunStarted(_logger, runId, suiteName, pickles.Count);
 
         // Every scenario is in the record before the first runs, so a run that stops part way shows which did not.
         var items = new List<HeldExecutionItem>(pickles.Count);
@@ -292,8 +314,12 @@ public sealed class DataTestRuns : IDataTestRuns
                 },
                 run,
                 CancellationToken.None).ConfigureAwait(false);
-            if (created.IsFailure || created.Value is not { } item)
-                return created;
+            if (!created.IsSuccess && !created.IsNone)
+                return created.WithoutValue();
+
+            // A None is no record to run the scenario under, so the run cannot go on: it is a failure, not a success.
+            if (!created.HasSucceeded(out var createdValue) || createdValue is not { } item)
+                return Failure.From(DataTestRunsLog<DataTestRuns>.ItemNotCreated(_logger, runId, pickles[ordinal].Name));
 
             items.Add(item);
         }
@@ -301,31 +327,33 @@ public sealed class DataTestRuns : IDataTestRuns
         for (var ordinal = 0; ordinal < pickles.Count; ordinal++)
         {
             var recorded = held.Token.IsCancellationRequested
-                ? await End(items[ordinal].Item.Id, ExecutionStateTypes.Cancelled, NotRun, DataTestRunsLog.ScenarioNotRun(_logger, pickles[ordinal].Name).Message)
+                ? await End(items[ordinal].Item.Id, ExecutionStateTypes.Cancelled, NotRun, DataTestRunsLog<DataTestRuns>.ScenarioNotRun(_logger, pickles[ordinal].Name).Message)
                     .ConfigureAwait(false)
                 : await RunScenario(runId, items[ordinal], triggerSource, pickles[ordinal], results, held.Token).ConfigureAwait(false);
-            if (recorded.IsFailure)
+            if (!recorded.IsSuccess)
                 return recorded;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private async Task<IGenericResult> RunScenario(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> RunScenario(
         Guid runId, HeldExecutionItem scenario, string triggerSource, DataTestPickle pickle, List<DataTestScenarioResult> results,
         CancellationToken runToken)
     {
         var itemId = scenario.Item.Id;
         var started = await _tracker.TransitionState(itemId, ExecutionStateTypes.Running, cancellationToken: CancellationToken.None)
             .ConfigureAwait(false);
-        if (started.IsFailure)
+        if (!started.IsSuccess)
             return started;
 
         var executed = await Execute(runId, pickle, runToken).ConfigureAwait(false);
-        if (executed.IsSuccess && executed.Value is { } passing && passing.Outcome.Id == ScenarioOutcomes.Passed.Id)
+        if (executed.HasSucceeded(out var executedValue) && executedValue is { } passing && passing.Outcome.Id == ScenarioOutcomes.Passed.Id)
         {
             var kept = await RecordSteps(scenario, runId, triggerSource, passing).ConfigureAwait(false);
-            if (kept.IsFailure)
+            if (!kept.IsSuccess)
                 return kept;
 
             results.Add(passing);
@@ -336,35 +364,39 @@ public sealed class DataTestRuns : IDataTestRuns
         if (runToken.IsCancellationRequested)
             return await Cancelled(itemId, pickle).ConfigureAwait(false);
 
-        if (executed.IsFailure || executed.Value is not { } result)
+        if (executedValue is not { } result)
         {
             var closed = await End(itemId, ExecutionStateTypes.Failed, ScenarioOutcomes.Failed.Name, executed.CurrentMessage).ConfigureAwait(false);
-            return closed.IsFailure ? closed : executed;
+            return !closed.IsSuccess ? closed : executed.PassUp();
         }
 
         var steps = await RecordSteps(scenario, runId, triggerSource, result).ConfigureAwait(false);
-        if (steps.IsFailure)
+        if (!steps.IsSuccess)
             return steps;
 
         results.Add(result);
         var message = result.Steps.FirstOrDefault(step => step.Outcome.Id != ScenarioOutcomes.Passed.Id) is { } stopped
-            ? DataTestRunsLog.ScenarioStopped(
+            ? DataTestRunsLog<DataTestRuns>.ScenarioStopped(
                 _logger, pickle.Name, result.Outcome.Name, stopped.Step.PickleStep.Text, stopped.Reason ?? string.Empty).Message
-            : DataTestRunsLog.ScenarioStopped(_logger, pickle.Name, result.Outcome.Name, string.Empty, string.Empty).Message;
+            : DataTestRunsLog<DataTestRuns>.ScenarioStopped(_logger, pickle.Name, result.Outcome.Name, string.Empty, string.Empty).Message;
 
         // The event is on the scenario and on the run, so the run's log says which scenario and which step.
         foreach (var item in new[] { itemId, runId })
         {
             var logged = await _tracker.RecordEvent(item, result.Outcome.Name, message, cancellationToken: CancellationToken.None)
                 .ConfigureAwait(false);
-            if (logged.IsFailure)
-                return logged;
+            // A None is an event written with nothing to hand back, so only a failure or a cancel stops here.
+            if (!logged.IsSuccess && !logged.IsNone)
+                return logged.WithoutValue();
         }
 
         return await End(itemId, ExecutionStateTypes.Failed, result.Outcome.Name, message).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult> RecordSteps(HeldExecutionItem scenario, Guid runId, string triggerSource, DataTestScenarioResult result)
+    [RunsToCompletion("The record is of work already done; a stop would leave it missing.")]
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> RecordSteps(HeldExecutionItem scenario, Guid runId, string triggerSource, DataTestScenarioResult result)
     {
         for (var ordinal = 0; ordinal < result.Steps.Count; ordinal++)
         {
@@ -382,41 +414,51 @@ public sealed class DataTestRuns : IDataTestRuns
                 },
                 scenario,
                 CancellationToken.None).ConfigureAwait(false);
-            if (created.IsFailure || created.Value is not { } item)
-                return created;
+            if (!created.IsSuccess && !created.IsNone)
+                return created.WithoutValue();
+
+            if (!created.HasSucceeded(out var createdValue) || createdValue is not { } item)
+                return Failure.From(DataTestRunsLog<DataTestRuns>.ItemNotCreated(_logger, runId, step.Step.PickleStep.Text));
 
             IExecutionStateType state = step.Outcome.Id == ScenarioOutcomes.Passed.Id ? ExecutionStateTypes.Completed
                 : step.Outcome.Id == ScenarioOutcomes.Skipped.Id ? ExecutionStateTypes.Skipped
                 : ExecutionStateTypes.Failed;
             var closed = await End(item.Item.Id, state, step.Outcome.Name, step.Reason).ConfigureAwait(false);
-            if (closed.IsFailure)
+            if (!closed.IsSuccess)
                 return closed;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private async Task<IGenericResult<DataTestScenarioResult>> Execute(Guid runId, DataTestPickle pickle, CancellationToken runToken)
+    [ReturnsResultCodeRange(22207, 22208)]
+    private async Task<Result<DataTestScenarioResult>> Execute(Guid runId, DataTestPickle pickle, CancellationToken runToken)
     {
         try
         {
-            return GenericResult<DataTestScenarioResult>.Success(
+            return Result<DataTestScenarioResult>.Succeeded(
                 await DataTestScenarioRunner.Run(pickle, _context, runToken).ConfigureAwait(false));
         }
         catch (OperationCanceledException) when (runToken.IsCancellationRequested)
         {
-            return GenericResult<DataTestScenarioResult>.Failure(DataTestRunsLog.ScenarioCancelled(_logger, pickle.Name));
+            return Failure.From(DataTestRunsLog<DataTestRuns>.ScenarioCancelled(_logger, pickle.Name));
         }
         catch (Exception exception)
         {
-            return GenericResult<DataTestScenarioResult>.Failure(DataTestRunsLog.ScenarioThrew(_logger, exception, runId, pickle.Name));
+            return Failure.From(DataTestRunsLog<DataTestRuns>.ScenarioThrew(_logger, exception, runId, pickle.Name));
         }
     }
 
-    private Task<IGenericResult> Cancelled(Guid itemId, DataTestPickle pickle)
-        => End(itemId, ExecutionStateTypes.Cancelled, ExecutionStateTypes.Cancelled.Name, DataTestRunsLog.ScenarioCancelled(_logger, pickle.Name).Message);
+    [RunsToCompletion("The record is of a run that has ended; a stop would leave it open.")]
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result> Cancelled(Guid itemId, DataTestPickle pickle)
+        => End(itemId, ExecutionStateTypes.Cancelled, ExecutionStateTypes.Cancelled.Name, DataTestRunsLog<DataTestRuns>.ScenarioCancelled(_logger, pickle.Name).Message);
 
-    private Task<IGenericResult> End(Guid itemId, IExecutionStateType state, string resultCode, string? resultMessage)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [RunsToCompletion("The record is of a run that has ended; a stop would leave it open.")]
+    private Task<Result> End(Guid itemId, IExecutionStateType state, string resultCode, string? resultMessage)
         => _tracker.Close(itemId, state, resultCode, resultMessage, CancellationToken.None);
 
     private sealed record PlannedRun(Guid Tenant, DataTestDocument Document);

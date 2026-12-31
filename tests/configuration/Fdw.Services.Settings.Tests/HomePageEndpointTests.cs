@@ -37,13 +37,13 @@ public sealed class HomePageEndpointTests
     }
 
     private sealed class Save(IHomePages pages, IOrganizationScope organizations, IAdministrativeAudit audit)
-        : SaveOrganizationHomePageDraftEndpointBase(pages, organizations, audit, NullLogger.Instance)
+        : SaveOrganizationHomePageDraftEndpointBase(pages, organizations, audit, NullLogger<SaveOrganizationHomePageDraftEndpointBase>.Instance)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
 
     private sealed class Publish(IHomePages pages, IOrganizationScope organizations, IAdministrativeAudit audit)
-        : PublishOrganizationHomePageEndpointBase(pages, organizations, audit, NullLogger.Instance)
+        : PublishOrganizationHomePageEndpointBase(pages, organizations, audit, NullLogger<PublishOrganizationHomePageEndpointBase>.Instance)
     {
         protected override void ConfigureEndpoint() => AllowAnonymous();
     }
@@ -60,15 +60,15 @@ public sealed class HomePageEndpointTests
     {
         var organizations = new Mock<IOrganizationScope>();
         organizations.Setup(o => o.TenantOf(It.IsAny<string>(), Finance, It.IsAny<CancellationToken>())).ReturnsAsync(may
-            ? GenericResult<Guid>.Success(Tenant)
-            : GenericResult<Guid>.Failure(new GenericMessage("the caller may not act for the organization")));
+            ? Result<Guid>.Succeeded(Tenant)
+            : Failure.From(new GenericMessage("the caller may not act for the organization")));
         return organizations;
     }
 
     private static Mock<IAdministrativeAudit> Audit()
     {
         var audit = new Mock<IAdministrativeAudit>();
-        audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         return audit;
     }
 
@@ -76,9 +76,9 @@ public sealed class HomePageEndpointTests
     {
         var pages = new Mock<IHomePages>();
         pages.Setup(p => p.Get(It.IsAny<HomePageScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<HomePageSet>.Success(new HomePageSet(Page, null)));
-        pages.Setup(p => p.SaveDraft(It.IsAny<HomePageScope>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        pages.Setup(p => p.Publish(It.IsAny<HomePageScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result<HomePageSet>.Succeeded(new HomePageSet(Page, null)));
+        pages.Setup(p => p.SaveDraft(It.IsAny<HomePageScope>(), It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        pages.Setup(p => p.Publish(It.IsAny<HomePageScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         return pages;
     }
 
@@ -158,7 +158,7 @@ public sealed class HomePageEndpointTests
     {
         var pages = Pages();
         pages.Setup(p => p.SaveDraft(It.IsAny<HomePageScope>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new GenericMessage("the page is not a JSON object")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the page is not a JSON object")));
         var endpoint = Factory.Create<Save>(pages.Object, Organizations().Object, Audit().Object);
         using var document = JsonDocument.Parse("[]");
 
@@ -201,7 +201,7 @@ public sealed class HomePageEndpointTests
     {
         var pages = new Mock<IHomePages>();
         pages.Setup(p => p.Applying(Person, Tenant, Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<AppliedHomePage>.Success(new AppliedHomePage(HomePageKinds.Organization, Finance, Page)));
+            .ReturnsAsync(Result<AppliedHomePage>.Succeeded(new AppliedHomePage(HomePageKinds.Organization, Finance, Page)));
         var endpoint = Factory.Create<Applying>(pages.Object, Caller(signedIn: true).Object);
 
         await endpoint.HandleAsync(CancellationToken.None);
@@ -218,7 +218,7 @@ public sealed class HomePageEndpointTests
     {
         var pages = new Mock<IHomePages>();
         pages.Setup(p => p.Applying(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<AppliedHomePage>.Success(new AppliedHomePage(HomePageKinds.None, null, null)));
+            .ReturnsAsync(Result<AppliedHomePage>.Succeeded(new AppliedHomePage(HomePageKinds.None, null, null)));
         var endpoint = Factory.Create<Applying>(pages.Object, Caller(signedIn: true).Object);
 
         await endpoint.HandleAsync(CancellationToken.None);

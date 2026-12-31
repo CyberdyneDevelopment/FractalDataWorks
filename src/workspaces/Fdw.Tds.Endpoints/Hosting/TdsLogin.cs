@@ -34,12 +34,12 @@ namespace Fdw.Tds.Endpoints.Hosting;
 public sealed class TdsLogin
 {
     private readonly TdsEndpointOptions _options;
-    private readonly ILogger _logger;
+    private readonly ILogger<TdsListener> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="TdsLogin"/> class.</summary>
     /// <param name="options">The endpoint's options.</param>
     /// <param name="logger">The logger.</param>
-    public TdsLogin(TdsEndpointOptions options, ILogger logger)
+    public TdsLogin(TdsEndpointOptions options, ILogger<TdsListener> logger)
     {
         _options = options;
         _logger = logger;
@@ -62,18 +62,23 @@ public sealed class TdsLogin
             return Refused(login, "the login flow is not usable");
 
         var token = await Run(login, flow, services, cancellationToken).ConfigureAwait(false);
-        if (token.IsFailure)
-            return Refused(login, token.Code is { } code ? code.Code : "the login flow refused the credential");
+        if (!token.HasSucceeded(out var tokenValue))
+        {
+            // Ended here (FDW-10710): the client is told only that the login failed. The log gets the code and not the message, which may tell whether the user or the password was wrong.
+            token.LogAndEnd(_ => TdsEndpointLog<TdsListener>.LoginRefused(
+                _logger, login.UserName, token.Code is { } code ? code.Code : "the login flow refused the credential"));
+            return TdsLoginOutcome.Refused([SqlServerErrors.LoginFailed(login.UserName)]);
+        }
 
         // Why after the password: refused first, the database would tell a stranger which names this server holds
         // before they had proved anything. SQL Server proves the login first too.
         var database = Database(login);
         if (database is null)
-            return await DatabaseRefused(login, token.Value!, flow.SessionServiceName!, services, sessionId, cancellationToken).ConfigureAwait(false);
+            return await DatabaseRefused(login, tokenValue!, flow.SessionServiceName!, services, sessionId, cancellationToken).ConfigureAwait(false);
 
         var session = new TdsSession(sessionId, login.UserName, login.ApplicationName, login.HostName,
-            login.ClientInterfaceName, token.Value!, flow.SessionServiceName!, database);
-        TdsEndpointLog.LoginSucceeded(_logger, sessionId, login.UserName, login.ApplicationName, login.ClientInterfaceName);
+            login.ClientInterfaceName, tokenValue!, flow.SessionServiceName!, database);
+        TdsEndpointLog<TdsListener>.LoginSucceeded(_logger, sessionId, login.UserName, login.ApplicationName, login.ClientInterfaceName);
         return TdsLoginOutcome.SignedIn(session, TdsVersions.Negotiate(login.TdsVersion));
     }
 
@@ -102,38 +107,42 @@ public sealed class TdsLogin
     {
         var flows = services.GetRequiredService<IAuthenticationFlowProvider>();
         var flow = await flows.Get(_options.LoginFlowName, cancellationToken).ConfigureAwait(false);
-        if (flow.IsFailure || flow.Value is null)
+        if (!flow.HasSucceeded(out var flowValue) || flowValue is null)
         {
-            TdsEndpointLog.ConfigurationInvalid(_logger, "login flow", $"'{_options.LoginFlowName}' cannot be read");
+            // Ended here (FDW-10710): the client is told only that the login failed.
+            flow.PassUp().LogAndEnd(reason => TdsEndpointLog<TdsListener>.ConfigurationInvalid(
+                _logger, "login flow", $"'{_options.LoginFlowName}' cannot be read: {reason.Message}"));
             return null;
         }
 
-        if (flow.Value.SessionServiceName is null)
+        if (flowValue.SessionServiceName is null)
         {
-            TdsEndpointLog.FlowDeliversNoSession(_logger, _options.LoginFlowName);
+            TdsEndpointLog<TdsListener>.FlowDeliversNoSession(_logger, _options.LoginFlowName);
             return null;
         }
 
-        return flow.Value;
+        return flowValue;
     }
 
     // The credential is presented to the flow for exactly this run, as POST /auth/login presents it.
-    private async Task<IGenericResult<string>> Run(Login7Request login, AuthenticationFlow flow, IServiceProvider services, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<string>> Run(Login7Request login, AuthenticationFlow flow, IServiceProvider services, CancellationToken cancellationToken)
     {
         var runner = services.GetRequiredService<IAuthenticationRunner>();
         var presented = services.GetRequiredService<IPresentedPasswordCredentialAccessor>();
-        IGenericResult<FlowResult> result;
+        Result<FlowResult> result;
         using (new PresentedPasswordCredentialScope(presented, login.UserName, login.Password))
         {
             result = await runner.Run(flow, cancellationToken).ConfigureAwait(false);
         }
 
-        if (result.IsFailure)
-            return result.ToNewResult<string>();
+        if (!result.HasSucceeded(out var resultValue))
+            return result.PassUp<string>();
 
-        return result.Value is FlowResult.Completed { Token.TokenType: SessionRecord.TokenType } completed
-            ? GenericResult<string>.Success(completed.Token.AccessToken)
-            : GenericResult<string>.Failure(TdsEndpointLog.FlowDeliversNoSession(_logger, flow.Name));
+        return resultValue is FlowResult.Completed { Token.TokenType: SessionRecord.TokenType } completed
+            ? Result<string>.Succeeded(completed.Token.AccessToken)
+            : Failure.From(TdsEndpointLog<TdsListener>.FlowDeliversNoSession(_logger, flow.Name));
     }
 
     // The login proved itself but named a database this server does not hold. The session the flow just delivered is
@@ -142,16 +151,16 @@ public sealed class TdsLogin
         Login7Request login, string sessionToken, string serviceName, IServiceProvider services, int sessionId, CancellationToken cancellationToken)
     {
         var closed = await TdsSessionClosing.Close(services.GetRequiredService<ISessionStore>(), sessionToken, serviceName, cancellationToken).ConfigureAwait(false);
-        if (closed.IsFailure)
-            TdsEndpointLog.SessionNotClosed(_logger, sessionId);
+        // Ended here (FDW-10710): the login is refused already, and the session ends at its own expiry.
+        closed.LogAndEnd(reason => TdsEndpointLog<TdsListener>.SessionNotClosed(_logger, sessionId, reason.Message));
 
-        TdsEndpointLog.LoginRefused(_logger, login.UserName, $"database '{login.Database}' is not one this server holds");
+        TdsEndpointLog<TdsListener>.LoginRefused(_logger, login.UserName, $"database '{login.Database}' is not one this server holds");
         return TdsLoginOutcome.Refused([SqlServerErrors.CannotOpenDatabase(login.Database), SqlServerErrors.LoginFailed(login.UserName)]);
     }
 
     private TdsLoginOutcome Refused(Login7Request login, string reason)
     {
-        TdsEndpointLog.LoginRefused(_logger, login.UserName, reason);
+        TdsEndpointLog<TdsListener>.LoginRefused(_logger, login.UserName, reason);
         return TdsLoginOutcome.Refused([SqlServerErrors.LoginFailed(login.UserName)]);
     }
 }

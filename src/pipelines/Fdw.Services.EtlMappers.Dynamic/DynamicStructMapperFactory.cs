@@ -30,35 +30,37 @@ public sealed class DynamicStructMapperFactory
     }
 
     /// <inheritdoc />
-    public IGenericResult<DynamicStructMapper> Create(DynamicStructMapperConfiguration configuration)
+    [ReturnsResultCodes(91002, 91004, 91010)]
+    public Result<DynamicStructMapper> Create(DynamicStructMapperConfiguration configuration)
     {
         var resolved = Resolve(configuration);
-        if (resolved.IsFailure) return resolved.ToNewResult<DynamicStructMapper>();
+        if (!resolved.HasSucceeded(out var resolvedValue)) return resolved.PassUp<DynamicStructMapper>();
 
         try
         {
             var mapper = new DynamicStructMapper(
                 _loggerFactory.CreateLogger<DynamicStructMapper>(),
-                resolved.Value!);
+                resolvedValue!);
 
-            return GenericResult<DynamicStructMapper>.Success(mapper);
+            return Result<DynamicStructMapper>.Succeeded(mapper);
         }
         catch (System.Exception ex)
         {
-            return GenericResult<DynamicStructMapper>.Failure(
-                EtlRowMapperLog.MapperCreationFailed(_logger, "Dynamic", ex.Message));
+            return Failure.From(EtlRowMapperLog<DynamicStructMapperFactory>.MapperCreationFailed(_logger, "Dynamic", ex.Message));
         }
     }
 
     /// <inheritdoc />
-    IGenericResult<IEtlRowMapper> IEtlRowMapperFactory.Create(EtlRowMapperConfiguration configuration)
+    [ReturnsResultCodes(91002, 91004, 91010)]
+    Result<IEtlRowMapper> IEtlRowMapperFactory.Create(EtlRowMapperConfiguration configuration)
     {
         if (configuration is DynamicStructMapperConfiguration dynamicConfig)
         {
             var result = Create(dynamicConfig);
-            return result.IsSuccess
-                ? GenericResult<IEtlRowMapper>.Success(result.Value!)
-                : result.ToNewResult<IEtlRowMapper>();
+            // Why the null check (FDW-8212): a None of a type that can hold null answers HasSucceeded with null, and PassUp keeps it a None.
+            return result.HasSucceeded(out var resultValue) && resultValue is not null
+                ? Result<IEtlRowMapper>.Succeeded(resultValue)
+                : result.PassUp<IEtlRowMapper>();
         }
 
         // A configuration of another mapper type: its own name and pooling values are kept, and what it cannot state for this type is the
@@ -71,37 +73,39 @@ public sealed class DynamicStructMapperFactory
         };
 
         var defaultResult = Create(defaultConfig);
-        return defaultResult.IsSuccess
-            ? GenericResult<IEtlRowMapper>.Success(defaultResult.Value!)
-            : defaultResult.ToNewResult<IEtlRowMapper>();
+        // Why the null check (FDW-8212): a None of a type that can hold null answers HasSucceeded with null, and PassUp keeps it a None.
+        return defaultResult.HasSucceeded(out var defaultResultValue) && defaultResultValue is not null
+            ? Result<IEtlRowMapper>.Succeeded(defaultResultValue)
+            : defaultResult.PassUp<IEtlRowMapper>();
     }
 
     // Each value the configuration leaves out takes the Dynamic type's declared value, or a host's override of it (FDW-3956).
-    private IGenericResult<DynamicStructMapperConfiguration> Resolve(DynamicStructMapperConfiguration configuration)
+    [ReturnsResultCodes(91004, 91010)]
+    private Result<DynamicStructMapperConfiguration> Resolve(DynamicStructMapperConfiguration configuration)
     {
         // Why the type itself and not EtlRowMapperTypes.ByName: the option restricts itself to its own compilation, so the collection may not
         // hold it; its declared values and a host's override (kept by its type name) are the same either way.
         var type = new DynamicStructMapperType();
         var pooling = EtlRowMapperDefaults.Resolve(configuration.EnablePooling, type, nameof(configuration.EnablePooling), _logger);
-        if (pooling.IsFailure) return pooling.ToNewResult<DynamicStructMapperConfiguration>();
+        if (!pooling.HasSucceeded(out var poolingValue)) return pooling.PassUp<DynamicStructMapperConfiguration>();
 
         var poolSize = EtlRowMapperDefaults.Resolve(configuration.MaxPoolSize, type, nameof(configuration.MaxPoolSize), _logger);
-        if (poolSize.IsFailure) return poolSize.ToNewResult<DynamicStructMapperConfiguration>();
+        if (!poolSize.HasSucceeded(out var poolSizeValue)) return poolSize.PassUp<DynamicStructMapperConfiguration>();
 
         var compiled = EtlRowMapperDefaults.Resolve(configuration.UseCompiledExpressions, type, nameof(configuration.UseCompiledExpressions), _logger);
-        if (compiled.IsFailure) return compiled.ToNewResult<DynamicStructMapperConfiguration>();
+        if (!compiled.HasSucceeded(out var compiledValue)) return compiled.PassUp<DynamicStructMapperConfiguration>();
 
         var cached = EtlRowMapperDefaults.Resolve(configuration.CacheCompiledDelegates, type, nameof(configuration.CacheCompiledDelegates), _logger);
-        if (cached.IsFailure) return cached.ToNewResult<DynamicStructMapperConfiguration>();
+        if (!cached.HasSucceeded(out var cachedValue)) return cached.PassUp<DynamicStructMapperConfiguration>();
 
-        return GenericResult<DynamicStructMapperConfiguration>.Success(new DynamicStructMapperConfiguration
+        return Result<DynamicStructMapperConfiguration>.Succeeded(new DynamicStructMapperConfiguration
         {
             Id = configuration.Id,
             Name = configuration.Name,
-            EnablePooling = pooling.Value,
-            MaxPoolSize = poolSize.Value,
-            UseCompiledExpressions = compiled.Value,
-            CacheCompiledDelegates = cached.Value,
+            EnablePooling = poolingValue,
+            MaxPoolSize = poolSizeValue,
+            UseCompiledExpressions = compiledValue,
+            CacheCompiledDelegates = cachedValue,
         });
     }
 }

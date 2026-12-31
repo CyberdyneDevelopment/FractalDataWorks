@@ -20,7 +20,9 @@ public static class FederatingAuthenticationStepExtensions
     /// <param name="configuration">The step row's Configuration column; null when the row carries none.</param>
     /// <param name="cancellationToken">A token to cancel the read.</param>
     /// <returns>The step's answer.</returns>
-    public static Task<IGenericResult<string>> GetAuthorityName(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<string>> GetAuthorityName(
         this IFederatingAuthenticationStep step, string? configuration, CancellationToken cancellationToken = default)
         => step is IConfiguredFederatingAuthenticationStep configured
             ? configured.GetAuthorityName(configuration, cancellationToken)
@@ -31,7 +33,9 @@ public static class FederatingAuthenticationStepExtensions
     /// <param name="configuration">The step row's Configuration column; null when the row carries none.</param>
     /// <param name="cancellationToken">A token to cancel the read.</param>
     /// <returns>The step's answer.</returns>
-    public static Task<IGenericResult<string>> GetIssuer(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<string>> GetIssuer(
         this IFederatingAuthenticationStep step, string? configuration, CancellationToken cancellationToken = default)
         => step is IConfiguredFederatingAuthenticationStep configured
             ? configured.GetIssuer(configuration, cancellationToken)
@@ -45,15 +49,17 @@ public static class FederatingAuthenticationStepExtensions
     /// otherwise a list of the one issuer <see cref="IFederatingAuthenticationStep.GetIssuer(CancellationToken)"/>
     /// states, or that read's failure.
     /// </returns>
-    public static async Task<IGenericResult<IReadOnlyList<string>>> GetIssuers(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<string>>> GetIssuers(
         this IFederatingAuthenticationStep step, CancellationToken cancellationToken = default)
     {
         if (step is IConfiguredFederatingAuthenticationStep configured)
             return await configured.GetIssuers(cancellationToken).ConfigureAwait(false);
 
         var issuer = await step.GetIssuer(cancellationToken).ConfigureAwait(false);
-        return issuer.IsFailure
-            ? issuer.ToNewResult<IReadOnlyList<string>>()
-            : GenericResult<IReadOnlyList<string>>.Success([issuer.Value ?? string.Empty]);
+        return !issuer.HasSucceeded(out var issuerValue)
+            ? issuer.PassUp<IReadOnlyList<string>>()
+            : Result<IReadOnlyList<string>>.Succeeded([issuerValue ?? string.Empty]);
     }
 }

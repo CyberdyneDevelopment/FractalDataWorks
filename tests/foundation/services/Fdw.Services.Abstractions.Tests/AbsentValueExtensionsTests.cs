@@ -15,13 +15,13 @@ public class AbsentValueExtensionsTests
     [Trait("Category", "CoreFramework")]
     public void AFailedReadComesBackWithItsOwnCodeAndMessageAndTheNotFoundAnswerIsNeverBuilt()
     {
-        var read = GenericResult<string?>.Failure(Coded("FDW-90021", "the store refused the query"));
+        Result<string?> read = Failure.From(Coded("FDW-90021", "the store refused the query"));
         var built = 0;
 
         var answered = read.WhenAbsent(() =>
         {
             built++;
-            return GenericResult<string?>.Failure(Coded("FDW-30001", "no such thing"));
+            return Failure.From(Coded("FDW-30001", "no such thing"));
         });
 
         answered.IsFailure.ShouldBeTrue();
@@ -35,13 +35,13 @@ public class AbsentValueExtensionsTests
     [Trait("Category", "CoreFramework")]
     public void AReadThatFoundNothingAnswersTheCallersNotFoundFailureBuiltOnce()
     {
-        var read = GenericResult<string?>.Success(null);
+        var read = Result<string?>.NoValue();
         var built = 0;
 
         var answered = read.WhenAbsent(() =>
         {
             built++;
-            return GenericResult<string?>.Failure(Coded("FDW-30001", "no such thing"));
+            return Failure.From(Coded("FDW-30001", "no such thing"));
         });
 
         answered.IsFailure.ShouldBeTrue();
@@ -54,17 +54,18 @@ public class AbsentValueExtensionsTests
     [Trait("Category", "CoreFramework")]
     public void AReadThatFoundTheValueComesBackAsItIsAndTheNotFoundAnswerIsNeverBuilt()
     {
-        var read = GenericResult<string?>.Success("found");
+        var read = Result<string?>.Succeeded("found");
         var built = 0;
 
         var answered = read.WhenAbsent(() =>
         {
             built++;
-            return GenericResult<string?>.Failure(Coded("FDW-30001", "no such thing"));
+            return Failure.From(Coded("FDW-30001", "no such thing"));
         });
 
         answered.IsSuccess.ShouldBeTrue();
-        answered.Value.ShouldBe("found");
+        answered.HasSucceeded(out var answeredValue).ShouldBeTrue();
+        answeredValue.ShouldBe("found");
         built.ShouldBe(0);
     }
 }

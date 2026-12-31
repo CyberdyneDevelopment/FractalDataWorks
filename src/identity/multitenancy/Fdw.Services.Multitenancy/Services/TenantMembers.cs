@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authorization;
 using Fdw.Services.Configuration;
@@ -25,32 +26,36 @@ internal sealed class TenantMembers : ITenantMembers
     private readonly Func<TenantTables> _tables;
     private readonly int _pageSize;
     private readonly TenantOrgAccessConfigurationProvider? _organizationAccess;
-    private readonly ILogger _logger;
+    private readonly ILogger<TenantMembers> _logger;
 
     internal TenantMembers(
         IConfigurationGatewayProvider gateways, Func<TenantTables> tables, int pageSize,
-        TenantOrgAccessConfigurationProvider? organizationAccess, ILogger? logger = null)
+        TenantOrgAccessConfigurationProvider? organizationAccess, ILogger<TenantMembers>? logger = null)
     {
         _gateways = gateways;
         _tables = tables;
         _pageSize = pageSize;
         _organizationAccess = organizationAccess;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<TenantMembers>.Instance;
     }
 
-    public Task<IGenericResult<IReadOnlyList<Guid>>> OfTenant(Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<Guid>>> OfTenant(Guid tenantId, CancellationToken cancellationToken = default)
     {
         var tables = _tables();
         return Read(
-            new ConfigurationRowReader(_gateways, tables.DataStoreName, tables.PathName, tables.Memberships, _logger),
+            new ConfigurationRowReader(_gateways, tables.DataStoreName, tables.PathName, tables.Memberships, _logger.ForOwner<ConfigurationRowReader>()),
             Equal("TenantId", tenantId), current: true, tenantId, cancellationToken);
     }
 
-    public Task<IGenericResult<IReadOnlyList<Guid>>> OfOrganization(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<Guid>>> OfOrganization(
         Guid tenantId, Guid organizationId, CancellationToken cancellationToken = default)
         => _organizationAccess is null
-            ? Task.FromResult<IGenericResult<IReadOnlyList<Guid>>>(GenericResult<IReadOnlyList<Guid>>.Failure(
-                TenantMembersLog.OrganizationAccessNotRegistered(_logger, organizationId)))
+            ? Task.FromResult<Result<IReadOnlyList<Guid>>>(Failure.From(
+                TenantMembersLog<TenantMembers>.OrganizationAccessNotRegistered(_logger, organizationId)))
             : Read(
                 _organizationAccess.Rows(),
                 new FilterGroup { Operator = LogicalOperator.And, Nodes = [Equal("TenantId", tenantId), Equal("OrgId", organizationId)] },
@@ -60,26 +65,28 @@ internal sealed class TenantMembers : ITenantMembers
         => new() { PropertyName = column, Operator = FilterOperators.ByName("Equal"), Value = value };
 
     // One user may have several rows. Ordered by the user, so rows of one user that fall on two pages hide nobody else.
-    private async Task<IGenericResult<IReadOnlyList<Guid>>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<Guid>>> Read(
         ConfigurationRowReader rows, IFilterNode condition, bool current, Guid ownerId, CancellationToken cancellationToken)
     {
         var people = new HashSet<Guid>();
         for (var skip = 0; ; skip += _pageSize)
         {
             var page = await rows.Page(condition, [UserColumn], skip, _pageSize, current, cancellationToken).ConfigureAwait(false);
-            if (page.IsFailure || page.Value is not { } read)
-                return page.ToNewResult<IReadOnlyList<Guid>>();
+            if (!page.HasSucceeded(out var read) || read is null)
+                return page.PassUp<IReadOnlyList<Guid>>();
 
             foreach (var row in read)
             {
                 if (row.Identifier(UserColumn) is not { } userId)
-                    return GenericResult<IReadOnlyList<Guid>>.Failure(TenantMembersLog.RowNamesNoUser(_logger, rows.ContainerName, ownerId));
+                    return Failure.From(TenantMembersLog<TenantMembers>.RowNamesNoUser(_logger, rows.ContainerName, ownerId));
 
                 people.Add(userId);
             }
 
             if (read.Count < _pageSize)
-                return GenericResult<IReadOnlyList<Guid>>.Success([.. people]);
+                return Result<IReadOnlyList<Guid>>.Succeeded([.. people]);
         }
     }
 }

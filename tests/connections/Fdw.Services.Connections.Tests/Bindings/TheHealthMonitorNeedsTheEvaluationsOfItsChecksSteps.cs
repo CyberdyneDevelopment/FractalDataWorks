@@ -27,7 +27,7 @@ internal sealed class TheHealthMonitorNeedsTheEvaluationsOfItsChecksSteps : IDis
     private readonly bool _monitorRunsBefore = ConnectionTypes.HealthMonitorRuns;
     private HostApplicationBuilder? _builder;
     private IHost? _host;
-    private IGenericResult<IHost>? _initialized;
+    private Result<IHost>? _initialized;
 
     [Given("a host that registers the connection domain, the cross-tenant change policy and the descriptions services")]
     public void GivenAHost()
@@ -38,7 +38,7 @@ internal sealed class TheHealthMonitorNeedsTheEvaluationsOfItsChecksSteps : IDis
         _builder.Services.AddSingleton<ICrossTenantChangePolicy>(new PermitEverything());
         _builder.Services.AddSingleton(new Mock<IDescriptionWriter>(MockBehavior.Strict).Object);
         var queries = new Mock<IDescriptionQueries>(MockBehavior.Strict);
-        queries.Setup(q => q.DeclaredBeside(It.IsAny<string>(), "Connection")).Returns(GenericResult.Success());
+        queries.Setup(q => q.DeclaredBeside(It.IsAny<string>(), "Connection")).Returns(Result.Succeeded());
         _builder.Services.AddSingleton(queries.Object);
     }
 
@@ -82,11 +82,11 @@ internal sealed class TheHealthMonitorNeedsTheEvaluationsOfItsChecksSteps : IDis
 
     private HostApplicationBuilder Builder() => _builder is { } builder ? builder : throw new InvalidOperationException("The scenario has no host; its first Given makes it.");
 
-    private IGenericResult<IHost> Initialized() => _initialized is { } initialized ? initialized : throw new InvalidOperationException("The connection domain has not initialized; the scenario's When does it.");
+    private Result<IHost> Initialized() => _initialized is { } initialized ? initialized : throw new InvalidOperationException("The connection domain has not initialized; the scenario's When does it.");
 
     private sealed class PermitEverything : ICrossTenantChangePolicy
     {
-        public Task<IGenericResult> Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId, CancellationToken cancellationToken = default)
-            => Task.FromResult(GenericResult.Success());
+        public Task<Result> Permit(string changeName, Guid ownerTenantId, Guid? actorTenantId, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result.Succeeded());
     }
 }

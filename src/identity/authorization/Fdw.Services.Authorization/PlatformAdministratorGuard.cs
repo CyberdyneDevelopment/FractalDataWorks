@@ -50,49 +50,53 @@ public sealed class PlatformAdministratorGuard : IPlatformAdministratorGuard
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> CanRemove(Guid userId, string roleName, Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> CanRemove(Guid userId, string roleName, Guid tenantId, CancellationToken cancellationToken = default)
     {
         if (!IsAdministratorRole(roleName))
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var global = await Global(cancellationToken).ConfigureAwait(false);
-        if (!global.IsSuccess)
-            return global;
-        if (global.Value != tenantId)
-            return GenericResult.Success();
+        if (!global.HasSucceeded(out var globalValue))
+            return global.PassUp();
+        if (globalValue != tenantId)
+            return Result.Succeeded();
 
-        var held = await Holders(roleName, global.Value, cancellationToken).ConfigureAwait(false);
-        if (!held.IsSuccess || held.Value is null)
-            return held;
+        var held = await Holders(roleName, globalValue, cancellationToken).ConfigureAwait(false);
+        if (!held.HasSucceeded(out var heldValue) || heldValue is null)
+            return held.PassUp();
 
-        if (!held.Value.Any(holder => IsUser(holder, userId)))
-            return GenericResult.Success();
+        if (!heldValue.Any(holder => IsUser(holder, userId)))
+            return Result.Succeeded();
 
-        var remaining = held.Value.Count(holder => !IsUser(holder, userId));
+        var remaining = heldValue.Count(holder => !IsUser(holder, userId));
         if (remaining == 0)
-            return GenericResult.Failure(PlatformAdministratorGuardLog.LastAdministrator(_logger, roleName, userId.ToString()));
+            return Failure.From(PlatformAdministratorGuardLog<PlatformAdministratorGuard>.LastAdministrator(_logger, roleName, userId.ToString()));
 
-        PlatformAdministratorGuardLog.AdministratorRemains(_logger, roleName, userId.ToString(), remaining);
-        return GenericResult.Success();
+        PlatformAdministratorGuardLog<PlatformAdministratorGuard>.AdministratorRemains(_logger, roleName, userId.ToString(), remaining);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> CanDeleteRole(string roleName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> CanDeleteRole(string roleName, CancellationToken cancellationToken = default)
     {
         if (!IsAdministratorRole(roleName))
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var global = await Global(cancellationToken).ConfigureAwait(false);
-        if (!global.IsSuccess)
-            return global;
+        if (!global.HasSucceeded(out var globalValue))
+            return global.PassUp();
 
-        var held = await Holders(roleName, global.Value, cancellationToken).ConfigureAwait(false);
-        if (!held.IsSuccess || held.Value is null)
-            return held;
+        var held = await Holders(roleName, globalValue, cancellationToken).ConfigureAwait(false);
+        if (!held.HasSucceeded(out var heldValue) || heldValue is null)
+            return held.PassUp();
 
-        return held.Value.Count == 0
-            ? GenericResult.Success()
-            : GenericResult.Failure(PlatformAdministratorGuardLog.AdministratorRoleHeld(_logger, roleName, held.Value.Count));
+        return heldValue.Count == 0
+            ? Result.Succeeded()
+            : Failure.From(PlatformAdministratorGuardLog<PlatformAdministratorGuard>.AdministratorRoleHeld(_logger, roleName, heldValue.Count));
     }
 
     private bool IsAdministratorRole(string roleName)
@@ -102,40 +106,55 @@ public sealed class PlatformAdministratorGuard : IPlatformAdministratorGuard
     private static bool IsUser(UserRoleImplementationConfiguration holder, Guid userId)
         => Guid.TryParse(holder.UserId, out var held) && held == userId;
 
-    private async Task<IGenericResult<Guid>> Global(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Guid>> Global(CancellationToken cancellationToken)
     {
         var all = await _tenants.Get(cancellationToken).ConfigureAwait(false);
-        if (!all.IsSuccess || all.Value is null)
-            return UpstreamFailure.Of(all, PlatformAdministratorGuardLog.ReadFailed(_logger, "the tenants", all.CurrentMessage)).ToNewResult<Guid>();
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (all.IsCancelled)
+            return all.PassUp<Guid>();
 
-        var marked = all.Value.Where(tenant => tenant.IsGlobal).ToList();
+        if (!all.HasSucceeded(out var allValue) || allValue is null)
+            return UpstreamFailure.Of(all.WithoutValue(), PlatformAdministratorGuardLog<PlatformAdministratorGuard>.ReadFailed(_logger, "the tenants", all.CurrentMessage)).PassUp<Guid>();
+
+        var marked = allValue.Where(tenant => tenant.IsGlobal).ToList();
         return marked.Count == 1
-            ? GenericResult<Guid>.Success(marked[0].Id)
-            : GenericResult<Guid>.Failure(PlatformAdministratorGuardLog.GlobalTenantNotSingle(_logger, marked.Count));
+            ? Result<Guid>.Succeeded(marked[0].Id)
+            : Failure.From(PlatformAdministratorGuardLog<PlatformAdministratorGuard>.GlobalTenantNotSingle(_logger, marked.Count));
     }
 
-    private async Task<IGenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>> Holders(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<UserRoleImplementationConfiguration>>> Holders(
         string roleName, Guid globalTenantId, CancellationToken cancellationToken)
     {
         var role = await _roles.Get(roleName, cancellationToken).ConfigureAwait(false);
-        if (!role.IsSuccess)
-            return GenericResult.Caused(role, PlatformAdministratorGuardLog.ReadFailed(_logger, "the role", role.CurrentMessage))
-                .ToNewResult<IReadOnlyList<UserRoleImplementationConfiguration>>();
-        if (role.Value is null)
-            return GenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>.Failure(
-                PlatformAdministratorGuardLog.RoleNotFound(_logger, roleName));
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (role.IsCancelled)
+            return role.PassUp<IReadOnlyList<UserRoleImplementationConfiguration>>();
 
-        var roleId = role.Value.Id;
+        if (!role.HasSucceeded(out var roleValue))
+            return role.Caused(PlatformAdministratorGuardLog<PlatformAdministratorGuard>.ReadFailed(_logger, "the role", role.CurrentMessage)).WithoutValue()
+                .PassUp<IReadOnlyList<UserRoleImplementationConfiguration>>();
+        if (roleValue is null)
+            return Failure.From(PlatformAdministratorGuardLog<PlatformAdministratorGuard>.RoleNotFound(_logger, roleName));
+
+        var roleId = roleValue.Id;
         var now = DateTimeOffset.UtcNow;
         var found = await _userRoles.Find<UserRoleImplementationConfiguration>(
             assignment => assignment.RoleId == roleId && assignment.TenantId == globalTenantId
                 && assignment.IsCurrent && !assignment.IsDeleted
                 && (assignment.ExpiresAt is null || assignment.ExpiresAt > now),
             cancellationToken).ConfigureAwait(false);
-        if (!found.IsSuccess || found.Value is null)
-            return UpstreamFailure.Of(found, PlatformAdministratorGuardLog.ReadFailed(_logger, "the administrators", found.CurrentMessage))
-                .ToNewResult<IReadOnlyList<UserRoleImplementationConfiguration>>();
+        // A result that neither succeeded nor failed (a cancel) passes up whole, never as the failure below (FDW-6830).
+        if (found.IsCancelled)
+            return found.PassUp<IReadOnlyList<UserRoleImplementationConfiguration>>();
 
-        return GenericResult<IReadOnlyList<UserRoleImplementationConfiguration>>.Success(found.Value.ToList());
+        if (!found.HasSucceeded(out var foundValue) || foundValue is null)
+            return UpstreamFailure.Of(found.WithoutValue(), PlatformAdministratorGuardLog<PlatformAdministratorGuard>.ReadFailed(_logger, "the administrators", found.CurrentMessage))
+                .PassUp<IReadOnlyList<UserRoleImplementationConfiguration>>();
+
+        return Result<IReadOnlyList<UserRoleImplementationConfiguration>>.Succeeded(foundValue.ToList());
     }
 }

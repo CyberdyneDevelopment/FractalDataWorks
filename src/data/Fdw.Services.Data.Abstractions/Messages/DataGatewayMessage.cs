@@ -18,7 +18,7 @@ public abstract class DataGatewayMessage : MessageTemplate<MessageSeverity>
     /// <param name="message">The message template text.</param>
     /// <param name="code">Optional message code for categorization.</param>
     protected DataGatewayMessage(
-        int id,
+        [Fdw.Collections.Attributes.TypeOptionId] int id,
         string name,
         MessageSeverity severity,
         string message,

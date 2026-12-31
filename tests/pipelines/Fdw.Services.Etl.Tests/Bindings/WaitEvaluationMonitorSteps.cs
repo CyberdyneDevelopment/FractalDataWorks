@@ -30,16 +30,16 @@ internal sealed class WaitEvaluationMonitorSteps : IDisposable
     private static readonly DateTimeOffset Now = new(2026, 12, 7, 9, 0, 0, TimeSpan.Zero);
 
     private readonly RecordingRunQueueEvaluations _evaluations = new();
-    private IGenericResult<WaitEvaluationConfiguration>? _levels;
+    private Result<WaitEvaluationConfiguration>? _levels;
     private WaitEvaluationMonitor? _monitor;
-    private IGenericResult<PipelineRunStopCheck>? _check;
+    private Result<PipelineRunStopCheck>? _check;
 
     /// <inheritdoc />
     public void Dispose() => _monitor?.Dispose();
 
-    private sealed class Levels(IGenericResult<WaitEvaluationConfiguration> result) : IWaitEvaluationSource
+    private sealed class Levels(Result<WaitEvaluationConfiguration> result) : IWaitEvaluationSource
     {
-        public Task<IGenericResult<WaitEvaluationConfiguration>> Read(CancellationToken cancellationToken = default) => Task.FromResult(result);
+        public Task<Result<WaitEvaluationConfiguration>> Read(CancellationToken cancellationToken = default) => Task.FromResult(result);
     }
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
@@ -47,8 +47,8 @@ internal sealed class WaitEvaluationMonitorSteps : IDisposable
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private static IGenericResult<WaitEvaluationConfiguration> Configuration(WaitEvaluationLayer server, IReadOnlyDictionary<string, WaitEvaluationLayer> pipelines) =>
-        GenericResult<WaitEvaluationConfiguration>.Success(new WaitEvaluationConfiguration(
+    private static Result<WaitEvaluationConfiguration> Configuration(WaitEvaluationLayer server, IReadOnlyDictionary<string, WaitEvaluationLayer> pipelines) =>
+        Result<WaitEvaluationConfiguration>.Succeeded(new WaitEvaluationConfiguration(
             server,
             new Dictionary<string, WaitEvaluationLayer>(pipelines, StringComparer.OrdinalIgnoreCase),
             new Dictionary<string, WaitEvaluationLayer>(StringComparer.OrdinalIgnoreCase) { ["Nightly"] = Layer("Schedule:Nightly", "Inherit") }));
@@ -62,7 +62,7 @@ internal sealed class WaitEvaluationMonitorSteps : IDisposable
         if (_monitor is null)
         {
             _monitor = new WaitEvaluationMonitor(
-                new Levels(Assert.IsAssignableFrom<IGenericResult<WaitEvaluationConfiguration>>(_levels)),
+                new Levels(Assert.IsAssignableFrom<Result<WaitEvaluationConfiguration>>(_levels)),
                 new WaitHoldGate(Scopes(_evaluations), new FixedTime(Now)),
                 new WaitEvaluationReporter(Scopes(_evaluations), new FixedTime(Now)),
                 NullLogger<WaitEvaluationMonitor>.Instance);
@@ -81,9 +81,9 @@ internal sealed class WaitEvaluationMonitorSteps : IDisposable
 
     private PipelineRunStopCheck Checked()
     {
-        var check = Assert.IsAssignableFrom<IGenericResult<PipelineRunStopCheck>>(_check);
+        var check = Assert.IsAssignableFrom<Result<PipelineRunStopCheck>>(_check);
         Assert.True(check.IsSuccess, check.CurrentMessage);
-        return Assert.IsType<PipelineRunStopCheck>(check.Value);
+        return Assert.IsType<PipelineRunStopCheck>(check.ShouldHaveSucceeded());
     }
 
     [Given("the levels: the server {string}")]
@@ -94,7 +94,7 @@ internal sealed class WaitEvaluationMonitorSteps : IDisposable
         _levels = Configuration(Layer("Server", serverMode), new Dictionary<string, WaitEvaluationLayer>(StringComparer.Ordinal) { [pipeline] = Layer($"Pipeline:{pipeline}", mode) });
 
     [Given("the levels cannot be read: {string}")]
-    public void TheLevelsCannotBeRead(string message) => _levels = GenericResult<WaitEvaluationConfiguration>.Failure(new GenericMessage(message));
+    public void TheLevelsCannotBeRead(string message) => _levels = Failure.From(new GenericMessage(message));
 
     [Given("the evaluations hold the rule {int} of {string}")]
     public void TheEvaluationsHold(int rule, string evaluation) =>
@@ -131,7 +131,7 @@ internal sealed class WaitEvaluationMonitorSteps : IDisposable
     [Then("the check fails, saying {string}")]
     public void TheCheckFails(string words)
     {
-        var check = Assert.IsAssignableFrom<IGenericResult<PipelineRunStopCheck>>(_check);
+        var check = Assert.IsAssignableFrom<Result<PipelineRunStopCheck>>(_check);
         Assert.True(check.IsFailure);
         Assert.Contains(words, check.CurrentMessage ?? string.Empty, StringComparison.Ordinal);
     }

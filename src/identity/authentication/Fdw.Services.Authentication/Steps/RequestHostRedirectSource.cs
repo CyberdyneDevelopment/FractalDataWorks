@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions;
 using Fdw.Services.Authentication.Logging;
@@ -63,18 +64,21 @@ public sealed class RequestHostRedirectSource : OidcRedirectAddressSourceBase
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<OidcRedirectAddress> CheckRow(string authority, string? redirectUri, string? allowedOrigins, ILogger logger)
+    [ReturnsResultCodeRange(61014, 61016)]
+    [ReturnsResultCodeRange(61019, 61020)]
+    [ReturnsResultCodes(91010)]
+    protected override Result<OidcRedirectAddress> CheckRow(string authority, string? redirectUri, string? allowedOrigins, ILogger logger)
     {
-        var path = CallbackPath(authority, redirectUri, logger);
-        if (path.IsFailure || path.Value is null)
+        var path = CallbackPath(authority, redirectUri, logger.ForOwner<RequestHostRedirectSource>());
+        if (!path.HasSucceeded(out var pathValue) || pathValue is null)
         {
-            return path.ToNewResult<OidcRedirectAddress>();
+            return path.PassUp<OidcRedirectAddress>();
         }
 
         var entries = OidcRedirectOrigins.Entries(allowedOrigins);
         if (entries.Length == 0)
         {
-            return GenericResult<OidcRedirectAddress>.Failure(RedirectAddressLog.OriginsMissing(logger, authority));
+            return Failure.From(RedirectAddressLog<RequestHostRedirectSource>.OriginsMissing(logger.ForOwner<RequestHostRedirectSource>(), authority));
         }
 
         var origins = new List<Uri>(entries.Length);
@@ -82,7 +86,7 @@ public sealed class RequestHostRedirectSource : OidcRedirectAddressSourceBase
         {
             if (OidcRedirectOrigins.Origin(entry) is not { } origin)
             {
-                return GenericResult<OidcRedirectAddress>.Failure(RedirectAddressLog.OriginInvalid(logger, authority, entry));
+                return Failure.From(RedirectAddressLog<RequestHostRedirectSource>.OriginInvalid(logger.ForOwner<RequestHostRedirectSource>(), authority, entry));
             }
 
             origins.Add(origin);
@@ -90,53 +94,56 @@ public sealed class RequestHostRedirectSource : OidcRedirectAddressSourceBase
 
         if (StoredOrigin(redirectUri) is { } stored && OidcRedirectOrigins.Listed(origins, stored) is null)
         {
-            return GenericResult<OidcRedirectAddress>.Failure(RedirectAddressLog.StoredOriginNotListed(
-                logger, authority, stored.GetLeftPart(UriPartial.Authority), string.Join(", ", entries)));
+            return Failure.From(RedirectAddressLog<RequestHostRedirectSource>.StoredOriginNotListed(
+                logger.ForOwner<RequestHostRedirectSource>(), authority, stored.GetLeftPart(UriPartial.Authority), string.Join(", ", entries)));
         }
 
-        return GenericResult<OidcRedirectAddress>.Success(new OidcRedirectAddress
+        return Result<OidcRedirectAddress>.Succeeded(new OidcRedirectAddress
         {
             Source = Name,
-            RedirectUri = new Uri(path.Value, UriKind.Relative),
+            RedirectUri = new Uri(pathValue, UriKind.Relative),
             AllowedOrigins = origins,
         });
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<Uri> ResolveAddress(IOidcAuthorityConfiguration configuration, HttpContext? context, ILogger logger)
+    [ReturnsResultCodes(91290, 101290)]
+    [ReturnsResultCodeRange(21290, 21291)]
+    protected override Result<Uri> ResolveAddress(IOidcAuthorityConfiguration configuration, HttpContext? context, ILogger logger)
     {
         if (context is null)
         {
-            return GenericResult<Uri>.Failure(RedirectAddressLog.RequestUnavailable(logger, configuration.Name));
+            return Failure.From(RedirectAddressLog<RequestHostRedirectSource>.RequestUnavailable(logger.ForOwner<RequestHostRedirectSource>(), configuration.Name));
         }
 
-        var requested = RequestOrigin(configuration.Name, context.Request, logger);
-        if (requested.IsFailure)
+        var requested = RequestOrigin(configuration.Name, context.Request, logger.ForOwner<RequestHostRedirectSource>());
+        if (!requested.HasSucceeded(out var requestedValue))
         {
             return requested;
         }
 
-        return OidcRedirectOrigins.Listed(configuration.AllowedRedirectOrigins, requested.Value!) is { } listed
-            ? GenericResult<Uri>.Success(new Uri(listed, configuration.RedirectUri))
-            : GenericResult<Uri>.Failure(RedirectAddressLog.OriginNotAllowed(logger, configuration.Name,
-                requested.Value!.GetLeftPart(UriPartial.Authority),
+        return OidcRedirectOrigins.Listed(configuration.AllowedRedirectOrigins, requestedValue!) is { } listed
+            ? Result<Uri>.Succeeded(new Uri(listed, configuration.RedirectUri))
+            : Failure.From(RedirectAddressLog<RequestHostRedirectSource>.OriginNotAllowed(logger.ForOwner<RequestHostRedirectSource>(), configuration.Name,
+                requestedValue!.GetLeftPart(UriPartial.Authority),
                 string.Join(", ", configuration.AllowedRedirectOrigins.Select(static origin => origin.GetLeftPart(UriPartial.Authority)))));
     }
 
     /// <summary>The request's origin, from its scheme and host as the forwarded-headers middleware left them.</summary>
-    private static IGenericResult<Uri> RequestOrigin(string authority, HttpRequest request, ILogger logger)
+    [ReturnsResultCodeRange(21290, 21291)]
+    private static Result<Uri> RequestOrigin(string authority, HttpRequest request, ILogger<RequestHostRedirectSource> logger)
     {
         if (!string.Equals(request.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
             && !string.Equals(request.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
         {
-            return GenericResult<Uri>.Failure(RedirectAddressLog.SchemeUnusable(logger, authority, request.Scheme));
+            return Failure.From(RedirectAddressLog<RequestHostRedirectSource>.SchemeUnusable(logger, authority, request.Scheme));
         }
 
         var host = request.Host;
         return host.HasValue
             && OidcRedirectOrigins.Origin(string.Concat(request.Scheme, Uri.SchemeDelimiter, host.Value)) is { } origin
-                ? GenericResult<Uri>.Success(origin)
-                : GenericResult<Uri>.Failure(RedirectAddressLog.HostUnusable(logger, authority, host.Value ?? string.Empty));
+                ? Result<Uri>.Succeeded(origin)
+                : Failure.From(RedirectAddressLog<RequestHostRedirectSource>.HostUnusable(logger, authority, host.Value ?? string.Empty));
     }
 
     /// <summary>The address an absolute RedirectUri states, or <see langword="null"/> when the row states a path alone.</summary>
@@ -151,23 +158,24 @@ public sealed class RequestHostRedirectSource : OidcRedirectAddressSourceBase
     /// http or https address (whose host is ignored; see the remarks on this class). Either way the path must pass
     /// <see cref="IsCallbackPath"/>.
     /// </summary>
-    private static IGenericResult<string> CallbackPath(string authority, string? redirectUri, ILogger logger)
+    [ReturnsResultCodes(61016, 61019)]
+    private static Result<string> CallbackPath(string authority, string? redirectUri, ILogger<RequestHostRedirectSource> logger)
     {
         if (redirectUri is { Length: > 0 } && redirectUri[0] == '/')
         {
             return IsCallbackPath(redirectUri)
-                ? GenericResult<string>.Success(redirectUri)
-                : GenericResult<string>.Failure(RedirectAddressLog.CallbackPathInvalid(logger, authority, redirectUri));
+                ? Result<string>.Succeeded(redirectUri)
+                : Failure.From(RedirectAddressLog<RequestHostRedirectSource>.CallbackPathInvalid(logger, authority, redirectUri));
         }
 
         if (!Uri.TryCreate(redirectUri, UriKind.Absolute, out var address) || !OidcRedirectOrigins.IsHttp(address))
         {
-            return GenericResult<string>.Failure(RedirectAddressLog.RedirectUriUnreadable(logger, authority, redirectUri ?? string.Empty));
+            return Failure.From(RedirectAddressLog<RequestHostRedirectSource>.RedirectUriUnreadable(logger, authority, redirectUri ?? string.Empty));
         }
 
         return address.Query.Length == 0 && address.Fragment.Length == 0 && IsCallbackPath(address.AbsolutePath)
-            ? GenericResult<string>.Success(address.AbsolutePath)
-            : GenericResult<string>.Failure(RedirectAddressLog.CallbackPathInvalid(logger, authority, address.OriginalString));
+            ? Result<string>.Succeeded(address.AbsolutePath)
+            : Failure.From(RedirectAddressLog<RequestHostRedirectSource>.CallbackPathInvalid(logger, authority, address.OriginalString));
     }
 
     /// <summary>

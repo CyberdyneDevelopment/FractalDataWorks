@@ -43,10 +43,14 @@ public abstract class AddGraphIntendedSourceEndpointBase : CrudCreateEndpointBas
     protected override string GetResourceName(AddGraphIntendedSourceRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<bool>> CheckExists(AddGraphIntendedSourceRequest request, CancellationToken ct)
-        => Task.FromResult<IGenericResult<bool>>(GenericResult<bool>.Success(false)); // A repeat is refused by its own code in Create, not as a conflict of the route.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<bool>> CheckExists(AddGraphIntendedSourceRequest request, CancellationToken ct)
+        => Task.FromResult<Result<bool>>(Result<bool>.Succeeded(false)); // A repeat is refused by its own code in Create, not as a conflict of the route.
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<GraphIntendedSourceRequest>> Create(AddGraphIntendedSourceRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<GraphIntendedSourceRequest>> Create(AddGraphIntendedSourceRequest request, CancellationToken ct)
         => GraphDataSetEdits.AddIntendedSource(_dataSetProvider, request, GraphDataSetStamp.Saving(User), Logger, ct);
 }

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -45,25 +46,26 @@ public sealed class TagSelection
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The selection; a failure when tags were named and the host has no Tags service, or the service refuses.</returns>
-    public static async Task<IGenericResult<TagSelection>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<TagSelection>> Read(
         IReadOnlyList<string> tagNames,
         ITagService? tags,
         string kind,
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
-        if (tagNames.Count == 0) return GenericResult<TagSelection>.Success(None);
+        if (tagNames.Count == 0) return Result<TagSelection>.Succeeded(None);
 
         if (tags is null)
         {
-            return GenericResult<TagSelection>.Failure(
-                TagsResultCodes.ByName("TagFilterUnavailable"), logger, TagDetails.Of("kind", kind, "tags", string.Join(", ", tagNames)));
+            return Failure.From(TagsResultCodes.ByName("TagFilterUnavailable"), logger, TagDetails.Of("kind", kind, "tags", string.Join(", ", tagNames)));
         }
 
         var things = await tags.ThingsOf(kind, tagNames, cancellationToken).ConfigureAwait(false);
-        return things.IsFailure || things.Value is null
-            ? things.ToNewResult<TagSelection>()
-            : GenericResult<TagSelection>.Success(new TagSelection(things.Value.ToHashSet()));
+        return !things.HasSucceeded(out var thingsValue) || thingsValue is null
+            ? things.PassUp<TagSelection>()
+            : Result<TagSelection>.Succeeded(new TagSelection(thingsValue.ToHashSet()));
     }
 
     /// <summary>Says whether a list keeps a member: true for every member when the request named no tag, otherwise only for one that carries them all.</summary>
@@ -107,8 +109,10 @@ public sealed class TagSelection
     /// The list's own page when the request named no tag. Otherwise every member is read in the list's order, the ones without the tags are
     /// left out and the page is cut from the rest, so the page's total is how many members carry the tags.
     /// </returns>
-    public async Task<IGenericResult<ConfigurationPage<T>>> Read<T>(
-        Func<int, int, CancellationToken, Task<IGenericResult<ConfigurationPage<T>>>> readPage,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ConfigurationPage<T>>> Read<T>(
+        Func<int, int, CancellationToken, Task<Result<ConfigurationPage<T>>>> readPage,
         Func<T, Guid> idOf,
         int skip,
         int take,
@@ -117,17 +121,17 @@ public sealed class TagSelection
         if (!Applies) return await readPage(skip, take, cancellationToken).ConfigureAwait(false);
 
         var every = await readPage(0, EveryRow, cancellationToken).ConfigureAwait(false);
-        if (every.IsFailure || every.Value is null) return every;
+        if (!every.HasSucceeded(out var everyValue) || everyValue is null) return every;
 
         var members = new List<T>();
-        await foreach (var member in every.Value.Items.WithCancellation(cancellationToken).ConfigureAwait(false))
+        await foreach (var member in everyValue.Items.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             members.Add(member);
         }
 
-        return every.Value.Outcome.IsFailure
-            ? every.Value.Outcome.ToNewResult<ConfigurationPage<T>>()
-            : GenericResult<ConfigurationPage<T>>.Success(Page(members, idOf, skip, take));
+        return !everyValue.Outcome.IsSuccess
+            ? everyValue.Outcome.PassUp<ConfigurationPage<T>>()
+            : Result<ConfigurationPage<T>>.Succeeded(Page(members, idOf, skip, take));
     }
 
     /// <summary>Cuts one page from the members that carry the tags.</summary>
@@ -144,10 +148,11 @@ public sealed class TagSelection
         return new ConfigurationPage<T>(skip, take, skip + window.Count < kept.Count, _ => Stream(window), kept.Count);
     }
 
-    private static async IAsyncEnumerable<T> Stream<T>(IReadOnlyList<T> members)
+    private static async IAsyncEnumerable<T> Stream<T>(IReadOnlyList<T> members, [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         foreach (var member in members)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             yield return member;
         }
 

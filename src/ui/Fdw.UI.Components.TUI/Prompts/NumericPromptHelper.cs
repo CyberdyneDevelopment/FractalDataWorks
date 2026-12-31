@@ -1,4 +1,5 @@
 using System;
+using Fdw.Abstractions;
 using Spectre.Console;
 using Fdw.UI.Abstractions;
 
@@ -37,7 +38,7 @@ public static class NumericPromptHelper
         // Range validation
         if (metadata?.ValidationRules.TryGetValue("min", out var minObj) == true)
         {
-            var min = (T)Convert.ChangeType(minObj, typeof(T), System.Globalization.CultureInfo.InvariantCulture);
+            var min = (T)DecimalValues.ChangeType(minObj, typeof(T))!;
             prompt.Validate(value =>
             {
                 if (value.CompareTo(min) < 0)
@@ -50,7 +51,7 @@ public static class NumericPromptHelper
 
         if (metadata?.ValidationRules.TryGetValue("max", out var maxObj) == true)
         {
-            var max = (T)Convert.ChangeType(maxObj, typeof(T), System.Globalization.CultureInfo.InvariantCulture);
+            var max = (T)DecimalValues.ChangeType(maxObj, typeof(T))!;
             prompt.Validate(value =>
             {
                 if (value.CompareTo(max) > 0)

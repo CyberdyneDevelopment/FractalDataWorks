@@ -23,24 +23,21 @@ public sealed class ScopeQueryTests
     private static readonly Guid Finance = Guid.Parse("00000000-0000-0000-0000-0000000000c1");
     private static readonly FilterCondition InPortal = new() { PropertyName = "InPortal", Operator = FilterOperators.ByName("Equal"), Value = true };
 
-    private static IGenericResult<ScopeQuery> Parse(string query)
+    private static Result<ScopeQuery> Parse(string query)
     {
         var context = new DefaultHttpContext();
         context.Request.QueryString = new QueryString(query);
-        return ScopeQuery.Parse(context, NullLogger.Instance);
+        return ScopeQuery.Parse(context, NullLogger<ScopeQueryTests>.Instance);
     }
 
-    private static ServiceProvider Services(IGenericResult<IFilterNode>? inApp)
-    {
-        var services = new ServiceCollection();
-        if (inApp is not null)
-        {
-            var links = new Mock<IConfigurationAppLinks>(MockBehavior.Strict);
-            links.Setup(l => l.InApp("DataSet", "portal", It.IsAny<CancellationToken>())).ReturnsAsync(inApp);
-            services.AddSingleton(links.Object);
-        }
+    // A host without the apps package: nothing answers for the links.
+    private static ServiceProvider Services() => new ServiceCollection().BuildServiceProvider();
 
-        return services.BuildServiceProvider();
+    private static ServiceProvider Services(Result<IFilterNode> inApp)
+    {
+        var links = new Mock<IConfigurationAppLinks>(MockBehavior.Strict);
+        links.Setup(l => l.InApp("DataSet", "portal", It.IsAny<CancellationToken>())).ReturnsAsync(inApp);
+        return new ServiceCollection().AddSingleton(links.Object).BuildServiceProvider();
     }
 
     [Theory]
@@ -51,13 +48,13 @@ public sealed class ScopeQueryTests
         var scope = Parse(query);
 
         scope.IsSuccess.ShouldBeTrue(scope.CurrentMessage);
-        scope.Value!.Applies.ShouldBeFalse();
+        scope.ShouldHaveSucceeded().Applies.ShouldBeFalse();
     }
 
     [Fact]
     public void EachIsRead()
     {
-        var scope = Parse($"?organizationId={Finance}&app=portal&workspace=Quakes").Value!;
+        var scope = Parse($"?organizationId={Finance}&app=portal&workspace=Quakes").ShouldHaveSucceeded();
 
         scope.OrganizationId.ShouldBe(Finance);
         scope.App.ShouldBe("portal");
@@ -71,23 +68,23 @@ public sealed class ScopeQueryTests
     [Fact]
     public async Task AListThatIsAskedForNeitherKeepsItsOwnFilter()
     {
-        using var services = Services(null);
+        using var services = Services();
         var own = new FilterExpression { Root = InPortal };
 
         var kept = await ScopeQuery.None.Narrow(own, "DataSet", services, TestContext.Current.CancellationToken);
 
         kept.IsSuccess.ShouldBeTrue(kept.CurrentMessage);
-        kept.Value.ShouldBeSameAs(own);
+        kept.ShouldHaveSucceeded().ShouldBeSameAs(own);
     }
 
     [Fact]
     public async Task AnOrganizationIsAConditionOnTheMembersOwnColumn()
     {
-        using var services = Services(null);
+        using var services = Services();
 
         var kept = await new ScopeQuery(Finance, null, null).Narrow(null, "DataSet", services, TestContext.Current.CancellationToken);
 
-        var condition = kept.Value!.Root.ShouldBeOfType<FilterCondition>();
+        var condition = kept.ShouldHaveSucceeded().ShouldNotBeNull().Root.ShouldBeOfType<FilterCondition>();
         condition.PropertyName.ShouldBe("OrganizationId");
         condition.Value.ShouldBe(Finance);
     }
@@ -95,11 +92,11 @@ public sealed class ScopeQueryTests
     [Fact]
     public async Task AnAppIsAskedForBesideTheOrganization()
     {
-        using var services = Services(GenericResult<IFilterNode>.Success(InPortal));
+        using var services = Services(Result<IFilterNode>.Succeeded(InPortal));
 
         var kept = await new ScopeQuery(Finance, "portal", null).Narrow(null, "DataSet", services, TestContext.Current.CancellationToken);
 
-        var both = kept.Value!.Root.ShouldBeOfType<FilterGroup>();
+        var both = kept.ShouldHaveSucceeded().ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>();
         both.Operator.ShouldBe(LogicalOperator.And);
         both.Nodes.Count.ShouldBe(2);
         both.Nodes[1].ShouldBeSameAs(InPortal);
@@ -108,7 +105,7 @@ public sealed class ScopeQueryTests
     [Fact]
     public async Task AnAppThatIsNotThereIsRefusedAndNeverAnsweredWithTheWholeList()
     {
-        using var services = Services(GenericResult<IFilterNode>.Failure(new GenericMessage("no such app")));
+        using var services = Services(Failure.From(new GenericMessage("no such app")));
 
         var kept = await new ScopeQuery(null, "portal", null).Narrow(null, "DataSet", services, TestContext.Current.CancellationToken);
 
@@ -119,12 +116,12 @@ public sealed class ScopeQueryTests
     [Fact]
     public async Task AHostWithoutAppsRefusesARequestForOne()
     {
-        using var services = Services(null);
+        using var services = Services();
 
         (await new ScopeQuery(null, "portal", null).Narrow(null, "DataSet", services, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
     }
 
-    private static ServiceProvider Placing(IGenericResult<IFilterNode> inWorkspace, params string[] kinds)
+    private static ServiceProvider Placing(Result<IFilterNode> inWorkspace, params string[] kinds)
     {
         var placement = new Mock<IConfigurationPlacement>(MockBehavior.Strict);
         placement.Setup(p => p.InWorkspace(It.Is<IReadOnlyList<string>>(asked => asked.SequenceEqual(kinds)), "Quakes", It.IsAny<CancellationToken>())).ReturnsAsync(inWorkspace);
@@ -134,11 +131,11 @@ public sealed class ScopeQueryTests
     [Fact]
     public async Task AWorkspaceIsAskedForBesideTheOrganizationUnderTheKindOfTheList()
     {
-        using var services = Placing(GenericResult<IFilterNode>.Success(InPortal), "Pipeline");
+        using var services = Placing(Result<IFilterNode>.Succeeded(InPortal), "Pipeline");
 
         var kept = await new ScopeQuery(Finance, null, "Quakes").Narrow(null, "Pipeline", services, TestContext.Current.CancellationToken);
 
-        var both = kept.Value!.Root.ShouldBeOfType<FilterGroup>();
+        var both = kept.ShouldHaveSucceeded().ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>();
         both.Operator.ShouldBe(LogicalOperator.And);
         both.Nodes[1].ShouldBeSameAs(InPortal);
     }
@@ -146,17 +143,17 @@ public sealed class ScopeQueryTests
     [Fact]
     public async Task AListWhoseMembersAreLinkedAsSeveralKindsAsksForAllOfThem()
     {
-        using var services = Placing(GenericResult<IFilterNode>.Success(InPortal), "DataSet", "DataView");
+        using var services = Placing(Result<IFilterNode>.Succeeded(InPortal), "DataSet", "DataView");
 
         var kept = await new ScopeQuery(null, null, "Quakes").Narrow(null, "DataSet", ["DataSet", "DataView"], services, TestContext.Current.CancellationToken);
 
-        kept.Value!.Root.ShouldBeSameAs(InPortal);
+        kept.ShouldHaveSucceeded().ShouldNotBeNull().Root.ShouldBeSameAs(InPortal);
     }
 
     [Fact]
     public async Task AWorkspaceTheCallerMayNotViewIsRefusedAndNeverAnsweredWithTheWholeList()
     {
-        using var services = Placing(GenericResult<IFilterNode>.Failure(new GenericMessage("not visible")), "DataSet");
+        using var services = Placing(Failure.From(new GenericMessage("not visible")), "DataSet");
 
         var kept = await new ScopeQuery(null, null, "Quakes").Narrow(null, "DataSet", services, TestContext.Current.CancellationToken);
 
@@ -167,7 +164,7 @@ public sealed class ScopeQueryTests
     [Fact]
     public async Task AHostWithoutWorkspacesRefusesARequestForOne()
     {
-        using var services = Services(null);
+        using var services = Services();
 
         (await new ScopeQuery(null, null, "Quakes").Narrow(null, "DataSet", services, TestContext.Current.CancellationToken)).IsFailure.ShouldBeTrue();
     }

@@ -15,17 +15,19 @@ namespace Fdw.Services.Configuration;
 /// The condition is tested by the database in the query that reads or counts the container's rows (FDW-8149), so no query lists the rows a description
 /// finds. The rows are named by their logical Id, the key the descriptions table keeps for the thing described.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IRowDescriptions
 {
     /// <summary>Answers the condition on the container's rows that holds when a row's description contains a text (FDW-8149).</summary>
     /// <param name="text">The text to find.</param>
     /// <param name="cancellationToken">Cancels the read of the description language.</param>
     /// <returns>The condition, or the failure when a description cannot be compared, such as on a host that states no description language.</returns>
-    Task<IGenericResult<IFilterNode>> DescribedBy(string text, CancellationToken cancellationToken = default);
+    Task<Result<IFilterNode>> DescribedBy(string text, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the description of some rows.</summary>
     /// <param name="ids">The logical Ids of the rows.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The text of each row that has a description, by the Id of the row, or the failure of the read.</returns>
-    Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> TextsOf(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyDictionary<Guid, string>>> TextsOf(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default);
 }

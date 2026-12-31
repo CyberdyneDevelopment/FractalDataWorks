@@ -17,19 +17,21 @@ namespace Fdw.Services.Multitenancy.Abstractions;
 /// and the organization's tenant is read from the organization. The two tenant calls name their tenant and ask for <c>tenants:read</c> or
 /// <c>tenants:write</c> in it, which the caller must act in.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IFeatureEnablement
 {
     /// <summary>Reads every feature of the catalogue as it stands for a tenant.</summary>
     /// <param name="tenantId">The tenant.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The catalogue, each feature on or off with the level that has not switched it on.</returns>
-    Task<IGenericResult<IReadOnlyList<FeatureState>>> ForTenant(Guid tenantId, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<FeatureState>>> ForTenant(Guid tenantId, CancellationToken cancellationToken = default);
 
     /// <summary>Reads every feature of the catalogue as it stands for an organization.</summary>
     /// <param name="organizationId">The organization.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The catalogue, each feature on or off with the level that has not switched it on; a refusal when the caller may not act for the organization.</returns>
-    Task<IGenericResult<IReadOnlyList<FeatureState>>> ForOrganization(Guid organizationId, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<FeatureState>>> ForOrganization(Guid organizationId, CancellationToken cancellationToken = default);
 
     /// <summary>Switches a feature on or off for a tenant.</summary>
     /// <param name="tenantId">The tenant.</param>
@@ -37,7 +39,7 @@ public interface IFeatureEnablement
     /// <param name="enabled">True to switch it on, false to switch it off.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>The feature as it now stands for the tenant, or a not-found failure when the catalogue has none of that name.</returns>
-    Task<IGenericResult<FeatureState>> SetForTenant(Guid tenantId, string featureName, bool enabled, CancellationToken cancellationToken = default);
+    Task<Result<FeatureState>> SetForTenant(Guid tenantId, string featureName, bool enabled, CancellationToken cancellationToken = default);
 
     /// <summary>Switches a feature on or off for an organization.</summary>
     /// <param name="organizationId">The organization.</param>
@@ -45,6 +47,6 @@ public interface IFeatureEnablement
     /// <param name="enabled">True to switch it on, false to switch it off.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>The feature as it now stands for the organization, or a conflict failure when switching it on and the tenant does not have it; a refusal when the caller may not act for the organization.</returns>
-    Task<IGenericResult<FeatureState>> SetForOrganization(
+    Task<Result<FeatureState>> SetForOrganization(
         Guid organizationId, string featureName, bool enabled, CancellationToken cancellationToken = default);
 }

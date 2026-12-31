@@ -63,7 +63,7 @@ public abstract class GetSecretManagerEndpointBase : Endpoint<GetSecretManagerRe
     /// <inheritdoc/>
     public override async Task HandleAsync(GetSecretManagerRequest req, CancellationToken ct)
     {
-        SecretManagerEndpointLog.GettingSecretManager(_logger, req.Name);
+        SecretManagerEndpointLog<GetSecretManagerEndpointBase>.GettingSecretManager(_logger, req.Name);
 
         // The platform's own managers are rows of the system tenant, which only the system context reads (FDW-9246): a platform administrator reads them in the
         // platform's scope, every other caller in its own session under the tenant row policy (PlatformAdministratorScope, the reservation's own test).
@@ -72,11 +72,16 @@ public abstract class GetSecretManagerEndpointBase : Endpoint<GetSecretManagerRe
             "GET /secret-managers/{Name}", User, Resolve<ISystemRoleConfiguration>(), Resolve<IAuthenticationContextAccessor>(), _logger);
 
         var getResult = await _configProvider.Get(req.Name, ct).ConfigureAwait(false);
-        var config = getResult.IsSuccess ? getResult.Value : null;
+        // A read that failed or was cancelled is answered as itself, never as "not found" (FDW-10707).
+        if (!getResult.HasSucceeded(out var config))
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(getResult, HttpContext)).ConfigureAwait(false);
+            return;
+        }
 
         if (config == null)
         {
-            SecretManagerEndpointLog.SecretManagerNotFound(_logger, req.Name);
+            SecretManagerEndpointLog<GetSecretManagerEndpointBase>.SecretManagerNotFound(_logger, req.Name);
             await HttpContext.WriteNotFound("SecretManager", req.Name, ct).ConfigureAwait(false);
             return;
         }
@@ -88,22 +93,22 @@ public abstract class GetSecretManagerEndpointBase : Endpoint<GetSecretManagerRe
         if (ReferenceEquals(option, SecretManagerTypes.NotFound))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(
-                GenericResult.Failure(SecretManagerEndpointLog.SecretManagerTypeUnknown(
+                Failure.From(SecretManagerEndpointLog<GetSecretManagerEndpointBase>.SecretManagerTypeUnknown(
                     _logger, config.Implementation, string.Join(", ", SecretManagerTypes.All().Select(known => known.Value.Name)))),
                 HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var shown = SecretManagerSettings.Shown(option, config, _logger);
-        if (shown.IsFailure)
+        if (!shown.HasSucceeded(out var shownValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(shown, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // The secret manager domain never fills a record on load (FDW-6208): a description the settings show is read here, once for this answer, and a failed read fails the route.
-        var described = await SecretManagerDescriptions.Fill(shown.Value!, config, _descriptions, ct).ConfigureAwait(false);
-        if (described.IsFailure)
+        var described = await SecretManagerDescriptions.Fill(shownValue!, config, _descriptions, ct).ConfigureAwait(false);
+        if (!described.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(described, HttpContext)).ConfigureAwait(false);
             return;
@@ -115,7 +120,7 @@ public abstract class GetSecretManagerEndpointBase : Endpoint<GetSecretManagerRe
             Name = config.Name,
             SecretManagerType = config.Implementation,
             Implementation = config.Implementation,
-            Configuration = shown.Value
+            Configuration = shownValue
         };
 
         await Send.OkAsync(detail, ct).ConfigureAwait(false);

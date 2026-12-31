@@ -33,27 +33,27 @@ internal sealed class ChildRunSteps
     private readonly Mock<IEffectiveSettingsProvider> _settings = new() { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
     private readonly List<PipelineRunToAccept> _stored = [];
     private readonly List<PipelineExecutionRequest> _queued = [];
-    private IGenericResult<Guid>? _started;
+    private Result<Guid>? _started;
 
     public ChildRunSteps()
     {
         var parent = new Mock<IExecutionItem>();
         parent.SetupGet(i => i.Id).Returns(Parent);
         parent.SetupGet(i => i.Parameters).Returns(new Dictionary<string, object?>(StringComparer.Ordinal) { ["PipelineName"] = "nightly-load" });
-        _tracker.Setup(t => t.GetItem(Parent, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(parent.Object));
+        _tracker.Setup(t => t.GetItem(Parent, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IExecutionItem>.Succeeded(parent.Object));
         _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(10)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(10)));
         _acceptance.Setup(a => a.Accept(It.IsAny<PipelineRunToAccept>(), It.IsAny<CancellationToken>()))
             .Callback((PipelineRunToAccept run, CancellationToken _) => _stored.Add(run))
-            .ReturnsAsync((PipelineRunToAccept run, CancellationToken _) => GenericResult<PipelineRunAccepted>.Success(
+            .ReturnsAsync((PipelineRunToAccept run, CancellationToken _) => Result<PipelineRunAccepted>.Succeeded(
                 new PipelineRunAccepted(run.Request.ExecutionId, run.Request.AsStored(run.RunMode, !run.StaysOnThisCopy), null)));
-        _acceptance.Setup(a => a.Refuse(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _acceptance.Setup(a => a.Refuse(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         QueueAnswers(PipelineEnqueueResult.Accepted);
     }
 
     [Given("the run cannot be stored")]
     public void TheRunCannotBeStored() => _acceptance.Setup(a => a.Accept(It.IsAny<PipelineRunToAccept>(), It.IsAny<CancellationToken>()))
-        .ReturnsAsync(GenericResult<PipelineRunAccepted>.Failure(PipelineRunRecoveryLog.StoreNotNamed(NullLogger.Instance)));
+        .ReturnsAsync(Failure.From(PipelineRunRecoveryLog<ChildRunSteps>.StoreNotNamed(NullLogger<ChildRunSteps>.Instance)));
 
     [Given("the queue is full")]
     public void TheQueueIsFull() => QueueAnswers(PipelineEnqueueResult.Full("The queue is full"));
@@ -65,7 +65,7 @@ internal sealed class ChildRunSteps
     [Given("the run cannot be taken back")]
     public void TheRunCannotBeTakenBack() => _acceptance
         .Setup(a => a.Refuse(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-        .ReturnsAsync(GenericResult.Failure(PipelineRunRecoveryLog.StoreNotNamed(NullLogger.Instance)));
+        .ReturnsAsync(Failure.From(PipelineRunRecoveryLog<ChildRunSteps>.StoreNotNamed(NullLogger<ChildRunSteps>.Instance)));
 
     [When("a run starts a pipeline and waits for it")]
     public async Task ARunStartsAPipeline()
@@ -73,7 +73,7 @@ internal sealed class ChildRunSteps
         var runner = new QueuedPipelineRunner(
             _tracker.Object, Mock.Of<IDataGatewayProvider>(), _queue.Object, new PipelineRunScheduler(TimeProvider.System), Mock.Of<IPipelineStatusBroadcaster>(), TestRunOrigins.Create(),
             _settings.Object, new StatedPipelineRuns("Ops"), _acceptance.Object, _signaler.Object, NullLogger<QueuedPipelineRunner>.Instance);
-        var pipeline = new GraphPipelineConfiguration { Id = Guid.NewGuid(), Name = "daily-report", Implementation = "Graph" };
+        var pipeline = new GraphPipelineConfiguration { IsEnabled = true, Id = Guid.NewGuid(), Name = "daily-report", Implementation = "Graph" };
 
         _started = await runner.Start(
             new PipelineStart
@@ -102,8 +102,7 @@ internal sealed class ChildRunSteps
     public void TheStarterIsAnsweredTheRun()
     {
         var started = _started.ShouldNotBeNull();
-        started.IsSuccess.ShouldBeTrue(started.CurrentMessage);
-        started.Value.ShouldBe(_stored.ShouldHaveSingleItem().Request.ExecutionId);
+        started.ShouldHaveSucceeded().ShouldBe(_stored.ShouldHaveSingleItem().Request.ExecutionId);
     }
 
     [Then("the start is refused and nothing was queued")]

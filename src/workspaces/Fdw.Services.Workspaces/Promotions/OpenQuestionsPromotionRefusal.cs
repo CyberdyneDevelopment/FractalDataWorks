@@ -31,22 +31,25 @@ public sealed class OpenQuestionsPromotionRefusal : PromotionRefusalBase
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<IReadOnlyList<IGenericResult>>> Judge(PromotionJudgement judgement, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<IReadOnlyList<Result>>> Judge(PromotionJudgement judgement, CancellationToken cancellationToken = default)
     {
         if (!judgement.Services.GetRequiredService<PromotionSettings>().RequiresQuestionsAnswered)
             return PromotionRefusalResults.Found([]);
 
         var raised = await judgement.Services.GetRequiredService<IWorkspaceOpenQuestions>().RaisedIn(judgement.Source.Id, cancellationToken).ConfigureAwait(false);
-        if (raised.IsFailure) return raised.ToNewResult<IReadOnlyList<IGenericResult>>();
+        if (!raised.HasSucceeded(out var raisedValue) || raisedValue is null) return raised.PassUp<IReadOnlyList<Result>>();
 
-        var open = raised.Value!
+        var open = raisedValue
+
             .Where(question => judgement.Items.Any(item =>
                 item.Id == question.SubjectId && string.Equals(item.Kind.Name, question.SubjectKind, StringComparison.Ordinal)))
             .ToList();
 
         return open.Count == 0
             ? PromotionRefusalResults.Found([])
-            : PromotionRefusalResults.Found([GenericResult.Failure(
+            : PromotionRefusalResults.Found([Failure.From(
                 WorkspacesResultCodes.ByName("PromotionOpenQuestions"), judgement.Logger,
                 ResultDetails.Create(
                     "workspace", judgement.Source.Name,

@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Results;
 using Fdw.Services.Data;
@@ -55,7 +56,7 @@ public abstract class GetMapEndpointBase : MapEndpointBase<MapRequest>
         _runs = runs;
         _projects = projects;
         _sources = new MapSources(dataSets, dataStores, pipelines, pipelines, variations, categories);
-        _scopes = new MapScopeSelector(workspaces, access, MapLogger);
+        _scopes = new MapScopeSelector(workspaces, access, MapLogger.ForOwner<MapScopeSelector>());
         _authorization = authorization;
     }
 
@@ -73,24 +74,24 @@ public abstract class GetMapEndpointBase : MapEndpointBase<MapRequest>
     /// <inheritdoc />
     public override Task HandleAsync(MapRequest req, CancellationToken ct) => SendStream(token => Open(req, token), ct, req.MaxNodes);
 
-    private async Task<IGenericResult<MapStream>> Open(MapRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<MapStream>> Open(MapRequest request, CancellationToken ct)
     {
         if (request.MaxNodes is < 1)
             return Invalid<MapStream>($"maxNodes {request.MaxNodes} is below 1");
 
         var selection = await _scopes.Select(request.Workspace, request.Organization, ct).ConfigureAwait(false);
-        if (selection.IsFailure) return selection.ToNewResult<MapStream>();
+        if (!selection.HasSucceeded(out var selectionValue)) return selection.PassUp<MapStream>();
 
         var editing = await MapEditing.Resolve(
-            _authorization, new ClaimsPrincipalAuthenticationContext(User), selection.Value!.CanEditScope, ct).ConfigureAwait(false);
-        if (editing.IsFailure) return editing.ToNewResult<MapStream>();
+            _authorization, new ClaimsPrincipalAuthenticationContext(User), selectionValue!.CanEditScope, ct).ConfigureAwait(false);
+        if (!editing.HasSucceeded(out var editingValue)) return editing.PassUp<MapStream>();
 
         // The workspace of each data set, read once for the whole map so each data set node names its own without a read of its own (FDW-4345).
         var workspaces = await _scopes.DataSetWorkspaces(ct).ConfigureAwait(false);
-        return workspaces.IsFailure
-            ? workspaces.ToNewResult<MapStream>()
-            : GenericResult<MapStream>.Success(
-                new OverviewMapStream(
-                    selection.Value!, _sources.KeptBy(Resolve<IConfigurationGatewayProvider>()), editing.Value!, MapLogger, dataSetWorkspaces: workspaces.Value, runs: _runs, projects: _projects));
+        return !workspaces.HasSucceeded(out var workspacesValue)
+            ? workspaces.PassUp<MapStream>()
+            : Result<MapStream>.Succeeded(new OverviewMapStream(selectionValue!, _sources.KeptBy(Resolve<IConfigurationGatewayProvider>()), editingValue!, MapLogger.ForOwner<OverviewMapStream>(), dataSetWorkspaces: workspacesValue, runs: _runs, projects: _projects));
     }
 }

@@ -19,8 +19,9 @@ public sealed class DropIndexDdlCommandHandler : MsSqlDdlCommandHandlerBase<Drop
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<string> Write(DropIndexCommand command, ILogger logger) =>
-        GenericResult<string>.Success(MsSqlDdlGenerator.GenerateDropIndex(command));
+    [ReturnsResultCodes]
+    protected override Result<string> Write(DropIndexCommand command, ILogger logger) =>
+        Result<string>.Succeeded(MsSqlDdlGenerator.GenerateDropIndex(command));
 
     /// <inheritdoc/>
     protected override IEnumerable<string?> NamesOf(DropIndexCommand command) =>

@@ -38,6 +38,7 @@ public sealed class ScheduleRunAsGrants
     }
 
     /// <summary>Issues the grant a request states.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="caller">The signed-in caller, who is the person.</param>
     /// <param name="scheduleName">The schedule, for the refusals to name.</param>
     /// <param name="runAs">What the person states.</param>
@@ -45,35 +46,37 @@ public sealed class ScheduleRunAsGrants
     /// <param name="logger">The endpoint's logger.</param>
     /// <param name="cancellationToken">Cancels the calls.</param>
     /// <returns>The grant; or the refusal.</returns>
-    public async Task<IGenericResult<RunGrant>> Issue(
-        IAuthenticationContext caller, string scheduleName, ScheduleRunAsRequest runAs, IReadOnlyList<string> runRoles, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<RunGrant>> Issue<TOwner>(
+        IAuthenticationContext caller, string scheduleName, ScheduleRunAsRequest runAs, IReadOnlyList<string> runRoles, ILogger<TOwner> logger, CancellationToken cancellationToken = default)
     {
         if (!PermissionCoverage.Covers(caller.Permissions, Permission))
         {
-            return GenericResult<RunGrant>.Failure(ScheduleEndpointLog.RunAsNotPermitted(logger, scheduleName, Permission));
+            return Failure.From(ScheduleEndpointLog<TOwner>.RunAsNotPermitted(logger, scheduleName, Permission));
         }
 
         if (runAs.ExpiresAt is not { } expiresAt)
         {
-            return GenericResult<RunGrant>.Failure(ScheduleEndpointLog.RunAsExpiryMissing(logger, scheduleName));
+            return Failure.From(ScheduleEndpointLog<TOwner>.RunAsExpiryMissing(logger, scheduleName));
         }
 
         var stated = runAs.Permissions ?? [];
         var notHeld = stated.Where(permission => !PermissionCoverage.Covers(caller.Permissions, permission)).ToList();
         if (notHeld.Count > 0)
         {
-            return GenericResult<RunGrant>.Failure(ScheduleEndpointLog.RunAsExceedsPerson(logger, scheduleName, string.Join(", ", notHeld)));
+            return Failure.From(ScheduleEndpointLog<TOwner>.RunAsExceedsPerson(logger, scheduleName, string.Join(", ", notHeld)));
         }
 
         var carried = await _roleGrants.Get(runRoles, cancellationToken).ConfigureAwait(false);
-        if (carried.IsFailure || carried.Value is not { } rolePermissions)
+        if (!carried.HasSucceeded(out var carriedValue) || carriedValue is not { } rolePermissions)
         {
-            return carried.ToNewResult<RunGrant>();
+            return carried.PassUp<RunGrant>();
         }
 
         var notAllowed = rolePermissions.Where(permission => !PermissionCoverage.Covers(stated, permission)).Distinct(System.StringComparer.OrdinalIgnoreCase).ToList();
         return notAllowed.Count > 0
-            ? GenericResult<RunGrant>.Failure(ScheduleEndpointLog.RunAsNotCovering(logger, scheduleName, string.Join(", ", notAllowed)))
+            ? Failure.From(ScheduleEndpointLog<TOwner>.RunAsNotCovering(logger, scheduleName, string.Join(", ", notAllowed)))
             : await _grants.Issue([.. stated], expiresAt, cancellationToken).ConfigureAwait(false);
     }
 

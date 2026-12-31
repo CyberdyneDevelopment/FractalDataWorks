@@ -71,7 +71,7 @@ public sealed class ExecutionMonitorEvaluator : EvaluatorBase<IEvaluationSubject
     /// <param name="evaluations">Reads the DateWindow evaluation its window refers to.</param>
     /// <param name="logger">The logger.</param>
     public ExecutionMonitorEvaluator(
-        ExecutionMonitorEvaluationConfiguration configuration, IExpectationSource source, IExecutionTracker executions, IEvaluationConfigurationProvider evaluations, ILogger logger)
+        ExecutionMonitorEvaluationConfiguration configuration, IExpectationSource source, IExecutionTracker executions, IEvaluationConfigurationProvider evaluations, ILogger<ExecutionMonitorEvaluator> logger)
         : base(configuration, logger)
     {
         _source = source;
@@ -80,36 +80,38 @@ public sealed class ExecutionMonitorEvaluator : EvaluatorBase<IEvaluationSubject
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<Measurement>> Measure(IEvaluationSubject subject, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<Measurement>> Measure(IEvaluationSubject subject, CancellationToken cancellationToken = default)
     {
         if (ExecutionWatches.All().FirstOrDefault(option => string.Equals(option.Name, subject.SubjectType.Name, StringComparison.Ordinal)) is not { } watch)
         {
-            return GenericResult<Measurement>.Success(Measurement.NotJudgedFor(
+            return Result<Measurement>.Succeeded(Measurement.NotJudgedFor(
                 NotJudgedReasons.ByName("SubjectNotJudged"), $"an ExecutionMonitor watches no {subject.SubjectType.Name}"));
         }
 
         var running = await _executions.Running(watch.ItemType, subject.SubjectId, cancellationToken).ConfigureAwait(false);
-        if (running.IsFailure || running.Value is not { } inFlight)
+        if (!running.HasSucceeded(out var runningValue) || runningValue is not { } inFlight)
         {
-            return running.ToNewResult<Measurement>();
+            return running.PassUp<Measurement>();
         }
 
         var last = await _executions.Last(watch.ItemType, subject.SubjectId, cancellationToken).ConfigureAwait(false);
-        if (last.IsFailure || last.Value is not { } newest)
+        if (!last.HasSucceeded(out var lastValue) || lastValue is not { } newest)
         {
-            return last.ToNewResult<Measurement>();
+            return last.PassUp<Measurement>();
         }
 
         var expected = await Expected(subject, watch, cancellationToken).ConfigureAwait(false);
-        if (expected.IsFailure || expected.Value is not { } expectation)
+        if (!expected.HasSucceeded(out var expectedValue) || expectedValue is not { } expectation)
         {
-            return expected.ToNewResult<Measurement>();
+            return expected.PassUp<Measurement>();
         }
 
         if (expectation.TooShort)
         {
-            EvaluationLog.ExecutionHistoryTooShort(Logger, Configuration.Name, subject.Kind.Name, subject.SubjectId, expectation.Runs, expectation.Needed);
-            return GenericResult<Measurement>.Success(Measurement.NotJudgedFor(
+            EvaluationLog<EvaluatorBase<IEvaluationSubject, ExecutionMonitorEvaluationConfiguration>>.ExecutionHistoryTooShort(Logger, Configuration.Name, subject.Kind.Name, subject.SubjectId, expectation.Runs, expectation.Needed);
+            return Result<Measurement>.Succeeded(Measurement.NotJudgedFor(
                 NotJudgedReasons.ByName("HistoryTooShort"), $"{expectation.Runs} runs of {subject.Kind.Name} {subject.SubjectId} have ended; {expectation.Needed} are needed"));
         }
 
@@ -124,35 +126,37 @@ public sealed class ExecutionMonitorEvaluator : EvaluatorBase<IEvaluationSubject
         Waited(subject, watch, [.. inFlight.Concat(newest.Found).DistinctBy(item => item.Id)], findings);
         Due(subject, watch, [.. inFlight.Concat(newest.Found)], findings);
         var missed = await Windowed(subject, watch, inFlight, findings, cancellationToken).ConfigureAwait(false);
-        if (missed.IsFailure)
+        if (!missed.IsSuccess)
         {
-            return missed.ToNewResult<Measurement>();
+            return missed.PassUp<Measurement>();
         }
 
-        EvaluationLog.ExecutionMonitorMeasured(
+        EvaluationLog<EvaluatorBase<IEvaluationSubject, ExecutionMonitorEvaluationConfiguration>>.ExecutionMonitorMeasured(
             Logger, Configuration.Name, subject.Kind.Name, subject.SubjectId, inFlight.Count, findings.Flag(Late), findings.Flag(Overrun), findings.Flag(Missing), findings.Occurrence);
-        return GenericResult<Measurement>.Success(Measurement.Of(findings.Values, findings.Occurrence));
+        return Result<Measurement>.Succeeded(Measurement.Of(findings.Values, findings.Occurrence));
     }
 
     private static string Moment(DateTimeOffset moment) => moment.ToString("O", CultureInfo.InvariantCulture);
 
     // The expected run time, from the source; a source that reads history reads the newest ended runs of the subject's executor.
-    private async Task<IGenericResult<ExecutionExpectation>> Expected(IEvaluationSubject subject, IExecutionWatch watch, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ExecutionExpectation>> Expected(IEvaluationSubject subject, IExecutionWatch watch, CancellationToken cancellationToken)
     {
         if (!watch.JudgesRunTime || !_source.ReadsHistory)
         {
-            return GenericResult<ExecutionExpectation>.Success(new ExecutionExpectation(watch.JudgesRunTime ? _source.Expected(Configuration, []) : null, 0, 0));
+            return Result<ExecutionExpectation>.Succeeded(new ExecutionExpectation(watch.JudgesRunTime ? _source.Expected(Configuration, []) : null, 0, 0));
         }
 
         var ended = await _executions.NewestEnded(watch.ItemType, subject.SubjectId, _source.RunsRead(Configuration), cancellationToken).ConfigureAwait(false);
-        if (ended.IsFailure || ended.Value is not { } runs)
+        if (!ended.HasSucceeded(out var endedValue) || endedValue is not { } runs)
         {
-            return ended.ToNewResult<ExecutionExpectation>();
+            return ended.PassUp<ExecutionExpectation>();
         }
 
         var runTimes = runs.SelectMany(run => run is { StartedAt: { } started, CompletedAt: { } completed } ? [completed - started] : Array.Empty<TimeSpan>()).ToList();
         var needed = _source.RunsNeeded(Configuration);
-        return GenericResult<ExecutionExpectation>.Success(
+        return Result<ExecutionExpectation>.Succeeded(
             new ExecutionExpectation(runTimes.Count < needed ? null : _source.Expected(Configuration, runTimes), runTimes.Count, needed));
     }
 
@@ -220,37 +224,39 @@ public sealed class ExecutionMonitorEvaluator : EvaluatorBase<IEvaluationSubject
     }
 
     // The window's last ended occurrence, and whether any execution of the subject was queued in it.
-    private async Task<IGenericResult> Windowed(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Windowed(
         IEvaluationSubject subject, IExecutionWatch watch, IReadOnlyList<IExecutionItem> inFlight, ExecutionFindings findings, CancellationToken cancellationToken)
     {
         if (Configuration.WindowEvaluationId is not { } windowId)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var window = await ExecutionMonitorChecks.Window(Configuration, windowId, _evaluations, Logger, cancellationToken).ConfigureAwait(false);
-        if (window.IsFailure || window.Value is not { } found)
+        if (!window.HasSucceeded(out var windowValue) || windowValue is not { } found)
         {
-            return window;
+            return window.PassUp();
         }
 
         var ended = found.Kind.LastEnded(found.Configuration, subject.At, found.Zone, Logger);
-        if (ended.IsFailure || ended.Value is not { } occurrences)
+        if (!ended.HasSucceeded(out var endedValue) || endedValue is not { } occurrences)
         {
-            return ended;
+            return ended.PassUp();
         }
 
         if (occurrences.Count == 0)
         {
             findings.Values.TryAdd(Missing, false);
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var occurrence = occurrences[0];
         var done = await _executions.EndedBetween(watch.ItemType, subject.SubjectId, occurrence.Start, subject.At, cancellationToken).ConfigureAwait(false);
-        if (done.IsFailure || done.Value is not { } endedRuns)
+        if (!done.HasSucceeded(out var doneValue) || doneValue is not { } endedRuns)
         {
-            return done;
+            return done.PassUp();
         }
 
         var none = !endedRuns.Concat(inFlight).Any(item => occurrence.Holds(item.CreatedAt));
@@ -260,6 +266,6 @@ public sealed class ExecutionMonitorEvaluator : EvaluatorBase<IEvaluationSubject
             findings.Holds(Moment(occurrence.Start));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

@@ -29,15 +29,13 @@ public sealed class TestUncopiedConfigMapper : PocoMapperBase
     public override IReadOnlyList<IChildCascadeDescriptor> CascadeChildren => [];
 
     /// <inheritdoc/>
-    public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger) => throw new NotSupportedException();
+    public override Result<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger) => throw new NotSupportedException();
 
     /// <inheritdoc/>
-    public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger)
+    public override Result<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger)
         => data[nameof(TestUncopiedConfig.CopyFails)] is true
-            ? GenericResult<object>.Failure(
-                MapperResultCodes.MappingFailed,
-                ResultDetails.Create("Type", nameof(TestUncopiedConfig), "Source", "dictionary", "Error", "this record cannot be copied"))
-            : GenericResult<object>.Success(new object());
+            ? Failure.From(MapperResultCodes.MappingFailed, ResultDetails.Create("Type", nameof(TestUncopiedConfig), "Source", "dictionary", "Error", "this record cannot be copied"))
+            : Result<object>.Succeeded(new object());
 
     /// <inheritdoc/>
     public override IReadOnlyList<string> GetPropertyNames() => [nameof(TestUncopiedConfig.CopyFails)];
@@ -53,7 +51,7 @@ public sealed class TestUncopiedConfigMapper : PocoMapperBase
     public override IReadOnlyList<string> InitOnlyPropertyNames => [];
 
     /// <inheritdoc/>
-    public override IGenericResult SetValue(object instance, string columnName, object? value) => throw new NotSupportedException();
+    public override Result SetValue(object instance, string columnName, object? value) => throw new NotSupportedException();
 
     /// <inheritdoc/>
     public override IList CreateList() => new List<TestUncopiedConfig>();

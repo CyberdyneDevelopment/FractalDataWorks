@@ -40,8 +40,8 @@ internal sealed class ManualTriggerTenantSteps
     public async Task WhenTheCurrentChoiceIsAsked()
     {
         var current = await Trigger().Current(TestContext.Current.CancellationToken);
-        _scenario.Last = current;
-        _choice = current.IsSuccess ? current.Value : null;
+        _scenario.Last = current.WithoutValue();
+        _choice = current.HasSucceeded(out var currentValue) ? currentValue : null;
     }
 
     [When("the trigger's tenant is worked out for a caller in {string} and a pipeline of {string}")]
@@ -61,7 +61,7 @@ internal sealed class ManualTriggerTenantSteps
     [Then("the choice is {string}")]
     public void ThenTheChoiceIs(string name)
     {
-        _scenario.Last.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_scenario.Last.CurrentMessage);
+        _scenario.Last.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_scenario.Last.ShouldNotBeNull().CurrentMessage);
         _choice.ShouldNotBeNull().Name.ShouldBe(name);
     }
 
@@ -81,7 +81,7 @@ internal sealed class ManualTriggerTenantSteps
     [Then("the root item is recorded in the tenant {string}")]
     public void ThenTheRootItemIsRecordedIn(string tenant)
     {
-        _scenario.Last.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_scenario.Last.CurrentMessage);
+        _scenario.Last.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_scenario.Last.ShouldNotBeNull().CurrentMessage);
         _scenario.Store.Items.Single().TenantId.ShouldBe(Tenants[tenant]);
     }
 

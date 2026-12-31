@@ -125,7 +125,7 @@ public sealed class EffectivePolicyResolverTests
         var project = CreateProject();
 
         // Act
-        var effective = (await sut.ResolveForProject(project, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var effective = (await sut.ResolveForProject(project, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         // Assert
         effective.StepFailurePolicy.ShouldBe("HaltStage");
@@ -156,7 +156,7 @@ public sealed class EffectivePolicyResolverTests
             resiliencyPolicyId: resiliencyId);
 
         // Act
-        var effective = (await sut.ResolveForProject(project, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var effective = (await sut.ResolveForProject(project, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         // Assert
         effective.StepFailurePolicy.ShouldBe("ContinueStage");
@@ -183,7 +183,7 @@ public sealed class EffectivePolicyResolverTests
         var project = CreateProject(stepFailurePolicy: "ContinueStage", allowCrossTenant: true);
 
         // Act
-        var effective = (await sut.ResolveForProject(project, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var effective = (await sut.ResolveForProject(project, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         // Assert
         effective.StepFailurePolicy.ShouldBe("ContinueStage");
@@ -366,7 +366,7 @@ public sealed class EffectivePolicyResolverTests
         var step = CreateStep();
 
         // Act
-        var projectEffective = (await sut.ResolveForProject(project, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var projectEffective = (await sut.ResolveForProject(project, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
         var stageEffective = sut.ResolveForStage(stage, projectEffective);
         var stepEffective = sut.ResolveForStep(step, stageEffective);
 
@@ -388,7 +388,7 @@ public sealed class EffectivePolicyResolverTests
         var step = CreateStep();
 
         // Act
-        var projectEffective = (await sut.ResolveForProject(project, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var projectEffective = (await sut.ResolveForProject(project, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
         var stageEffective = sut.ResolveForStage(stage, projectEffective);
         var stepEffective = sut.ResolveForStep(step, stageEffective);
 
@@ -415,7 +415,7 @@ public sealed class EffectivePolicyResolverTests
         var step = CreateStep(maxParallelPipelines: 4);
 
         // Act
-        var projectEffective = (await sut.ResolveForProject(project, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var projectEffective = (await sut.ResolveForProject(project, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
         var stageEffective = sut.ResolveForStage(stage, projectEffective);
         var stepEffective = sut.ResolveForStep(step, stageEffective);
 
@@ -438,7 +438,7 @@ public sealed class EffectivePolicyResolverTests
         var sut = new EffectivePolicyResolver(CreateServerDefaultsMock(requireApprovalToRun: true).Object);
 
         // Act
-        var effective = (await sut.ResolveForRootNode(CreateNode(), TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var effective = (await sut.ResolveForRootNode(CreateNode(), TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         // Assert
         effective.RequireApprovalToRun.ShouldBeTrue();
@@ -453,7 +453,7 @@ public sealed class EffectivePolicyResolverTests
         var sut = new EffectivePolicyResolver(CreateServerDefaultsMock(requireApprovalToRun: false).Object);
 
         // Act
-        var effective = (await sut.ResolveForRootNode(CreateNode(requireApprovalToRun: true), TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        var effective = (await sut.ResolveForRootNode(CreateNode(requireApprovalToRun: true), TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
 
         // Assert
         effective.RequireApprovalToRun.ShouldBeTrue();

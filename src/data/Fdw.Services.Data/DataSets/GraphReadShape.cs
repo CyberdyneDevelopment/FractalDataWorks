@@ -21,15 +21,16 @@ namespace Fdw.Services.Data;
 /// </remarks>
 internal static class GraphReadShape
 {
-    internal static IGenericResult<List<Dictionary<string, object?>>> Apply(
+    [ReturnsResultCodes(21005, 91010)]
+    internal static Result<List<Dictionary<string, object?>>> Apply(
         IEnumerable<IDictionary<string, object?>> rows, IFilterExpression? filter, IDataCommand command, ILogger logger)
     {
         var shaped = InMemoryQuery.Shape(
             rows.Select(row => new Dictionary<string, object?>(row, StringComparer.OrdinalIgnoreCase)), filter?.Root, (command as IQueryCommand)?.Ordering, logger);
-        if (shaped.IsFailure || shaped.Value is not { } ordered || (command as IQueryCommand)?.Paging is not { } paging)
+        if (!shaped.HasSucceeded(out var ordered) || ordered is null || (command as IQueryCommand)?.Paging is not { } paging)
             return shaped;
 
         var skipped = ordered.Skip(paging.Skip);
-        return GenericResult<List<Dictionary<string, object?>>>.Success([.. paging.Take is { } take ? skipped.Take(take) : skipped]);
+        return Result<List<Dictionary<string, object?>>>.Succeeded([.. paging.Take is { } take ? skipped.Take(take) : skipped]);
     }
 }

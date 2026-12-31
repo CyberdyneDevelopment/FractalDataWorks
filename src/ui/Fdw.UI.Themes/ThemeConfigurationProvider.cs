@@ -83,26 +83,31 @@ public sealed class ThemeConfigurationProvider
     /// <c>Theme</c>. A theme is never filled on load, so a theme loaded and saved again (the default theme moving, an update of the colors) carries a null text and keeps
     /// the stored one; a text the save states is written and a stated blank removes it.
     /// </remarks>
-    public Task<IGenericResult> Written(IThemeImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Written(IThemeImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DescribeWhenStated(OwnType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken);
 
     /// <inheritdoc />
     /// <remarks>A theme's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
-    public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 
     /// <summary>Reads the theme marked as the default.</summary>
     /// <param name="ct">A token to cancel the operation.</param>
     /// <returns>The default theme; a failure when the read fails, and a not-found failure when no theme is marked.</returns>
-    public async Task<IGenericResult<IThemeImplementationConfiguration>> GetDefault(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IThemeImplementationConfiguration>> GetDefault(CancellationToken ct = default)
     {
         var all = await Get(ct).ConfigureAwait(false);
-        if (!all.IsSuccess) return all.ToNewResult<IThemeImplementationConfiguration>();
+        if (!all.HasSucceeded(out var allValue)) return all.PassUp<IThemeImplementationConfiguration>();
 
-        return all.Value?.FirstOrDefault(theme => theme.IsDefault) is { } found
-            ? GenericResult<IThemeImplementationConfiguration>.Success(found)
-            : GenericResult<IThemeImplementationConfiguration>.Failure(
-                ThemeConfigurationProviderLog.NoDefaultTheme(_logger));
+        return allValue?.FirstOrDefault(theme => theme.IsDefault) is { } found
+            ? Result<IThemeImplementationConfiguration>.Succeeded(found)
+            : Failure.From(ThemeConfigurationProviderLog<ThemeConfigurationProvider>.NoDefaultTheme(_logger));
     }
 
     /// <summary>Makes the named theme the default and the one that was the default an ordinary theme.</summary>
@@ -113,34 +118,36 @@ public sealed class ThemeConfigurationProvider
     /// <param name="name">The theme to make the default.</param>
     /// <param name="ct">A token to cancel the operation.</param>
     /// <returns>Success; a not-found failure when no theme carries the name; or the read or write failure.</returns>
-    public async Task<IGenericResult> SetDefault(string name, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> SetDefault(string name, CancellationToken ct = default)
     {
         // Moving the default writes the theme that was the default as well, so who may move it is judged before anything is read or written (FDW-8232).
         var judged = DefaultWriter(name);
-        if (judged.IsFailure) return judged;
+        if (!judged.IsSuccess) return judged;
 
         var target = await Get(name, ct).ConfigureAwait(false);
-        if (!target.IsSuccess) return target;
-        if (target.Value is not { } chosen)
-            return GenericResult.Failure(ThemeConfigurationProviderLog.ThemeNotFound(_logger, name));
+        if (!target.HasSucceeded(out var targetValue)) return target.PassUp();
+        if (targetValue is not { } chosen)
+            return Failure.From(ThemeConfigurationProviderLog<ThemeConfigurationProvider>.ThemeNotFound(_logger, name));
 
         var all = await Get(ct).ConfigureAwait(false);
-        if (!all.IsSuccess) return all;
+        if (!all.HasSucceeded(out var allValue)) return all.PassUp();
 
-        var previous = all.Value?.FirstOrDefault(theme => theme.IsDefault && theme.Id != chosen.Id);
+        var previous = allValue?.FirstOrDefault(theme => theme.IsDefault && theme.Id != chosen.Id);
         if (previous is null && chosen.IsDefault)
         {
-            ThemeConfigurationProviderLog.DefaultThemeUnchanged(_logger, chosen.Name);
-            return GenericResult.Success();
+            ThemeConfigurationProviderLog<ThemeConfigurationProvider>.DefaultThemeUnchanged(_logger, chosen.Name);
+            return Result.Succeeded();
         }
 
         var moved = await SaveDefaultMove(previous, chosen, ct).ConfigureAwait(false);
-        if (moved.IsFailure) return moved;
+        if (!moved.IsSuccess) return moved;
 
         if (previous is null)
-            ThemeConfigurationProviderLog.DefaultThemeSet(_logger, chosen.Name);
+            ThemeConfigurationProviderLog<ThemeConfigurationProvider>.DefaultThemeSet(_logger, chosen.Name);
         else
-            ThemeConfigurationProviderLog.DefaultThemeMoved(_logger, chosen.Name, previous.Name);
+            ThemeConfigurationProviderLog<ThemeConfigurationProvider>.DefaultThemeMoved(_logger, chosen.Name, previous.Name);
         return moved;
     }
 
@@ -148,25 +155,29 @@ public sealed class ThemeConfigurationProvider
     /// <param name="name">The theme to remove.</param>
     /// <param name="ct">A token to cancel the operation.</param>
     /// <returns>Success; a not-found failure; a conflict failure naming why the theme stays; or the read or delete failure.</returns>
-    public async Task<IGenericResult> Remove(string name, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Remove(string name, CancellationToken ct = default)
     {
         var found = await Get(name, ct).ConfigureAwait(false);
-        if (!found.IsSuccess) return found;
-        if (found.Value is not { } theme)
-            return GenericResult.Failure(ThemeConfigurationProviderLog.ThemeNotFound(_logger, name));
+        if (!found.HasSucceeded(out var foundValue)) return found.PassUp();
+        if (foundValue is not { } theme)
+            return Failure.From(ThemeConfigurationProviderLog<ThemeConfigurationProvider>.ThemeNotFound(_logger, name));
         if (theme.IsDefault)
-            return GenericResult.Failure(ThemeConfigurationProviderLog.CannotRemoveDefaultTheme(_logger, theme.Name));
+            return Failure.From(ThemeConfigurationProviderLog<ThemeConfigurationProvider>.CannotRemoveDefaultTheme(_logger, theme.Name));
         if (theme.IsBuiltIn)
-            return GenericResult.Failure(ThemeConfigurationProviderLog.CannotRemoveBuiltInTheme(_logger, theme.Name));
+            return Failure.From(ThemeConfigurationProviderLog<ThemeConfigurationProvider>.CannotRemoveBuiltInTheme(_logger, theme.Name));
 
         return await Delete(theme.Name, ct).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult> SaveDefaultMove(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> SaveDefaultMove(
         IThemeImplementationConfiguration? previous, IThemeImplementationConfiguration chosen, CancellationToken ct)
     {
         var scope = await BeginWriteScope(ct).ConfigureAwait(false);
-        if (scope.IsFailure || scope.Value is not { } opened) return scope;
+        if (!scope.HasSucceeded(out var scopeValue) || scopeValue is not { } opened) return scope.PassUp();
 
         await using var unit = opened;
 
@@ -197,22 +208,25 @@ public sealed class ThemeConfigurationProvider
     /// The default theme is one for the whole server (FDW-8232): a write that sets or keeps a theme's IsDefault is admitted only for a caller acting in
     /// the global tenant, or a system context working for no tenant. Any other theme write follows the tenant's own rules, unchanged.
     /// </remarks>
-    public IGenericResult Admits(IThemeImplementationConfiguration record) => record.IsDefault ? DefaultWriter(record.Name) : GenericResult.Success();
+    [ReturnsResultCodes(60389, 102951)]
+    public Result Admits(IThemeImplementationConfiguration record) => record.IsDefault ? DefaultWriter(record.Name) : Result.Succeeded();
 
     /// <inheritdoc/>
-    public IGenericResult AdmitsRemoval(Guid id, string name) => GenericResult.Success();
+    [ReturnsResultCodes]
+    public Result AdmitsRemoval(Guid id, string name) => Result.Succeeded();
 
-    private IGenericResult DefaultWriter(string themeName)
+    [ReturnsResultCodes(60389, 102951)]
+    private Result DefaultWriter(string themeName)
     {
         if (_authentication is null)
         {
-            return GenericResult.Failure(ThemeConfigurationProviderLog.DefaultThemeWriterUnknown(_logger, themeName));
+            return Failure.From(ThemeConfigurationProviderLog<ThemeConfigurationProvider>.DefaultThemeWriterUnknown(_logger, themeName));
         }
 
         var caller = _authentication.Current;
         return ServerWriters.May(caller)
-            ? GenericResult.Success()
-            : GenericResult.Failure(ThemeConfigurationProviderLog.DefaultThemeWriteNotGlobal(
+            ? Result.Succeeded()
+            : Failure.From(ThemeConfigurationProviderLog<ThemeConfigurationProvider>.DefaultThemeWriteNotGlobal(
                 _logger, themeName, caller?.ActiveTenantId?.ToString() ?? LogPlaceholders.None));
     }
 }

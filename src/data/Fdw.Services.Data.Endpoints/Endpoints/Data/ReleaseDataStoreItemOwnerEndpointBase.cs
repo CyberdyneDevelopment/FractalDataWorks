@@ -57,7 +57,7 @@ public abstract class ReleaseDataStoreItemOwnerEndpointBase<TRequest> : Endpoint
     public override async Task HandleAsync(TRequest req, CancellationToken ct)
     {
         var released = await _ownership.Release(Address(req), ct).ConfigureAwait(false);
-        if (released.IsFailure)
+        if (!released.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(released, HttpContext)).ConfigureAwait(false);
             return;

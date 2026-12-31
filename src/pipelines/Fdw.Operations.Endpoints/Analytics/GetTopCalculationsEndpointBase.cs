@@ -51,21 +51,21 @@ public abstract class GetTopCalculationsEndpointBase : Endpoint<TopCalculationsR
     {
         try
         {
-            EndpointLog.ListingResources(_logger, "top-calculations");
+            EndpointLog<GetTopCalculationsEndpointBase>.ListingResources(_logger, "top-calculations");
 
             var result = await _analyticsService.GetTopCalculations(req, ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            await Send.OkAsync(result.Value!, ct).ConfigureAwait(false);
+            await Send.OkAsync(resultValue!, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            EndpointLog.OperationFailed(_logger, ex, "get", "analytics", "top-calculations");
+            EndpointLog<GetTopCalculationsEndpointBase>.OperationFailed(_logger, ex, "get", "analytics", "top-calculations");
             throw;
         }
     }

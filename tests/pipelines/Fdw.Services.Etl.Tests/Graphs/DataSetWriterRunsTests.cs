@@ -22,7 +22,7 @@ public sealed class DataSetWriterRunsTests
             .GroupBy(w => w.DataSet, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<DataSetWriter>)[.. g.Select(w => new DataSetWriter(Guid.NewGuid(), w.Pipeline, true))], StringComparer.OrdinalIgnoreCase);
         var writers = new Mock<IDataSetWriters>();
-        writers.Setup(w => w.ByDataSet(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriter>>>.Success(map));
+        writers.Setup(w => w.ByDataSet(It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyDictionary<string, IReadOnlyList<DataSetWriter>>>.Succeeded(map));
         return writers;
     }
 
@@ -35,8 +35,8 @@ public sealed class DataSetWriterRunsTests
 
         var result = await new DataSetWriterRuns(Writers().Object, tracker.Object).ByDataSet(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ShouldBeEmpty();
         tracker.Verify(t => t.GetLatestRuns(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -48,15 +48,14 @@ public sealed class DataSetWriterRunsTests
         var run = new Mock<IExecutionItem>().Object;
         var tracker = new Mock<IExecutionTracker>();
         tracker.Setup(t => t.GetLatestRuns(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<string, IExecutionItem>>.Success(
-                new Dictionary<string, IExecutionItem>(StringComparer.OrdinalIgnoreCase) { ["Load"] = run }));
+            .ReturnsAsync(Result<IReadOnlyDictionary<string, IExecutionItem>>.Succeeded(new Dictionary<string, IExecutionItem>(StringComparer.OrdinalIgnoreCase) { ["Load"] = run }));
 
         var result = await new DataSetWriterRuns(Writers(("Orders", "Load"), ("Customers", "Load"), ("Prices", "Sync")).Object, tracker.Object)
             .ByDataSet(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!["orders"].ShouldHaveSingleItem().LatestRun.ShouldBeSameAs(run);
-        result.Value["Prices"].ShouldHaveSingleItem().LatestRun.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!["orders"].ShouldHaveSingleItem().LatestRun.ShouldBeSameAs(run);
+        resultValue["Prices"].ShouldHaveSingleItem().LatestRun.ShouldBeNull();
         tracker.Verify(t => t.GetLatestRuns(It.Is<IReadOnlyCollection<string>>(names => names.Count == 2), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -67,7 +66,7 @@ public sealed class DataSetWriterRunsTests
     {
         var tracker = new Mock<IExecutionTracker>();
         tracker.Setup(t => t.GetLatestRuns(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<string, IExecutionItem>>.Failure(new Fdw.Messages.GenericMessage("the runs could not be read")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("the runs could not be read")));
 
         var result = await new DataSetWriterRuns(Writers(("Orders", "Load")).Object, tracker.Object).ByDataSet(TestContext.Current.CancellationToken);
 

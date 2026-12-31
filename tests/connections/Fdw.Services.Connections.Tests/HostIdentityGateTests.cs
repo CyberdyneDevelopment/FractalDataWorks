@@ -21,7 +21,7 @@ public class HostIdentityGateTests
 {
     private static readonly Dictionary<string, string?> NoValues = new();
 
-    private static (Mock<IConnectionType> Type, IConnectionImplementationConfiguration Connection) Connection(IGenericResult<bool> answer)
+    private static (Mock<IConnectionType> Type, IConnectionImplementationConfiguration Connection) Connection(Result<bool> answer)
     {
         var connection = new Mock<IConnectionImplementationConfiguration>();
         connection.SetupGet(c => c.Name).Returns("Warehouse");
@@ -57,7 +57,7 @@ public class HostIdentityGateTests
     [Fact]
     public void AConnectionThatActsAsTheHostIsRefusedToSomeoneWhoIsNotAPlatformAdministrator()
     {
-        var (type, connection) = Connection(GenericResult<bool>.Success(true));
+        var (type, connection) = Connection(Result<bool>.Succeeded(true));
 
         var result = HostIdentityGate.Admit(type.Object, connection, callerIsPlatformAdmin: false, NullLogger.Instance);
 
@@ -68,7 +68,7 @@ public class HostIdentityGateTests
     [Fact]
     public void APlatformAdministratorMaySaveAConnectionThatActsAsTheHost()
     {
-        var (type, connection) = Connection(GenericResult<bool>.Success(true));
+        var (type, connection) = Connection(Result<bool>.Succeeded(true));
 
         HostIdentityGate.Admit(type.Object, connection, callerIsPlatformAdmin: true, NullLogger.Instance)
             .IsSuccess.ShouldBeTrue();
@@ -77,7 +77,7 @@ public class HostIdentityGateTests
     [Fact]
     public void AConnectionThatCarriesItsOwnCredentialIsAnyonesToSave()
     {
-        var (type, connection) = Connection(GenericResult<bool>.Success(false));
+        var (type, connection) = Connection(Result<bool>.Succeeded(false));
 
         HostIdentityGate.Admit(type.Object, connection, callerIsPlatformAdmin: false, NullLogger.Instance)
             .IsSuccess.ShouldBeTrue();
@@ -86,9 +86,7 @@ public class HostIdentityGateTests
     [Fact]
     public void AConnectionTypeThatCannotTellIsARefusalEvenForAPlatformAdministrator()
     {
-        var undetermined = GenericResult<bool>.Failure(
-            ConnectionsResultCodes.ByName("HostIdentityUndetermined"),
-            ResultDetails.Create("name", "Warehouse", "reason", "it names no authentication method"));
+        var undetermined = Failure.From(ConnectionsResultCodes.ByName("HostIdentityUndetermined"), ResultDetails.Create("name", "Warehouse", "reason", "it names no authentication method"));
         var (type, connection) = Connection(undetermined);
 
         var result = HostIdentityGate.Admit(type.Object, connection, callerIsPlatformAdmin: true, NullLogger.Instance);
@@ -100,9 +98,7 @@ public class HostIdentityGateTests
     [Fact]
     public void TheRefusalIsA400WhoseDetailSaysWhyAndWhatToUseInstead()
     {
-        var result = GenericResult.Failure(
-            ConnectionsResultCodes.ByName("HostIdentityReservedToPlatform"),
-            ResultDetails.Create("name", "Warehouse", "connectionType", "MsSql"));
+        var result = Failure.From(ConnectionsResultCodes.ByName("HostIdentityReservedToPlatform"), ResultDetails.Create("name", "Warehouse", "connectionType", "MsSql"));
 
         var (status, response) = ResultHttpStatusMapper.Map(result, new DefaultHttpContext());
 

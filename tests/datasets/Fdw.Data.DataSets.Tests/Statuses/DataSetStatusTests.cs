@@ -30,7 +30,7 @@ public sealed class DataSetStatusTests
     }
 
     private static string StatusOf(params DataSetWriterRun[] writers)
-        => DataSetStatusResolver.Resolve("Orders", new DataSetStatusInput(writers, Window, Now), NullLogger.Instance).Value!.Name;
+        => DataSetStatusResolver.Resolve("Orders", new DataSetStatusInput(writers, Window, Now), NullLogger.Instance).ShouldHaveSucceeded()!.Name;
 
     [Fact]
     public void ADataSetNoPipelineWritesIsUnwritten() => StatusOf().ShouldBe("Unwritten");

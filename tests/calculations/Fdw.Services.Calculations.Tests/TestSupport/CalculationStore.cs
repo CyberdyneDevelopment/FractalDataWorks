@@ -41,7 +41,7 @@ internal sealed class CalculationStore
         Gateway
             .Setup(g => g.Execute<CalculationEntityDomainConfiguration>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<CalculationEntityDomainConfiguration>.Success(default!));
+            .ReturnsAsync(Result<CalculationEntityDomainConfiguration>.NoValue());
 
         // A save resolves the domain container from the gateway's loaded store before it writes
         // (FDW-892: relationships come from the configured keys), so the store has to answer with a
@@ -49,10 +49,10 @@ internal sealed class CalculationStore
         // it is what reads the container's key.
         var container = new Mock<IDataContainer>();
         var path = new Mock<IDataNodePath>();
-        path.Setup(p => p.Container(It.IsAny<string>())).Returns(GenericResult<IDataContainer>.Success(container.Object));
+        path.Setup(p => p.Container(It.IsAny<string>())).Returns(Result<IDataContainer>.Succeeded(container.Object));
         var dataStore = new Mock<IDataStore>();
         dataStore.SetupGet(d => d.Name).Returns(StoreName);
-        dataStore.Setup(d => d.Path(It.IsAny<string>())).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        dataStore.Setup(d => d.Path(It.IsAny<string>())).Returns(Result<IDataNodePath>.Succeeded(path.Object));
         Gateway.SetupGet(g => g.DataStores).Returns([dataStore.Object]);
 
         // Minting a domain row writes it and reads back its key values; saving onto an existing one
@@ -62,29 +62,26 @@ internal sealed class CalculationStore
             .Setup(g => g.Execute<ConfigurationWriteResult>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken __) =>
-                GenericResult<ConfigurationWriteResult>.Success(
-                    // A retire reports the row it retired -- a new version of a domain row is only written once
-                    // the previous one is known to have been retired -- and a write reports the row it wrote.
-                    command is IConfigurationRetireCommand
+                Result<ConfigurationWriteResult>.Succeeded(command is IConfigurationRetireCommand
                         ? new ConfigurationWriteResult([DomainKeys()], new Dictionary<string, object?>(StringComparer.Ordinal))
                         : new ConfigurationWriteResult([], DomainKeys())));
         Gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(
                 [new Dictionary<string, object?>(DomainKeys(), StringComparer.Ordinal) { ["TenantId"] = PlatformTenants.GlobalTenant }]));
 
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways
             .Setup(p => p.Get(It.IsAny<string>()))
-            .Returns(GenericResult<IConfigurationGateway>.Success(Gateway.Object));
+            .Returns(Result<IConfigurationGateway>.Succeeded(Gateway.Object));
 
         Implementations = new Mock<IConfigurationSupersedeParticipant<ICalculationEntityImplementationConfiguration>>();
         // The stand-in states the configuration type the real implementation provider saves, so the domain's attach check walks it (FDW-8314).
         Implementations.SetupGet(p => p.ConfigurationType).Returns(typeof(WindowedCalculationConfiguration));
         Implementations
             .Setup(p => p.Supersede(It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         Provider = new CalculationConfigurationProvider(
             NullLogger<CalculationConfigurationProvider>.Instance, gateways.Object, StoreName, "calc", "CalculationEntity", Placing(),
             DescriptionDoubles.Writer(), DescriptionDoubles.Reader(), DescriptionDoubles.Queries());
@@ -100,10 +97,10 @@ internal sealed class CalculationStore
         var placement = new Mock<Fdw.Services.Configuration.IConfigurationPlacement>();
         placement
             .Setup(p => p.Place(It.IsAny<Fdw.Services.Configuration.PlacementRequest>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         placement
             .Setup(p => p.Unplace(It.IsAny<Fdw.Services.Configuration.PlacementRequest>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return placement.Object;
     }
 
@@ -122,16 +119,16 @@ internal sealed class CalculationStore
     /// <summary>What the store holds: one row per record, each naming the record.</summary>
     public CalculationStore Holds(params ICalculationEntityImplementationConfiguration[] records)
     {
-        Rows(GenericResult<IEnumerable<CalculationEntityDomainConfiguration>>.Success(RowsFor(records)));
+        Rows(Result<IEnumerable<CalculationEntityDomainConfiguration>>.Succeeded(RowsFor(records)));
         foreach (var record in records)
         {
             // A single read asks for the record to a depth; the list read asks for the whole of it.
             Implementations
                 .Setup(p => p.Get(record.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<ICalculationEntityImplementationConfiguration>.Success(record));
+                .ReturnsAsync(Result<ICalculationEntityImplementationConfiguration>.Succeeded(record));
             Implementations
                 .Setup(p => p.Get(record.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<ICalculationEntityImplementationConfiguration>.Success(record));
+                .ReturnsAsync(Result<ICalculationEntityImplementationConfiguration>.Succeeded(record));
             _held[record.Id] = record;
         }
 
@@ -145,17 +142,17 @@ internal sealed class CalculationStore
         var rows = Gateway.SetupSequence(g => g.Execute<IEnumerable<CalculationEntityDomainConfiguration>>(
             It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()));
         foreach (var read in reads)
-            rows = rows.ReturnsAsync(GenericResult<IEnumerable<CalculationEntityDomainConfiguration>>.Success(RowsFor(read)));
+            rows = rows.ReturnsAsync(Result<IEnumerable<CalculationEntityDomainConfiguration>>.Succeeded(RowsFor(read)));
 
         foreach (var record in reads.SelectMany(read => read))
         {
             // A single read asks for the record to a depth; the list read asks for the whole of it.
             Implementations
                 .Setup(p => p.Get(record.Id, It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<ICalculationEntityImplementationConfiguration>.Success(record));
+                .ReturnsAsync(Result<ICalculationEntityImplementationConfiguration>.Succeeded(record));
             Implementations
                 .Setup(p => p.Get(record.Id, It.IsAny<int>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<ICalculationEntityImplementationConfiguration>.Success(record));
+                .ReturnsAsync(Result<ICalculationEntityImplementationConfiguration>.Succeeded(record));
             _held[record.Id] = record;
         }
 
@@ -165,11 +162,11 @@ internal sealed class CalculationStore
 
     /// <summary>What each successive read of ONE record answers, in order.</summary>
     public CalculationStore RecordInTurn(
-        Guid id, params IGenericResult<ICalculationEntityImplementationConfiguration>[] reads)
+        Guid id, params Result<ICalculationEntityImplementationConfiguration>[] reads)
     {
         // The list read and a single read reach the record through different overloads; one queue
         // answers both, so the reads come back in the order they are made.
-        var answers = new Queue<IGenericResult<ICalculationEntityImplementationConfiguration>>(reads);
+        var answers = new Queue<Result<ICalculationEntityImplementationConfiguration>>(reads);
         Implementations
             .Setup(p => p.Get(id, It.IsAny<CancellationToken>()))
             .Returns(() => Task.FromResult(answers.Dequeue()));
@@ -183,18 +180,16 @@ internal sealed class CalculationStore
             .Returns((IEnumerable<Guid> ids, int _, CancellationToken _) =>
             {
                 if (!ids.Contains(id))
-                    return Task.FromResult<IGenericResult<IReadOnlyDictionary<Guid, ICalculationEntityImplementationConfiguration>>>(
-                        GenericResult<IReadOnlyDictionary<Guid, ICalculationEntityImplementationConfiguration>>.Success(
-                            new Dictionary<Guid, ICalculationEntityImplementationConfiguration>()));
+                    return Task.FromResult<Result<IReadOnlyDictionary<Guid, ICalculationEntityImplementationConfiguration>>>(
+                        Result<IReadOnlyDictionary<Guid, ICalculationEntityImplementationConfiguration>>.Succeeded(new Dictionary<Guid, ICalculationEntityImplementationConfiguration>()));
 
                 var next = answers.Dequeue();
-                return Task.FromResult<IGenericResult<IReadOnlyDictionary<Guid, ICalculationEntityImplementationConfiguration>>>(
-                    next.IsSuccess
-                        ? GenericResult<IReadOnlyDictionary<Guid, ICalculationEntityImplementationConfiguration>>.Success(
-                            next.Value is null
+                return Task.FromResult<Result<IReadOnlyDictionary<Guid, ICalculationEntityImplementationConfiguration>>>(
+                    next.HasSucceeded(out var nextValue)
+                        ? Result<IReadOnlyDictionary<Guid, ICalculationEntityImplementationConfiguration>>.Succeeded(nextValue is null
                                 ? new Dictionary<Guid, ICalculationEntityImplementationConfiguration>()
-                                : new Dictionary<Guid, ICalculationEntityImplementationConfiguration> { [id] = next.Value })
-                        : GenericResult<IReadOnlyDictionary<Guid, ICalculationEntityImplementationConfiguration>>.Failure(new GenericMessage(next.CurrentMessage ?? string.Empty)));
+                                : new Dictionary<Guid, ICalculationEntityImplementationConfiguration> { [id] = nextValue })
+                        : Failure.From(new GenericMessage(next.CurrentMessage ?? string.Empty)));
             });
         return this;
     }
@@ -205,13 +200,12 @@ internal sealed class CalculationStore
     private void ServeSetsFromWhatIsHeld()
         => Implementations
             .Setup(p => p.GetSet(It.IsAny<IEnumerable<Guid>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
-            .Returns((IEnumerable<Guid> ids, int _, CancellationToken _) => Task.FromResult<IGenericResult<IReadOnlyDictionary<Guid, ICalculationEntityImplementationConfiguration>>>(
-                GenericResult<IReadOnlyDictionary<Guid, ICalculationEntityImplementationConfiguration>>.Success(
-                    ids.Where(_held.ContainsKey).Distinct().ToDictionary(id => id, id => _held[id]))));
+            .Returns((IEnumerable<Guid> ids, int _, CancellationToken _) => Task.FromResult<Result<IReadOnlyDictionary<Guid, ICalculationEntityImplementationConfiguration>>>(
+                Result<IReadOnlyDictionary<Guid, ICalculationEntityImplementationConfiguration>>.Succeeded(ids.Where(_held.ContainsKey).Distinct().ToDictionary(id => id, id => _held[id]))));
 
     /// <summary>The store cannot be read.</summary>
     public CalculationStore Unreadable(string reason)
-        => Rows(GenericResult<IEnumerable<CalculationEntityDomainConfiguration>>.Failure(new GenericMessage(reason)));
+        => Rows(Failure.From(new GenericMessage(reason)));
 
     /// <summary>Reading the store throws.</summary>
     public CalculationStore Throws(Exception error)
@@ -229,7 +223,7 @@ internal sealed class CalculationStore
         Implementations
             .Setup(p => p.Save(It.IsAny<ICalculationEntityImplementationConfiguration>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback<ICalculationEntityImplementationConfiguration, IDataContainer, IReadOnlyDictionary<string, object?>, ConfigurationWriteScope, CancellationToken>((record, _, _, _, _) => captured?.Invoke(record))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Success(new ConfigurationWriteResult([], new Dictionary<string, object?>(StringComparer.Ordinal))));
+            .ReturnsAsync(Result<ConfigurationWriteResult>.Succeeded(new ConfigurationWriteResult([], new Dictionary<string, object?>(StringComparer.Ordinal))));
         return this;
     }
 
@@ -238,7 +232,7 @@ internal sealed class CalculationStore
     {
         Implementations
             .Setup(p => p.Save(It.IsAny<ICalculationEntityImplementationConfiguration>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationWriteResult>.Failure(new GenericMessage(reason)));
+            .ReturnsAsync(Failure.From(new GenericMessage(reason)));
         return this;
     }
 
@@ -256,7 +250,7 @@ internal sealed class CalculationStore
     {
         Implementations
             .Setup(p => p.Delete(It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return this;
     }
 
@@ -265,7 +259,7 @@ internal sealed class CalculationStore
     {
         Implementations
             .Setup(p => p.Delete(It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new GenericMessage(reason)));
+            .ReturnsAsync(Failure.From(new GenericMessage(reason)));
         return this;
     }
 
@@ -302,7 +296,7 @@ internal sealed class CalculationStore
             IsEnabled = record.IsEnabled,
         }).ToList();
 
-    private CalculationStore Rows(IGenericResult<IEnumerable<CalculationEntityDomainConfiguration>> rows)
+    private CalculationStore Rows(Result<IEnumerable<CalculationEntityDomainConfiguration>> rows)
     {
         Gateway
             .Setup(g => g.Execute<IEnumerable<CalculationEntityDomainConfiguration>>(

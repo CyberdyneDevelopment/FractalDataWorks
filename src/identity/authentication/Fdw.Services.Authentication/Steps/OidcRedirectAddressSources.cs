@@ -40,17 +40,19 @@ public abstract partial class OidcRedirectAddressSources : TypeCollectionBase<Oi
     /// <param name="allowedOrigins">The row's AllowedRedirectOrigins, as stated.</param>
     /// <param name="logger">The logger refusals are written to.</param>
     /// <returns>What the row states, checked; or the refusal naming what is missing or wrong.</returns>
-    public static IGenericResult<OidcRedirectAddress> Read(
-        string authority, string? source, string? redirectUri, string? allowedOrigins, ILogger logger)
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<OidcRedirectAddress> Read(
+        string authority, string? source, string? redirectUri, string? allowedOrigins, ILogger<OidcRedirectAddressSources> logger)
     {
         if (string.IsNullOrWhiteSpace(source))
         {
-            return GenericResult<OidcRedirectAddress>.Failure(RedirectAddressLog.SourceNotStated(logger, authority, KnownNames()));
+            return Failure.From(RedirectAddressLog<OidcRedirectAddressSources>.SourceNotStated(logger, authority, KnownNames()));
         }
 
         var chosen = ByName(source.Trim());
         return chosen.IsEmpty
-            ? GenericResult<OidcRedirectAddress>.Failure(RedirectAddressLog.SourceUnknown(logger, authority, source, KnownNames()))
+            ? Failure.From(RedirectAddressLog<OidcRedirectAddressSources>.SourceUnknown(logger, authority, source, KnownNames()))
             : chosen.Check(authority, redirectUri, allowedOrigins, logger);
     }
 }

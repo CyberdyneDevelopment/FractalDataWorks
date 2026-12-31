@@ -44,7 +44,7 @@ public sealed class DataOperationRuleTests
     {
         var container = Container("Orders", "Table", "Query", "Insert", "Update", "Delete");
 
-        DataOperationRule.Check(container.Object, ["Insert", "Update"], NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        DataOperationRule.Check(container.Object, ["Insert", "Update"], NullLogger<DataOperationRuleTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class DataOperationRuleTests
     {
         var container = Container("UserPermissionGrant", "View", "Query");
 
-        var refused = DataOperationRule.Check(container.Object, ["Insert", "Update"], NullLogger.Instance);
+        var refused = DataOperationRule.Check(container.Object, ["Insert", "Update"], NullLogger<DataOperationRuleTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.Messages.Select(message => message.Code).ShouldContain("DATA-61148");
@@ -72,7 +72,7 @@ public sealed class DataOperationRuleTests
     {
         var container = Container("Orders", "Table");
 
-        DataOperationRule.Check(container.Object, ["Query"], NullLogger.Instance).IsFailure.ShouldBeTrue();
+        DataOperationRule.Check(container.Object, ["Query"], NullLogger<DataOperationRuleTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     private sealed class StatingTranslator(params string[] operations) : IDataCommandTranslator<ConnectionBaseTests.TestNativeCommand>, IStatesOperations
@@ -89,11 +89,11 @@ public sealed class DataOperationRuleTests
 
         public string Category => "Test";
 
-        public Task<IGenericResult<ConnectionBaseTests.TestNativeCommand>> Translate(IDataCommand command, IStorageContainer container, ILogger logger, CancellationToken cancellationToken = default)
+        public Task<Result<ConnectionBaseTests.TestNativeCommand>> Translate(IDataCommand command, IStorageContainer container, ILogger logger, CancellationToken cancellationToken = default)
         {
             Translated++;
-            return Task.FromResult<IGenericResult<ConnectionBaseTests.TestNativeCommand>>(
-                GenericResult<ConnectionBaseTests.TestNativeCommand>.Success(new ConnectionBaseTests.TestNativeCommand { Sql = "SELECT 1" }));
+            return Task.FromResult<Result<ConnectionBaseTests.TestNativeCommand>>(
+                Result<ConnectionBaseTests.TestNativeCommand>.Succeeded(new ConnectionBaseTests.TestNativeCommand { Sql = "SELECT 1" }));
         }
     }
 
@@ -111,18 +111,18 @@ public sealed class DataOperationRuleTests
 
         protected override IDataCommandTranslator<ConnectionBaseTests.TestNativeCommand> GetTranslator(string commandType) => _translator;
 
-        protected override IGenericResult ApplyCommandTimeout(ConnectionBaseTests.TestNativeCommand native, TimeSpan timeout, string owner) => GenericResult.Success();
+        protected override Result ApplyCommandTimeout(ConnectionBaseTests.TestNativeCommand native, TimeSpan timeout, string owner) => Result.Succeeded();
 
-        protected override Task<IGenericResult<T>> Execute<T>(ConnectionBaseTests.TestNativeCommand command, IStorageContainer container, CancellationToken cancellationToken)
+        protected override Task<Result<T>> Execute<T>(ConnectionBaseTests.TestNativeCommand command, IStorageContainer container, CancellationToken cancellationToken)
         {
             Ran++;
-            return Task.FromResult(GenericResult<T>.Success((T)(object)"ran"));
+            return Task.FromResult(Result<T>.Succeeded((T)(object)"ran"));
         }
 
-        protected override Task<IGenericResult> Execute(ConnectionBaseTests.TestNativeCommand command, IStorageContainer container, CancellationToken cancellationToken)
+        protected override Task<Result> Execute(ConnectionBaseTests.TestNativeCommand command, IStorageContainer container, CancellationToken cancellationToken)
         {
             Ran++;
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
     }
 
@@ -160,7 +160,7 @@ public sealed class DataOperationRuleTests
 
         var result = await connection.Execute<string>(Command(), Container("Orders", "Table", "Query", "Insert").Object, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         translator.Translated.ShouldBe(1);
         connection.Ran.ShouldBe(1);
     }
@@ -174,12 +174,12 @@ public sealed class DataOperationRuleTests
         translator.Setup(t => t.Name).Returns("Query");
         translator
             .Setup(t => t.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<ILogger>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConnectionBaseTests.TestNativeCommand>.Success(new ConnectionBaseTests.TestNativeCommand { Sql = "SELECT 1" }));
+            .ReturnsAsync(Result<ConnectionBaseTests.TestNativeCommand>.Succeeded(new ConnectionBaseTests.TestNativeCommand { Sql = "SELECT 1" }));
         var connection = new RuleConnection(translator.Object);
 
         var result = await connection.Execute<string>(Command(), Container("Feed", "Endpoint").Object, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         connection.Ran.ShouldBe(1);
     }
 }

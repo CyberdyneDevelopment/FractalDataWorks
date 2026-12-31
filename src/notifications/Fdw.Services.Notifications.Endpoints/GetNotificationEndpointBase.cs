@@ -36,24 +36,26 @@ public abstract class GetNotificationEndpointBase : CrudGetEndpointBase<Notifica
     protected override string GetResourceIdentifier(NotificationNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<NotificationDetailDto?>> FindByIdentifier(NotificationNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<NotificationDetailDto?>> FindByIdentifier(NotificationNameRequest request, CancellationToken ct)
     {
-        NotificationEndpointLog.GettingNotification(Logger, request.Name);
+        NotificationEndpointLog<CrudGetEndpointBase<NotificationNameRequest, NotificationDetailDto>>.GettingNotification(Logger, request.Name);
 
         var notificationResult = await _provider.Get(request.Name, ct).ConfigureAwait(false);
 
         // A failed read is passed up with its own code; only a notification that is not there answers with no value, which is the not-found answer (FDW-8952).
-        if (notificationResult.IsFailure)
+        if (notificationResult.IsNone)
         {
-            return notificationResult.ToNewResult<NotificationDetailDto?>();
+            NotificationEndpointLog<CrudGetEndpointBase<NotificationNameRequest, NotificationDetailDto>>.NotificationNotFound(Logger, request.Name);
+            return Result<NotificationDetailDto?>.NoValue();
         }
 
-        if (notificationResult.Value is null)
+        if (!notificationResult.HasSucceeded(out var notificationValue) || notificationValue is null)
         {
-            NotificationEndpointLog.NotificationNotFound(Logger, request.Name);
-            return GenericResult<NotificationDetailDto?>.Success(null);
+            return notificationResult.PassUp<NotificationDetailDto?>();
         }
 
-        return GenericResult<NotificationDetailDto?>.Success(NotificationMapper.ToDetail(notificationResult.Value));
+        return Result<NotificationDetailDto?>.Succeeded(NotificationMapper.ToDetail(notificationValue));
     }
 }

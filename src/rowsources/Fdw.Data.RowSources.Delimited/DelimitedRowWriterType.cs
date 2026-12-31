@@ -39,7 +39,10 @@ public sealed class DelimitedRowWriterType : RecordWriterTypeBase
     public override string FileExtension => "csv";
 
     /// <inheritdoc />
-    public override IGenericResult<RowWriterOptions> CreateOptions(IReadOnlyList<string> columns, IReadOnlyDictionary<string, object> stated, string owner)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<RowWriterOptions> CreateOptions(IReadOnlyList<string> columns, IReadOnlyDictionary<string, object> stated, string owner)
     {
         var choices = new RowFormatChoices(stated, owner, Format);
         // Why: the columns come in a stable order from whoever asks for the rows, never inferred from the first row.

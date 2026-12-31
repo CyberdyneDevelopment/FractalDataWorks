@@ -46,7 +46,7 @@ public sealed class RankedRowSearch
     private readonly string? _descriptionColumn;
     private readonly IRowDescriptions? _descriptions;
     private readonly string _keyColumn;
-    private readonly ILogger _logger;
+    private readonly ILogger<RankedSearchBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="RankedRowSearch"/> class.</summary>
     /// <param name="reader">Reads the container's rows.</param>
@@ -56,7 +56,7 @@ public sealed class RankedRowSearch
     /// <param name="logger">The logger a search is traced through.</param>
     /// <param name="descriptions">Where the description is kept when the container's table has no column for it.</param>
     public RankedRowSearch(
-        ConfigurationRowReader reader, string nameColumn, string? descriptionColumn, string keyColumn, ILogger? logger = null, IRowDescriptions? descriptions = null)
+        ConfigurationRowReader reader, string nameColumn, string? descriptionColumn, string keyColumn, ILogger<RankedSearchBase>? logger = null, IRowDescriptions? descriptions = null)
     {
         if ((descriptionColumn is null) == (descriptions is null))
         {
@@ -68,7 +68,7 @@ public sealed class RankedRowSearch
         _descriptionColumn = descriptionColumn;
         _descriptions = descriptions;
         _keyColumn = keyColumn;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<RankedSearchBase>.Instance;
     }
 
     /// <summary>Finds the closest rows to a text.</summary>
@@ -76,7 +76,9 @@ public sealed class RankedRowSearch
     /// <param name="window">How many of the closest rows to return.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The closest rows and the number of rows that match, or the failure of a read.</returns>
-    public async Task<IGenericResult<RankedRows>> Search(string text, int window, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<RankedRows>> Search(string text, int window, CancellationToken cancellationToken = default)
     {
         var order = new[] { _nameColumn, _keyColumn };
         var found = new Dictionary<long, RankedRow>();
@@ -84,9 +86,9 @@ public sealed class RankedRowSearch
         var matches = text.Length == 0
             ? await Browse(order, window, found, cancellationToken).ConfigureAwait(false)
             : await Find(text, order, window, found, cancellationToken).ConfigureAwait(false);
-        if (matches.IsFailure)
+        if (!matches.HasSucceeded(out var matchesValue))
         {
-            return matches.ToNewResult<RankedRows>();
+            return matches.PassUp<RankedRows>();
         }
 
         var closest = found.Values
@@ -95,35 +97,39 @@ public sealed class RankedRowSearch
             .ThenBy(candidate => candidate.Key)
             .Take(window)
             .ToList();
-        ConfigurationRowReaderLog.Searched(_logger, _reader.ContainerName, text, window, found.Count, matches.Value);
-        return GenericResult<RankedRows>.Success(new RankedRows(closest, matches.Value));
+        ConfigurationRowReaderLog<RankedSearchBase>.Searched(_logger, _reader.ContainerName, text, window, found.Count, matchesValue);
+        return Result<RankedRows>.Succeeded(new RankedRows(closest, matchesValue));
     }
 
     // No text: every row matches equally, so the first rows by name are the answer.
-    private async Task<IGenericResult<int>> Browse(string[] order, int window, Dictionary<long, RankedRow> found, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<int>> Browse(string[] order, int window, Dictionary<long, RankedRow> found, CancellationToken cancellationToken)
     {
         var page = await _reader.Page(null, order, 0, window, true, cancellationToken).ConfigureAwait(false);
-        if (page.IsFailure)
+        if (!page.HasSucceeded(out var pageValue))
         {
-            return page.ToNewResult<int>();
+            return page.PassUp<int>();
         }
 
-        Add(found, page.Value!, string.Empty);
+        Add(found, pageValue!, string.Empty);
         return await _reader.Count(null, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<int>> Find(string text, string[] order, int window, Dictionary<long, RankedRow> found, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<int>> Find(string text, string[] order, int window, Dictionary<long, RankedRow> found, CancellationToken cancellationToken)
     {
         var described = await InDescription(text, cancellationToken).ConfigureAwait(false);
-        if (described.IsFailure || described.Value is not { } inDescription)
+        if (!described.HasSucceeded(out var describedValue) || describedValue is not { } inDescription)
         {
-            return described.ToNewResult<int>();
+            return described.PassUp<int>();
         }
 
         var starting = await _reader.Page(Condition(_nameColumn, "StartsWith", text), order, 0, window, true, cancellationToken).ConfigureAwait(false);
-        if (starting.IsFailure || starting.Value is not { } startingRows)
+        if (!starting.HasSucceeded(out var startingValue) || startingValue is not { } startingRows)
         {
-            return starting.ToNewResult<int>();
+            return starting.PassUp<int>();
         }
 
         Add(found, startingRows, text);
@@ -132,9 +138,9 @@ public sealed class RankedRowSearch
         if (startingRows.Count < window)
         {
             var wider = await ReadWider(text, order, window, found, inDescription, cancellationToken).ConfigureAwait(false);
-            if (wider.IsFailure)
+            if (!wider.IsSuccess)
             {
-                return wider.ToNewResult<int>();
+                return wider.PassUp<int>();
             }
         }
 
@@ -143,26 +149,30 @@ public sealed class RankedRowSearch
     }
 
     // The rows whose name contains the text, and those whose description does, twice the window of each.
-    private async Task<IGenericResult> ReadWider(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> ReadWider(
         string text, string[] order, int window, Dictionary<long, RankedRow> found, IFilterNode inDescription, CancellationToken cancellationToken)
     {
         foreach (var condition in new[] { Condition(_nameColumn, "Contains", text), inDescription })
         {
             var read = await _reader.Page(condition, order, 0, 2 * window, true, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is not { } rows)
+            if (!read.HasSucceeded(out var readValue) || readValue is not { } rows)
             {
-                return read;
+                return read.PassUp();
             }
 
             Add(found, rows, text);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The description holds the text: a condition on its column, or the one where it is kept states, tested in the query that reads or counts the rows.
-    private Task<IGenericResult<IFilterNode>> InDescription(string text, CancellationToken cancellationToken) => _descriptionColumn is { } column
-        ? Task.FromResult(GenericResult<IFilterNode>.Success(Condition(column, "Contains", text)))
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<IFilterNode>> InDescription(string text, CancellationToken cancellationToken) => _descriptionColumn is { } column
+        ? Task.FromResult(Result<IFilterNode>.Succeeded(Condition(column, "Contains", text)))
         : _descriptions!.DescribedBy(text, cancellationToken);
 
     // Ranks each row here, by the rule every source shares, and keeps one of a row that more than one window read.

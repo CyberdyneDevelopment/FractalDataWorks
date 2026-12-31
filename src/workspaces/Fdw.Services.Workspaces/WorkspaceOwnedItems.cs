@@ -12,12 +12,14 @@ namespace Fdw.Services.Workspaces;
 public static class WorkspaceOwnedItems
 {
     /// <summary>The rows by which the workspace owns something whose release is decided.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="workspaceName">The workspace, for messages.</param>
     /// <param name="resources">Resource rows of the workspace.</param>
     /// <param name="logger">The logger a row that cannot be judged is reported to.</param>
     /// <returns>The rows; <c>WorkspaceOwnedItemTypeUnknown</c> when an owned row is of a type this host does not have.</returns>
-    public static IGenericResult<IReadOnlyList<WorkspaceResourceConfiguration>> Decided(
-        string workspaceName, IEnumerable<WorkspaceResourceConfiguration> resources, ILogger? logger)
+    [ReturnsResultCodes(41009)]
+    public static Result<IReadOnlyList<WorkspaceResourceConfiguration>> Decided<TOwner>(
+        string workspaceName, IEnumerable<WorkspaceResourceConfiguration> resources, ILogger<TOwner>? logger)
     {
         var owns = WorkspaceResourceRelationships.ByName("Owns").Name;
         var decided = new List<WorkspaceResourceConfiguration>();
@@ -28,8 +30,8 @@ public static class WorkspaceOwnedItems
             var kind = WorkspaceItemTypes.ByName(resource.ResourceType);
             if (ReferenceEquals(kind, WorkspaceItemTypes.NotFound))
             {
-                return GenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>.Failure(
-                    WorkspacesResultCodes.ByName("WorkspaceOwnedItemTypeUnknown"), logger ?? NullLogger.Instance,
+                return Failure.From(
+                    WorkspacesResultCodes.ByName("WorkspaceOwnedItemTypeUnknown"), logger ?? NullLogger<TOwner>.Instance,
                     ResultDetails.Create(
                         "name", workspaceName, "itemType", resource.ResourceType,
                         "item", resource.ResourceId.ToString("D", CultureInfo.InvariantCulture))
@@ -39,6 +41,6 @@ public static class WorkspaceOwnedItems
             if (kind.ReleaseIsDecided) decided.Add(resource);
         }
 
-        return GenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>.Success(decided);
+        return Result<IReadOnlyList<WorkspaceResourceConfiguration>>.Succeeded(decided);
     }
 }

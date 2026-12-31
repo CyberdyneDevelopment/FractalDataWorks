@@ -39,7 +39,7 @@ public sealed class InMemoryJoinPolicy : IInMemoryJoinPolicy
     private static readonly AsyncLocal<bool> Reading = new();
 
     private readonly IServerSettingConfigurationProvider _settings;
-    private readonly ILogger _logger;
+    private readonly ILogger<InMemoryJoinPolicy> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="InMemoryJoinPolicy"/> class.</summary>
     /// <param name="settings">The server settings the platform's choice is read from.</param>
@@ -51,27 +51,33 @@ public sealed class InMemoryJoinPolicy : IInMemoryJoinPolicy
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<bool>> IgnoresCase(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<bool>> IgnoresCase(CancellationToken cancellationToken = default)
     {
         if (Reading.Value)
         {
-            return GenericResult<bool>.Failure(InMemoryJoinLog.ReadMetItsOwnJoin(_logger, SettingName));
+            return Failure.From(InMemoryJoinLog<InMemoryJoinPolicy>.ReadMetItsOwnJoin(_logger, SettingName));
         }
 
         // Why set inside this asynchronous method: the change reaches every call the read makes and no caller, and ends when the method does.
         Reading.Value = true;
         var records = await _settings.Get(Named(), cancellationToken).ConfigureAwait(false);
-        if (records.IsFailure)
+        if (records.IsCancelled) return records.PassUp<bool>();
+
+        if (!records.HasSucceeded(out var recordsValue))
         {
-            return Unread(records, records.FailureReason().Message, cancellationToken);
+            return Unread(records.PassUp(), records.FailureReason().Message, cancellationToken);
         }
 
-        if (records.Value is not { } page)
+        if (recordsValue is not { } page)
         {
-            return GenericResult<bool>.Failure(InMemoryJoinLog.SettingUnread(_logger, SettingName, records.NoValueReason().Message));
+            return Failure.From(InMemoryJoinLog<InMemoryJoinPolicy>.SettingUnread(_logger, SettingName, records.NoValueReason().Message));
         }
 
         var found = await page.Items.ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (page.Outcome.IsCancelled) return page.Outcome.PassUp<bool>();
+
         if (page.Outcome.IsFailure)
         {
             return Unread(page.Outcome, page.Outcome.FailureReason().Message, cancellationToken);
@@ -98,47 +104,55 @@ public sealed class InMemoryJoinPolicy : IInMemoryJoinPolicy
         null);
 
     // What the row of a setting that has a domain record states. A record with no member is a broken row, not a setting nobody stated.
-    private async Task<IGenericResult<bool>> Row(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<bool>> Row(CancellationToken cancellationToken)
     {
         var read = await _settings.Get(SettingName, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (read.IsCancelled) return read.PassUp<bool>();
+
+        if (!read.HasSucceeded(out var readValue))
         {
-            return Unread(read, read.FailureReason().Message, cancellationToken);
+            return Unread(read.PassUp(), read.FailureReason().Message, cancellationToken);
         }
 
-        if (read.Value is not { } row)
+        if (readValue is not { } row)
         {
-            return GenericResult<bool>.Failure(InMemoryJoinLog.SettingRowIncomplete(_logger, SettingName));
+            return Failure.From(InMemoryJoinLog<InMemoryJoinPolicy>.SettingRowIncomplete(_logger, SettingName));
         }
 
         return row.IsActive ? Stated(row.SettingValue) : Declared();
     }
 
-    private IGenericResult<bool> Unread(IGenericResult read, string reason, CancellationToken cancellationToken)
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(read))]
+    private Result<bool> Unread(Result read, string reason, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return GenericResult.Caused(read, InMemoryJoinLog.SettingUnread(_logger, SettingName, reason)).ToNewResult<bool>();
+        return read.Caused(InMemoryJoinLog<InMemoryJoinPolicy>.SettingUnread(_logger, SettingName, reason)).PassUp<bool>();
     }
 
-    private IGenericResult<bool> Stated(string value)
+    [ReturnsResultCodes(22953)]
+    private Result<bool> Stated(string value)
     {
         if (!bool.TryParse(value, out var stated))
         {
-            return GenericResult<bool>.Failure(InMemoryJoinLog.SettingNotBoolean(_logger, SettingName, value));
+            return Failure.From(InMemoryJoinLog<InMemoryJoinPolicy>.SettingNotBoolean(_logger, SettingName, value));
         }
 
-        InMemoryJoinLog.Resolved(_logger, stated, SourceSetting);
-        return GenericResult<bool>.Success(stated);
+        InMemoryJoinLog<InMemoryJoinPolicy>.Resolved(_logger, stated, SourceSetting);
+        return Result<bool>.Succeeded(stated);
     }
 
-    private IGenericResult<bool> Declared()
+    [ReturnsResultCodes(22951)]
+    private Result<bool> Declared()
     {
         if (ServiceTypeDefaults.TryResolve(InMemoryJoinOption.Instance, InMemoryJoinOption.InMemoryJoinIgnoresCase, out var declared) && declared is bool answer)
         {
-            InMemoryJoinLog.Resolved(_logger, answer, SourceDeclared);
-            return GenericResult<bool>.Success(answer);
+            InMemoryJoinLog<InMemoryJoinPolicy>.Resolved(_logger, answer, SourceDeclared);
+            return Result<bool>.Succeeded(answer);
         }
 
-        return GenericResult<bool>.Failure(InMemoryJoinLog.SettingNotDeclared(_logger));
+        return Failure.From(InMemoryJoinLog<InMemoryJoinPolicy>.SettingNotDeclared(_logger));
     }
 }

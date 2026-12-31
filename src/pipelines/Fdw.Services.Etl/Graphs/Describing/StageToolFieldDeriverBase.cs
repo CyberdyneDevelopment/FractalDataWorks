@@ -22,7 +22,9 @@ public abstract class StageToolFieldDeriverBase : ComponentFieldDeriverBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Derive(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Derive(
         PipelineComponentConfiguration component,
         IReadOnlyDictionary<string, IReadOnlyList<GraphField>?> inputs,
         DescribeContext context,

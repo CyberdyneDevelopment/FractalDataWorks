@@ -43,7 +43,9 @@ public sealed class SetCommandHandler : SqlStatementHandlerBase<SetCommandStatem
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<SqlStatementOutcome>> Run(SetCommandStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Task<Result<SqlStatementOutcome>> Run(SetCommandStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         foreach (var command in statement.Commands)
         {
@@ -51,10 +53,10 @@ public sealed class SetCommandHandler : SqlStatementHandlerBase<SetCommandStatem
                 continue;
 
             var value = Value(general.Parameter, context);
-            if (value.IsFailure)
-                return Task.FromResult(value.ToNewResult<SqlStatementOutcome>());
+            if (!value.HasSucceeded(out var valueValue))
+                return Task.FromResult(value.PassUp<SqlStatementOutcome>());
 
-            if (!Commands.TryGetValue(general.CommandType.ToString(), out var apply) || !apply(context, value.Value!))
+            if (!Commands.TryGetValue(general.CommandType.ToString(), out var apply) || !apply(context, valueValue!))
                 return Refuse(SqlServerErrors.NotSupported(SqlText.Of(general), general.StartLine), context);
         }
 
@@ -62,15 +64,17 @@ public sealed class SetCommandHandler : SqlStatementHandlerBase<SetCommandStatem
     }
 
     // A bare word (SET LANGUAGE us_english) is read as written; anything else is evaluated.
-    private static IGenericResult<string> Value(ScalarExpression parameter, SqlExecutionContext context)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<string> Value(ScalarExpression parameter, SqlExecutionContext context)
     {
         if (parameter is Literal literal)
-            return GenericResult<string>.Success(literal.Value);
+            return Result<string>.Succeeded(literal.Value);
 
         var value = SqlExpressions.Evaluate(parameter, SqlScope.Of(context));
-        return value.IsFailure
-            ? value.ToNewResult<string>()
-            : GenericResult<string>.Success(value.Value is null ? string.Empty : SqlValues.ToText(value.Value));
+        return !value.HasSucceeded(out var valueValue)
+            ? value.PassUp<string>()
+            : Result<string>.Succeeded(valueValue is null ? string.Empty : SqlValues.ToText(valueValue));
     }
 
     private static bool Whole(string text, int min, int max, Action<int> keep)

@@ -48,13 +48,15 @@ public sealed class WorkspaceContents : IWorkspaceContents
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IWorkspaceImplementationConfiguration>> SaveRole(string workspaceName, StatedRole role, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IWorkspaceImplementationConfiguration>> SaveRole(string workspaceName, StatedRole role, CancellationToken cancellationToken = default)
     {
         var found = await Manageable(workspaceName, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } workspace) return found;
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } workspace) return found;
 
         var valid = WorkspaceContentRules.Role(workspace.Name, role, _logger);
-        if (valid.IsFailure) return valid.ToNewResult<IWorkspaceImplementationConfiguration>();
+        if (!valid.IsSuccess) return valid.PassUp<IWorkspaceImplementationConfiguration>();
         if (role.MayManageMembers && string.Equals(workspace.AutoApproveRole, role.Name, StringComparison.Ordinal))
             return Invalid(workspace, role.Name, "whoever joins the workspace is given it, so it cannot manage members");
 
@@ -65,76 +67,81 @@ public sealed class WorkspaceContents : IWorkspaceContents
         var saved = existing is not null && WorkspaceRoles.GivesMore(WorkspaceRoles.ByName(workspace, existing.Name), Proposed(role))
             ? await _gate.Admit(workspace, WorkspaceStandingGrant.RoleChanged(role.Name), token => Save(workspace, existing, role, token), cancellationToken).ConfigureAwait(false)
             : await Save(workspace, existing, role, cancellationToken).ConfigureAwait(false);
-        return saved.IsFailure ? saved.ToNewResult<IWorkspaceImplementationConfiguration>() : found;
+        return !saved.IsSuccess ? saved.PassUp<IWorkspaceImplementationConfiguration>() : found;
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> RemoveRole(string workspaceName, string role, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> RemoveRole(string workspaceName, string role, CancellationToken cancellationToken = default)
     {
         var found = await Manageable(workspaceName, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } workspace) return found;
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } workspace) return found.PassUp();
 
         var existing = WorkspaceRoles.Current(workspace).FirstOrDefault(known => string.Equals(known.Name, role, StringComparison.Ordinal));
         if (existing is null)
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceChildNotFound"), _logger, ResultDetails.Create("name", workspace.Name, "kind", "role", "id", role));
         }
 
         var reason = InUse(workspace, role);
         return reason is null
             ? await _retirement.RemoveRole(workspace, existing, cancellationToken).ConfigureAwait(false)
-            : GenericResult.Failure(
+            : Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceRoleInUse"), _logger, ResultDetails.Create("name", workspace.Name, "role", role, "reason", reason));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IWorkspaceImplementationConfiguration>> AllowItemType(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IWorkspaceImplementationConfiguration>> AllowItemType(
         string workspaceName, string itemType, CancellationToken cancellationToken = default)
     {
         var found = await Manageable(workspaceName, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } workspace) return found;
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } workspace) return found;
 
         var known = WorkspaceContentRules.ItemType(workspace.Name, itemType, _logger);
-        if (known.IsFailure || known.Value is not { } allowed) return known.ToNewResult<IWorkspaceImplementationConfiguration>();
+        if (!known.HasSucceeded(out var knownValue) || knownValue is not { } allowed) return known.PassUp<IWorkspaceImplementationConfiguration>();
         if (WorkspaceItemAllowance.Holds(workspace, allowed)) return found;
 
         if (workspace.TenantId is not { } tenantId)
         {
-            return GenericResult<IWorkspaceImplementationConfiguration>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceOwnerUnresolved"), _logger, ResultDetails.Create("name", workspace.Name, "reason", "the workspace states no tenant"));
         }
 
         var limited = await _limit.Check(workspace.Name, tenantId, [allowed.Name], cancellationToken).ConfigureAwait(false);
-        if (limited.IsFailure) return limited.ToNewResult<IWorkspaceImplementationConfiguration>();
+        if (!limited.IsSuccess) return limited.PassUp<IWorkspaceImplementationConfiguration>();
 
         workspace.ItemTypes.Add(new WorkspaceItemTypeConfiguration { Id = Guid.CreateVersion7(), Name = allowed.Name, CreateDate = DateTimeOffset.UtcNow });
         var saved = await Update(workspace, cancellationToken).ConfigureAwait(false);
-        return saved.IsFailure ? saved.ToNewResult<IWorkspaceImplementationConfiguration>() : found;
+        return !saved.IsSuccess ? saved.PassUp<IWorkspaceImplementationConfiguration>() : found;
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> RemoveItemType(string workspaceName, string itemType, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> RemoveItemType(string workspaceName, string itemType, CancellationToken cancellationToken = default)
     {
         var found = await Manageable(workspaceName, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } workspace) return found;
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } workspace) return found.PassUp();
 
         var held = workspace.ItemTypes.FirstOrDefault(row => row.IsCurrent && !row.IsDeleted && string.Equals(row.Name, itemType, StringComparison.Ordinal));
         if (held is null)
         {
-            return GenericResult.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceChildNotFound"), _logger, ResultDetails.Create("name", workspace.Name, "kind", "item type", "id", itemType));
         }
 
         // A type this host no longer has can be taken off; nothing here can tell whether an item of it is left, and none can be reached.
-        var known = WorkspaceContentRules.ItemType(workspace.Name, itemType, _logger);
-        if (known.IsSuccess)
+        if (WorkspaceContentRules.MayHold(itemType))
         {
             var any = await _items.HoldsAny(workspace, itemType, cancellationToken).ConfigureAwait(false);
-            if (any.IsFailure) return any;
-            if (any.Value)
+            if (!any.HasSucceeded(out var anyValue)) return any.PassUp();
+            if (anyValue)
             {
-                return GenericResult.Failure(
+                return Failure.From(
                     WorkspacesResultCodes.ByName("WorkspaceItemTypeInUse"), _logger, ResultDetails.Create("name", workspace.Name, "itemType", itemType));
             }
         }
@@ -142,18 +149,22 @@ public sealed class WorkspaceContents : IWorkspaceContents
         return await _retirement.RemoveItemType(workspace, held, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<IWorkspaceImplementationConfiguration>> Manageable(string name, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IWorkspaceImplementationConfiguration>> Manageable(string name, CancellationToken cancellationToken)
     {
         var found = await _workspaces.Get(name, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure) return found;
-        if (found.Value is not { } workspace) return WorkspaceAccessRefusals.Absent<IWorkspaceImplementationConfiguration>(name, _logger);
+        if (!found.HasSucceeded(out var foundValue)) return found;
+        if (foundValue is not { } workspace) return WorkspaceAccessRefusals.Absent<IWorkspaceImplementationConfiguration>(name, _logger);
 
         var permitted = await _access.MayManageRoles(workspace, cancellationToken).ConfigureAwait(false);
-        return permitted.IsFailure ? permitted.ToNewResult<IWorkspaceImplementationConfiguration>() : found;
+        return !permitted.IsSuccess ? permitted.PassUp<IWorkspaceImplementationConfiguration>() : found;
     }
 
     // The rights that are no longer stated go first: until the save, the role may do less than was asked and never more.
-    private async Task<IGenericResult> Save(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Save(
         IWorkspaceImplementationConfiguration workspace, WorkspaceRoleConfiguration? existing, StatedRole role, CancellationToken cancellationToken)
     {
         foreach (var right in WorkspaceRoles.RightsOf(workspace, role.Name))
@@ -161,7 +172,7 @@ public sealed class WorkspaceContents : IWorkspaceContents
             if (role.Rights.Any(stated => string.Equals(stated.ItemType, right.ItemType, StringComparison.Ordinal))) continue;
 
             var removed = await _retirement.RemoveRoleRight(workspace, right, cancellationToken).ConfigureAwait(false);
-            if (removed.IsFailure) return removed;
+            if (!removed.IsSuccess) return removed;
         }
 
         var row = existing;
@@ -227,10 +238,14 @@ public sealed class WorkspaceContents : IWorkspaceContents
         return string.Equals(workspace.AutoApproveRole, role, StringComparison.Ordinal) ? "whoever joins the workspace is given it" : null;
     }
 
-    private Task<IGenericResult> Update(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result> Update(IWorkspaceImplementationConfiguration workspace, CancellationToken cancellationToken)
         => _workspaces.Update(workspace, workspace.Domain, workspace.Implementation, workspace.Name, cancellationToken);
 
-    private IGenericResult<IWorkspaceImplementationConfiguration> Invalid(IWorkspaceImplementationConfiguration workspace, string role, string reason)
-        => GenericResult<IWorkspaceImplementationConfiguration>.Failure(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<IWorkspaceImplementationConfiguration> Invalid(IWorkspaceImplementationConfiguration workspace, string role, string reason)
+        => Failure.From(
             WorkspacesResultCodes.ByName("WorkspaceRoleInvalid"), _logger, ResultDetails.Create("name", workspace.Name, "role", role, "reason", reason));
 }

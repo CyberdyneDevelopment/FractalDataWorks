@@ -34,7 +34,9 @@ public abstract class LookupConnectionsEndpointBase : LookupEndpointBase<Connect
     protected override string ResourceName => "connections";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConfigurationPage<ConnectionDomainConfiguration>>> Read(DomainQuery query, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ConfigurationPage<ConnectionDomainConfiguration>>> Read(DomainQuery query, CancellationToken ct)
         => _configProvider.Get(query, ct);
 
     /// <summary>Leaves out the rows the connection list leaves out.</summary>

@@ -5,8 +5,9 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Workspaces.Logging;
 
 /// <summary>MessageLogging for a promotion of items between workspaces (FDW-8982).</summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("WORKSPACES")]
-public static partial class WorkspacePromotionLog
+public static partial class WorkspacePromotionLog<T>
 {
     /// <summary>Records that a set is being judged before anything is written.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -16,7 +17,7 @@ public static partial class WorkspacePromotionLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11800, Level = LogLevel.Trace,
         Message = "Judging the promotion of {count} item(s) from workspace '{sourceName}' to workspace '{targetName}'")]
-    public static partial IGenericMessage Judging(ILogger logger, string sourceName, string targetName, int count);
+    public static partial IGenericMessage Judging(ILogger<T> logger, string sourceName, string targetName, int count);
 
     /// <summary>Records that a set was refused and nothing was written.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -26,7 +27,7 @@ public static partial class WorkspacePromotionLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11801, Level = LogLevel.Information,
         Message = "The promotion from workspace '{sourceName}' to workspace '{targetName}' was refused for {count} reason(s); nothing was moved")]
-    public static partial IGenericMessage Refused(ILogger logger, string sourceName, string targetName, int count);
+    public static partial IGenericMessage Refused(ILogger<T> logger, string sourceName, string targetName, int count);
 
     /// <summary>Records that one item's owning row is retired and its mover is asked to write.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -36,7 +37,7 @@ public static partial class WorkspacePromotionLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11802, Level = LogLevel.Debug,
         Message = "Moving the {kind} '{label}' into workspace '{targetName}'")]
-    public static partial IGenericMessage Moving(ILogger logger, string kind, string label, string targetName);
+    public static partial IGenericMessage Moving(ILogger<T> logger, string kind, string label, string targetName);
 
     /// <summary>Records that a set was moved and committed.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -46,7 +47,7 @@ public static partial class WorkspacePromotionLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11803, Level = LogLevel.Information,
         Message = "Promoted {count} item(s) from workspace '{sourceName}' to workspace '{targetName}'")]
-    public static partial IGenericMessage Promoted(ILogger logger, string sourceName, string targetName, int count);
+    public static partial IGenericMessage Promoted(ILogger<T> logger, string sourceName, string targetName, int count);
 
     /// <summary>Records the promotions a workspace was read with.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -56,7 +57,7 @@ public static partial class WorkspacePromotionLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11804, Level = LogLevel.Trace,
         Message = "Read the promotions of workspace '{workspaceName}': {arrived} arrived, {left} left")]
-    public static partial IGenericMessage Listed(ILogger logger, string workspaceName, int arrived, int left);
+    public static partial IGenericMessage Listed(ILogger<T> logger, string workspaceName, int arrived, int left);
 
     /// <summary>Records that the promotions of a workspace could not be read.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -66,7 +67,7 @@ public static partial class WorkspacePromotionLog
     [MessageLogging(EventId = 91800, Level = LogLevel.Error,
         Message = "The promotions of workspace '{workspaceName}' could not be read: {reason}",
         ClientMessage = "The promotions of workspace '{workspaceName}' could not be read.")]
-    public static partial IGenericMessage NotRead(ILogger logger, string workspaceName, string reason);
+    public static partial IGenericMessage NotRead(ILogger<T> logger, string workspaceName, string reason);
 
     /// <summary>Records that the path the promotion rows live in was not declared.</summary>
     /// <param name="logger">The logger that records the event.</param>
@@ -75,5 +76,5 @@ public static partial class WorkspacePromotionLog
     [MessageLogging(EventId = 91801, Level = LogLevel.Error,
         Message = "The promotion records of connection '{dataStore}' cannot be read: the host declares no path for them",
         ClientMessage = "The promotions could not be read: the host does not say where they are kept.")]
-    public static partial IGenericMessage PathNotDeclared(ILogger logger, string dataStore);
+    public static partial IGenericMessage PathNotDeclared(ILogger<T> logger, string dataStore);
 }

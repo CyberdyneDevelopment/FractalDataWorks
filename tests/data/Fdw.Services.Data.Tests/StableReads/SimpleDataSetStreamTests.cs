@@ -41,14 +41,14 @@ public sealed class SimpleDataSetStreamTests
 
         var opened = await new SimpleDataSetType().OpenStream(context, new QueryCommand<Dictionary<string, object?>>(), batchSize: 3, TestContext.Current.CancellationToken);
 
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
-        var source = opened.Value.ShouldNotBeNull();
+        opened.HasSucceeded(out var openedValue).ShouldBeTrue(opened.CurrentMessage);
+        var source = openedValue.ShouldNotBeNull();
         source.Schema.Fields.Select(f => f.Name).ShouldBe(["Name"]);
         var names = new List<string>();
         await foreach (var record in source.Read(TestContext.Current.CancellationToken))
         {
-            record.IsSuccess.ShouldBeTrue(record.CurrentMessage);
-            names.Add((string)record.Value["Name"]!);
+            record.HasSucceeded(out var recordValue).ShouldBeTrue(record.CurrentMessage);
+            names.Add((string)recordValue["Name"]!);
         }
 
         names.ShouldBe(Enumerable.Range(0, 7).Select(i => $"t{i}"));
@@ -64,8 +64,8 @@ public sealed class SimpleDataSetStreamTests
 
         var opened = await new SimpleDataSetType().OpenStream(context, new QueryCommand<Dictionary<string, object?>>(), batchSize: 3, TestContext.Current.CancellationToken);
 
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
-        opened.Value.ShouldBeNull();
+        opened.HasSucceeded(out var openedValue).ShouldBeTrue(opened.CurrentMessage);
+        openedValue.ShouldBeNull();
     }
 
     // A Simple data set "Teams" whose one field, Name, is the source's team_name; the source's connection opens the cursor given, or none.
@@ -75,7 +75,7 @@ public sealed class SimpleDataSetStreamTests
         container.Setup(c => c.Parent.Store.ConnectionId).Returns(ConnectionId);
         var stores = new Mock<IDataStoreProvider>();
         stores.Setup(s => s.Get("Store", "dbo", "Team", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataContainer>.Success(container.Object));
+            .ReturnsAsync(Result<IDataContainer>.Succeeded(container.Object));
 
         IDataCommand? asked = null;
         IDataConnection connection = plain;
@@ -85,25 +85,25 @@ public sealed class SimpleDataSetStreamTests
             streaming.As<IRecordSourceConnection>()
                 .Setup(c => c.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
                 .Callback<IDataCommand, IDataContainer, CancellationToken>((command, _, _) => asked = command)
-                .ReturnsAsync(GenericResult<IRecordSource<DataRecord>>.Success(cursor));
+                .ReturnsAsync(Result<IRecordSource<DataRecord>>.Succeeded(cursor));
             connection = streaming.Object;
         }
 
         var connections = new Mock<IDataConnectionProvider>();
-        connections.Setup(c => c.Get(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataConnection>.Success(connection));
+        connections.Setup(c => c.Get(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataConnection>.Succeeded(connection));
 
         // The mapping has no transformation attached: the resolver reads the attachments and finds none.
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<FieldMappingTransformationConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<FieldMappingTransformationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<FieldMappingTransformationConfiguration>>.Succeeded([]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var resolver = new FieldMappingTransformationResolver(
             gateways.Object,
             new TransformationConfigurationProvider(
                 NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries()));
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries(), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded()))));
 
         var config = new SimpleDataSetConfiguration
         {
@@ -137,7 +137,7 @@ public sealed class SimpleDataSetStreamTests
                 stores.Object,
                 new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance),
                 resolver,
-                NullLogger.Instance),
+                NullLogger.Instance, new ContainerReader(null, null, null)),
             () => asked);
     }
 

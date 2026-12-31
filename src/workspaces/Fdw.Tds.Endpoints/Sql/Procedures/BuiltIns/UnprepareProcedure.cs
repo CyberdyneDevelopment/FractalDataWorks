@@ -20,14 +20,15 @@ public sealed class UnprepareProcedure : SqlProcedureBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<SqlProcedureResult>> Execute(SqlProcedureCall call, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(20001, 91010)]
+    public override Task<Result<SqlProcedureResult>> Execute(SqlProcedureCall call, CancellationToken cancellationToken = default)
     {
         var handle = ProcedureArguments.Handle(call, "@handle", 0);
-        if (handle.IsFailure)
-            return Task.FromResult(handle.ToNewResult<SqlProcedureResult>());
+        if (!handle.HasSucceeded(out var handleValue))
+            return Task.FromResult(handle.PassUp<SqlProcedureResult>());
 
-        return Task.FromResult(call.Context.Session.Unprepare(handle.Value)
-            ? GenericResult<SqlProcedureResult>.Success(SqlProcedureResult.Nothing())
-            : SqlRefusal.Refuse<SqlProcedureResult>(SqlServerErrors.UnknownPreparedHandle(handle.Value), call.Context.Logger));
+        return Task.FromResult(call.Context.Session.Unprepare(handleValue)
+            ? Result<SqlProcedureResult>.Succeeded(SqlProcedureResult.Nothing())
+            : SqlRefusal.Refuse<SqlProcedureResult>(SqlServerErrors.UnknownPreparedHandle(handleValue), call.Context.Logger));
     }
 }

@@ -34,15 +34,19 @@ internal sealed class ContainerFieldDescriptions : IRowDescriptions
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IFilterNode>> DescribedBy(string text, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IFilterNode>> DescribedBy(string text, CancellationToken cancellationToken = default)
         => _queries.Describing(IdField, FieldType, new DomainSearch(text, FilterOperators.ByName("Contains")), cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> TextsOf(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, string>>> TextsOf(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
     {
         var read = await _reader.ReadMany(FieldType, DescriptionTextSubType.OptionName, ids, cancellationToken).ConfigureAwait(false);
-        return read.IsFailure
-            ? read.ToNewResult<IReadOnlyDictionary<Guid, string>>()
-            : GenericResult<IReadOnlyDictionary<Guid, string>>.Success(read.Value!.ToDictionary(entry => entry.Key, entry => entry.Value.Text));
+        return !read.HasSucceeded(out var readValue)
+            ? read.PassUp<IReadOnlyDictionary<Guid, string>>()
+            : Result<IReadOnlyDictionary<Guid, string>>.Succeeded(readValue!.ToDictionary(entry => entry.Key, entry => entry.Value.Text));
     }
 }

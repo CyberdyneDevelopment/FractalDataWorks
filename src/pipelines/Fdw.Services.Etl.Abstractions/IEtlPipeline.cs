@@ -12,6 +12,8 @@ namespace Fdw.Services.Etl.Abstractions;
 /// the execution options (production or test mode) and answers with the execution result. A run with explicit options is
 /// <see cref="IPipeline{TIn, TOut}.Execute(TIn, CancellationToken)"/>.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IEtlPipeline : IPipeline<PipelineExecutionOptions, IEtlPipelineExecutionResult>, IServiceOption
 {
     /// <summary>
@@ -19,5 +21,5 @@ public interface IEtlPipeline : IPipeline<PipelineExecutionOptions, IEtlPipeline
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The result of pipeline execution.</returns>
-    Task<IGenericResult<IEtlPipelineExecutionResult>> Execute(CancellationToken cancellationToken = default);
+    Task<Result<IEtlPipelineExecutionResult>> Execute(CancellationToken cancellationToken = default);
 }

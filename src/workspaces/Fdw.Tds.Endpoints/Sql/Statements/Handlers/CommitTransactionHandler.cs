@@ -23,7 +23,8 @@ public sealed class CommitTransactionHandler : SqlStatementHandlerBase<CommitTra
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<SqlStatementOutcome>> Run(CommitTransactionStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodes(20001)]
+    protected override Task<Result<SqlStatementOutcome>> Run(CommitTransactionStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         var session = context.Session;
         if (session.TransactionCount == 0)

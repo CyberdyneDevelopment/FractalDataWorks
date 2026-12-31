@@ -62,42 +62,42 @@ public sealed class TenantProviderTests
         new UserTenantRow { UserId = GlobalMember, TenantId = Global, IsCurrent = true },
     ];
 
-    private TenantProvider Provider(IGenericResult<IConfigurationGateway>? gateway = null)
+    private TenantProvider Provider(Result<IConfigurationGateway>? gateway = null)
         => new(Tenants().Object, Gateways(gateway), () => new TenantTables("ConfigurationDb", "tenant", "TenantFeatures", "TenantRoles", "UserTenantsConfiguration"), NullLogger<TenantProvider>.Instance);
 
-    private TenantAccess Access(IGenericResult<IConfigurationGateway>? gateway = null)
+    private TenantAccess Access(Result<IConfigurationGateway>? gateway = null)
         => new(Tenants().Object, Mock.Of<IOrganizationConfigurationProvider>(), Gateways(gateway), () => new TenantTables("ConfigurationDb", "tenant", "TenantFeatures", "TenantRoles", "UserTenantsConfiguration"), NullLogger<TenantAccess>.Instance);
 
     // The store of the memberships, the features and the roles, or the gateway failure stated.
-    private IConfigurationGatewayProvider Gateways(IGenericResult<IConfigurationGateway>? gateway)
+    private IConfigurationGatewayProvider Gateways(Result<IConfigurationGateway>? gateway)
     {
         var store = new Mock<IConfigurationGateway>();
         Holds(store, _memberships);
         Holds(store, _features);
         Holds(store, _roles);
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(gateway ?? GenericResult<IConfigurationGateway>.Success(store.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(gateway ?? Result<IConfigurationGateway>.Succeeded(store.Object));
         return gateways.Object;
     }
 
     private static void Holds<TRow>(Mock<IConfigurationGateway> store, List<TRow> rows)
         => store.Setup(g => g.Execute<IEnumerable<TRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<IEnumerable<TRow>>.Success(Select(rows, command)));
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Result<IEnumerable<TRow>>.Succeeded(Select(rows, command)));
 
     // The tenant domain as its provider answers it: a member it does not hold is a success with no value.
     private Mock<ITenantConfigurationProvider> Tenants()
     {
         var tenants = new Mock<ITenantConfigurationProvider>();
         tenants.Setup(t => t.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync((Guid id, CancellationToken _) =>
-            GenericResult<ITenantImplementationConfiguration>.Success(_tenants.SingleOrDefault(t => t.Id == id)!));
+            (_tenants.SingleOrDefault(t => t.Id == id) is { } found ? Result<ITenantImplementationConfiguration>.Succeeded(found) : Result<ITenantImplementationConfiguration>.NoValue()));
         tenants.Setup(t => t.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((string text, CancellationToken _) =>
-            GenericResult<ITenantImplementationConfiguration>.Success(_tenants.SingleOrDefault(t => t.Name == text || t.Slug == text)!));
+            (_tenants.SingleOrDefault(t => t.Name == text || t.Slug == text) is { } found ? Result<ITenantImplementationConfiguration>.Succeeded(found) : Result<ITenantImplementationConfiguration>.NoValue()));
         tenants.Setup(t => t.Get(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
-            GenericResult<IReadOnlyList<ITenantImplementationConfiguration>>.Success([.. _tenants]));
+            Result<IReadOnlyList<ITenantImplementationConfiguration>>.Succeeded([.. _tenants]));
         tenants.Setup(t => t.GetDeleted(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
-            GenericResult<IReadOnlyList<ITenantImplementationConfiguration>>.Success([.. _deleted]));
+            Result<IReadOnlyList<ITenantImplementationConfiguration>>.Succeeded([.. _deleted]));
         tenants.Setup(t => t.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync((DomainQuery query, CancellationToken _) =>
-            GenericResult<ConfigurationPage<TenantDomainConfiguration>>.Success(new ConfigurationPage<TenantDomainConfiguration>(
+            Result<ConfigurationPage<TenantDomainConfiguration>>.Succeeded(new ConfigurationPage<TenantDomainConfiguration>(
                 query.Skip, query.Take, false,
                 _ => _tenants.Select(t => new TenantDomainConfiguration
                 {
@@ -133,7 +133,7 @@ public sealed class TenantProviderTests
     {
         var answer = await Access().ValidateTenantAccess(tenant, person.ToString(), TestContext.Current.CancellationToken);
         answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        return answer.Value;
+        return answer.ShouldHaveSucceeded();
     }
 
     [Fact]
@@ -190,8 +190,8 @@ public sealed class TenantProviderTests
         var deleted = await Provider().GetDeleted(TestContext.Current.CancellationToken);
         var all = await Provider().Get(TestContext.Current.CancellationToken);
 
-        deleted.Value.ShouldNotBeNull().ShouldHaveSingleItem().Slug.ShouldBe("gone");
-        all.Value.ShouldNotBeNull().ShouldNotContain(tenant => tenant.Slug == "gone");
+        deleted.ShouldHaveSucceeded().ShouldNotBeNull().ShouldHaveSingleItem().Slug.ShouldBe("gone");
+        all.ShouldHaveSucceeded().ShouldNotBeNull().ShouldNotContain(tenant => tenant.Slug == "gone");
     }
 
     [Fact]
@@ -246,7 +246,7 @@ public sealed class TenantProviderTests
     [Trait("Category", "Security")]
     public async Task AStoreThatCannotBeReachedIsADependencyFailureAndNeverAnAnswerOfNo()
     {
-        var access = Access(GenericResult<IConfigurationGateway>.Failure(new Fdw.Messages.GenericMessage("the store is down")));
+        var access = Access(Failure.From(new Fdw.Messages.GenericMessage("the store is down")));
 
         var answer = await access.ValidateTenantAccess(Default, Member.ToString(), TestContext.Current.CancellationToken);
 
@@ -261,10 +261,10 @@ public sealed class TenantProviderTests
     {
         var provider = Provider();
 
-        (await provider.Get(Global, TestContext.Current.CancellationToken)).Value!.IsGlobal.ShouldBeTrue();
-        (await provider.Get(Default, TestContext.Current.CancellationToken)).Value!.IsGlobal.ShouldBeFalse();
-        (await provider.Get("default", TestContext.Current.CancellationToken)).Value!.Id.ShouldBe(Default);
-        (await provider.Get(TestContext.Current.CancellationToken)).Value!.Select(t => t.Id).ShouldBe([Global, Default, Inactive], ignoreOrder: true);
+        (await provider.Get(Global, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().IsGlobal.ShouldBeTrue();
+        (await provider.Get(Default, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().IsGlobal.ShouldBeFalse();
+        (await provider.Get("default", TestContext.Current.CancellationToken)).ShouldHaveSucceeded().Id.ShouldBe(Default);
+        (await provider.Get(TestContext.Current.CancellationToken)).ShouldHaveSucceeded().Select(t => t.Id).ShouldBe([Global, Default, Inactive], ignoreOrder: true);
     }
 
     [Fact]
@@ -347,7 +347,7 @@ public sealed class TenantProviderTests
         _features.Add(new TenantFeatureRow { TenantId = Global, Feature = "admin" });
         _roles.Add(new TenantRoleRow { TenantId = Default, Role = "Analyst" });
 
-        var tenants = (await Provider().Get(TestContext.Current.CancellationToken)).Value!.ToDictionary(t => t.Id);
+        var tenants = (await Provider().Get(TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ToDictionary(t => t.Id);
 
         tenants[Default].Options.HasFeature("reports").ShouldBeTrue();
         tenants[Default].Options.HasFeature("admin").ShouldBeFalse();
@@ -367,18 +367,18 @@ public sealed class TenantProviderTests
     {
         var organization = Guid.Parse("44444444-0000-0000-0000-000000000001");
         var organizations = new Mock<IOrganizationConfigurationProvider>();
-        organizations.Setup(o => o.Get(organization, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(
+        organizations.Setup(o => o.Get(organization, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IOrganizationImplementationConfiguration>.Succeeded(
             new OrganizationImplementationConfiguration { Id = organization, TenantId = ofTheTenant ? Default : Global, IsActive = active }));
         var access = new Mock<IOrgAccessProvider>();
         access.Setup(a => a.Get(Member, Default, organization, It.IsAny<CancellationToken>())).ReturnsAsync(
-            GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success([.. Enumerable.Range(0, rows).Select(_ => new TenantOrgAccessConfiguration())]));
+            Result<IReadOnlyList<TenantOrgAccessConfiguration>>.Succeeded([.. Enumerable.Range(0, rows).Select(_ => new TenantOrgAccessConfiguration())]));
         var tenantAccess = new TenantAccess(
             Tenants().Object, organizations.Object, Mock.Of<IConfigurationGatewayProvider>(), () => new TenantTables("ConfigurationDb", "tenant", "TenantFeatures", "TenantRoles", "UserTenantsConfiguration"), NullLogger<TenantAccess>.Instance, access.Object);
 
         var may = await tenantAccess.ValidateOrganizationAccess(Default, organization, Member.ToString(), TestContext.Current.CancellationToken);
 
-        may.IsSuccess.ShouldBeTrue(may.CurrentMessage);
-        may.Value.ShouldBe(expected);
+        may.HasSucceeded(out var mayValue).ShouldBeTrue(may.CurrentMessage);
+        mayValue.ShouldBe(expected);
     }
 
     [Fact]
@@ -387,7 +387,7 @@ public sealed class TenantProviderTests
     public async Task AnOrganizationThatIsNotThereIsNotFoundAndNoAccessIsRead()
     {
         var organizations = new Mock<IOrganizationConfigurationProvider>();
-        organizations.Setup(o => o.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IOrganizationImplementationConfiguration>.Success(null!));
+        organizations.Setup(o => o.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<IOrganizationImplementationConfiguration>.NoValue());
         var tenantAccess = new TenantAccess(
             Tenants().Object, organizations.Object, Mock.Of<IConfigurationGatewayProvider>(), () => new TenantTables("ConfigurationDb", "tenant", "TenantFeatures", "TenantRoles", "UserTenantsConfiguration"), NullLogger<TenantAccess>.Instance,
             new Mock<IOrgAccessProvider>(MockBehavior.Strict).Object);
@@ -410,11 +410,11 @@ public sealed class TenantProviderTests
         Holds(store, _features);
         Holds(store, _roles);
         if (featuresFail) Fails<TenantFeatureRow>(store); else Fails<TenantRoleRow>(store);
-        var provider = Provider(GenericResult<IConfigurationGateway>.Success(store.Object));
+        var provider = Provider(Result<IConfigurationGateway>.Succeeded(store.Object));
 
-        IGenericResult answer = list
-            ? await provider.Get(TestContext.Current.CancellationToken)
-            : await provider.Get(Default, TestContext.Current.CancellationToken);
+        Result answer = list
+            ? (await provider.Get(TestContext.Current.CancellationToken)).PassUp()
+            : (await provider.Get(Default, TestContext.Current.CancellationToken)).PassUp();
 
         answer.IsFailure.ShouldBeTrue();
         answer.Messages[^1].Code.ShouldBe("TENANTLOOKUP-90003");
@@ -422,5 +422,5 @@ public sealed class TenantProviderTests
 
     private static void Fails<TRow>(Mock<IConfigurationGateway> store)
         => store.Setup(g => g.Execute<IEnumerable<TRow>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<TRow>>.Failure(new Fdw.Messages.GenericMessage("the read failed")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("the read failed")));
 }

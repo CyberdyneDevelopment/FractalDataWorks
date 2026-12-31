@@ -23,11 +23,11 @@ namespace Fdw.Services.Users.Endpoints;
 public abstract class CreateApiKeyEndpointBase : Endpoint<CreateApiKeyRequest, ApiKeyIssued>
 {
     private readonly IUserConfigurationProvider _userProvider;
-    private readonly ILogger _logger;
+    private readonly ILogger<CreateApiKeyEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="CreateApiKeyEndpointBase"/> class.</summary>
     protected CreateApiKeyEndpointBase(
-        ILogger logger,
+        ILogger<CreateApiKeyEndpointBase> logger,
         IUserConfigurationProvider userProvider)
     {
         _logger = logger;
@@ -64,57 +64,57 @@ public abstract class CreateApiKeyEndpointBase : Endpoint<CreateApiKeyRequest, A
         var userResult = await UserRouteTarget
             .Resolve(_userProvider, User, req.IdOrName, _logger, ct).ConfigureAwait(false);
 
-        if (userResult.IsFailure)
+        if (!userResult.HasSucceeded(out var userResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(userResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (userResult.Value is null)
+        if (userResultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreateApiKeyUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<CreateApiKeyEndpointBase>.CreateApiKeyUserNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var user = userResult.Value;
+        var user = userResultValue;
 
         if (!AccountAuthority.ManagesKeys(User, user, Resolve<ISystemRoleConfiguration>()))
         {
-            UserEndpointLog.ApiKeyOperationNotPermitted(_logger, req.IdOrName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreateApiKeyForbidden(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<CreateApiKeyEndpointBase>.ApiKeyOperationNotPermitted(_logger, req.IdOrName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<CreateApiKeyEndpointBase>.CreateApiKeyForbidden(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var kind = ApiKeyKinds.ByNameInAnyCase(req.Kind);
         if (ReferenceEquals(kind, ApiKeyKinds.NotFound))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.CreateApiKeyApiKeyKindMustBe(_logger, ApiKeyIssuance.KindNames())), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<CreateApiKeyEndpointBase>.CreateApiKeyApiKeyKindMustBe(_logger, ApiKeyIssuance.KindNames())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var details = ApiKeyIssuance.Admit(User, req.AuthorizationDetails, _logger);
-        if (details.IsFailure)
+        if (!details.HasSucceeded(out var admitted) || admitted is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(details, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(details.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var issued = await ApiKeyIssuance.Mint(
             kind, HttpContext.RequestServices,
-            user.Id, user.Name, req.Label, req.ExpiresAt, details.Value!, _logger, ct).ConfigureAwait(false);
+            user.Id, user.Name, req.Label, req.ExpiresAt, admitted, _logger, ct).ConfigureAwait(false);
 
-        if (!issued.IsSuccess || issued.Value is null)
+        if (!issued.HasSucceeded(out var issuedValue) || issuedValue is null)
         {
             // Why two answers: a failed mint is passed on whole with this endpoint's message after it (FDW-4851); a mint that succeeded
             // with no key has no failure to carry, so this endpoint's message is the failure.
-            var failed = issued.IsFailure
-                ? GenericResult.Caused(issued, UserEndpointLog.CreateApiKeyReturnedNothing(_logger))
-                : GenericResult.Failure(UserEndpointLog.CreateApiKeyReturnedNothing(_logger));
+            var failed = !issued.IsNone
+                ? issued.Caused(UserEndpointLog<CreateApiKeyEndpointBase>.CreateApiKeyReturnedNothing(_logger))
+                : Failure.From(UserEndpointLog<CreateApiKeyEndpointBase>.CreateApiKeyReturnedNothing(_logger));
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(failed, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        UserEndpointLog.ApiKeyMinted(_logger, issued.Value.Kind, req.IdOrName);
-        await Send.ResponseAsync(issued.Value, 201, ct).ConfigureAwait(false);
+        UserEndpointLog<CreateApiKeyEndpointBase>.ApiKeyMinted(_logger, issuedValue.Kind, req.IdOrName);
+        await Send.ResponseAsync(issuedValue, 201, ct).ConfigureAwait(false);
     }
 }

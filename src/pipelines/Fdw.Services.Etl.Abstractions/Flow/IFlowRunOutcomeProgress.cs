@@ -14,6 +14,6 @@ public interface IFlowRunOutcomeProgress : IFlowRunTimedProgress
     /// <param name="component">The component.</param>
     /// <param name="links">The count of every link in the flow.</param>
     /// <param name="runTime">How long it ran.</param>
-    /// <param name="failure">The failed result the component ended with, or <see langword="null"/> when it succeeded or was cancelled.</param>
-    void ComponentFinished(IFlowComponent component, IReadOnlyList<FlowLinkCount> links, TimeSpan runTime, IGenericResult? failure);
+    /// <param name="failure">The failed result the component ended with, or a success when it succeeded or failed only because the run had already stopped.</param>
+    void ComponentFinished(IFlowComponent component, IReadOnlyList<FlowLinkCount> links, TimeSpan runTime, Result failure);
 }

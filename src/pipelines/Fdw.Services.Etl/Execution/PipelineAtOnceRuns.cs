@@ -64,7 +64,7 @@ public sealed class PipelineAtOnceRuns : IHostedService, IDisposable
             }
             catch (Exception ex)
             {
-                _ = PipelineRunLog.AtOnceRunEndedWithException(_logger, ex);
+                _ = PipelineRunLog<PipelineAtOnceRuns>.AtOnceRunEndedWithException(_logger, ex);
             }
         }, CancellationToken.None);
         _running[task] = 0;
@@ -95,7 +95,7 @@ public sealed class PipelineAtOnceRuns : IHostedService, IDisposable
         // The host's time to stop bounds the wait: a run still running when it ends is left open with its claim, which lapses, and the next start's sweep ends it as its half-done rule says.
         var inFlight = _running.Count;
         var allEnded = await Drain(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
-        _ = PipelineRunRecoveryLog.AtOnceDrainFinished(_logger, inFlight, allEnded);
+        _ = PipelineRunRecoveryLog<PipelineAtOnceRuns>.AtOnceDrainFinished(_logger, inFlight, allEnded);
     }
 
     /// <inheritdoc />

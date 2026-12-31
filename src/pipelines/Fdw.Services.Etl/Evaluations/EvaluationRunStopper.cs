@@ -23,6 +23,7 @@ public sealed class EvaluationRunStopper : IRunStopper
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Stop(Guid runId, string reason, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodes(40994, 40997)]
+    public Task<Result> Stop(Guid runId, string reason, CancellationToken cancellationToken = default) =>
         Task.FromResult(_control.StopForEvaluation(runId, reason));
 }

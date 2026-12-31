@@ -30,29 +30,30 @@ public sealed class InMemorySessionStore : IWorkspaceSessionStore
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<bool>> Save(WorkspaceSession session, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public Task<Result<bool>> Save(WorkspaceSession session, CancellationToken cancellationToken = default)
     {
         _sessions[session.Id] = session;
-        return Task.FromResult(GenericResult<bool>.Success(true));
+        return Task.FromResult(Result<bool>.Succeeded(true));
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<WorkspaceSession>> Load(Guid sessionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(31003)]
+    public Task<Result<WorkspaceSession>> Load(Guid sessionId, CancellationToken cancellationToken = default)
     {
         if (_sessions.TryGetValue(sessionId, out var session))
-            return Task.FromResult(GenericResult<WorkspaceSession>.Success(session));
+            return Task.FromResult(Result<WorkspaceSession>.Succeeded(session));
 
-        return Task.FromResult(GenericResult<WorkspaceSession>.Failure(
-            WorkspaceResultCodes.ByName("SessionNotFound"),
-            _logger,
+        return Task.FromResult<Result<WorkspaceSession>>(Failure.From(WorkspaceResultCodes.ByName("SessionNotFound"), _logger,
             ResultDetails.Create("SessionId", sessionId)));
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<bool>> Delete(Guid sessionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public Task<Result<bool>> Delete(Guid sessionId, CancellationToken cancellationToken = default)
     {
         _sessions.TryRemove(sessionId, out _);
-        return Task.FromResult(GenericResult<bool>.Success(true));
+        return Task.FromResult(Result<bool>.Succeeded(true));
     }
 
     /// <inheritdoc/>

@@ -9,7 +9,7 @@ namespace Fdw.Services.Settings.Endpoints;
 /// </summary>
 internal static class InheritedSettingProblem
 {
-    internal static IResult Of(IGenericResult failed, HttpContext httpContext)
+    internal static IResult Of(Result failed, HttpContext httpContext)
     {
         var (statusCode, problem) = ResultHttpStatusMapper.Map(failed, httpContext);
         return TypedResults.Json(problem, statusCode: statusCode);

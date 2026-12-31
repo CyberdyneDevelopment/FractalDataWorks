@@ -13,11 +13,11 @@ namespace Fdw.Services.Resiliency.Polly.Tests;
 /// </summary>
 public sealed class PollyRetryResiliencyTypeTests
 {
-    private static Func<CancellationToken, Task<IGenericResult>> AlwaysSucceeds() =>
-        _ => Task.FromResult(GenericResult.Success());
+    private static Func<CancellationToken, Task<Result>> AlwaysSucceeds() =>
+        _ => Task.FromResult(Result.Succeeded());
 
-    private static Func<CancellationToken, Task<IGenericResult>> AlwaysFails(string message) =>
-        _ => Task.FromResult(GenericResult.Failure(new GenericMessage(message)));
+    private static Func<CancellationToken, Task<Result>> AlwaysFails(string message) =>
+        _ => Task.FromResult<Result>(Failure.From(new GenericMessage(message)));
 
     [Fact]
     [Trait("Priority", "P2")]
@@ -61,10 +61,10 @@ public sealed class PollyRetryResiliencyTypeTests
         var config = new PollyRetryResiliencyConfiguration { BackoffKind = "Exponential", MaxRetries = 3, BaseDelayMs = 1, MaxDelayMs = 5 };
         var ctx = new FakeResiliencyExecutionContext();
         var callCount = 0;
-        Func<CancellationToken, Task<IGenericResult>> runStage = _ =>
+        Func<CancellationToken, Task<Result>> runStage = _ =>
         {
             callCount++;
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         };
 
         // Act
@@ -98,12 +98,12 @@ public sealed class PollyRetryResiliencyTypeTests
         };
         var ctx = new FakeResiliencyExecutionContext();
         var callCount = 0;
-        Func<CancellationToken, Task<IGenericResult>> runStage = _ =>
+        Func<CancellationToken, Task<Result>> runStage = _ =>
         {
             callCount++;
             return Task.FromResult(callCount < 3
-                ? GenericResult.Failure(new GenericMessage("transient failure"))
-                : GenericResult.Success());
+                ? Failure.From(new GenericMessage("transient failure"))
+                : Result.Succeeded());
         };
 
         // Act
@@ -124,10 +124,10 @@ public sealed class PollyRetryResiliencyTypeTests
         var config = new PollyRetryResiliencyConfiguration { BackoffKind = "Exponential", MaxRetries = 2, BaseDelayMs = 1, MaxDelayMs = 5 };
         var ctx = new FakeResiliencyExecutionContext();
         var callCount = 0;
-        Func<CancellationToken, Task<IGenericResult>> runStage = _ =>
+        Func<CancellationToken, Task<Result>> runStage = _ =>
         {
             callCount++;
-            return Task.FromResult(GenericResult.Failure(new GenericMessage("boom")));
+            return Task.FromResult<Result>(Failure.From(new GenericMessage("boom")));
         };
 
         // Act
@@ -140,28 +140,61 @@ public sealed class PollyRetryResiliencyTypeTests
         result.CurrentMessage.ShouldContain("boom");
         result.CurrentMessage.ShouldContain(ctx.ExecutionId.ToString());
         result.CurrentMessage.ShouldContain("2");
+        result.Messages[0].Message.ShouldBe("boom"); // the stage's own failure, under the strategy's message
     }
 
     [Fact]
-    [Trait("Priority", "P1")]
+    [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public async Task ExecutePropagatesCancellationWithoutWrapping()
+    public async Task ACallersCancelIsReturnedAsCancelledAndNotThrown()
     {
-        // Arrange
+        // Arrange: a cancel is not a failure (FDW-6065); before it, the caller's cancel was thrown out of the strategy.
         var type = new PollyRetryResiliencyType();
         var config = new PollyRetryResiliencyConfiguration { BackoffKind = "Exponential", MaxRetries = 3, BaseDelayMs = 1, MaxDelayMs = 5 };
         var ctx = new FakeResiliencyExecutionContext();
         using var cts = new CancellationTokenSource();
-        cts.Cancel();
-        Func<CancellationToken, Task<IGenericResult>> runStage = ct =>
+        await cts.CancelAsync();
+        var calls = 0;
+        Func<CancellationToken, Task<Result>> runStage = ct =>
         {
+            calls++;
             ct.ThrowIfCancellationRequested();
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         };
 
-        // Act & Assert
-        await Should.ThrowAsync<OperationCanceledException>(
-            () => type.Execute(runStage, config, ctx, cts.Token));
+        // Act
+        var result = await type.Execute(runStage, config, ctx, cts.Token);
+
+        // Assert
+        result.IsCancelled.ShouldBeTrue();
+        result.ResultCode().ShouldBe(CancelledResult.ResultCode);
+        calls.ShouldBeLessThanOrEqualTo(1);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "CoreFramework")]
+    public async Task ACancelledStageIsNotRetriedAndPassesUpCancelled()
+    {
+        // Arrange: a stage that returns a cancel (a cancelled child pipeline) was read as a failure and retried until the retries ran
+        // out, then ended as RetriesExhausted (FDW-6065).
+        var type = new PollyRetryResiliencyType();
+        var config = new PollyRetryResiliencyConfiguration { BackoffKind = "Fixed", MaxRetries = 3, BaseDelayMs = 1, MaxDelayMs = 5 };
+        var ctx = new FakeResiliencyExecutionContext();
+        var calls = 0;
+        Func<CancellationToken, Task<Result>> runStage = _ =>
+        {
+            calls++;
+            return Task.FromResult(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult());
+        };
+
+        // Act
+        var result = await type.Execute(runStage, config, ctx, TestContext.Current.CancellationToken);
+
+        // Assert
+        calls.ShouldBe(1);
+        result.IsCancelled.ShouldBeTrue();
+        result.ResultCode().ShouldBe(CancelledResult.ResultCode);
     }
 
     [Fact]
@@ -196,10 +229,10 @@ public sealed class PollyRetryResiliencyTypeTests
             TimeoutSeconds = 1,
         };
         var ctx = new FakeResiliencyExecutionContext();
-        Func<CancellationToken, Task<IGenericResult>> runStage = async ct =>
+        Func<CancellationToken, Task<Result>> runStage = async ct =>
         {
             await Task.Delay(TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
-            return GenericResult.Success();
+            return Result.Succeeded();
         };
 
         // Act & Assert
@@ -238,10 +271,10 @@ public sealed class PollyRetryResiliencyTypeTests
         };
         var ctx = new FakeResiliencyExecutionContext();
         var callCount = 0;
-        Func<CancellationToken, Task<IGenericResult>> runStage = _ =>
+        Func<CancellationToken, Task<Result>> runStage = _ =>
         {
             callCount++;
-            return Task.FromResult(GenericResult.Failure(new GenericMessage("boom")));
+            return Task.FromResult<Result>(Failure.From(new GenericMessage("boom")));
         };
 
         // Act
@@ -273,10 +306,10 @@ public sealed class PollyRetryResiliencyTypeTests
         }
 
         var calls = 0;
-        Func<CancellationToken, Task<IGenericResult>> runStage = _ =>
+        Func<CancellationToken, Task<Result>> runStage = _ =>
         {
             calls++;
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         };
 
         // Act

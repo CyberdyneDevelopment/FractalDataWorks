@@ -24,10 +24,10 @@ public sealed class FlowStepLimitTests
     {
         public string Name => name;
 
-        public Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+        public Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
         {
             ran.Add(name);
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         }
     }
 
@@ -35,7 +35,7 @@ public sealed class FlowStepLimitTests
         new(new FlowVariables(), new FlowExecutor(), new FlowRunOptions { LinkCapacity = 2 }, null, null, null, null, null, limit);
 
     private static PipelineRunStepLimit Limit(int steps) =>
-        new(PipelineRunTimeAndStepLimits.Start(Start, maxRunSeconds: 60, maxSteps: steps), "Chat", NullLogger.Instance);
+        new(PipelineRunTimeAndStepLimits.Start(Start, maxRunSeconds: 60, maxSteps: steps), "Chat", NullLogger<PipelineRequestProcessor>.Instance);
 
     [Fact]
     [Trait("Priority", "P0")]

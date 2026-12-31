@@ -16,7 +16,7 @@ namespace Fdw.Operations.Endpoints.Tests.Steps;
 [Binding]
 internal sealed class AlertPolicyRefusalAnswerSteps
 {
-    private Func<IGenericResult>? _check;
+    private Func<Result>? _check;
     private (int Status, ProblemDetails Response)? _answer;
 
     public AlertPolicyRefusalAnswerSteps()
@@ -29,16 +29,16 @@ internal sealed class AlertPolicyRefusalAnswerSteps
     public void ALevel(string name, string severity) =>
         _check = () => ConfigurationValidatorRunner.Validate(
             new AlertPolicyLevelConfiguration { Id = Guid.NewGuid(), Name = name, Level = 1, DelayMinutes = 0, NotificationChannel = "Email", Severity = severity },
-            NullLogger.Instance);
+            NullLogger<AlertPolicyRefusalAnswerSteps>.Instance);
 
     [Given("a recipient of the type {string}")]
     public void ARecipient(string type) =>
         _check = () => ConfigurationValidatorRunner.Validate(
-            new AlertPolicyLevelRecipientConfiguration { Id = Guid.NewGuid(), Name = "oncall", Recipient = "oncall@example.com", RecipientType = type }, NullLogger.Instance);
+            new AlertPolicyLevelRecipientConfiguration { Id = Guid.NewGuid(), Name = "oncall", Recipient = "oncall@example.com", RecipientType = type }, NullLogger<AlertPolicyRefusalAnswerSteps>.Instance);
 
     [When("it is checked and answered")]
     public void ItIsCheckedAndAnswered() =>
-        _answer = ResultHttpStatusMapper.Map(Assert.IsAssignableFrom<Func<IGenericResult>>(_check)(), new DefaultHttpContext());
+        _answer = ResultHttpStatusMapper.Map(Assert.IsAssignableFrom<Func<Result>>(_check)(), new DefaultHttpContext());
 
     [Then("the answer is {int} with the code {string}, saying {string}")]
     public void TheAnswerIs(int status, string code, string words)

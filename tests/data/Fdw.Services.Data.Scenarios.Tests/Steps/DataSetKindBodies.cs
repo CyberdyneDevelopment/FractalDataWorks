@@ -18,6 +18,8 @@ internal static class DataSetKindBodies
     // never taken from the source container's key. OrderKey identifies a row of the data set, so it is its key; CustomerKey is not.
     internal static object OrdersFieldBody() => Field(OrdersField, isKey: true);
 
+    internal static object OrdersKeyBody() => new { keyName = OrdersField, keyType = "Surrogate" };
+
     internal static object CustomersFieldBody() => Field(CustomersField, isKey: false);
 
     private static object Field(string name, bool isKey) => new { name, dataType = "Int32", isNullable = false, isFilterable = true, isKey };
@@ -27,6 +29,9 @@ internal static class DataSetKindBodies
 
     internal static object Customers(string field) => Source(
         "Customers", ScenarioHost.Required(ScenarioHost.DataStoreVariable), ScenarioHost.Required(ScenarioHost.PathVariable), "KindCustomers", 2, field);
+
+    internal static object Closed(int priority) => Source(
+        "Closed", ScenarioHost.Required(ScenarioHost.DataStoreVariable), ScenarioHost.Required(ScenarioHost.PathVariable), "KindClosed", priority, OrdersField);
 
     internal static object Regions(string dataStoreName) => Source(
         "Regions", dataStoreName, ScenarioHost.Required(ScenarioHost.PathVariable), "KindRegions", 2, OrdersField);

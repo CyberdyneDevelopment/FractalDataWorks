@@ -33,9 +33,10 @@ public abstract class ListNotificationTypesEndpointBase : CrudListEndpointBase<N
         "Returns each notification type the application has with the settings a notification of it needs. A secret setting is named with secretManagerName and secretKeyName, never sent as a value.";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<List<NotificationTypeDto>>> LoadItems(CancellationToken ct)
-        => Task.FromResult(GenericResult<List<NotificationTypeDto>>.Success(
-            [.. NotificationServiceTypes.All().Select(pair => new NotificationTypeDto
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<NotificationTypeDto>>> LoadItems(CancellationToken ct)
+        => Task.FromResult(Result<List<NotificationTypeDto>>.Succeeded([.. NotificationServiceTypes.All().Select(pair => new NotificationTypeDto
             {
                 Name = pair.Value.Name, DisplayName = pair.Value.DisplayName, Description = pair.Value.Description, Settings = pair.Value.Settings,
             })]));

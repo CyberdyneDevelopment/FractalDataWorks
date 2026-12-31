@@ -56,17 +56,17 @@ public sealed class PreAuthenticationPermissionContextTests
                 IReadOnlyList<UserPermissionGrant> rows = asked == userId
                     ? [new UserPermissionGrant(tenantId, null, roleId, "Admin", false, tenantId, "connections:write")]
                     : [];
-                return GenericResult<IReadOnlyList<UserPermissionGrant>>.Success(rows);
+                return Result<IReadOnlyList<UserPermissionGrant>>.Succeeded(rows);
             });
         var userPermissions = new UserPermissions(grants.Object, accessor, NullLogger<UserPermissions>.Instance, NullOrgAccessProvider.Instance);
 
         var assigned = await userPermissions.Get(userId.ToString(), tenantId, null, TestContext.Current.CancellationToken);
         var stranger = await userPermissions.Get(Guid.NewGuid().ToString(), tenantId, null, TestContext.Current.CancellationToken);
 
-        assigned.IsSuccess.ShouldBeTrue();
-        assigned.Value!.Permissions.ShouldHaveSingleItem().ShouldBe("connections:write");
-        stranger.IsSuccess.ShouldBeTrue();
-        stranger.Value!.Permissions.ShouldBeEmpty();
+        assigned.HasSucceeded(out var assignedValue).ShouldBeTrue();
+        assignedValue!.Permissions.ShouldHaveSingleItem().ShouldBe("connections:write");
+        stranger.HasSucceeded(out var strangerValue).ShouldBeTrue();
+        strangerValue!.Permissions.ShouldBeEmpty();
         accessor.Current.ShouldBeSameAs(previous);
     }
 
@@ -96,11 +96,11 @@ public sealed class PreAuthenticationPermissionContextTests
     {
         var grants = new Mock<IUserPermissionGrants>();
         grants.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<UserPermissionGrant>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<UserPermissionGrant>>.Succeeded([]));
         var orgAccess = new Mock<IOrgAccessProvider>();
         orgAccess.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(nullRows ? GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Success(null!)
-                : GenericResult<IReadOnlyList<TenantOrgAccessConfiguration>>.Failure(Mock.Of<Fdw.Messages.IGenericMessage>()));
+            .ReturnsAsync(nullRows ? Result<IReadOnlyList<TenantOrgAccessConfiguration>>.NoValue()
+                : Failure.From(Mock.Of<Fdw.Messages.IGenericMessage>()));
         var accessor = new AuthenticationContextAccessor();
         var userPermissions = new UserPermissions(grants.Object, accessor, NullLogger<UserPermissions>.Instance, orgAccess.Object);
 

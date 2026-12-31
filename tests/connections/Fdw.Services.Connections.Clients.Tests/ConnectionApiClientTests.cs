@@ -54,10 +54,10 @@ public sealed class ConnectionApiClientTests
 
         var result = await sut.GetConnections(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(1);
-        result.Value[0].Name.ShouldBe("conn1");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(1);
+        resultValue[0].Name.ShouldBe("conn1");
     }
 
     [Fact]
@@ -112,10 +112,10 @@ public sealed class ConnectionApiClientTests
 
         var result = await sut.GetConnectionTypes(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(1);
-        result.Value[0].Name.ShouldBe("MsSql");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(1);
+        resultValue[0].Name.ShouldBe("MsSql");
     }
 
     [Fact]
@@ -167,11 +167,11 @@ public sealed class ConnectionApiClientTests
 
         var result = await sut.GetConnection("myconn", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("myconn");
-        result.Value.Server.ShouldBe("localhost");
-        result.Value.Port.ShouldBe(1433);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("myconn");
+        resultValue.Server.ShouldBe("localhost");
+        resultValue.Port.ShouldBe(1433);
     }
 
     [Fact]
@@ -248,9 +248,9 @@ public sealed class ConnectionApiClientTests
 
         var result = await sut.CreateConnection(new CreateConnectionClientRequest { Name = "new" }, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("new");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("new");
     }
 
     [Fact]
@@ -316,9 +316,9 @@ public sealed class ConnectionApiClientTests
 
         var result = await sut.UpdateConnection("myconn", new UpdateConnectionClientRequest(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Server.ShouldBe("newhost");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Server.ShouldBe("newhost");
     }
 
     [Fact]
@@ -443,10 +443,10 @@ public sealed class ConnectionApiClientTests
 
         var result = await sut.TestConnection("myconn", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Success.ShouldBeTrue();
-        result.Value.Message.ShouldBe("OK");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Success.ShouldBeTrue();
+        resultValue.Message.ShouldBe("OK");
     }
 
     [Fact]

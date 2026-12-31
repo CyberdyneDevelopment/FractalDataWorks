@@ -35,7 +35,7 @@ public sealed class ServerSettingDescriptionsTests
         => new() { Id = ThingId, Name = "MaxRows", Description = text };
 
     private void TheLanguageIs(string language)
-        => _writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success(language));
+        => _writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded(language));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -78,7 +78,7 @@ public sealed class ServerSettingDescriptionsTests
     public async Task ASaveThatStatesATextResolvesTheLanguageOnceBeforeTheUnitAndWritesInItWithoutAskingAgain()
     {
         TheLanguageIs("en-US");
-        _writer.Setup(w => w.Save(It.Is<DescriptionKey>(k => k.Type == "ServerSetting" && k.SubType == "Text" && k.ThingId == ThingId && k.Language == "en-US"), "MaxRows", null, "A new text", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.Save(It.Is<DescriptionKey>(k => k.Type == "ServerSetting" && k.SubType == "Text" && k.ThingId == ThingId && k.Language == "en-US"), "MaxRows", null, "A new text", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var provider = Provider();
         var record = Record("A new text");
 
@@ -101,7 +101,7 @@ public sealed class ServerSettingDescriptionsTests
     public async Task ASaveThatStatesABlankRemovesTheDescriptionInTheLanguageResolvedBeforeTheUnit(string blank)
     {
         TheLanguageIs("en-US");
-        _writer.Setup(w => w.Delete(It.Is<DescriptionKey>(k => k.Type == "ServerSetting" && k.SubType == "Text" && k.ThingId == ThingId && k.Language == "en-US"), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.Delete(It.Is<DescriptionKey>(k => k.Type == "ServerSetting" && k.SubType == "Text" && k.ThingId == ThingId && k.Language == "en-US"), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         var provider = Provider();
         var record = Record(blank);
 
@@ -117,7 +117,7 @@ public sealed class ServerSettingDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task ALanguageThatIsNotStatedFailsTheSaveBeforeAnyUnitOpensAndWritesNothing()
     {
-        _writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+        _writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
         var provider = Provider();
 
         var prepared = await provider.Prepare(Record("A text"), TestContext.Current.CancellationToken);
@@ -147,7 +147,7 @@ public sealed class ServerSettingDescriptionsTests
         TheLanguageIs("en-US");
         _writer
             .Setup(w => w.Save(It.Is<DescriptionKey>(k => k.Type == "ServerSetting" && k.SubType == "Text" && k.ThingId == ThingId && k.Language == "en-US"), "MaxRows", null, "Text", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("part refused")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("part refused")));
         var provider = Provider();
         var record = Record("Text");
         await provider.Prepare(record, TestContext.Current.CancellationToken);
@@ -164,7 +164,7 @@ public sealed class ServerSettingDescriptionsTests
     {
         _writer
             .Setup(w => w.DeleteAbout("ServerSetting", ThingId, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var removed = await Provider().RemoveReferences(ThingId, null!, TestContext.Current.CancellationToken);
 

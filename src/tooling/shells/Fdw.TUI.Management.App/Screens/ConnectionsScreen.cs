@@ -1,3 +1,4 @@
+using System.Threading;
 using System;
 using System.Globalization;
 using System.Threading.Tasks;
@@ -55,11 +56,11 @@ public sealed class ConnectionsScreen : ScreenBase
     }
 
     /// <inheritdoc />
-    public override async Task<NavigationResult> Show()
+    public override async Task<NavigationResult> Show(CancellationToken cancellationToken = default)
     {
         while (true)
         {
-            var result = await _renderer.RenderListPage(BuildPage(), _renderContext).ConfigureAwait(false);
+            var result = await _renderer.RenderListPage(BuildPage(), _renderContext, cancellationToken).ConfigureAwait(false);
 
             if (!result.Success)
             {
@@ -73,17 +74,17 @@ public sealed class ConnectionsScreen : ScreenBase
             switch (result.Action?.Id)
             {
                 case ActionNew:
-                    await AddNewConnection().ConfigureAwait(false);
+                    await AddNewConnection(cancellationToken).ConfigureAwait(false);
                     break;
 
                 case ActionQuickConnect:
-                    await QuickConnect().ConfigureAwait(false);
+                    await QuickConnect(cancellationToken).ConfigureAwait(false);
                     break;
 
                 case ActionDisconnect:
                     _connectionManager.Disconnect();
                     RenderSuccess("Disconnected from instance.");
-                    await Task.Delay(1000).ConfigureAwait(false);
+                    await Task.Delay(1000, cancellationToken).ConfigureAwait(false);
                     break;
             }
         }
@@ -149,7 +150,7 @@ public sealed class ConnectionsScreen : ScreenBase
         return page;
     }
 
-    private async Task AddNewConnection()
+    private async Task AddNewConnection(CancellationToken cancellationToken)
     {
         Console.WriteLine();
         Console.MarkupLine($"[{Theme.Colors.Secondary}]Add New Connection[/]");
@@ -182,11 +183,11 @@ public sealed class ConnectionsScreen : ScreenBase
         var connectNow = Console.Confirm($"[{Theme.Colors.Primary}]Connect now?[/]", true);
         if (connectNow)
         {
-            await ConnectTo(connection).ConfigureAwait(false);
+            await ConnectTo(connection, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private Task QuickConnect()
+    private Task QuickConnect(CancellationToken cancellationToken)
     {
         Console.WriteLine();
         var url = Console.Prompt(new TextPrompt<string>($"[{Theme.Colors.Primary}]Instance URL:[/]").Culture(CultureInfo.CurrentCulture));
@@ -197,17 +198,17 @@ public sealed class ConnectionsScreen : ScreenBase
             Url = url
         };
 
-        return ConnectTo(connection);
+        return ConnectTo(connection, cancellationToken);
     }
 
-    private async Task ConnectTo(SavedConnection connection)
+    private async Task ConnectTo(SavedConnection connection, CancellationToken cancellationToken)
     {
         await Console.Status()
             .Spinner(Spinner.Known.Dots)
             .SpinnerStyle(new Style(Theme.Colors.Primary))
             .StartAsync($"Connecting to {connection.Url}...", async ctx =>
             {
-                var result = await _connectionManager.Connect(connection).ConfigureAwait(false);
+                var result = await _connectionManager.Connect(connection, cancellationToken).ConfigureAwait(false);
 
                 if (result.Success)
                 {
@@ -219,6 +220,6 @@ public sealed class ConnectionsScreen : ScreenBase
                 }
             }).ConfigureAwait(false);
 
-        await Task.Delay(1500).ConfigureAwait(false);
+        await Task.Delay(1500, cancellationToken).ConfigureAwait(false);
     }
 }

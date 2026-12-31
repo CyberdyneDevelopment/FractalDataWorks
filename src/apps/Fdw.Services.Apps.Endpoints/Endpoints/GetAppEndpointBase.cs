@@ -35,11 +35,13 @@ public abstract class GetAppEndpointBase : CrudGetEndpointBase<AppNameRequest, A
     protected override string GetResourceIdentifier(AppNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<AppResponse?>> FindByIdentifier(AppNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<AppResponse?>> FindByIdentifier(AppNameRequest request, CancellationToken ct)
     {
         var found = await _apps.Get(request.Name, ct).ConfigureAwait(false);
-        return found.IsFailure
-            ? found.ToNewResult<AppResponse?>()
-            : GenericResult<AppResponse?>.Success(found.Value is null ? null : AppMapper.ToResponse(found.Value));
+        return found.HasSucceeded(out var foundValue) && foundValue is not null
+            ? Result<AppResponse?>.Succeeded(AppMapper.ToResponse(foundValue))
+            : found.PassUp<AppResponse?>();
     }
 }

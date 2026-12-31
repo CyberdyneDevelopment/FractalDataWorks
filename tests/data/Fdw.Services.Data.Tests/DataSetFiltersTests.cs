@@ -38,8 +38,8 @@ public sealed class DataSetFiltersTests
     {
         var result = DataSetFilters.Expression(DataSet(), NullLogger.Instance);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -50,8 +50,8 @@ public sealed class DataSetFiltersTests
             DataSet(Filter("Quantity", "GreaterThan", "5", "Int32", ordinal: 1), Filter("Status", "Equal", "open", "String", ordinal: 0)),
             NullLogger.Instance);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var group = result.Value.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var group = resultValue.ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>();
         ReferenceEquals(group.Operator, LogicalOperator.And).ShouldBeTrue();
         var conditions = group.Nodes.Cast<IFilterCondition>().ToList();
         conditions.Select(c => c.PropertyName).ShouldBe(["Status", "Quantity"]);
@@ -66,8 +66,8 @@ public sealed class DataSetFiltersTests
     {
         var result = DataSetFilters.Expression(DataSet(Filter("ShippedOn", "IsNull", null, "DateTime")), NullLogger.Instance);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var condition = result.Value.ShouldNotBeNull().Root.ShouldBeAssignableTo<IFilterCondition>().ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var condition = resultValue.ShouldNotBeNull().Root.ShouldBeAssignableTo<IFilterCondition>().ShouldNotBeNull();
         condition.Operator.Name.ShouldBe("IsNull");
         condition.Value.ShouldBeNull();
     }
@@ -98,7 +98,7 @@ public sealed class DataSetFiltersTests
 
         var result = DataSetFilters.Expression(DataSet(deleted), NullLogger.Instance);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 }

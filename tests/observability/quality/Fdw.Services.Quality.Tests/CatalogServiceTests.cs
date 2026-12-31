@@ -42,8 +42,8 @@ public sealed class CatalogServiceTests
 
         var result = await service.SearchTerms(null, null, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -57,9 +57,9 @@ public sealed class CatalogServiceTests
 
         var result = await service.SearchTerms("income", null, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(1);
-        result.Value![0].Name.ShouldBe("Revenue");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(1);
+        resultValue![0].Name.ShouldBe("Revenue");
     }
 
     [Fact]
@@ -73,9 +73,9 @@ public sealed class CatalogServiceTests
 
         var result = await service.SearchTerms(null, Engineering, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(1);
-        result.Value![0].Name.ShouldBe("Latency");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(1);
+        resultValue![0].Name.ShouldBe("Latency");
     }
 
     [Fact]
@@ -88,8 +88,8 @@ public sealed class CatalogServiceTests
 
         var result = await service.SearchTerms("nonexistent", null, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ShouldBeEmpty();
     }
 
     // ── CreateTerm ──────────────────────────────────────────────────────────
@@ -103,8 +103,8 @@ public sealed class CatalogServiceTests
 
         var result = await service.CreateTerm(MakeTerm("Revenue"), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Id.ShouldNotBe(Guid.Empty);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Id.ShouldNotBe(Guid.Empty);
     }
 
     [Fact]
@@ -132,11 +132,11 @@ public sealed class CatalogServiceTests
         var created = await service.CreateTerm(MakeTerm("Revenue"), TestContext.Current.CancellationToken);
 
         var updated = MakeTerm("Revenue", definition: "updated definition");
-        var result = await service.UpdateTerm(created.Value!.Id, updated, TestContext.Current.CancellationToken);
+        var result = await service.UpdateTerm(created.ShouldHaveSucceeded()!.Id, updated, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Id.ShouldBe(created.Value!.Id);
-        result.Value!.Definition.ShouldBe("updated definition");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Id.ShouldBe(created.ShouldHaveSucceeded()!.Id);
+        resultValue!.Definition.ShouldBe("updated definition");
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public sealed class CatalogServiceTests
         var service = CreateService();
         var created = await service.CreateTerm(MakeTerm("Revenue"), TestContext.Current.CancellationToken);
 
-        var result = await service.DeleteTerm(created.Value!.Id, TestContext.Current.CancellationToken);
+        var result = await service.DeleteTerm(created.ShouldHaveSucceeded()!.Id, TestContext.Current.CancellationToken);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -188,10 +188,10 @@ public sealed class CatalogServiceTests
         var service = CreateService();
         var created = await service.CreateTerm(MakeTerm("Revenue"), TestContext.Current.CancellationToken);
 
-        var result = await service.GetTerm(created.Value!.Id, TestContext.Current.CancellationToken);
+        var result = await service.GetTerm(created.ShouldHaveSucceeded()!.Id, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Name.ShouldBe("Revenue");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Name.ShouldBe("Revenue");
     }
 
     [Fact]
@@ -219,8 +219,8 @@ public sealed class CatalogServiceTests
 
         var result = await service.GetAnnotation("Orders", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.DataSetName.ShouldBe("Orders");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.DataSetName.ShouldBe("Orders");
     }
 
     [Fact]
@@ -248,9 +248,9 @@ public sealed class CatalogServiceTests
             new DataSetAnnotationImplementationConfiguration { BusinessOwner = "alice" },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.DataSetName.ShouldBe("Orders");
-        result.Value!.BusinessOwner.ShouldBe("alice");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.DataSetName.ShouldBe("Orders");
+        resultValue!.BusinessOwner.ShouldBe("alice");
     }
 
     [Fact]
@@ -263,11 +263,11 @@ public sealed class CatalogServiceTests
 
         var result = await service.UpdateAnnotation("Orders", new DataSetAnnotationImplementationConfiguration { BusinessOwner = "bob" }, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.BusinessOwner.ShouldBe("bob");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.BusinessOwner.ShouldBe("bob");
 
         var fetched = await service.GetAnnotation("Orders", TestContext.Current.CancellationToken);
-        fetched.Value!.BusinessOwner.ShouldBe("bob");
+        fetched.ShouldHaveSucceeded()!.BusinessOwner.ShouldBe("bob");
     }
 
     // ── Search (cross-entity + relevance) ───────────────────────────────────
@@ -283,11 +283,11 @@ public sealed class CatalogServiceTests
 
         var result = await service.Search("Revenue", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(2);
         // Exact-name term match (1.0) ranks above the annotation whose name only contains the query (0.7).
-        result.Value![0].Type.ShouldBe("GlossaryTerm");
-        result.Value![0].Relevance.ShouldBeGreaterThanOrEqualTo(result.Value![1].Relevance);
+        resultValue![0].Type.ShouldBe("GlossaryTerm");
+        resultValue![0].Relevance.ShouldBeGreaterThanOrEqualTo(resultValue![1].Relevance);
     }
 
     [Fact]
@@ -300,7 +300,7 @@ public sealed class CatalogServiceTests
 
         var result = await service.Search("Revenue", TestContext.Current.CancellationToken);
 
-        result.Value![0].Relevance.ShouldBe(1.0);
+        result.ShouldHaveSucceeded()![0].Relevance.ShouldBe(1.0);
     }
 
     [Fact]
@@ -313,7 +313,7 @@ public sealed class CatalogServiceTests
 
         var result = await service.Search("Revenue", TestContext.Current.CancellationToken);
 
-        result.Value![0].Relevance.ShouldBe(0.7);
+        result.ShouldHaveSucceeded()![0].Relevance.ShouldBe(0.7);
     }
 
     [Fact]
@@ -326,9 +326,9 @@ public sealed class CatalogServiceTests
 
         var result = await service.Search("revenue", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(1);
-        result.Value![0].Relevance.ShouldBe(0.3);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(1);
+        resultValue![0].Relevance.ShouldBe(0.3);
     }
 
     [Fact]
@@ -341,8 +341,8 @@ public sealed class CatalogServiceTests
 
         var result = await service.Search("Revenue", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Count.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -355,7 +355,7 @@ public sealed class CatalogServiceTests
 
         var result = await service.Search("Nonexistent", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ShouldBeEmpty();
     }
 }

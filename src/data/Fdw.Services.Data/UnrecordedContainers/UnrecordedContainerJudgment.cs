@@ -30,7 +30,7 @@ internal sealed class UnrecordedContainerJudgment : IUnrecordedContainerJudgment
     private readonly IDataStoreConfigurationProvider _stores;
     private readonly IUnrecordedContainerPolicy? _policy;
     private readonly IAuthenticationContextAccessor _accessor;
-    private readonly ILogger _logger;
+    private readonly ILogger<UnrecordedContainerJudgment> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="UnrecordedContainerJudgment"/> class.</summary>
     /// <param name="stores">Reads the stores' records.</param>
@@ -38,28 +38,30 @@ internal sealed class UnrecordedContainerJudgment : IUnrecordedContainerJudgment
     /// <param name="accessor">The caller's context: whose tenant the setting is read for, and the context the elevation restores.</param>
     /// <param name="logger">The logger.</param>
     internal UnrecordedContainerJudgment(
-        IDataStoreConfigurationProvider stores, IUnrecordedContainerPolicy? policy, IAuthenticationContextAccessor accessor, ILogger? logger)
+        IDataStoreConfigurationProvider stores, IUnrecordedContainerPolicy? policy, IAuthenticationContextAccessor accessor, ILogger<UnrecordedContainerJudgment>? logger)
     {
         _stores = stores;
         _policy = policy;
         _accessor = accessor;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<UnrecordedContainerJudgment>.Instance;
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<UnrecordedContainerStanding>> Judge(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<UnrecordedContainerStanding>> Judge(
         string dataStoreName, string pathName, string containerName, CancellationToken cancellationToken = default)
     {
         if (_policy is null)
-            return GenericResult<UnrecordedContainerStanding>.Failure(UnrecordedContainerLog.PolicyMissing(_logger, containerName, dataStoreName));
+            return Failure.From(UnrecordedContainerLog<UnrecordedContainerJudgment>.PolicyMissing(_logger, containerName, dataStoreName));
 
         var allows = await _policy.Allows(_accessor.Current?.ActiveTenantId, cancellationToken).ConfigureAwait(false);
-        if (allows.IsFailure)
-            return allows.ToNewResult<UnrecordedContainerStanding>();
+        if (!allows.HasSucceeded(out var allowsValue))
+            return allows.PassUp<UnrecordedContainerStanding>();
 
-        if (!allows.Value)
+        if (!allowsValue)
         {
-            UnrecordedContainerLog.RefusedBySetting(_logger, containerName, pathName, dataStoreName, UnrecordedContainerOption.UnrecordedContainersInRuns);
+            UnrecordedContainerLog<UnrecordedContainerJudgment>.RefusedBySetting(_logger, containerName, pathName, dataStoreName, UnrecordedContainerOption.UnrecordedContainersInRuns);
             return Judged(containerName, pathName, dataStoreName, UnrecordedContainerStanding.Refused(
                 $"container '{containerName}' in path '{pathName}' of data store '{dataStoreName}' is not visible to the caller, and the setting '{UnrecordedContainerOption.UnrecordedContainersInRuns}' keeps a run to recorded containers"));
         }
@@ -68,14 +70,18 @@ internal sealed class UnrecordedContainerJudgment : IUnrecordedContainerJudgment
     }
 
     // What the caller sees of the store and the path, then whether the table is recorded where the caller cannot see it.
-    private async Task<IGenericResult<UnrecordedContainerStanding>> Seen(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<UnrecordedContainerStanding>> Seen(
         string dataStoreName, string pathName, string containerName, CancellationToken cancellationToken)
     {
-        var seen = await _stores.Get(dataStoreName, ConfigurationLevels.WholeAggregate, Narrowed(containerName), ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (seen.IsFailure && !FailureCategory.IsMissing(seen))
+        var seen = (await _stores.Get(dataStoreName, ConfigurationLevels.WholeAggregate, Narrowed(containerName), ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false)).NoValueWhenMissing();
+        if (seen.IsCancelled) return seen.PassUp<UnrecordedContainerStanding>();
+
+        if (!seen.HasSucceeded(out var store))
             return Broke(seen, cancellationToken);
 
-        if (seen.IsFailure || seen.Value is not { } store)
+        if (store is null)
             return Judged(containerName, pathName, dataStoreName, UnrecordedContainerStanding.Refused($"data store '{dataStoreName}' is not visible to the caller"));
 
         var path = store.Paths.FirstOrDefault(candidate => string.Equals(candidate.Name, pathName, StringComparison.Ordinal));
@@ -86,41 +92,47 @@ internal sealed class UnrecordedContainerJudgment : IUnrecordedContainerJudgment
             return Judged(containerName, pathName, dataStoreName, Hidden(dataStoreName, pathName, containerName));
 
         var connectionId = DataStoreConnection.Of(store.Name, store.ConnectionId, store.Implementation, _logger);
-        if (connectionId.IsFailure)
-            return connectionId.ToNewResult<UnrecordedContainerStanding>();
+        if (!connectionId.HasSucceeded(out var connectionIdValue))
+            return connectionId.PassUp<UnrecordedContainerStanding>();
 
-        var recorded = await RecordedOnConnection(connectionId.Value, path.PathValue, containerName, cancellationToken).ConfigureAwait(false);
-        if (recorded.IsFailure)
-            return recorded.ToNewResult<UnrecordedContainerStanding>();
+        var recorded = await RecordedOnConnection(connectionIdValue, path.PathValue, containerName, cancellationToken).ConfigureAwait(false);
+        if (!recorded.HasSucceeded(out var recordedValue))
+            return recorded.PassUp<UnrecordedContainerStanding>();
 
-        return Judged(containerName, pathName, dataStoreName, recorded.Value
+        return Judged(containerName, pathName, dataStoreName, recordedValue
             ? Hidden(dataStoreName, pathName, containerName)
             : UnrecordedContainerStanding.NotRecorded(path.PathValue));
     }
 
     // Whether any store on the connection records the table, read as the system to answer yes or no: what the read finds reaches no one.
-    private async Task<IGenericResult<bool>> RecordedOnConnection(Guid connectionId, string pathValue, string containerName, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<bool>> RecordedOnConnection(Guid connectionId, string pathValue, string containerName, CancellationToken cancellationToken)
     {
         using (new SystemAuthenticationContextScope(_accessor))
         {
             var stores = await _stores.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-            if (stores.IsFailure || stores.Value is not { } all)
-                return Broke(stores, cancellationToken).ToNewResult<bool>();
+            if (stores.IsCancelled) return stores.PassUp<bool>();
+
+            if (!stores.HasSucceeded(out var storesValue) || storesValue is not { } all)
+                return Broke(stores, cancellationToken).PassUp<bool>();
 
             // By Id: two tenants may use one store name (FDW-10875).
             foreach (var id in all.Where(store => store.ConnectionId == connectionId).Select(store => store.Id))
             {
                 var read = await _stores.Get(id, ConfigurationLevels.WholeAggregate, Narrowed(containerName), ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+                if (read.IsCancelled) return read.PassUp<bool>();
+
                 if (read.IsFailure && !FailureCategory.IsMissing(read))
-                    return Broke(read, cancellationToken).ToNewResult<bool>();
+                    return Broke(read, cancellationToken).PassUp<bool>();
 
                 // A store the system's read answers as not there holds nothing; only a read that succeeded is looked into.
-                if (read.IsSuccess && read.Value is { } store
+                if (read.HasSucceeded(out var readValue) && readValue is { } store
                     && store.Paths.Any(path => string.Equals(path.PathValue, pathValue, StringComparison.OrdinalIgnoreCase) && Holds(path, containerName)))
-                    return GenericResult<bool>.Success(true);
+                    return Result<bool>.Succeeded(true);
             }
 
-            return GenericResult<bool>.Success(false);
+            return Result<bool>.Succeeded(false);
         }
     }
 
@@ -134,15 +146,18 @@ internal sealed class UnrecordedContainerJudgment : IUnrecordedContainerJudgment
     private static UnrecordedContainerStanding Hidden(string dataStoreName, string pathName, string containerName)
         => UnrecordedContainerStanding.Refused($"container '{containerName}' in path '{pathName}' of data store '{dataStoreName}' is not visible to the caller");
 
-    private IGenericResult<UnrecordedContainerStanding> Judged(string containerName, string pathName, string dataStoreName, UnrecordedContainerStanding standing)
+    [ReturnsResultCodes]
+    private Result<UnrecordedContainerStanding> Judged(string containerName, string pathName, string dataStoreName, UnrecordedContainerStanding standing)
     {
-        UnrecordedContainerLog.Judged(_logger, containerName, pathName, dataStoreName, standing.Refusal is { } refusal ? refusal : "not recorded");
-        return GenericResult<UnrecordedContainerStanding>.Success(standing);
+        UnrecordedContainerLog<UnrecordedContainerJudgment>.Judged(_logger, containerName, pathName, dataStoreName, standing.Refusal is { } refusal ? refusal : "not recorded");
+        return Result<UnrecordedContainerStanding>.Succeeded(standing);
     }
 
-    private static IGenericResult<UnrecordedContainerStanding> Broke<T>(IGenericResult<T> read, CancellationToken cancellationToken)
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(read))]
+    private static Result<UnrecordedContainerStanding> Broke<T>(Result<T> read, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return read.ToNewResult<UnrecordedContainerStanding>();
+        return read.PassUp<UnrecordedContainerStanding>();
     }
 }

@@ -26,7 +26,7 @@ public sealed class DataStoreClientType : ApiClientTypeBase<DataStoreApiClient>
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -36,7 +36,7 @@ public sealed class DataStoreClientType : ApiClientTypeBase<DataStoreApiClient>
                 var logger = sp.GetService<ILogger<DataStoreApiClient>>() ?? NullLogger<DataStoreApiClient>.Instance;
                 return new DataStoreApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

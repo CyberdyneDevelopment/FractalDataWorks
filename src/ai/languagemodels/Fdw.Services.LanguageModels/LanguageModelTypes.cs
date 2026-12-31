@@ -76,20 +76,22 @@ public partial class LanguageModelTypes : ServiceTypeCollectionBase<
 
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<LanguageModelTypes>()
                     ?? NullLogger<LanguageModelTypes>.Instance;
-                ServiceTypeLog.DomainProviderConstructing(stLogger, nameof(LanguageModelTypes), provider.GetType().Name);
+                ServiceTypeLog<LanguageModelTypes>.DomainProviderConstructing(stLogger, nameof(LanguageModelTypes), provider.GetType().Name);
                 try
                 {
                     if (sp.GetService<ILanguageModelConfigurationProvider>() is { } cfgProvider)
                     {
                         var domainResult = provider.Register(cfgProvider);
-                        if (domainResult.IsSuccess)
-                            ServiceTypeLog.DomainConfigurationSourceAttached(stLogger, nameof(LanguageModelTypes), provider.GetType().Name, cfgProvider.GetType().Name);
-                        else
-                            ServiceTypeLog.DomainConfigurationSourceRejected(stLogger, nameof(LanguageModelTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                        if (!domainResult.IsSuccess)
+                        {
+                            throw new UnsuccessfulResultException(domainResult);
+                        }
+
+                        ServiceTypeLog<LanguageModelTypes>.DomainConfigurationSourceAttached(stLogger, nameof(LanguageModelTypes), provider.GetType().Name, cfgProvider.GetType().Name);
                     }
                     else
                     {
-                        ServiceTypeLog.DomainHasNoConfigurationSource(
+                        ServiceTypeLog<LanguageModelTypes>.DomainHasNoConfigurationSource(
                             stLogger,
                             nameof(LanguageModelTypes),
                             provider.GetType().Name,
@@ -98,7 +100,7 @@ public partial class LanguageModelTypes : ServiceTypeCollectionBase<
                 }
                 catch (Exception ex)
                 {
-                    ServiceTypeLog.FactoryRegistrationException(stLogger, ex, nameof(LanguageModelTypes));
+                    ServiceTypeLog<LanguageModelTypes>.FactoryRegistrationException(stLogger, ex, nameof(LanguageModelTypes));
                     throw;
                 }
 
@@ -108,22 +110,22 @@ public partial class LanguageModelTypes : ServiceTypeCollectionBase<
             foreach (var option in Options)
             {
                 var optionRegistered = option.Register(builder, loggerFactory);
-                if (optionRegistered.IsFailure)
+                if (!optionRegistered.HasSucceeded(out _))
                     return optionRegistered;
             }
 
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
 
-            ServiceTypeLog.DomainOptionsCollected(log, nameof(LanguageModelTypes), declaredOptions.Length, optionNames);
-            ServiceTypeLog.DomainProviderDeclared(log, nameof(LanguageModelTypes), providerService);
+            ServiceTypeLog<LanguageModelTypes>.DomainOptionsCollected(log, nameof(LanguageModelTypes), declaredOptions.Length, optionNames);
+            ServiceTypeLog<LanguageModelTypes>.DomainProviderDeclared(log, nameof(LanguageModelTypes), providerService);
 
             if (declaredOptions.Length == 0)
-                ServiceTypeLog.DomainRegisteredWithNoOptions(log, nameof(LanguageModelTypes), providerService);
+                ServiceTypeLog<LanguageModelTypes>.DomainRegisteredWithNoOptions(log, nameof(LanguageModelTypes), providerService);
             else
-                ServiceTypeLog.DomainRegistered(log, nameof(LanguageModelTypes), declaredOptions.Length, optionNames, providerService);
+                ServiceTypeLog<LanguageModelTypes>.DomainRegistered(log, nameof(LanguageModelTypes), declaredOptions.Length, optionNames, providerService);
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

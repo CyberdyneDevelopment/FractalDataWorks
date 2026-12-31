@@ -35,17 +35,19 @@ public abstract class ListRoleSettingsEndpointBase : CrudListEndpointBase<RoleSe
     protected override string EndpointDescription => "Returns all role-level setting overrides.";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<List<RoleSettingSummaryDto>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<RoleSettingSummaryDto>>> LoadItems(CancellationToken ct)
     {
-        SettingsEndpointLog.ListingRoleSettings(Logger, "all", "all");
+        SettingsEndpointLog<CrudListEndpointBase<RoleSettingSummaryDto>>.ListingRoleSettings(Logger, "all", "all");
 
         var allResult = await _provider.Get(ct).ConfigureAwait(false);
-        if (!allResult.IsSuccess)
+        if (!allResult.HasSucceeded(out var all) || all is null)
         {
-            return allResult.ToNewResult<List<RoleSettingSummaryDto>>();
+            return allResult.PassUp<List<RoleSettingSummaryDto>>();
         }
 
-        var items = (allResult.Value ?? [])
+        var items = all
             .Select(s => new RoleSettingSummaryDto
             {
                 Id = s.Id,
@@ -57,6 +59,6 @@ public abstract class ListRoleSettingsEndpointBase : CrudListEndpointBase<RoleSe
             })
             .ToList();
 
-        return GenericResult<List<RoleSettingSummaryDto>>.Success(items);
+        return Result<List<RoleSettingSummaryDto>>.Succeeded(items);
     }
 }

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFramework>$(FdwAbstractionsTargetFramework)</TargetFramework>
     <RootNamespace>Fdw.Services.Workspaces.Abstractions</RootNamespace>
     <AssemblyName>Fdw.Services.Workspaces.Abstractions</AssemblyName>
     <Nullable>enable</Nullable>

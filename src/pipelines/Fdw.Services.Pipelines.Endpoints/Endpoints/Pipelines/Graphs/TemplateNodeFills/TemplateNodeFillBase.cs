@@ -19,5 +19,7 @@ public abstract class TemplateNodeFillBase : TypeOptionBase<TemplateNodeFillBase
     public abstract bool Matches(JsonNode? node);
 
     /// <inheritdoc />
-    public abstract IGenericResult Fill(JsonNode node, Func<JsonNode?, IGenericResult<JsonNode?>> fillChild);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Result Fill(JsonNode node, Func<JsonNode?, Result<JsonNode?>> fillChild);
 }

@@ -32,15 +32,17 @@ public abstract class GetEvaluationEndpointBase : CrudGetEndpointBase<Evaluation
     protected override string GetResourceIdentifier(EvaluationNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<EvaluationPayload?>> FindByIdentifier(EvaluationNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<EvaluationPayload?>> FindByIdentifier(EvaluationNameRequest request, CancellationToken ct)
     {
         var found = await EvaluationReads.Find(_evaluations, request.Name, Logger, ct).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is not { } evaluation)
+        if (!found.HasSucceeded(out var foundValue) || foundValue is not { } evaluation)
         {
             return found;
         }
 
         var allowed = await EvaluationAccess.Require(HttpContext, evaluation.Type, EvaluationPermissions.Read, Logger).ConfigureAwait(false);
-        return allowed.IsFailure ? allowed.ToNewResult<EvaluationPayload?>() : found;
+        return allowed.IsSuccess ? found : allowed.PassUp<EvaluationPayload?>();
     }
 }

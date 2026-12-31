@@ -26,13 +26,15 @@ public sealed class SetTextSizeHandler : SqlStatementHandlerBase<SetTextSizeStat
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<SqlStatementOutcome>> Run(SetTextSizeStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Task<Result<SqlStatementOutcome>> Run(SetTextSizeStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         var size = SqlExpressions.Whole(statement.TextSize, SqlScope.Of(context));
-        if (size.IsFailure)
-            return Task.FromResult(size.ToNewResult<SqlStatementOutcome>());
+        if (!size.HasSucceeded(out var sizeValue))
+            return Task.FromResult(size.PassUp<SqlStatementOutcome>());
 
-        context.Session.TextSize = Size(size.Value);
+        context.Session.TextSize = Size(sizeValue);
         return Ran();
     }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Fdw.Schema;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
@@ -34,7 +35,7 @@ namespace Fdw.Services.Data;
 /// </remarks>
 public sealed class KeysetRecordSource : IRecordSource<DataRecord>
 {
-    private readonly Func<IDataCommand, CancellationToken, Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>>> _readPage;
+    private readonly Func<IDataCommand, CancellationToken, Task<Result<IEnumerable<Dictionary<string, object?>>>>> _readPage;
     private readonly IQueryCommand _query;
     private readonly IReadOnlyList<string> _keyFields;
     private readonly bool _includeKeys;
@@ -53,7 +54,7 @@ public sealed class KeysetRecordSource : IRecordSource<DataRecord>
     /// <param name="logger">The logger; null for none.</param>
     public KeysetRecordSource(
         RecordSchema schema,
-        Func<IDataCommand, CancellationToken, Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>>> readPage,
+        Func<IDataCommand, CancellationToken, Task<Result<IEnumerable<Dictionary<string, object?>>>>> readPage,
         IQueryCommand query,
         IReadOnlyList<string> keyFields,
         bool includeKeys,
@@ -79,10 +80,10 @@ public sealed class KeysetRecordSource : IRecordSource<DataRecord>
     public RecordSchema Schema { get; }
 
     /// <inheritdoc />
-    public IEnumerable<IGenericResult<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
+    public IEnumerable<Result<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         IReadOnlyList<object?>? lastKey = null;
         var previousKeys = new HashSet<IReadOnlyList<object?>>(KeyComparer.Instance);
@@ -91,25 +92,25 @@ public sealed class KeysetRecordSource : IRecordSource<DataRecord>
             cancellationToken.ThrowIfCancellationRequested();
 
             var page = await _readPage(PageCommand(lastKey), cancellationToken).ConfigureAwait(false);
-            if (page.IsFailure)
+            if (!page.HasSucceeded(out var pageValue))
             {
-                yield return page.ToNewResult<DataRecord>();
+                yield return page.PassUp<DataRecord>();
                 yield break;
             }
 
-            var rows = page.Value is { } read ? read.ToList() : [];
+            var rows = pageValue is { } read ? read.ToList() : [];
             if (rows.Count == 0)
                 yield break;
 
             var keys = PageKeys(rows, previousKeys);
-            if (keys.IsFailure || keys.Value is not { } checkedPage)
+            if (!keys.HasSucceeded(out var keysValue) || keysValue is not { } checkedPage)
             {
-                yield return keys.ToNewResult<DataRecord>();
+                yield return keys.PassUp<DataRecord>();
                 yield break;
             }
 
             foreach (var row in rows)
-                yield return GenericResult<DataRecord>.Success(RowListRecordSource.Record(Schema, row));
+                yield return Result<DataRecord>.Succeeded(RowListRecordSource.Record(Schema, row));
 
             // Why both ends stop: a short page is the last one, and more rows than a page is a store that answered its whole set.
             if (rows.Count != _pageSize || checkedPage.Last is not { } key)
@@ -133,56 +134,60 @@ public sealed class KeysetRecordSource : IRecordSource<DataRecord>
         {
             Filter = KeysetPages.Filter(_query.Filter, _keyFields, lastKey),
             Projection = _query.Projection,
-            IncludeMetadata = _query.IncludeMetadata,
-            IncludeDescriptions = _query.IncludeDescriptions,
-            IncludeKeys = _query.IncludeKeys || _includeKeys,
-            IncludePrivileged = _query.IncludePrivileged,
+            ReturnedDatumTypes = _includeKeys ? WithDbKey() : _query.ReturnedDatumTypes,
+            LeftOutDatumTypes = _includeKeys && _query.ReturnedDatumTypes is not { Count: > 0 } ? [] : _query.LeftOutDatumTypes,
             Ordering = KeysetPages.Order(_keyFields),
             Paging = new PagingExpression { Skip = 0, Take = _pageSize },
         };
 
+    // What the query returns, and the DbKey columns. A query that states both lists still does, and is refused.
+    private IDatumType[] WithDbKey() =>
+        _query.ReturnedDatumTypes is { Count: > 0 } stated
+            ? [.. stated, DatumTypes.DbKey]
+            : [.. DatumTypes.All().Where(type => DatumTypeStatement.Returns(type, [], _query.LeftOutDatumTypes)
+                || string.Equals(type.Name, DatumTypes.DbKey.Name, StringComparison.Ordinal))];
+
     // The keys of a page, checked against the page before it. Keyset pages never share a key, so a shared one is a store that ignored the
     // filter: answering the same page again, or starting at the key the last page ended on. The keys of the first page are read only when it
     // is full, since a short or whole-set first page is the end of the read.
-    private IGenericResult<PageKeySet> PageKeys(List<Dictionary<string, object?>> rows, HashSet<IReadOnlyList<object?>> previousKeys)
+    [ReturnsResultCodeRange(20010, 20011)]
+    [ReturnsResultCodes(91010)]
+    private Result<PageKeySet> PageKeys(List<Dictionary<string, object?>> rows, HashSet<IReadOnlyList<object?>> previousKeys)
     {
         var keys = new HashSet<IReadOnlyList<object?>>(KeyComparer.Instance);
         if (previousKeys.Count == 0 && rows.Count != _pageSize)
-            return GenericResult<PageKeySet>.Success(new PageKeySet(keys, null));
+            return Result<PageKeySet>.Succeeded(new PageKeySet(keys, null));
 
         IReadOnlyList<object?>? last = null;
         foreach (var row in rows)
         {
             var key = KeyOf(row);
-            if (key.IsFailure || key.Value is not { } value)
-                return key.ToNewResult<PageKeySet>();
+            if (!key.HasSucceeded(out var keyValue) || keyValue is not { } value)
+                return key.PassUp<PageKeySet>();
 
             if (previousKeys.Contains(value))
-                return GenericResult<PageKeySet>.Failure(
-                    DataServiceResultCodes.ByName("KeysetFilterIgnored"), _logger,
-                    ResultDetails.Create("target", _target, "key", string.Join(", ", value)));
+                return Failure.From(DataServiceResultCodes.ByName("KeysetFilterIgnored"), _logger, ResultDetails.Create("target", _target, "key", string.Join(", ", value)));
 
             keys.Add(value);
             last = value;
         }
 
-        return GenericResult<PageKeySet>.Success(new PageKeySet(keys, last));
+        return Result<PageKeySet>.Succeeded(new PageKeySet(keys, last));
     }
 
-    private IGenericResult<IReadOnlyList<object?>> KeyOf(Dictionary<string, object?> row)
+    [ReturnsResultCodes(20010)]
+    private Result<IReadOnlyList<object?>> KeyOf(Dictionary<string, object?> row)
     {
         var key = new object?[_keyFields.Count];
         for (var i = 0; i < key.Length; i++)
         {
             if (!row.TryGetValue(_keyFields[i], out var value) || value is null || value is DBNull)
-                return GenericResult<IReadOnlyList<object?>>.Failure(
-                    DataServiceResultCodes.ByName("KeysetKeyValueMissing"), _logger,
-                    ResultDetails.Create("target", _target, "field", _keyFields[i]));
+                return Failure.From(DataServiceResultCodes.ByName("KeysetKeyValueMissing"), _logger, ResultDetails.Create("target", _target, "field", _keyFields[i]));
 
             key[i] = value;
         }
 
-        return GenericResult<IReadOnlyList<object?>>.Success(key);
+        return Result<IReadOnlyList<object?>>.Succeeded(key);
     }
 
     // The keys of one page, kept for the check on the next, and the key the page ended on, which the next page reads after.

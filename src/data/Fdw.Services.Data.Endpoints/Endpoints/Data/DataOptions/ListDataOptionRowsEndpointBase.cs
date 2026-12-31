@@ -50,14 +50,16 @@ public abstract class ListDataOptionRowsEndpointBase : CrudPageEndpointBase<Data
         "Streams one page of the container's option rows in column then value order, each with its id; ?column= keeps one column's rows. hasMore says whether another page follows.";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ConfigurationPage<DataOptionRow>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<DataOptionRow>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
     {
         string[] names = ["Name", "PathName", "ContainerName"];
         var values = new List<string>();
         foreach (var name in names)
         {
             if (HttpContext.Request.RouteValues[name] is not string { Length: > 0 } value)
-                return GenericResult<ConfigurationPage<DataOptionRow>>.Failure(DataOptionRowsEndpointLog.RouteValueMissing(Logger, name));
+                return Failure.From(DataOptionRowsEndpointLog<CrudPageEndpointBase<DataOptionRow, DataOptionRowPayload>>.RouteValueMissing(Logger, name));
 
             values.Add(value);
         }
@@ -72,14 +74,15 @@ public abstract class ListDataOptionRowsEndpointBase : CrudPageEndpointBase<Data
                 Take = paging.Take,
             },
             ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } page)
-            return read.ToNewResult<ConfigurationPage<DataOptionRow>>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } page)
+            return read.PassUp<ConfigurationPage<DataOptionRow>>();
 
-        return GenericResult<ConfigurationPage<DataOptionRow>>.Success(
-            new ConfigurationPage<DataOptionRow>(paging.Skip, paging.Take, page.HasMore, _ => page.Items.ToAsyncEnumerable()));
+        return Result<ConfigurationPage<DataOptionRow>>.Succeeded(new ConfigurationPage<DataOptionRow>(paging.Skip, paging.Take, page.HasMore, _ => page.Items.ToAsyncEnumerable()));
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<DataOptionRowPayload>> ToSummary(DataOptionRow item, CancellationToken ct)
-        => Task.FromResult<IGenericResult<DataOptionRowPayload>>(GenericResult<DataOptionRowPayload>.Success(DataOptionRowMapping.ToPayload(item)));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<DataOptionRowPayload>> ToSummary(DataOptionRow item, CancellationToken ct)
+        => Task.FromResult<Result<DataOptionRowPayload>>(Result<DataOptionRowPayload>.Succeeded(DataOptionRowMapping.ToPayload(item)));
 }

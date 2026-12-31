@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using Fdw.Abstractions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Services.Connections.RowQuery.FilterNodes;
@@ -233,7 +234,7 @@ public static class RecordRowMatcher
             return false;
         }
 
-        equal = Convert.ToDecimal(left, CultureInfo.InvariantCulture) == Convert.ToDecimal(right, CultureInfo.InvariantCulture);
+        equal = DecimalValues.From(left) == DecimalValues.From(right);
         return true;
     }
 

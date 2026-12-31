@@ -40,12 +40,12 @@ public abstract class GetRetentionChoicesEndpointBase : Endpoint<OrganizationRet
     public override async Task HandleAsync(OrganizationRetentionRequest req, CancellationToken ct)
     {
         var choices = await _catalog.Choices(req.OrganizationId, ct).ConfigureAwait(false);
-        if (choices.IsFailure || choices.Value is null)
+        if (!choices.HasSucceeded(out var choicesValue) || choicesValue is null)
         {
-            await Send.ResultAsync(TenantProblem.Of(choices, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(TenantProblem.Of(choices.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(RetentionMap.Of(choices.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(RetentionMap.Of(choicesValue), ct).ConfigureAwait(false);
     }
 }

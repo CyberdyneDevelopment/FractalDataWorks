@@ -17,7 +17,7 @@ public sealed class WorkspaceWriter : IWorkspaceWriter
 
     private readonly IWorkspaceConfigurationProvider _workspaces;
     private readonly IEnumerable<ICreatedWith<NewWorkspace>> _createdWith;
-    private readonly ILogger _logger;
+    private readonly ILogger<WorkspaceWriter> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="WorkspaceWriter"/> class.</summary>
     /// <param name="workspaces">Reads and writes workspaces.</param>
@@ -32,7 +32,9 @@ public sealed class WorkspaceWriter : IWorkspaceWriter
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<Guid>> Create(NewWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Guid>> Create(NewWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var configuration = workspace.Configuration;
         return await CreationRun.Run(
@@ -43,21 +45,29 @@ public sealed class WorkspaceWriter : IWorkspaceWriter
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Remove(NewWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Remove(NewWorkspace workspace, CancellationToken cancellationToken = default)
         => CreationRun.Remove(
-            workspace, workspace.Configuration.Id, Called(workspace.Configuration), _createdWith, token => RemoveRow(workspace.Configuration.Id, token), _logger);
+            workspace, workspace.Configuration.Id, Called(workspace.Configuration), _createdWith, token => RemoveRow(workspace.Configuration.Id, token), _logger).WaitAsync(cancellationToken);
 
     private static string Called(IWorkspaceImplementationConfiguration configuration) => string.Concat("workspace '", configuration.Name, "'");
 
-    private async Task<IGenericResult> Write(IWorkspaceImplementationConfiguration configuration, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Write(IWorkspaceImplementationConfiguration configuration, CancellationToken cancellationToken)
         => await _workspaces.Create(configuration, DomainName, configuration.Implementation, configuration.Name, cancellationToken).ConfigureAwait(false);
 
     // A row that is not there is what is asked for.
-    private async Task<IGenericResult> RemoveRow(Guid workspaceId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> RemoveRow(Guid workspaceId, CancellationToken cancellationToken)
     {
         var found = await _workspaces.Get(workspaceId, cancellationToken).ConfigureAwait(false);
-        return found.IsFailure || found.Value is null
-            ? found
-            : await _workspaces.Delete(workspaceId, cancellationToken).ConfigureAwait(false);
+        if (found.IsNone) return Result.Succeeded();
+
+        return found.IsSuccess
+            ? await _workspaces.Delete(workspaceId, cancellationToken).ConfigureAwait(false)
+            : found.PassUp();
     }
 }

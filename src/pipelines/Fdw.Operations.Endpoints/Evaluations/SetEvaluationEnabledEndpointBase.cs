@@ -18,7 +18,7 @@ namespace Fdw.Operations.Endpoints.Evaluations;
 public abstract class SetEvaluationEnabledEndpointBase : Endpoint<SetEvaluationEnabledRequest, EvaluationSummaryResponse>
 {
     private readonly IEvaluationConfigurationProvider _evaluations;
-    private readonly ILogger _logger;
+    private readonly ILogger<SetEvaluationEnabledEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="SetEvaluationEnabledEndpointBase"/> class.</summary>
     /// <param name="evaluations">The evaluations.</param>
@@ -55,7 +55,7 @@ public abstract class SetEvaluationEnabledEndpointBase : Endpoint<SetEvaluationE
     public override async Task HandleAsync(SetEvaluationEnabledRequest req, CancellationToken ct)
     {
         var result = await Set(req, ct).ConfigureAwait(false);
-        if (result.IsFailure || result.Value is not { } summary)
+        if (!result.HasSucceeded(out var resultValue) || resultValue is not { } summary)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
@@ -64,7 +64,9 @@ public abstract class SetEvaluationEnabledEndpointBase : Endpoint<SetEvaluationE
         await Send.OkAsync(summary, ct).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<EvaluationSummaryResponse>> Set(SetEvaluationEnabledRequest req, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<EvaluationSummaryResponse>> Set(SetEvaluationEnabledRequest req, CancellationToken ct)
     {
         if (req.IsEnabled is not { } isEnabled)
         {
@@ -72,28 +74,27 @@ public abstract class SetEvaluationEnabledEndpointBase : Endpoint<SetEvaluationE
         }
 
         var stored = await _evaluations.Get(req.Id, ct).ConfigureAwait(false);
-        if (stored.IsFailure)
+        if (!stored.HasSucceeded(out var storedValue))
         {
-            return stored.ToNewResult<EvaluationSummaryResponse>();
+            return stored.PassUp<EvaluationSummaryResponse>();
         }
 
-        if (stored.Value is not { } evaluation)
+        if (storedValue is not { } evaluation)
         {
-            return GenericResult.Failure(OperationsResultCodes.ByName("EvaluationNotFound"), _logger, ResultDetails.Create().With("Evaluation", req.Id.ToString("D")))
-                .ToNewResult<EvaluationSummaryResponse>();
+            return Failure.From(OperationsResultCodes.ByName("EvaluationNotFound"), _logger, ResultDetails.Create().With("Evaluation", req.Id.ToString("D")));
         }
 
         var allowed = await EvaluationAccess.Require(HttpContext, evaluation.Implementation, EvaluationPermissions.Write, _logger).ConfigureAwait(false);
-        if (allowed.IsFailure)
+        if (!allowed.IsSuccess)
         {
-            return allowed.ToNewResult<EvaluationSummaryResponse>();
+            return allowed.PassUp<EvaluationSummaryResponse>();
         }
 
-        EvaluationEndpointLog.SettingEnabled(_logger, evaluation.Name, isEnabled);
+        EvaluationEndpointLog<SetEvaluationEnabledEndpointBase>.SettingEnabled(_logger, evaluation.Name, isEnabled);
         evaluation.IsEnabled = isEnabled;
         var saved = await _evaluations.Update(evaluation, EvaluationDomain.Name, evaluation.Implementation, evaluation.Name, ct).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<EvaluationSummaryResponse>()
-            : GenericResult<EvaluationSummaryResponse>.Success(EvaluationMapper.ToSummary(evaluation));
+        return !saved.IsSuccess
+            ? saved.PassUp<EvaluationSummaryResponse>()
+            : Result<EvaluationSummaryResponse>.Succeeded(EvaluationMapper.ToSummary(evaluation));
     }
 }

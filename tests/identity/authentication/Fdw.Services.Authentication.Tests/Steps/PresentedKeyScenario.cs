@@ -124,30 +124,27 @@ internal sealed class PresentedKeyScenario
     public async Task Present(string key, CancellationToken cancellationToken)
     {
         AgentKeys.Setup(s => s.IsAgentKey(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string raw, CancellationToken _) => GenericResult<bool>.Success(raw.StartsWith(AgentKeyFormat, StringComparison.Ordinal)));
+            .ReturnsAsync((string raw, CancellationToken _) => Result<bool>.Succeeded(raw.StartsWith(AgentKeyFormat, StringComparison.Ordinal)));
         AgentKeys.Setup(s => s.ValidateKey(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<AgentKeyValidationResult>.Success(
-                new AgentKeyValidationResult
+            .ReturnsAsync(Result<AgentKeyValidationResult>.Succeeded(new AgentKeyValidationResult
                 {
                     IsValid = true, UserId = UserId, KeyId = AgentKeyId, AgentKeyId = 7, Label = AgentLabel, StatesAuthorizationDetails = StatesDetails,
                 }));
         Tokens.Setup(s => s.IsPersonalAccessToken(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string raw, CancellationToken _) => GenericResult<bool>.Success(raw.StartsWith(TokenFormat, StringComparison.Ordinal)));
+            .ReturnsAsync((string raw, CancellationToken _) => Result<bool>.Succeeded(raw.StartsWith(TokenFormat, StringComparison.Ordinal)));
         Tokens.Setup(s => s.ValidateToken(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PersonalAccessTokenValidationResult>.Success(
-                new PersonalAccessTokenValidationResult { IsValid = true, UserId = UserId, TokenId = TokenId, StatesAuthorizationDetails = StatesDetails }));
+            .ReturnsAsync(Result<PersonalAccessTokenValidationResult>.Succeeded(new PersonalAccessTokenValidationResult { IsValid = true, UserId = UserId, TokenId = TokenId, StatesAuthorizationDetails = StatesDetails }));
 
         var configuration = new Mock<IAuthenticationServiceConfigurationProvider>();
         configuration.Setup(c => c.Get("ApiKey", It.IsAny<CancellationToken>()))
             .ReturnsAsync(() =>
             {
                 Read("the service's own row");
-                return GenericResult<IAuthenticationServiceImplementationConfiguration>.Success(
-                    new ApiKeyAuthenticationConfiguration { Name = "ApiKey", Enabled = true });
+                return Result<IAuthenticationServiceImplementationConfiguration>.Succeeded(new ApiKeyAuthenticationConfiguration { Name = "ApiKey", Enabled = true });
             });
         var permissions = new Mock<IUserPermissions>();
         permissions.Setup(p => p.Get(UserId.ToString(), OwnTenant, It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(Permissions, Array.Empty<string>(), validUntil: null)));
+            .ReturnsAsync(Result<EffectiveAuthorization>.Succeeded(new EffectiveAuthorization(Permissions, Array.Empty<string>(), validUntil: null)));
 
         var context = new DefaultHttpContext { RequestServices = Services(), RequestAborted = cancellationToken };
         context.Request.Headers.Authorization = $"Bearer {key}";
@@ -173,9 +170,10 @@ internal sealed class PresentedKeyScenario
     /// <returns>The tenant, or none.</returns>
     public Guid? Served()
     {
-        var served = ServedTenant.Of(Result.ShouldNotBeNull().Principal.ShouldNotBeNull(), NullLogger.Instance);
-        served.IsSuccess.ShouldBeTrue(served.CurrentMessage);
-        return served.Value;
+        var served = ServedTenant.Of(Result.ShouldNotBeNull().Principal.ShouldNotBeNull(), NullLogger<PresentedKeyScenario>.Instance);
+        // A principal that serves no tenant answers a None, which HasSucceeded passes with no value; a refusal fails here.
+        served.IsFailure.ShouldBeFalse(served.CurrentMessage);
+        return served.ShouldHaveSucceeded();
     }
 
     // The details stored for the user's two keys: the scenario's tenants, the same for either key; none when it states none.
@@ -188,7 +186,7 @@ internal sealed class PresentedKeyScenario
                 IReadOnlyList<AuthorizationDetail> stored = keyId == AgentKeyId || keyId == TokenId
                     ? [.. StoredTenants.Select(name => new AuthorizationDetail("tenant", [], [], [], [Tenant(name).ToString()], []))]
                     : [];
-                return GenericResult<IReadOnlyList<AuthorizationDetail>>.Success(stored);
+                return Result<IReadOnlyList<AuthorizationDetail>>.Succeeded(stored);
             });
         return store.Object;
     }
@@ -203,12 +201,12 @@ internal sealed class PresentedKeyScenario
             ReadAsSystem = _accessor.Current is { IsSystemContext: true };
             Read("the owner");
             return UsersUnreadable
-                ? GenericResult<IUserImplementationConfiguration>.Failure(new GenericMessage("the users store did not answer"))
-                : GenericResult<IUserImplementationConfiguration>.Success(new UserImplementationConfiguration { Id = UserId, IsActive = !UserDisabled, AudienceTenantId = Audience });
+                ? Failure.From(new GenericMessage("the users store did not answer"))
+                : Result<IUserImplementationConfiguration>.Succeeded(new UserImplementationConfiguration { Id = UserId, IsActive = !UserDisabled, AudienceTenantId = Audience });
         });
 
         var resolver = new Mock<ITenantResolver>();
-        resolver.Setup(r => r.TenantFor(UserId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(OwnTenant));
+        resolver.Setup(r => r.TenantFor(UserId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(OwnTenant));
         var tenant = new Mock<ITenant>();
         tenant.SetupGet(t => t.Id).Returns(OwnTenant);
         tenant.SetupGet(t => t.IsGlobal).Returns(false);
@@ -217,7 +215,7 @@ internal sealed class PresentedKeyScenario
         tenants.Setup(p => p.Get(OwnTenant, It.IsAny<CancellationToken>())).ReturnsAsync(() =>
         {
             Read("the tenant");
-            return GenericResult<ITenant>.Success(tenant.Object);
+            return Result<ITenant>.Succeeded(tenant.Object);
         });
 
         var registered = new ServiceCollection();

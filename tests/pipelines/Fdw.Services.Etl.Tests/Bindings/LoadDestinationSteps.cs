@@ -34,7 +34,7 @@ internal sealed class LoadDestinationSteps
     private IDictionary<string, object?>[] _players = [];
     private FlowLoadDestination? _destination;
     private RecordingConnection? _connection;
-    private IGenericResult? _ran;
+    private Result? _ran;
     private Exception? _refused;
 
     [Given("the players")]
@@ -55,7 +55,7 @@ internal sealed class LoadDestinationSteps
     [When("a load destination is made to report what it committed every {int} seconds")]
     public void ALoadDestinationIsMade(int seconds)
         => _refused = Record.Exception(() => new FlowLoadDestination(
-            "dst", PlayersExecutor(), "export", PlayersUnit("Insert"), null, new Dictionary<string, object?>(), Now, TimeSpan.FromSeconds(seconds)));
+            "dst", PlayersExecutor(), "export", PlayersUnit("Insert"), null, Now, TimeSpan.FromSeconds(seconds)));
 
     [When("the customers are updated under the unmatched keys rule {string} with a sample of {int}")]
     public async Task TheCustomersAreUpdated(string rule, int sample)
@@ -64,8 +64,8 @@ internal sealed class LoadDestinationSteps
         var dataStores = DataStoreProviderOf(("Store", "dbo", "Customers", Container("Customers", _store)));
         var types = new TypeResolver(new Dictionary<Guid, IConnectionType> { [_store] = ConnectionType(["UnitOfWork"]) });
         var executor = new PipelineLoadExecutor(
-            new LoadTargetResolver(null, dataStores.Object), ConnectionProviderOf((_store, _connection.Connection)).Object, types, NullLogger.Instance);
-        _destination = new FlowLoadDestination("dst", executor, "load", CustomersUnit(rule, sample), null, new Dictionary<string, object?>(), Now, TimeSpan.Zero);
+            new LoadTargetResolver(null, dataStores.Object), ConnectionProviderOf((_store, _connection.Connection)).Object, types, NullLogger<PipelineLoadExecutor>.Instance);
+        _destination = new FlowLoadDestination("dst", executor, "load", CustomersUnit(rule, sample), null, Now, TimeSpan.Zero);
         await Run(Graph([FromRows("src", Customer("A", "Ann"), Customer("B", "Bo"), Customer("C", "Cy")), _destination], [Link("src", "dst")]), tracked: true);
     }
 
@@ -73,7 +73,7 @@ internal sealed class LoadDestinationSteps
     [Then("the update succeeded")]
     public void TheLoadSucceeded()
     {
-        var ran = Assert.IsAssignableFrom<IGenericResult>(_ran);
+        var ran = Assert.IsAssignableFrom<Result>(_ran);
         Assert.True(ran.IsSuccess, ran.CurrentMessage);
     }
 
@@ -122,7 +122,7 @@ internal sealed class LoadDestinationSteps
     [Then("the update's failure says {string}")]
     public void TheUpdateFailedSaying(string text)
     {
-        var ran = Assert.IsAssignableFrom<IGenericResult>(_ran);
+        var ran = Assert.IsAssignableFrom<Result>(_ran);
         Assert.True(ran.IsFailure);
         Assert.Contains(text, Assert.IsType<string>(ran.CurrentMessage), StringComparison.OrdinalIgnoreCase);
     }
@@ -204,13 +204,13 @@ internal sealed class LoadDestinationSteps
         var connection = new RecordingConnection("exports", _events);
         var dataStores = DataStoreProviderOf(("Exports", "exports", "Players", Container("Players", _store)));
         var types = new TypeResolver(new Dictionary<Guid, IConnectionType> { [_store] = ConnectionType(AllCapabilities) });
-        return new PipelineLoadExecutor(new LoadTargetResolver(null, dataStores.Object), ConnectionProviderOf((_store, connection.Connection)).Object, types, NullLogger.Instance);
+        return new PipelineLoadExecutor(new LoadTargetResolver(null, dataStores.Object), ConnectionProviderOf((_store, connection.Connection)).Object, types, NullLogger<PipelineLoadExecutor>.Instance);
     }
 
     private Task Load(bool replace, TimeSpan commitReportInterval, bool tracked)
     {
         _destination = new FlowLoadDestination(
-            "dst", PlayersExecutor(), "export", PlayersUnit("Insert"), replace ? PlayersUnit("Truncate") : null, new Dictionary<string, object?>(), Now, commitReportInterval);
+            "dst", PlayersExecutor(), "export", PlayersUnit("Insert"), replace ? PlayersUnit("Truncate") : null, Now, commitReportInterval);
         return Run(Graph([FromRows("src", _players), _destination], [Link("src", "dst")]), tracked);
     }
 

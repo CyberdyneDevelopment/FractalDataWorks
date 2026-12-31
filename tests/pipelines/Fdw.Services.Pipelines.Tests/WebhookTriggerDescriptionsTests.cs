@@ -64,7 +64,7 @@ public sealed class WebhookTriggerDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("WebhookTrigger", "Text", First, "OrderShipped", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Provider().Written(Record(First, "OrderShipped", text), null!, TestContext.Current.CancellationToken);
 
@@ -78,7 +78,7 @@ public sealed class WebhookTriggerDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("WebhookTrigger", "Text", First, "OrderShipped", "Starts the consolidation when an order ships", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(Record(First, "OrderShipped", "Starts the consolidation when an order ships"), null!, TestContext.Current.CancellationToken);
 
@@ -90,7 +90,7 @@ public sealed class WebhookTriggerDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingAMemberRemovesItsDescriptionsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("WebhookTrigger", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("WebhookTrigger", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         (await Provider().RemoveReferences(First, null!, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 

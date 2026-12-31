@@ -59,13 +59,12 @@ public sealed class ScheduleLoadWithoutACallerTests
     {
         // A setting with no value row is looked up as a record (FDW-8119): there is none.
         _server.Setup(s => s.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Success(
-                new ConfigurationPage<DomainConfiguration>(0, 1, false, _ => AsyncEnumerable.Empty<DomainConfiguration>())));
+            .ReturnsAsync(Result<ConfigurationPage<DomainConfiguration>>.Succeeded(new ConfigurationPage<DomainConfiguration>(0, 1, false, _ => AsyncEnumerable.Empty<DomainConfiguration>())));
         _server
             .Setup(s => s.Get(SettingDefinitions.DescriptionLanguage, It.IsAny<CancellationToken>()))
             .ReturnsAsync(setting is null
-                ? GenericResult<IServerSettingImplementationConfiguration>.Success(null!)
-                : GenericResult<IServerSettingImplementationConfiguration>.Success(setting));
+                ? Result<IServerSettingImplementationConfiguration>.NoValue()
+                : Result<IServerSettingImplementationConfiguration>.Succeeded(setting));
     }
 
     private static ServerSettingImplementationConfiguration Stated(string language)
@@ -88,8 +87,7 @@ public sealed class ScheduleLoadWithoutACallerTests
         TheServerSettingIs(Stated("en-US"));
         _descriptions
             .Setup(d => d.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<ConfigurationPage<DescriptionDomainConfiguration>>.Success(
-                new ConfigurationPage<DescriptionDomainConfiguration>(0, int.MaxValue - 1, false, _ => Stream(
+            .ReturnsAsync(() => Result<ConfigurationPage<DescriptionDomainConfiguration>>.Succeeded(new ConfigurationPage<DescriptionDomainConfiguration>(0, int.MaxValue - 1, false, _ => Stream(
                 [
                     new DescriptionDomainConfiguration
                     {
@@ -100,8 +98,8 @@ public sealed class ScheduleLoadWithoutACallerTests
 
         var read = await Scheduler().Descriptions.OwnTexts("Schedule", [Nightly], TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue();
-        read.Value.ShouldNotBeNull()[Nightly].ShouldBe("Runs the nightly load");
+        read.HasSucceeded(out var readValue).ShouldBeTrue();
+        readValue.ShouldNotBeNull()[Nightly].ShouldBe("Runs the nightly load");
         _tenant.VerifyNoOtherCalls();
         _role.VerifyNoOtherCalls();
     }

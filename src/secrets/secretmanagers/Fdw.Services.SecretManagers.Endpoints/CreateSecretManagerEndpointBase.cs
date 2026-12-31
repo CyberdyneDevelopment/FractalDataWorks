@@ -59,33 +59,33 @@ public abstract class CreateSecretManagerEndpointBase : Endpoint<CreateSecretMan
     {
         try
         {
-            SecretManagerEndpointLog.CreatingSecretManager(_logger, req.Name, req.SecretManagerType);
+            SecretManagerEndpointLog<CreateSecretManagerEndpointBase>.CreatingSecretManager(_logger, req.Name, req.SecretManagerType);
 
             if (string.IsNullOrWhiteSpace(req.Name))
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SecretManagerEndpointLog.CreateSecretManagerNameIsRequired(_logger)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SecretManagerEndpointLog<CreateSecretManagerEndpointBase>.CreateSecretManagerNameIsRequired(_logger)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
             if (string.IsNullOrWhiteSpace(req.SecretManagerType))
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SecretManagerEndpointLog.CreateSecretManagerSecretmanagertypeIsRequired(_logger)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SecretManagerEndpointLog<CreateSecretManagerEndpointBase>.CreateSecretManagerSecretmanagertypeIsRequired(_logger)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
             var existingResult = await _configProvider.Get(req.Name, ct).ConfigureAwait(false);
 
             // A read that failed is passed up with its own failure, never read as "no such secret manager", so a create does not go ahead on a name that could not be checked (FDW-7144).
-            if (existingResult.IsFailure)
+            if (!existingResult.HasSucceeded(out var existing))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(existingResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (existingResult.Value != null)
+            if (existing != null)
             {
-                SecretManagerEndpointLog.SecretManagerAlreadyExists(_logger, req.Name);
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SecretManagerEndpointLog.CreateSecretManagerNameAlreadyExists(_logger, req.Name)), HttpContext)).ConfigureAwait(false);
+                SecretManagerEndpointLog<CreateSecretManagerEndpointBase>.SecretManagerAlreadyExists(_logger, req.Name);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SecretManagerEndpointLog<CreateSecretManagerEndpointBase>.CreateSecretManagerNameAlreadyExists(_logger, req.Name)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
@@ -94,7 +94,7 @@ public abstract class CreateSecretManagerEndpointBase : Endpoint<CreateSecretMan
             var bodyResult = await SecretManagerSettings.ReadNew(
                 req.SecretManagerType, req.Configuration, req.Name, Resolve<Lazy<IEffectiveSettingsProvider>>(),
                 new ClaimsPrincipalAuthenticationContext(User).ActiveTenantId, _logger, ct).ConfigureAwait(false);
-            if (bodyResult.IsFailure || bodyResult.Value is null)
+            if (!bodyResult.HasSucceeded(out var body) || body is null)
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(bodyResult, HttpContext)).ConfigureAwait(false);
                 return;
@@ -102,17 +102,17 @@ public abstract class CreateSecretManagerEndpointBase : Endpoint<CreateSecretMan
 
             // The settings reader already produced the implementation this row is, so it is what gets
             // saved. The domain save takes a name and the implementation, no description: the request does not take one.
-            var config = bodyResult.Value;
+            var config = body;
             config.Id = domainConfigurationId;
 
             var saveResult = await _configProvider.Create(config, "SecretManager", req.SecretManagerType, req.Name, ct).ConfigureAwait(false);
-            if (saveResult.IsFailure)
+            if (!saveResult.IsSuccess)
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(saveResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            SecretManagerEndpointLog.SecretManagerCreated(_logger, req.Name);
+            SecretManagerEndpointLog<CreateSecretManagerEndpointBase>.SecretManagerCreated(_logger, req.Name);
 
             var detail = new SecretManagerDetailResponse
             {
@@ -126,7 +126,7 @@ public abstract class CreateSecretManagerEndpointBase : Endpoint<CreateSecretMan
         }
         catch (Exception ex)
         {
-            SecretManagerEndpointLog.UnexpectedError(_logger, ex);
+            SecretManagerEndpointLog<CreateSecretManagerEndpointBase>.UnexpectedError(_logger, ex);
             throw;
         }
     }

@@ -11,4 +11,4 @@ namespace Fdw.Operations.Abstractions.Evaluations;
 /// <param name="PolicyType">The policy's type; empty when the policy could not be read.</param>
 /// <param name="Reason">The sentence saying which rule matched and the values it read.</param>
 /// <param name="Result">Success when the policy acted; the failure when it could not.</param>
-public sealed record EvaluationFired(string EvaluationName, int RuleNumber, Guid PolicyId, string PolicyName, string PolicyType, string Reason, IGenericResult Result);
+public sealed record EvaluationFired(string EvaluationName, int RuleNumber, Guid PolicyId, string PolicyName, string PolicyType, string Reason, Result Result);

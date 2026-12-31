@@ -17,7 +17,7 @@ namespace Fdw.Services.Messaging.Endpoints;
 public abstract class DenyAccessRequestEndpointBase : Endpoint<ReviewAccessRequestRequest>
 {
     private readonly IAccessRequestService _accessRequestService;
-    private readonly ILogger _logger;
+    private readonly ILogger<DenyAccessRequestEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="DenyAccessRequestEndpointBase"/> class.
@@ -26,7 +26,7 @@ public abstract class DenyAccessRequestEndpointBase : Endpoint<ReviewAccessReque
     /// <param name="logger">The logger.</param>
     protected DenyAccessRequestEndpointBase(
         IAccessRequestService accessRequestService,
-        ILogger logger)
+        ILogger<DenyAccessRequestEndpointBase> logger)
     {
         _accessRequestService = accessRequestService;
         _logger = logger;
@@ -64,30 +64,36 @@ public abstract class DenyAccessRequestEndpointBase : Endpoint<ReviewAccessReque
     {
                 if (!CallerClaims.TryGetUserId(HttpContext.User, out var reviewerUserId))
         {
-            MessagingEndpointLog.UserClaimNotFound(_logger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.DenyAccessRequestNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<DenyAccessRequestEndpointBase>.UserClaimNotFound(_logger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<DenyAccessRequestEndpointBase>.DenyAccessRequestNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        MessagingEndpointLog.DenyingAccessRequest(_logger, req.Id.ToString());
+        MessagingEndpointLog<DenyAccessRequestEndpointBase>.DenyingAccessRequest(_logger, req.Id.ToString());
 
         try
         {
             var result = await _accessRequestService.Deny(req.Id, reviewerUserId, req.Notes, ct).ConfigureAwait(false);
 
+            if (result.IsCancelled)
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
             if (!result.IsSuccess)
             {
-                MessagingEndpointLog.AccessRequestDenyFailed(_logger, req.Id.ToString(), result.CurrentMessage!);
+                MessagingEndpointLog<DenyAccessRequestEndpointBase>.AccessRequestDenyFailed(_logger, req.Id.ToString(), result.CurrentMessage!);
                 if (FailureCategory.IsMissing(result))
                 {
-                    await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.DenyAccessRequestNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+                    await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<DenyAccessRequestEndpointBase>.DenyAccessRequestNotFound(_logger)), HttpContext)).ConfigureAwait(false);
                     return;
                 }
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            MessagingEndpointLog.AccessRequestDenied(_logger, req.Id.ToString());
+            MessagingEndpointLog<DenyAccessRequestEndpointBase>.AccessRequestDenied(_logger, req.Id.ToString());
             await Send.NoContentAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -96,8 +102,8 @@ public abstract class DenyAccessRequestEndpointBase : Endpoint<ReviewAccessReque
         }
         catch (Exception ex)
         {
-            MessagingEndpointLog.MessagingException(_logger, ex, "deny-access-request");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.DenyAccessRequestFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<DenyAccessRequestEndpointBase>.MessagingException(_logger, ex, "deny-access-request");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<DenyAccessRequestEndpointBase>.DenyAccessRequestFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

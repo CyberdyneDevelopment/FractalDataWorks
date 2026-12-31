@@ -30,41 +30,48 @@ public sealed class ResiliencyExecutor : IResiliencyExecutor
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Execute(
         Guid? policyId,
-        Func<CancellationToken, Task<IGenericResult>> runStage,
+        Func<CancellationToken, Task<Result>> runStage,
         IResiliencyExecutionContext ctx,
         CancellationToken cancellationToken)
     {
-        ResiliencyLog.ResiliencyExecutorStarted(_logger, ctx.ExecutionId, ctx.StageId, policyId);
+        ResiliencyLog<ResiliencyExecutor>.ResiliencyExecutorStarted(_logger, ctx.ExecutionId, ctx.StageId, policyId);
 
         if (policyId is null)
         {
-            ResiliencyLog.PolicyNotFound(_logger, ctx.ExecutionId, "(none — pass-through)");
+            ResiliencyLog<ResiliencyExecutor>.PolicyNotFound(_logger, ctx.ExecutionId, "(none — pass-through)");
             return await runStage(cancellationToken).ConfigureAwait(false);
         }
 
         var configResult = await _policyProvider.Get(policyId.Value, cancellationToken)
             .ConfigureAwait(false);
 
-        if (!configResult.IsSuccess || configResult.Value is null)
+        // Why Caused: the read passes up whole, so a cancel stays cancelled, never this not-found (FDW-6830).
+        if (!configResult.HasSucceeded(out var configResultValue))
         {
-            return GenericResult.Failure(
-                ResiliencyLog.PolicyNotFound(_logger, ctx.ExecutionId, policyId.Value.ToString("N")));
+            return configResult.Caused(ResiliencyLog<ResiliencyExecutor>.PolicyNotFound(_logger, ctx.ExecutionId, policyId.Value.ToString("N"))).WithoutValue();
         }
 
-        var config = configResult.Value as ResiliencyConfiguration;
-        if (config is null) { return GenericResult.Failure(ResiliencyLog.PolicyNotFound(_logger, ctx.ExecutionId, policyId.Value.ToString("N"))); }
+        if (configResultValue is null)
+        {
+            return Failure.From(ResiliencyLog<ResiliencyExecutor>.PolicyNotFound(_logger, ctx.ExecutionId, policyId.Value.ToString("N")));
+        }
+
+        var config = configResultValue as ResiliencyConfiguration;
+        if (config is null) { return Failure.From(ResiliencyLog<ResiliencyExecutor>.PolicyNotFound(_logger, ctx.ExecutionId, policyId.Value.ToString("N"))); }
         var implementation = ResiliencyTypes.ByName(config.Implementation);
 
         if (implementation == ResiliencyTypes.NotFound)
         {
-            return GenericResult.Failure(ResiliencyLog.StrategyNotFound(
+            return Failure.From(ResiliencyLog<ResiliencyExecutor>.StrategyNotFound(
                 _logger, ctx.ExecutionId, config.Implementation));
         }
 
-        ResiliencyLog.PolicyResolved(_logger, ctx.ExecutionId, policyId.Value, config.Implementation);
-        ResiliencyLog.StrategyDispatched(_logger, ctx.ExecutionId, config.Implementation);
+        ResiliencyLog<ResiliencyExecutor>.PolicyResolved(_logger, ctx.ExecutionId, policyId.Value, config.Implementation);
+        ResiliencyLog<ResiliencyExecutor>.StrategyDispatched(_logger, ctx.ExecutionId, config.Implementation);
 
         try
         {
@@ -72,20 +79,20 @@ public sealed class ResiliencyExecutor : IResiliencyExecutor
                 .ConfigureAwait(false);
 
             if (result.IsSuccess)
-                ResiliencyLog.AttemptSucceeded(_logger, ctx.ExecutionId, ctx.AttemptNumber);
-            else
-                ResiliencyLog.AttemptFailed(_logger, ctx.ExecutionId, ctx.AttemptNumber, result.FailureReason().Message);
+                ResiliencyLog<ResiliencyExecutor>.AttemptSucceeded(_logger, ctx.ExecutionId, ctx.AttemptNumber);
+            else if (result.IsFailure)
+                ResiliencyLog<ResiliencyExecutor>.AttemptFailed(_logger, ctx.ExecutionId, ctx.AttemptNumber, result.FailureReason().Message);
 
             return result;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            throw;
+            // The caller's cancel is not a failure: it passes up as cancelled and nothing retries it (FDW-6065).
+            return Cancelled.From(ResiliencyLog<ResiliencyExecutor>.StageCancelled(_logger, ctx.ExecutionId, ctx.StageId));
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                ResiliencyLog.ResiliencyExecutorException(_logger, ex, ctx.ExecutionId, ctx.StageId));
+            return Failure.From(ResiliencyLog<ResiliencyExecutor>.ResiliencyExecutorException(_logger, ex, ctx.ExecutionId, ctx.StageId));
         }
     }
 }

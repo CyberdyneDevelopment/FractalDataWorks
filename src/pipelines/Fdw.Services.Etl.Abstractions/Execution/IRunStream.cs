@@ -13,6 +13,8 @@ namespace Fdw.Services.Etl.Abstractions.Execution;
 /// again from the last sequence it received and nothing is lost or repeated; only the person (and the host's audience) reads them.
 /// </summary>
 [MustStayInline("FDW-6140: a piece of the run's stream that cannot be kept fails the step. A run may go on past one only where the host answers for it (IRunPieceFailures), and a generated writer has nobody to ask.")]
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IRunStream
 {
     /// <summary>Writes a piece for the person the run acts as.</summary>
@@ -22,7 +24,7 @@ public interface IRunStream
     /// <param name="text">The text, or how the step ended, or <see langword="null"/>.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>Success, or the failure that says the piece was not written.</returns>
-    Task<IGenericResult> Write(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default);
+    Task<Result> Write(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default);
 
     /// <summary>Writes a piece that only the person the run acts as is given, such as an approval or a private result: nobody of the audience gets it, neither as it is written nor on a later read.</summary>
     /// <remarks>It keeps its place among the other pieces, so the pieces the audience reads may skip a sequence. The store's table needs the column <c>ForPersonAlone</c>; without it the piece is not written.</remarks>
@@ -32,7 +34,7 @@ public interface IRunStream
     /// <param name="text">The text, or <see langword="null"/>.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>Success, or the failure that says the piece was not written.</returns>
-    Task<IGenericResult> WriteForPersonAlone(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default);
+    Task<Result> WriteForPersonAlone(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the pieces of a run after a sequence.</summary>
     /// <param name="tenantId">The caller's tenant.</param>
@@ -42,6 +44,6 @@ public interface IRunStream
     /// <param name="take">The most pieces to answer, at most the setting <c>RunStreamPageSize</c> allows.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The pieces in order (none when there are none after the sequence), or the failure: the run is not found in the tenant, the pieces are not the caller's, or could not be read.</returns>
-    Task<IGenericResult<IReadOnlyList<RunStreamPiece>>> ReadAfter(
+    Task<Result<IReadOnlyList<RunStreamPiece>>> ReadAfter(
         Guid tenantId, Guid person, Guid executionId, long afterSequence, int? take, CancellationToken cancellationToken = default);
 }

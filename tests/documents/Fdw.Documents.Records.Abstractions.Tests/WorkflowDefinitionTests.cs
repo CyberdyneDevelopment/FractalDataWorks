@@ -69,8 +69,8 @@ public sealed class WorkflowDefinitionTests
 
         var effective = ScopedDefinitions.Effective<Workflow>(rows, Rayburn, Finance, "Lease flow", NullLogger.Instance);
 
-        effective.IsSuccess.ShouldBeTrue(effective.CurrentMessage);
-        effective.Value.ShouldNotBeNull().Definition.Name.ShouldBe("Finance lease flow");
+        effective.HasSucceeded(out var picked).ShouldBeTrue(effective.CurrentMessage);
+        picked.ShouldNotBeNull().Definition.Name.ShouldBe("Finance lease flow");
     }
 
     [Fact]
@@ -80,8 +80,8 @@ public sealed class WorkflowDefinitionTests
     {
         var effective = ScopedDefinitions.Effective<TypeDefinition>([new TypeDefinition("Lease", "Lease", Rayburn)], Rayburn, Finance, "Lease", NullLogger.Instance);
 
-        effective.IsSuccess.ShouldBeTrue(effective.CurrentMessage);
-        effective.Value.ShouldNotBeNull().Definition.HideAfterRecordedDays.ShouldBe(30);
+        effective.HasSucceeded(out var picked).ShouldBeTrue(effective.CurrentMessage);
+        picked.ShouldNotBeNull().Definition.HideAfterRecordedDays.ShouldBe(30);
     }
 
     [Fact]

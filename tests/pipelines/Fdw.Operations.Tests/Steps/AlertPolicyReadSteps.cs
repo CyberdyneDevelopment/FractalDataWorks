@@ -16,8 +16,8 @@ internal sealed class AlertPolicyReadSteps
 {
     private readonly Mock<IPolicyConfigurationProvider> _provider = new();
     private readonly Dictionary<string, IPolicyImplementationConfiguration> _policies = new(StringComparer.Ordinal);
-    private IGenericResult<IReadOnlyList<IEscalationPolicy>>? _read;
-    private IGenericResult<IEscalationPolicy>? _one;
+    private Result<IReadOnlyList<IEscalationPolicy>>? _read;
+    private Result<IEscalationPolicy>? _one;
 
     private EscalationService Service() => new(_provider.Object, NullLoggerFactory.Instance);
 
@@ -41,12 +41,12 @@ internal sealed class AlertPolicyReadSteps
         IReadOnlyList<IPolicyImplementationConfiguration> headers = [.. _policies.Values];
         _provider
             .Setup(p => p.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IPolicyImplementationConfiguration>>.Success(headers));
+            .ReturnsAsync(Result<IReadOnlyList<IPolicyImplementationConfiguration>>.Succeeded(headers));
         foreach (var policy in _policies.Values)
         {
             _provider
                 .Setup(p => p.Get(policy.Id, ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<IPolicyImplementationConfiguration>.Success(policy));
+                .ReturnsAsync(Result<IPolicyImplementationConfiguration>.Succeeded(policy));
         }
     }
 
@@ -62,11 +62,11 @@ internal sealed class AlertPolicyReadSteps
     [Then("the policies read are:")]
     public void ThePoliciesReadAre(Table table)
     {
-        var read = Assert.IsAssignableFrom<IGenericResult<IReadOnlyList<IEscalationPolicy>>>(_read);
+        var read = Assert.IsAssignableFrom<Result<IReadOnlyList<IEscalationPolicy>>>(_read);
         Assert.True(read.IsSuccess, read.CurrentMessage);
         Assert.Equal(
             table.Rows.Select(row => (row["name"], string.Equals(row["enabled"], "yes", StringComparison.Ordinal))),
-            Assert.IsAssignableFrom<IReadOnlyList<IEscalationPolicy>>(read.Value).Select(policy => (policy.Name, policy.IsEnabled)));
+            Assert.IsAssignableFrom<IReadOnlyList<IEscalationPolicy>>(read.ShouldHaveSucceeded()).Select(policy => (policy.Name, policy.IsEnabled)));
     }
 
     [Then("{string} was read in full {int} time(s)")]
@@ -76,5 +76,5 @@ internal sealed class AlertPolicyReadSteps
             Times.Exactly(times));
 
     [Then("the read is refused")]
-    public void TheReadIsRefused() => Assert.True(Assert.IsAssignableFrom<IGenericResult<IEscalationPolicy>>(_one).IsFailure);
+    public void TheReadIsRefused() => Assert.True(Assert.IsAssignableFrom<Result<IEscalationPolicy>>(_one).IsFailure);
 }

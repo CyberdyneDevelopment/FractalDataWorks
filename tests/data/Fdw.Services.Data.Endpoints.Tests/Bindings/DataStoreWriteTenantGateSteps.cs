@@ -30,7 +30,7 @@ public sealed class DataStoreWriteTenantGateSteps(GatedStoreWorld world)
     }
 
     [Then("the write is answered with the read's own status and code")]
-    public void AnsweredWithTheReadsOwn() => world.Answered.ShouldBe(GatedStoreWorld.HostAnswer(world.ReadFailure));
+    public void AnsweredWithTheReadsOwn() => world.Answered.ShouldBe(GatedStoreWorld.HostAnswer(world.ReadFailure.WithoutValue()));
 
     [Then("the write is answered with a code numbered {int}")]
     public void AnsweredWithTheNumber(int number)

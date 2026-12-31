@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Configuration;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
@@ -23,7 +24,7 @@ public abstract class ListMemberAppsEndpointBase<TConfiguration> : Endpoint<Memb
 {
     private readonly IDomainConfigurationProvider<TConfiguration> _members;
     private readonly IAppLinkedConfigurationProvider<TConfiguration> _links;
-    private readonly ILogger _logger;
+    private readonly ILogger<ListMemberAppsEndpointBase<TConfiguration>> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="ListMemberAppsEndpointBase{TConfiguration}"/> class.</summary>
     /// <param name="logger">The logger.</param>
@@ -32,7 +33,7 @@ public abstract class ListMemberAppsEndpointBase<TConfiguration> : Endpoint<Memb
     protected ListMemberAppsEndpointBase(
         ILogger logger, IDomainConfigurationProvider<TConfiguration> members, IAppLinkedConfigurationProvider<TConfiguration> links)
     {
-        _logger = logger;
+        _logger = logger.ForOwner<ListMemberAppsEndpointBase<TConfiguration>>();
         _members = members;
         _links = links;
     }
@@ -64,19 +65,19 @@ public abstract class ListMemberAppsEndpointBase<TConfiguration> : Endpoint<Memb
     public override async Task HandleAsync(MemberAppsRequest req, CancellationToken ct)
     {
         var member = await AppMembers.Find(_members, _links.AppLinkKind, req.Name, _logger, ct).ConfigureAwait(false);
-        if (member.IsFailure)
+        if (!member.HasSucceeded(out var memberValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(member, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var apps = await _links.AppLinks.AppsOf(member.Value!, ct).ConfigureAwait(false);
-        if (apps.IsFailure)
+        var apps = await _links.AppLinks.AppsOf(memberValue!, ct).ConfigureAwait(false);
+        if (!apps.HasSucceeded(out var appsValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(apps, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync([.. apps.Value!.Select(MemberAppResponse.From)], ct).ConfigureAwait(false);
+        await Send.OkAsync([.. appsValue!.Select(MemberAppResponse.From)], ct).ConfigureAwait(false);
     }
 }

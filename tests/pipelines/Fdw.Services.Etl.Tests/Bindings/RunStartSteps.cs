@@ -50,7 +50,7 @@ internal sealed class RunStartSteps(RunStarterScenario scenario)
     public void TheStartAnswersTheRunStarted()
     {
         TheStartSucceeds();
-        Assert.Equal(RunStarterScenario.Child, Last().Value);
+        Assert.Equal(RunStarterScenario.Child, Last().ShouldHaveSucceeded());
     }
 
     [Then("the start is refused")]
@@ -60,8 +60,12 @@ internal sealed class RunStartSteps(RunStarterScenario scenario)
     public void TheStartIsRefusedStating(string text)
     {
         TheStartIsRefused();
-        Assert.Contains(text, Assert.IsType<string>(Last().CurrentMessage), StringComparison.Ordinal);
+        Assert.Contains(Last().Messages, message => message.Message.Contains(text, StringComparison.Ordinal));
     }
+
+    [Then("the codes of the refused start are {string} and then {string}")]
+    public void TheCodesOfTheRefusedStartAre(string first, string second)
+        => Assert.Equal([first, second], Last().Messages.Select(message => message.Code));
 
     [Then("the start is refused, its first failure with the code {string} and the text {string}")]
     public void TheStartIsRefusedWithTheCode(string code, string text)
@@ -159,6 +163,13 @@ internal sealed class RunStartSteps(RunStarterScenario scenario)
             t => t.Complete(RunStarterScenario.Child, false, code, It.Is<string?>(message => message!.Contains(text, StringComparison.Ordinal)), It.IsAny<CancellationToken>()),
             Times.Once);
 
+    [Then("the run started was completed once as failed with the code {string}, without {string}")]
+    public void TheRunStartedWasCompletedWithout(string code, string absent)
+        => scenario.Tracker.Verify(
+            t => t.Complete(
+                RunStarterScenario.Child, false, code, It.Is<string?>(message => message!.Length > 0 && !message.Contains(absent, StringComparison.Ordinal)), It.IsAny<CancellationToken>()),
+            Times.Once);
+
     [Then("the completion of the run started was registered once and released once")]
     public void TheCompletionWasRegisteredAndReleased()
     {
@@ -172,7 +183,7 @@ internal sealed class RunStartSteps(RunStarterScenario scenario)
     private async Task Started(Fdw.Services.Etl.Abstractions.Execution.PipelineRunStart start)
         => scenario.Starts.Add(await scenario.Starter.Start(start, TestContext.Current.CancellationToken));
 
-    private IGenericResult<Guid> Last() => scenario.Starts[^1];
+    private Result<Guid> Last() => scenario.Starts[^1];
 
     private void ParametersEventHolds(string parameter, bool given)
     {

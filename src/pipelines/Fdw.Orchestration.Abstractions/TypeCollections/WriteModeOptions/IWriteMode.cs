@@ -13,6 +13,8 @@ namespace Fdw.Orchestration.Pipelines.Abstractions.TypeCollections.WriteModeOpti
 /// Write modes define how data is written to a destination:
 /// append to existing, overwrite, upsert (update or insert), or create new only.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWriteMode : ITypeOption<int, WriteModeBase>
 {
     /// <summary>
@@ -46,7 +48,7 @@ public interface IWriteMode : ITypeOption<int, WriteModeBase>
     /// <param name="stageConfiguration">The stage configuration.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result indicating whether the configuration is valid.</returns>
-    Task<IGenericResult> Validate(
+    Task<Result> Validate(
         IGenericConfiguration stageConfiguration,
         CancellationToken cancellationToken = default);
 }

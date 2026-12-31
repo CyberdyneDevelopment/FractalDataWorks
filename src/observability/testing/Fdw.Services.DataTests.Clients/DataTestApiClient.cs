@@ -28,14 +28,18 @@ public class DataTestApiClient : ApiClientBase
     /// <param name="request">The suite.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result holding the steps no keyword reads.</returns>
-    public virtual Task<IGenericResult<SaveDataTestSuiteResponse>> SaveSuite(SaveDataTestSuiteRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<SaveDataTestSuiteResponse>> SaveSuite(SaveDataTestSuiteRequest request, CancellationToken ct = default)
         => Post<SaveDataTestSuiteRequest, SaveDataTestSuiteResponse>($"data-tests/suites/{Uri.EscapeDataString(request.Name)}", request, ct);
 
     /// <summary>Submits a run of a saved suite. The host answers before the run ends.</summary>
     /// <param name="suiteName">The suite's name.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result holding the run's id.</returns>
-    public virtual Task<IGenericResult<SubmitDataTestRunResponse>> SubmitRun(string suiteName, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<SubmitDataTestRunResponse>> SubmitRun(string suiteName, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(suiteName);
         return Post<SubmitDataTestRunRequest, SubmitDataTestRunResponse>(
@@ -46,13 +50,17 @@ public class DataTestApiClient : ApiClientBase
     /// <param name="runId">The run's id.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result holding each scenario and step recorded so far.</returns>
-    public virtual Task<IGenericResult<DataTestRunResponse>> GetRun(Guid runId, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<DataTestRunResponse>> GetRun(Guid runId, CancellationToken ct = default)
         => Get<DataTestRunResponse>($"data-tests/runs/{runId:D}", ct);
 
     /// <summary>Cancels a run that has not ended, on the host that holds it. Requires <c>datatests:execute</c>.</summary>
     /// <param name="runId">The run's id.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result that is a success when the host accepted the cancel.</returns>
-    public virtual Task<IGenericResult> CancelRun(Guid runId, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> CancelRun(Guid runId, CancellationToken ct = default)
         => Post($"data-tests/runs/{runId:D}/cancel", ct);
 }

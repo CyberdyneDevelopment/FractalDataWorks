@@ -37,7 +37,9 @@ public abstract class ListTypeCollectionsEndpointBase
         "Returns the name, kind (type or service-type) and option count of each TypeCollection loaded by this host.";
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<List<TypeCollectionSummaryDto>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<TypeCollectionSummaryDto>>> LoadItems(CancellationToken ct)
     {
         var collections = TypeCollectionResolver.FindAll()
             .Select(c => new TypeCollectionSummaryDto
@@ -48,8 +50,8 @@ public abstract class ListTypeCollectionsEndpointBase
             })
             .ToList();
 
-        OperationsEndpointLog.TypeCollectionsListed(Logger, collections.Count);
+        OperationsEndpointLog<CrudListEndpointBase<TypeCollectionSummaryDto>>.TypeCollectionsListed(Logger, collections.Count);
 
-        return Task.FromResult(GenericResult<List<TypeCollectionSummaryDto>>.Success(collections));
+        return Task.FromResult(Result<List<TypeCollectionSummaryDto>>.Succeeded(collections));
     }
 }

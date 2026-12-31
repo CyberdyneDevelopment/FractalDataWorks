@@ -25,9 +25,9 @@ internal static class RetentionTestScope
     {
         var scope = new Mock<IOrganizationScope>();
         scope.Setup(s => s.TenantOf(It.IsAny<string>(), Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(allows ? GenericResult<Guid>.Success(Tenant) : GenericResult<Guid>.Failure(new GenericMessage("the caller may not act for the organization")));
+            .ReturnsAsync(allows ? Result<Guid>.Succeeded(Tenant) : Failure.From(new GenericMessage("the caller may not act for the organization")));
         scope.Setup(s => s.TenantOf(It.IsAny<string>(), Unknown, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Guid>.Failure(new GenericMessage("there is no such organization")));
+            .ReturnsAsync(Failure.From(new GenericMessage("there is no such organization")));
         return scope;
     }
 
@@ -36,9 +36,9 @@ internal static class RetentionTestScope
     {
         var documents = new Mock<IRetainedDocuments>();
         documents.Setup(d => d.Offers(Tenant, Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<RetentionOffer>.Success(new RetentionOffer(["SignedDate"], ["Delete", "Archive"])));
+            .ReturnsAsync(Result<RetentionOffer>.Succeeded(new RetentionOffer(["SignedDate"], ["Delete", "Archive"])));
         documents.Setup(d => d.DocumentTypes(Tenant, Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<string>>.Success(["Contract"]));
+            .ReturnsAsync(Result<IReadOnlyList<string>>.Succeeded(["Contract"]));
         return documents;
     }
 
@@ -47,7 +47,7 @@ internal static class RetentionTestScope
     {
         var authority = new Mock<IScopeAuthority>();
         authority.Setup(a => a.May(It.IsAny<string>(), It.IsAny<ThingScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(allows ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the caller holds no such right")));
+            .ReturnsAsync(allows ? Result.Succeeded() : Failure.From(new GenericMessage("the caller holds no such right")));
         return authority;
     }
 }

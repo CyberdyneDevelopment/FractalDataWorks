@@ -1,4 +1,5 @@
 using System;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
 
@@ -18,25 +19,27 @@ public sealed class DateWindowEvaluatorFactory : EvaluatorFactoryBase<DateWindow
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<DateWindowEvaluator> Create(DateWindowEvaluationConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Result<DateWindowEvaluator> Create(DateWindowEvaluationConfiguration configuration)
     {
         var zone = DateEvaluationChecks.Zone(configuration.Name, configuration.TimeZone, Logger);
-        if (zone.IsFailure)
+        if (!zone.HasSucceeded(out _))
         {
-            return zone.ToNewResult<DateWindowEvaluator>();
+            return zone.PassUp<DateWindowEvaluator>();
         }
 
         var kind = DateEvaluationChecks.Kind(configuration, Logger);
-        if (kind.IsFailure || kind.Value is not { } shape)
+        if (!kind.HasSucceeded(out var kindValue) || kindValue is not { } shape)
         {
-            return kind.ToNewResult<DateWindowEvaluator>();
+            return kind.PassUp<DateWindowEvaluator>();
         }
 
         var checkedShape = DateEvaluationChecks.Shape(configuration, shape, Logger);
-        return checkedShape.IsFailure ? checkedShape.ToNewResult<DateWindowEvaluator>() : base.Create(configuration);
+        return !checkedShape.IsSuccess ? checkedShape.PassUp<DateWindowEvaluator>() : base.Create(configuration);
     }
 
     /// <inheritdoc/>
     protected override DateWindowEvaluator Build(DateWindowEvaluationConfiguration configuration)
-        => new(configuration, TimeZoneInfo.FindSystemTimeZoneById(configuration.TimeZone), DateWindowKinds.ByName(configuration.WindowKind), Logger);
+        => new(configuration, TimeZoneInfo.FindSystemTimeZoneById(configuration.TimeZone), DateWindowKinds.ByName(configuration.WindowKind), Logger.ForOwner<DateWindowEvaluator>());
 }

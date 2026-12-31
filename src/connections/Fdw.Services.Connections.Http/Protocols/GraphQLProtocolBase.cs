@@ -71,7 +71,10 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
 
     /// <inheritdoc/>
     [ExcludeFromCodeCoverage(Justification = "Orchestrating method - tested via integration tests")]
-    public override async Task<IGenericResult<HttpRequestMessage>> Translate(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override async Task<Result<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
         HttpProtocolContext context,
@@ -79,16 +82,14 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
     {
         try
         {
-            if (Refused(command, container, context.LoggerFactory.CreateLogger<GraphQLProtocolBase>()) is { } refused)
-                return refused;
+            if (Refused(command, container, context.LoggerFactory.CreateLogger<GraphQLProtocolBase>()) is { IsSuccess: false } refused)
+                return refused.PassUp<HttpRequestMessage>();
 
             if (command is IQueryCommand queryCommand
                 && queryCommand.Filter?.Root is { } filterRoot
                 && FirstUnsupportedNode(filterRoot) is { } unsupported)
             {
-                return GenericResult<HttpRequestMessage>.Failure(
-                    HttpResultCodes.ByName("UnsupportedFilterOperator"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
-                    unsupported is IFilterCondition unsupportedCondition
+                return Failure.From(HttpResultCodes.ByName("UnsupportedFilterOperator"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(), unsupported is IFilterCondition unsupportedCondition
                         ? ResultDetails.Create(
                             "Protocol", Name,
                             "Operator", unsupportedCondition.Operator.Name,
@@ -101,44 +102,42 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
 
             // GraphQL always uses POST
             var endpoint = GetRequestPath(command, container, context);
-            if (!endpoint.IsSuccess)
+            if (!endpoint.HasSucceeded(out var endpointValue))
             {
-                return endpoint.ToNewResult<HttpRequestMessage>();
+                return endpoint.PassUp<HttpRequestMessage>();
             }
 
-            var request = new HttpRequestMessage(HttpMethod.Post, endpoint.Value!);
+            var request = new HttpRequestMessage(HttpMethod.Post, endpointValue!);
 
             // Build GraphQL request body
             var bodyResult = await BuildGraphQLRequestBody(command, container, context, cancellationToken).ConfigureAwait(false);
-            if (!bodyResult.IsSuccess)
+            if (!bodyResult.HasSucceeded(out var body))
             {
-                return bodyResult.ToNewResult<HttpRequestMessage>();
+                return bodyResult.PassUp<HttpRequestMessage>();
             }
 
-            request.Content = new StringContent(bodyResult.Value!, Encoding.UTF8, DefaultContentType);
+            request.Content = new StringContent(body!, Encoding.UTF8, DefaultContentType);
 
             // Configure headers
             ConfigureRequestHeaders(request, command, container, context);
             ConfigureGraphQLHeaders(request, context);
 
-            return GenericResult<HttpRequestMessage>.Success(request);
+            return Result<HttpRequestMessage>.Succeeded(request);
         }
         catch (Exception ex)
         {
-            return GenericResult<HttpRequestMessage>.Failure(
-                HttpResultCodes.ByName("GraphQLRequestBuildFailed"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
-                ResultDetails.Create().With("ErrorMessage", ex.Message));
+            return Failure.From(HttpResultCodes.ByName("GraphQLRequestBuildFailed"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(), ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
     }
 
-    // The refusal of a command no GraphQL request here can carry, before one is built; null when it can be sent.
-    private IGenericResult<HttpRequestMessage>? Refused(IDataCommand command, IStorageContainer container, ILogger logger)
+    // The refusal of a command no GraphQL request here can carry, before one is built; a success when it can be sent.
+    [ReturnsResultCodes(21014, 21022)]
+    private Result Refused(IDataCommand command, IStorageContainer container, ILogger logger)
     {
         // A request reads one resource: a gathered join would be sent as though it were not stated (FDW-8143).
         if (command is IQueryCommand read && OtherContainerReads.First(read.Filter, read.Joins) is { } other)
         {
-            return GenericResult<HttpRequestMessage>.Failure(
-                HttpResultCodes.ByName("UnsupportedRelatedRead"), logger, ResultDetails.Create("Protocol", Name, "Container", other));
+            return Failure.From(HttpResultCodes.ByName("UnsupportedRelatedRead"), logger, ResultDetails.Create("Protocol", Name, "Container", other));
         }
 
         // The variables hold a query's filter and never a mutation's, so a mutation that has one would reach every row (FDW-10328).
@@ -147,7 +146,9 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
 
     /// <inheritdoc/>
     [ExcludeFromCodeCoverage(Justification = "Orchestrating method - tested via integration tests")]
-    public override async Task<IGenericResult<object?>> ProcessResponse(
+    [ReturnsResultCodeRange(20000, 119999)]
+    [ReturnsResultCodeRange(130000, 159999)]
+    public override async Task<Result<object?>> ProcessResponse(
         HttpResponseMessage response,
         IStorageContainer container,
         Type resultType,
@@ -161,13 +162,11 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
         {
             if (!response.IsSuccessStatusCode)
             {
-                return GenericResult<object?>.Failure(
-                    HttpResultCodes.ByName("GraphQLHttpError"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
-                    ResultDetails.Create()
+                return Failure.From(HttpResultCodes.ByName("GraphQLHttpError"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(), ResultDetails.Create()
                         .With("StatusCode", (int)response.StatusCode)
                         .With("ReasonPhrase", response.ReasonPhrase ?? HttpPlaceholders.NoReasonPhrase));
             }
-            return GenericResult<object?>.Success(null);
+            return Result<object?>.NoValue();
         }
 
         GraphQLResponse? graphqlResponse;
@@ -177,14 +176,12 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
         }
         catch (Exception ex)
         {
-            return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("GraphQLResponseParseFailed"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
-                ResultDetails.Create().With("ErrorMessage", ex.Message));
+            return Failure.From(HttpResultCodes.ByName("GraphQLResponseParseFailed"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(), ResultDetails.Create().With("ErrorMessage", ex.Message));
         }
 
         if (graphqlResponse is null)
         {
-            return GenericResult<object?>.Failure(HttpResultCodes.ByName("GraphQLEmptyResponse"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>());
+            return Failure.From(HttpResultCodes.ByName("GraphQLEmptyResponse"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>());
         }
 
         // Check for GraphQL errors
@@ -196,17 +193,13 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
                 var message = FormatGraphQLError(error);
                 errorMessages.Add(message);
             }
-            return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("GraphQLError"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
-                ResultDetails.Create().With("ErrorMessage", string.Join("; ", errorMessages)));
+            return Failure.From(HttpResultCodes.ByName("GraphQLError"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(), ResultDetails.Create().With("ErrorMessage", string.Join("; ", errorMessages)));
         }
 
         // HTTP error without GraphQL errors
         if (!response.IsSuccessStatusCode)
         {
-            return GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("GraphQLHttpError"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
-                ResultDetails.Create()
+            return Failure.From(HttpResultCodes.ByName("GraphQLHttpError"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(), ResultDetails.Create()
                     .With("StatusCode", (int)response.StatusCode)
                     .With("ReasonPhrase", response.ReasonPhrase ?? HttpPlaceholders.NoReasonPhrase));
         }
@@ -225,16 +218,19 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
     /// <param name="context">The protocol context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The JSON request body.</returns>
-    protected virtual async Task<IGenericResult<string>> BuildGraphQLRequestBody(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual async Task<Result<string>> BuildGraphQLRequestBody(
         IDataCommand command,
         IStorageContainer container,
         HttpProtocolContext context,
         CancellationToken cancellationToken)
     {
         var queryResult = await BuildGraphQLQuery(command, container, context, cancellationToken).ConfigureAwait(false);
-        if (!queryResult.IsSuccess)
+        if (!queryResult.HasSucceeded(out var query))
         {
-            return queryResult.ToNewResult<string>();
+            return queryResult.PassUp<string>();
         }
 
         var variables = await BuildVariables(command, container, context, cancellationToken).ConfigureAwait(false);
@@ -242,13 +238,13 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
 
         var requestBody = new GraphQLRequest
         {
-            Query = queryResult.Value!,
+            Query = query!,
             OperationName = operationName,
             Variables = variables
         };
 
         var json = JsonSerializer.Serialize(requestBody, DefaultJsonOptions);
-        return GenericResult<string>.Success(json);
+        return Result<string>.Succeeded(json);
     }
 
     /// <summary>
@@ -273,7 +269,10 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
     /// <param name="context">The protocol context.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The GraphQL query string.</returns>
-    protected virtual Task<IGenericResult<string>> BuildGraphQLQuery(
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Task<Result<string>> BuildGraphQLQuery(
         IDataCommand command,
         IStorageContainer container,
         HttpProtocolContext context,
@@ -282,23 +281,21 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
         // Check for explicit query in metadata
         if (command.Metadata.TryGetValue("GraphQLQuery", out var queryObj) && queryObj is string explicitQuery)
         {
-            return Task.FromResult(GenericResult<string>.Success(explicitQuery));
+            return Task.FromResult(Result<string>.Succeeded(explicitQuery));
         }
 
         // Build query from command type: the verb states the mutation it is sent as, or none for a query
         var verb = HttpCommandVerbs.ByName(command.CommandType);
         if (ReferenceEquals(verb, HttpCommandVerbs.NotFound))
         {
-            return Task.FromResult(GenericResult<string>.Failure(
-                HttpResultCodes.ByName("CommandTypeUnsupported"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
-                ResultDetails.Create("Protocol", Name, "CommandType", command.CommandType)));
+            return Task.FromResult<Result<string>>(Failure.From(HttpResultCodes.ByName("CommandTypeUnsupported"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(), ResultDetails.Create("Protocol", Name, "CommandType", command.CommandType)));
         }
 
         var query = verb.GraphQLMutationAction is { } action
             ? BuildMutationOperation(command, container, action)
             : BuildQueryOperation(command, container);
 
-        return Task.FromResult(GenericResult<string>.Success(query));
+        return Task.FromResult(Result<string>.Succeeded(query));
     }
 
     /// <summary>
@@ -625,7 +622,10 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The extracted result.</returns>
     [ExcludeFromCodeCoverage(Justification = "Exception path requires type mismatch during deserialization")]
-    protected virtual Task<IGenericResult<object?>> ExtractDataFromResponse(
+    [ReturnsResultCodeRange(20000, 59999)]
+    [ReturnsResultCodeRange(70000, 119999)]
+    [ReturnsResultCodeRange(130000, 159999)]
+    protected virtual Task<Result<object?>> ExtractDataFromResponse(
         GraphQLResponse response,
         Type resultType,
         HttpProtocolContext context,
@@ -633,7 +633,7 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
     {
         if (response.Data is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         try
@@ -644,7 +644,7 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
             // Handle string result type
             if (resultType == typeof(string))
             {
-                return Task.FromResult(GenericResult<object?>.Success(dataJson));
+                return Task.FromResult(Result<object?>.Succeeded(dataJson));
             }
 
             // The data is typically { "fieldName": actualData }
@@ -655,19 +655,17 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
                 {
                     var propertyJson = property.Value.GetRawText();
                     var result = JsonSerializer.Deserialize(propertyJson, resultType, DefaultJsonOptions);
-                    return Task.FromResult(GenericResult<object?>.Success(result));
+                    return Task.FromResult(result is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(result));
                 }
             }
 
             // Deserialize directly
             var directResult = JsonSerializer.Deserialize(dataJson, resultType, DefaultJsonOptions);
-            return Task.FromResult(GenericResult<object?>.Success(directResult));
+            return Task.FromResult(directResult is null ? Result<object?>.NoValue() : Result<object?>.Succeeded(directResult));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<object?>.Failure(
-                HttpResultCodes.ByName("GraphQLDeserializationFailed"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(),
-                ResultDetails.Create().With("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<object?>>(Failure.From(HttpResultCodes.ByName("GraphQLDeserializationFailed"), context.LoggerFactory.CreateLogger<GraphQLProtocolBase>(), ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }
 
@@ -717,6 +715,9 @@ public abstract class GraphQLProtocolBase : HttpProtocolBase
         => FormatRowReaders.Has(container);
 
     /// <inheritdoc />
-    protected override IGenericResult<IRowSourceReader?> TryCreateRowReader(IStorageContainer container, Stream content)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result<IRowSourceReader?> TryCreateRowReader(IStorageContainer container, Stream content)
         => FormatRowReaders.Create(container, content);
 }

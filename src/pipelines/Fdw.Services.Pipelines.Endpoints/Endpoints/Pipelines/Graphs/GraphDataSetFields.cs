@@ -17,16 +17,17 @@ public static class GraphDataSetFields
     /// <param name="name">The data set's name.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The fields, or why they could not be read.</returns>
-    public static async Task<IGenericResult<IReadOnlyList<GraphField>>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<GraphField>>> Read(
         IDataSetConfigurationProvider dataSets, string name, CancellationToken cancellationToken = default)
     {
         var read = await dataSets.Get(name, ConfigurationLevels.Children, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            return read.ToNewResult<IReadOnlyList<GraphField>>();
+            return read.PassUp<IReadOnlyList<GraphField>>();
         }
 
-        return GenericResult<IReadOnlyList<GraphField>>.Success(
-            [.. read.Value.Fields.Where(field => !field.IsDeleted).OrderBy(field => field.Ordinal).Select(field => new GraphField(field.Name, field.TypeName))]);
+        return Result<IReadOnlyList<GraphField>>.Succeeded([.. readValue.Fields.Where(field => !field.IsDeleted).OrderBy(field => field.Ordinal).Select(field => new GraphField(field.Name, field.TypeName))]);
     }
 }

@@ -6,9 +6,8 @@ using Xunit;
 namespace Fdw.Services.Tests.Workspaces;
 
 /// <summary>
-/// FDW-904: a result code's severity decides IsSuccess on every result built from it, so a code the
-/// workspace services pass to GenericResult.Failure must carry a failure severity. A Warning-severity
-/// refusal reads as a success, and every IsFailure gate lets it through with a null value.
+/// FDW-904: a code the workspace services refuse with must carry a failure severity. Failure.From makes a failure of any code, but
+/// Succeeded given such a code by mistake would make a success; given a failure severity it answers the failure.
 /// </summary>
 [Collection(nameof(ServicesTestCollection))]
 public class WorkspacesResultCodesTests

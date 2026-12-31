@@ -21,17 +21,17 @@ internal static class SymbolSourceLocator
     /// Finds the symbol matching the given DocumentationCommentId in the workspace solution
     /// and returns its source text, optionally sliced to the given line range.
     /// </summary>
-    internal static async Task<IGenericResult<RawText>> GetSymbolSource(
+    [ReturnsResultCodes(20001, 31000)]
+    internal static async Task<Result<RawText>> GetSymbolSource(
         Solution solution,
         string symbolId,
         RawTextLineRange? lines,
         string connectionName,
-        ILogger logger,
+        ILogger<RoslynWorkspaceConnection> logger,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(symbolId))
-            return GenericResult<RawText>.Failure(
-                RoslynWorkspaceConnectionLog.InvalidSymbolId(logger, connectionName, symbolId, "symbolId is null or whitespace"));
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.InvalidSymbolId(logger, connectionName, symbolId, "symbolId is null or whitespace"));
 
         ISymbol? symbol = null;
         foreach (var project in solution.Projects)
@@ -51,20 +51,17 @@ internal static class SymbolSourceLocator
         }
 
         if (symbol is null)
-            return GenericResult<RawText>.Failure(
-                RoslynWorkspaceConnectionLog.SymbolNotFound(logger, connectionName, symbolId));
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.SymbolNotFound(logger, connectionName, symbolId));
 
         var location = symbol.Locations.FirstOrDefault(l => l.IsInSource);
         if (location is null)
-            return GenericResult<RawText>.Failure(
-                RoslynWorkspaceConnectionLog.InvalidSymbolId(
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.InvalidSymbolId(
                     logger, connectionName, symbolId,
                     "symbol has no source locations — may be metadata-only"));
 
         var sourceTree = location.SourceTree;
         if (sourceTree is null)
-            return GenericResult<RawText>.Failure(
-                RoslynWorkspaceConnectionLog.InvalidSymbolId(
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.InvalidSymbolId(
                     logger, connectionName, symbolId,
                     "symbol source location has no syntax tree"));
 
@@ -99,6 +96,6 @@ internal static class SymbolSourceLocator
             resultRange = new RawTextLineRange(startLine + 1, endLine + 1);
         }
 
-        return GenericResult<RawText>.Success(new RawText(text, resultRange));
+        return Result<RawText>.Succeeded(new RawText(text, resultRange));
     }
 }

@@ -25,8 +25,8 @@ internal static class GatewayUnits
                 unit
                     .Setup(u => u.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
                     .Returns((IDataCommand command, DataStoreTarget target, CancellationToken token) => gateway.Object.Execute<int>(command, target, token));
-                unit.Setup(u => u.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+                unit.Setup(u => u.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
                 unit.Setup(u => u.DisposeAsync()).Returns(ValueTask.CompletedTask);
-                return GenericResult<IDataGatewayTransaction>.Success(unit.Object);
+                return Result<IDataGatewayTransaction>.Succeeded(unit.Object);
             });
 }

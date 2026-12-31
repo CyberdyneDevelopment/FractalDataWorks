@@ -41,13 +41,13 @@ public sealed class DeclaredDocumentRecordConnectionTests
             {"Name":"Records","Implementation":"RecordsProbe","Configuration":{"Root":"records"}}]}}
         """.Replace("@PURPOSES@", purposes, StringComparison.Ordinal);
 
-    private static IGenericResult<ConfigurationSchema> Load(string schemaJson)
+    private static Result<ConfigurationSchema> Load(string schemaJson)
     {
         var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"schema-fdw10425-{Guid.NewGuid():N}.json");
         System.IO.File.WriteAllText(path, schemaJson);
         try
         {
-            return ConfigurationSchemaLoader.Load(path, NullLogger.Instance);
+            return ConfigurationSchemaLoader.Load(path, NullLogger<DeclaredDocumentRecordConnectionTests>.Instance);
         }
         finally
         {
@@ -56,16 +56,12 @@ public sealed class DeclaredDocumentRecordConnectionTests
     }
 
     private static ConfigurationSchema Loaded(string purposes)
-    {
-        var loaded = Load(Schema(purposes));
-        loaded.IsSuccess.ShouldBeTrue(loaded.CurrentMessage);
-        return loaded.Value.ShouldNotBeNull();
-    }
+        => Load(Schema(purposes)).ShouldHaveSucceeded();
 
     private DeclaredConnectionProvider Provider(string purposes, IGenericConnection connection)
     {
         _builds.Setup(f => f.Create(It.IsAny<Fdw.Configuration.IGenericConfiguration>()))
-            .Returns(GenericResult<IGenericConnection>.Success(connection));
+            .Returns(Result<IGenericConnection>.Succeeded(connection));
         return new DeclaredConnectionProvider(
             Loaded(purposes),
             new ServiceCollection().AddSingleton(_factory.Object).BuildServiceProvider(),
@@ -74,7 +70,7 @@ public sealed class DeclaredDocumentRecordConnectionTests
     }
 
     // Asks for the connection as the document record stores do.
-    private static Task<IGenericResult<IDocumentRecordConnection>> OpenForRecords(DeclaredConnectionProvider provider, string asked)
+    private static Task<Result<IDocumentRecordConnection>> OpenForRecords(DeclaredConnectionProvider provider, string asked)
         => ((IDeclaredDocumentRecordConnectionProvider)provider).Get(asked, TestContext.Current.CancellationToken);
 
     private void NothingIsBuilt()
@@ -92,8 +88,7 @@ public sealed class DeclaredDocumentRecordConnectionTests
         var result = await OpenForRecords(provider, asked);
 
         provider.Declares(asked).ShouldBeTrue();
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBeSameAs(connection);
+        result.ShouldHaveSucceeded().ShouldBeSameAs(connection);
     }
 
     [Theory]
@@ -139,7 +134,7 @@ public sealed class DeclaredDocumentRecordConnectionTests
     [InlineData("""  "ConnectionPurposes":{"DocumentRecords":["Records"]}, """)]
     [InlineData("""  "ConnectionPurposes":{"DocumentRecords":["Platform"]}, """)]
     public void AHostThatListsItsOwnConnectionsOrNoneStarts(string purposes)
-        => ConnectionPurposeDeclaration.Check(Loaded(purposes), Host, NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        => ConnectionPurposeDeclaration.Check(Loaded(purposes), Host, NullLogger<DeclaredDocumentRecordConnectionTests>.Instance).IsSuccess.ShouldBeTrue();
 
     [Theory]
     [Trait("Priority", "P0")]
@@ -151,7 +146,7 @@ public sealed class DeclaredDocumentRecordConnectionTests
     {
         var schema = Loaded("""  "ConnectionPurposes":{"DocumentRecords":["@LISTED@"]}, """.Replace("@LISTED@", listed, StringComparison.Ordinal));
 
-        var result = ConnectionPurposeDeclaration.Check(schema, Host, NullLogger.Instance);
+        var result = ConnectionPurposeDeclaration.Check(schema, Host, NullLogger<DeclaredDocumentRecordConnectionTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
         result.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(code);

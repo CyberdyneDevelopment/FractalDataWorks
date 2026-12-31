@@ -38,7 +38,7 @@ public sealed class AbstractPipelineTests
     [Trait("Category", "Etl.FDW8724")]
     public void AGraphWithNoComponentsAndNoIntendedFlowsHasNothingToRunAndNothingPlanned()
     {
-        var problems = GraphShapeValidator.Problems(Abstract(), NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(Abstract(), NullLogger<AbstractPipelineTests>.Instance);
 
         problems.ShouldHaveSingleItem().Reason.ShouldContain("has no components");
     }
@@ -50,7 +50,7 @@ public sealed class AbstractPipelineTests
     {
         var graph = Abstract(Flow("Reads", "DataStore", dataStore: "Orders"), Flow("Writes", "DataSet", dataSet: "Summary"), Flow("Reads", "Container", dataStore: "Orders", path: "dbo", container: "Items"));
 
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).ShouldBeEmpty();
+        GraphShapeValidator.Problems(graph, NullLogger<AbstractPipelineTests>.Instance).ShouldBeEmpty();
     }
 
     [Fact]
@@ -61,7 +61,7 @@ public sealed class AbstractPipelineTests
         var graph = Graph([DataSetSource("src")], [], new PipelineDroppedOutputConfiguration { ComponentName = "src", OutputName = "output" });
         graph.IntendedFlows.Add(Flow("Reads", "DataStore", dataStore: "Orders"));
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<AbstractPipelineTests>.Instance);
 
         problems.Select(problem => string.Join('/', problem.Path)).ShouldContain("intendedFlows");
     }
@@ -82,7 +82,7 @@ public sealed class AbstractPipelineTests
     {
         var graph = Abstract(Flow(direction, targetKind, dataSet, dataStore, path, container));
 
-        var problems = GraphShapeValidator.Problems(graph, NullLogger.Instance);
+        var problems = GraphShapeValidator.Problems(graph, NullLogger<AbstractPipelineTests>.Instance);
 
         problems.Select(problem => problem.Path[^1]).ShouldContain(field);
     }

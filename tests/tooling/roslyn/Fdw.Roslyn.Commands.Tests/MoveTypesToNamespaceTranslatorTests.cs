@@ -63,8 +63,8 @@ public sealed class MoveTypesToNamespaceTranslatorTests
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
 
         mutation.Data.DeclarationsChanged.ShouldBe(2);
         mutation.Data.TypesLeftBehind.ShouldBe(3);
@@ -118,8 +118,8 @@ public class Consumer
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
 
         var consumer = mutation.NewSolution.GetProject(projectId).ShouldNotBeNull()
             .Documents.Single(d => d.Name == "Consumer.cs");
@@ -164,8 +164,8 @@ public class Consumer
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
 
         var consumer = mutation.NewSolution.GetProject(projectId).ShouldNotBeNull()
             .Documents.Single(d => d.Name == "Consumer.cs");
@@ -196,8 +196,8 @@ public class Consumer
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
 
         var change = mutation.SymbolChanges.Single();
         change.ChangeType.ShouldBe(SymbolChangeTypes.Renamed.Name);
@@ -228,8 +228,8 @@ public class Consumer
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var data = result.Value.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>().Data;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var data = resultValue.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>().Data;
 
         data.DeclarationsChanged.ShouldBe(1);
         data.MovedTypes.ShouldHaveSingleItem().ShouldContain("IBusOne");
@@ -252,8 +252,8 @@ public class Consumer
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var preview = result.Value.ShouldBeOfType<QueryResult<MoveTypesToNamespaceData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var preview = resultValue.ShouldBeOfType<QueryResult<MoveTypesToNamespaceData>>();
 
         preview.IsMutation.ShouldBeFalse();
         preview.NewSolution.ShouldBeNull();
@@ -338,8 +338,8 @@ public class Consumer
             solution,
             TestContext.Current.CancellationToken);
 
-        preview.IsSuccess.ShouldBeTrue();
-        preview.Value.ShouldBeOfType<QueryResult<MoveTypesToNamespaceData>>()
+        preview.HasSucceeded(out var previewValue).ShouldBeTrue();
+        previewValue.ShouldBeOfType<QueryResult<MoveTypesToNamespaceData>>()
             .Data.UnresolvedCount.ShouldBe(0, "the dangling import is repaired, not reported");
 
         // And a real run now completes, because there is nothing left to refuse over.
@@ -353,8 +353,8 @@ public class Consumer
             solution,
             TestContext.Current.CancellationToken);
 
-        applied.IsSuccess.ShouldBeTrue();
-        var mutation = applied.Value.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
+        applied.HasSucceeded(out var appliedValue).ShouldBeTrue();
+        var mutation = appliedValue.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
 
         var consumer = mutation.NewSolution.GetProject(projectId).ShouldNotBeNull()
             .Documents.Single(d => string.Equals(d.Name, "Consumer.cs", StringComparison.Ordinal));
@@ -398,8 +398,8 @@ public class Both
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var mutation = result.Value.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var mutation = resultValue.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>();
 
         var consumer = mutation.NewSolution.GetProject(projectId).ShouldNotBeNull()
             .Documents.Single(d => string.Equals(d.Name, "Both.cs", StringComparison.Ordinal));
@@ -444,8 +444,8 @@ public class AlreadyBroken
             solution,
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue("the pre-existing break is not this move's doing");
-        result.Value.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>()
+        result.HasSucceeded(out var resultValue).ShouldBeTrue("the pre-existing break is not this move's doing");
+        resultValue.ShouldBeOfType<MutationResult<MoveTypesToNamespaceData>>()
             .Data.UnresolvedCount.ShouldBe(0, "only newly-introduced errors are reported");
     }
 }

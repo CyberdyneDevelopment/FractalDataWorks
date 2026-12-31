@@ -32,7 +32,9 @@ public class ExecutionApiClient : ApiClientBase
     /// <param name="take">Number of entries to take.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the one page of execution summaries asked for.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<ExecutionSummaryPayload>>> List(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<ExecutionSummaryPayload>>> List(
         string? itemType = null,
         string? state = null,
         int skip = 0,
@@ -60,7 +62,9 @@ public class ExecutionApiClient : ApiClientBase
     /// <param name="id">The execution ID.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the execution summary.</returns>
-    public virtual Task<IGenericResult<ExecutionSummaryPayload>> Get(Guid id, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<ExecutionSummaryPayload>> Get(Guid id, CancellationToken ct = default)
         => Get<ExecutionSummaryPayload>($"executions/{id:D}", ct);
 
     /// <summary>
@@ -69,6 +73,8 @@ public class ExecutionApiClient : ApiClientBase
     /// <param name="parentId">The parent execution ID.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the list of child execution summaries.</returns>
-    public virtual Task<IGenericResult<IReadOnlyList<ExecutionSummaryPayload>>> GetChildren(Guid parentId, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result<IReadOnlyList<ExecutionSummaryPayload>>> GetChildren(Guid parentId, CancellationToken ct = default)
         => GetList<ExecutionSummaryPayload>($"executions/{parentId:D}/children", ct);
 }

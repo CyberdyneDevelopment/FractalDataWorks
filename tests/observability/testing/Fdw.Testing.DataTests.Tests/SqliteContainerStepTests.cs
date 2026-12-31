@@ -60,15 +60,15 @@ public sealed class SqliteContainerStepTests : IAsyncLifetime
                 var container = Container(target.Container);
                 return StableRead.OpenContainer(
                     command, container, Mock.Of<IDataConnection>(), (page, ct) => ReadPage(page, container, ct), target.Container,
-                    NullLogger.Instance, token);
+                    NullLogger<SqliteContainerStepTests>.Instance, token);
             });
         var document = DataTestFeatureReader.Read(
-            DataTestVocabulary.FromKeywords(NullLogger.Instance).Value!,
-            new DataTestSource("steps.feature", "Feature: f\n  Scenario: s\n    Then " + step + "\n", "en"), NullLogger.Instance);
+            DataTestVocabulary.FromKeywords(NullLogger<SqliteContainerStepTests>.Instance).ShouldHaveSucceeded(),
+            new DataTestSource("steps.feature", "Feature: f\n  Scenario: s\n    Then " + step + "\n", "en"), NullLogger<SqliteContainerStepTests>.Instance);
         document.IsSuccess.ShouldBeTrue(document.CurrentMessage);
 
         var ran = await DataTestScenarioRunner.Run(
-            document.Value!.Pickles.Single(),
+            document.ShouldHaveSucceeded().Pickles.Single(),
             new DataTestRunContext(gateway.Object, Mock.Of<IDataSetConfigurationProvider>(), Mock.Of<IConnectionConfigurationProvider>(), TimeProvider.System),
             TestContext.Current.CancellationToken);
 
@@ -77,13 +77,13 @@ public sealed class SqliteContainerStepTests : IAsyncLifetime
             ran.Steps[0].Reason.ShouldNotBeNull().ShouldContain("Orders");
     }
 
-    private async Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>> ReadPage(
+    private async Task<Result<IEnumerable<Dictionary<string, object?>>>> ReadPage(
         IDataCommand page, IDataContainer container, CancellationToken cancellationToken)
     {
         var translated = await new SqliteQueryTranslator().Translate(
-            (QueryCommand<Dictionary<string, object?>>)page, (IStorageContainer)container, NullLogger.Instance, cancellationToken);
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
-        await using var command = translated.Value.ShouldNotBeNull();
+            (QueryCommand<Dictionary<string, object?>>)page, (IStorageContainer)container, NullLogger<SqliteContainerStepTests>.Instance, cancellationToken);
+        translated.HasSucceeded(out var translatedValue).ShouldBeTrue(translated.CurrentMessage);
+        await using var command = translatedValue.ShouldNotBeNull();
         command.Connection = _connection;
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var rows = new List<Dictionary<string, object?>>();
@@ -91,7 +91,7 @@ public sealed class SqliteContainerStepTests : IAsyncLifetime
             rows.Add(Enumerable.Range(0, reader.FieldCount).ToDictionary(
                 reader.GetName, i => reader.IsDBNull(i) ? null : reader.GetValue(i), StringComparer.OrdinalIgnoreCase));
 
-        return GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows);
+        return Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows);
     }
 
     private static IDataContainer Container(string name)
@@ -101,7 +101,7 @@ public sealed class SqliteContainerStepTests : IAsyncLifetime
             : [Field("RowId"), Field("Name")];
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
         var key = new Mock<IContainerKey>();
         key.Setup(k => k.KeyType).Returns(new PrimaryKeyType());
         key.Setup(k => k.KeyFields).Returns([Mock.Of<IContainerKeyField>(field => field.LocalField == (IDataField)fields[0])]);

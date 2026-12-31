@@ -54,9 +54,9 @@ public sealed class DiscoveredDataField : IDataField, IField
     public IReadOnlyList<IDataNode> Nodes => [];
 
     /// <inheritdoc />
-    public IGenericResult<IDataNode> Node(string name) =>
-        GenericResult<IDataNode>.Failure(
-            DataStoreLoaderLog.LeafFieldHasNoChild(NullLogger.Instance, Name, name));
+    [ReturnsResultCodes(31574)]
+    public Result<IDataNode> Node(string name) =>
+        Failure.From(DataStoreLoaderLog<DiscoveredDataField>.LeafFieldHasNoChild(NullLogger<DiscoveredDataField>.Instance, Name, name));
 
     IDatumType IPropertyDefinition.Role => _field.Role;
 

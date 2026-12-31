@@ -18,7 +18,7 @@ public abstract class AddDataOptionValuesEndpointBase : DataOptionRulePayloadEnd
     /// <param name="logger">The logger of the concrete endpoint.</param>
     /// <param name="rules">The rule service.</param>
     /// <param name="names">The names directory.</param>
-    protected AddDataOptionValuesEndpointBase(ILogger? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
+    protected AddDataOptionValuesEndpointBase(ILogger<AddDataOptionValuesEndpointBase>? logger, IDataConfigurationRules rules, IDataConfigurationRuleNames names)
         : base(logger, rules, names)
     {
     }
@@ -27,10 +27,12 @@ public abstract class AddDataOptionValuesEndpointBase : DataOptionRulePayloadEnd
     protected override string RouteName => "AddDataOptionValues";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<DataOptionRulePayload>> Run(AddDataOptionValuesRequest request, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataOptionRulePayload>> Run(AddDataOptionValuesRequest request, CancellationToken cancellationToken)
     {
         if (request.Values is not { } body)
-            return Refused(DataOptionRulesEndpointLog.RuleBodyMissing(EndpointLogger, RouteName, "values"));
+            return Refused(DataOptionRulesEndpointLog<DataOptionRuleContractEndpointBase<AddDataOptionValuesRequest, DataOptionRulePayload>>.RuleBodyMissing(EndpointLogger, RouteName, "values"));
 
         return await Payload(await Rules.AddValues(DataOptionRuleMapping.Key(request), DataOptionRuleMapping.NewValues(body), cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
     }

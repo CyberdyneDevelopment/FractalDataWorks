@@ -53,16 +53,17 @@ public abstract class ListPoliciesEndpointBase : CrudPageEndpointBase<IPolicyImp
         "name and in the description, as ?match= says; ?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConfigurationPage<IPolicyImplementationConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ConfigurationPage<IPolicyImplementationConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
     {
         if (HttpContext.Request.Query.TryGetValue(ForEvaluationType, out var stated) && stated.ToString() is { Length: > 0 } evaluationType)
         {
             var type = EvaluationTypes.ByName(evaluationType);
             if (ReferenceEquals(type, EvaluationTypes.NotFound))
             {
-                return Task.FromResult(GenericResult.Failure(
-                    OperationsResultCodes.ByName("EvaluationTypeUnknown"), Logger, ResultDetails.Create().With("EvaluationType", evaluationType))
-                    .ToNewResult<ConfigurationPage<IPolicyImplementationConfiguration>>());
+                return Task.FromResult<Result<ConfigurationPage<IPolicyImplementationConfiguration>>>(Failure.From(
+                    OperationsResultCodes.ByName("EvaluationTypeUnknown"), Logger, ResultDetails.Create().With("EvaluationType", evaluationType)));
             }
 
             _evaluationType = type;
@@ -82,6 +83,8 @@ public abstract class ListPoliciesEndpointBase : CrudPageEndpointBase<IPolicyImp
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<PolicyPayload>> ToSummary(IPolicyImplementationConfiguration item, CancellationToken ct) =>
-        Task.FromResult(GenericResult<PolicyPayload>.Success(PolicyMapper.ToPayload(item)));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<PolicyPayload>> ToSummary(IPolicyImplementationConfiguration item, CancellationToken ct) =>
+        Task.FromResult(Result<PolicyPayload>.Succeeded(PolicyMapper.ToPayload(item)));
 }

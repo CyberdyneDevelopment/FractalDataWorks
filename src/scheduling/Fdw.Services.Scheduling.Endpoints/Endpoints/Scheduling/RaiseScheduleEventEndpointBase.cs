@@ -41,7 +41,7 @@ public abstract class RaiseScheduleEventEndpointBase<TConfig> : Endpoint<RaiseSc
     /// <param name="logger">The logger.</param>
     /// <param name="provider">The schedule configuration provider the waiting schedules are read from.</param>
     /// <param name="schedulers">The provider of the host's scheduling engine.</param>
-    protected RaiseScheduleEventEndpointBase(ILogger logger, ScheduleConfigurationProvider provider, ISchedulerServiceProvider schedulers)
+    protected RaiseScheduleEventEndpointBase(ILogger<RaiseScheduleEventEndpointBase<TConfig>> logger, ScheduleConfigurationProvider provider, ISchedulerServiceProvider schedulers)
     {
         Logger = logger;
         _provider = provider;
@@ -55,7 +55,7 @@ public abstract class RaiseScheduleEventEndpointBase<TConfig> : Endpoint<RaiseSc
     protected virtual string ExecutePolicy => $"{ResourceName}:execute";
 
     /// <summary>Gets the logger.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<RaiseScheduleEventEndpointBase<TConfig>> Logger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -78,28 +78,28 @@ public abstract class RaiseScheduleEventEndpointBase<TConfig> : Endpoint<RaiseSc
     {
         if (string.IsNullOrWhiteSpace(req.EventName))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchedulingAnswerLog.ScheduleEventNameMissing(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchedulingAnswerLog<RaiseScheduleEventEndpointBase<TConfig>>.ScheduleEventNameMissing(Logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // Lean (as the reconciliation pass reads them): the kind, the enabled flag and the event name decide which schedules wait; nothing read is saved.
         var rows = await _provider.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, ct).ConfigureAwait(false);
-        if (!rows.IsSuccess)
+        if (!rows.HasSucceeded(out var rowsValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(rows, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (rows.Value is not { } schedules)
+        if (rowsValue is not { } schedules)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(rows.NoValueReason()), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(rows.NoValueReason()), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var waiting = ScheduleEventRaise.Waiting(schedules, req.EventName);
         // A schedule the read answered without may or may not wait for this event; it is stated as not fired, with why (FDW-8360).
         var unread = ScheduleEventRaise.Unread(rows.Messages);
-        SchedulingAnswerLog.ScheduleEventRaised(Logger, req.EventName, waiting.Count);
+        SchedulingAnswerLog<RaiseScheduleEventEndpointBase<TConfig>>.ScheduleEventRaised(Logger, req.EventName, waiting.Count);
         if (waiting.Count == 0)
         {
             await Send.ResultAsync(TypedResults.Accepted((string?)null, new ScheduleEventAnswer { EventName = req.EventName, NotFired = [.. unread] }))
@@ -107,15 +107,15 @@ public abstract class RaiseScheduleEventEndpointBase<TConfig> : Endpoint<RaiseSc
             return;
         }
 
-        var engine = await HostSchedulingEngine.One(_schedulers, count => SchedulingAnswerLog.ScheduleEventSchedulerNotOne(Logger, req.EventName, count), ct).ConfigureAwait(false);
-        if (!engine.IsSuccess || engine.Value is not { } found)
+        var engine = await HostSchedulingEngine.One(_schedulers, count => SchedulingAnswerLog<RaiseScheduleEventEndpointBase<TConfig>>.ScheduleEventSchedulerNotOne(Logger, req.EventName, count), ct).ConfigureAwait(false);
+        if (!engine.HasSucceeded(out var engineValue) || engineValue is not { } found)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(engine, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var raised = await ScheduleEventRaise.Fire(req.EventName, waiting, found, ct).ConfigureAwait(false);
-        if (!raised.IsSuccess || raised.Value is not { } answer)
+        if (!raised.HasSucceeded(out var raisedValue) || raisedValue is not { } answer)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(raised, HttpContext)).ConfigureAwait(false);
             return;

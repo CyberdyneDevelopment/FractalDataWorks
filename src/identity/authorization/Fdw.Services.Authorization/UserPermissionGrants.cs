@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Authorization.Logging;
@@ -50,11 +51,13 @@ public sealed class UserPermissionGrants : IUserPermissionGrants
     {
         _maxRows = maxRows;
         _logger = logger ?? NullLogger<UserPermissionGrants>.Instance;
-        _rows = new ConfigurationRowReader(gateways, dataStoreName, pathName, "UserPermissionGrant", _logger, ViewTables);
+        _rows = new ConfigurationRowReader(gateways, dataStoreName, pathName, "UserPermissionGrant", _logger.ForOwner<ConfigurationRowReader>(), ViewTables);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<UserPermissionGrant>>> Get(Guid userId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<UserPermissionGrant>>> Get(Guid userId, CancellationToken cancellationToken = default)
     {
         var asked = await _rows.Page(
             new FilterCondition
@@ -64,19 +67,19 @@ public sealed class UserPermissionGrants : IUserPermissionGrants
                 Value = new List<object> { userId.ToString("D").ToLowerInvariant(), userId.ToString("D").ToUpperInvariant() },
             },
             ByRoleThenPermission, 0, _maxRows + 1, false, cancellationToken).ConfigureAwait(false);
-        if (asked.IsFailure)
+        if (!asked.HasSucceeded(out var askedValue))
         {
-            return asked.ToNewResult<IReadOnlyList<UserPermissionGrant>>();
+            return asked.PassUp<IReadOnlyList<UserPermissionGrant>>();
         }
 
-        if (asked.Value!.Count > _maxRows)
+        if (askedValue!.Count > _maxRows)
         {
-            return GenericResult<IReadOnlyList<UserPermissionGrant>>.Failure(UserPermissionGrantsLog.TooManyRows(_logger, userId.ToString("D"), _maxRows));
+            return Failure.From(UserPermissionGrantsLog<UserPermissionGrants>.TooManyRows(_logger, userId.ToString("D"), _maxRows));
         }
 
         try
         {
-            var grants = asked.Value
+            var grants = askedValue
                 .Where(row => Guid.TryParse(row.Text("UserId"), out var holder) && holder == userId)
                 .Select(row => new UserPermissionGrant(
                     row.Identifier("AssignmentTenantId") ?? throw new InvalidOperationException("a grant has no assignment tenant"),
@@ -87,12 +90,12 @@ public sealed class UserPermissionGrants : IUserPermissionGrants
                     row.Identifier("RoleTenantId") ?? throw new InvalidOperationException("a grant has no role tenant"),
                     row.Text("PermissionName")))
                 .ToList();
-            UserPermissionGrantsLog.Read(_logger, userId.ToString("D"), grants.Count);
-            return GenericResult<IReadOnlyList<UserPermissionGrant>>.Success(grants);
+            UserPermissionGrantsLog<UserPermissionGrants>.Read(_logger, userId.ToString("D"), grants.Count);
+            return Result<IReadOnlyList<UserPermissionGrant>>.Succeeded(grants);
         }
         catch (InvalidOperationException unreadable)
         {
-            return GenericResult<IReadOnlyList<UserPermissionGrant>>.Failure(UserPermissionGrantsLog.RowUnreadable(_logger, userId.ToString("D"), unreadable.Message));
+            return Failure.From(UserPermissionGrantsLog<UserPermissionGrants>.RowUnreadable(_logger, userId.ToString("D"), unreadable.Message));
         }
     }
 }

@@ -65,8 +65,8 @@ public sealed class ApiKeyAuthenticationType : AuthenticationServiceTypeBase
     {
         // Every key's owner is read for its audience (FDW-8366), so a host that takes keys without what that read needs is refused at start
         // with a coded message. It is never a host that starts and then refuses every key. The users domain registers both services.
-        Requires<IUserConfigurationProvider>(AuthenticationValidationLog.UsersProviderNotRegistered);
-        Requires<IAuthenticationContextAccessor>(AuthenticationValidationLog.ContextAccessorNotRegistered);
+        Requires<IUserConfigurationProvider>(AuthenticationValidationLog<Services.Abstractions.ServiceRequirement>.UsersProviderNotRegistered);
+        Requires<IAuthenticationContextAccessor>(AuthenticationValidationLog<Services.Abstractions.ServiceRequirement>.ContextAccessorNotRegistered);
 
         Registration((builder, loggerFactory) =>
         {
@@ -76,13 +76,13 @@ public sealed class ApiKeyAuthenticationType : AuthenticationServiceTypeBase
 
             // The handler records a sign-in for every key request, so the host that takes this type holds the log it records in.
             var signIns = SignInLogRegistration.Register(builder.Services, (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<ApiKeyAuthenticationType>());
-            if (signIns.IsFailure)
-                return signIns.ToNewResult<IHostApplicationBuilder>();
+            if (!signIns.IsSuccess)
+                return signIns.PassUp<IHostApplicationBuilder>();
             builder.Services.AddHttpContextAccessor();
             builder.Services.TryAddSingleton<ISignInCaller, HttpSignInCaller>();
 
             builder.Services.AddSingleton<IApiKeyAuthenticationConfigurationProvider, ApiKeyAuthenticationConfigurationProvider>(sp => new ApiKeyAuthenticationConfigurationProvider(sp.GetRequiredService<ILogger<ApiKeyAuthenticationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), AuthenticationServiceTypes.ConfigurationConnection, PathName, Container));
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         // Initialize, because both providers have to be resolvable: the option is the only thing that
@@ -95,10 +95,10 @@ public sealed class ApiKeyAuthenticationType : AuthenticationServiceTypeBase
         {
             var attached = host.Services.GetRequiredService<IAuthenticationServiceConfigurationProvider>()
                 .Register(Name, host.Services.GetRequiredService<IApiKeyAuthenticationConfigurationProvider>());
-            if (attached.IsFailure)
-                return attached.ToNewResult<IHost>();
+            if (!attached.IsSuccess)
+                return attached.PassUp<IHost>();
 
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
     }
 
@@ -152,7 +152,8 @@ public sealed class ApiKeyAuthenticationType : AuthenticationServiceTypeBase
     public override bool SupportsTokenCaching => false;
 
     /// <inheritdoc />
-    public override IGenericResult<AuthenticationSchemeBinding> TakeScheme(
+    [ReturnsResultCodes(61101)]
+    public override Result<AuthenticationSchemeBinding> TakeScheme(
         IAuthenticationServiceImplementationConfiguration configuration,
         IAuthenticationSchemeProvider schemes,
         IServiceProvider services,
@@ -163,8 +164,7 @@ public sealed class ApiKeyAuthenticationType : AuthenticationServiceTypeBase
 
         if (configuration.Name is not { Length: > 0 } serviceName)
         {
-            return GenericResult<AuthenticationSchemeBinding>.Failure(
-                AuthenticationValidationLog.EntryMissingName(log, "(unnamed)"));
+            return Failure.From(AuthenticationValidationLog<ApiKeyAuthenticationType>.EntryMissingName(log, "(unnamed)"));
         }
 
         // No Authority is read from the row. The other options need one because a token names its
@@ -173,7 +173,6 @@ public sealed class ApiKeyAuthenticationType : AuthenticationServiceTypeBase
         schemes.AddScheme(new AuthenticationScheme(
             SchemeNameFor(serviceName), displayName: null, handlerType: typeof(ApiKeyAuthenticationHandler)));
 
-        return GenericResult<AuthenticationSchemeBinding>.Success(
-            new AuthenticationSchemeBinding(serviceName, OpaqueCredentialIssuer, SchemeNameFor(serviceName)));
+        return Result<AuthenticationSchemeBinding>.Succeeded(new AuthenticationSchemeBinding(serviceName, OpaqueCredentialIssuer, SchemeNameFor(serviceName)));
     }
 }

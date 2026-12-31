@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Authorization.Logging;
@@ -44,45 +45,47 @@ public sealed class UserRolesHeld : IUserRolesHeld
     {
         _maxAssignments = maxAssignments;
         _logger = logger ?? NullLogger<UserRolesHeld>.Instance;
-        _assignments = new ConfigurationRowReader(gateways, dataStoreName, pathName, "UserRoleConfiguration", _logger);
-        _domains = new ConfigurationRowReader(gateways, dataStoreName, pathName, "UserRole", _logger);
-        _roles = new ConfigurationRowReader(gateways, dataStoreName, pathName, "Role", _logger);
+        _assignments = new ConfigurationRowReader(gateways, dataStoreName, pathName, "UserRoleConfiguration", _logger.ForOwner<ConfigurationRowReader>());
+        _domains = new ConfigurationRowReader(gateways, dataStoreName, pathName, "UserRole", _logger.ForOwner<ConfigurationRowReader>());
+        _roles = new ConfigurationRowReader(gateways, dataStoreName, pathName, "Role", _logger.ForOwner<ConfigurationRowReader>());
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<HeldRole>>> Get(Guid userId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<HeldRole>>> Get(Guid userId, CancellationToken cancellationToken = default)
     {
         var asked = await _assignments.Page(
             In("UserId", [userId.ToString("D").ToLowerInvariant(), userId.ToString("D").ToUpperInvariant()]), ByRowId, 0, _maxAssignments + 1, true, cancellationToken)
             .ConfigureAwait(false);
-        if (asked.IsFailure)
+        if (!asked.HasSucceeded(out var askedValue))
         {
-            return asked.ToNewResult<IReadOnlyList<HeldRole>>();
+            return asked.PassUp<IReadOnlyList<HeldRole>>();
         }
 
-        if (asked.Value!.Count > _maxAssignments)
+        if (askedValue!.Count > _maxAssignments)
         {
-            return GenericResult<IReadOnlyList<HeldRole>>.Failure(UserRolesHeldLog.TooManyAssignments(_logger, userId.ToString("D"), _maxAssignments));
+            return Failure.From(UserRolesHeldLog<UserRolesHeld>.TooManyAssignments(_logger, userId.ToString("D"), _maxAssignments));
         }
 
         try
         {
-            var named = asked.Value.Where(row => Guid.TryParse(row.Text("UserId"), out var holder) && holder == userId).ToList();
+            var named = askedValue.Where(row => Guid.TryParse(row.Text("UserId"), out var holder) && holder == userId).ToList();
             if (named.Count == 0)
             {
-                UserRolesHeldLog.Read(_logger, userId.ToString("D"), 0);
-                return GenericResult<IReadOnlyList<HeldRole>>.Success([]);
+                UserRolesHeldLog<UserRolesHeld>.Read(_logger, userId.ToString("D"), 0);
+                return Result<IReadOnlyList<HeldRole>>.Succeeded([]);
             }
 
             // An assignment names its domain row by the row's durable Id, which every version of it keeps (FDW-4240): it stays attached through a re-save of the row.
             var keys = named.Select(row => row.Identifier("UserRoleId") ?? throw new InvalidOperationException("an assignment has no domain row")).Distinct().ToList();
             var current = await _domains.Page(In("Id", keys.Cast<object>().ToList()), ByRowId, 0, keys.Count, true, cancellationToken).ConfigureAwait(false);
-            if (current.IsFailure)
+            if (!current.HasSucceeded(out var currentValue))
             {
-                return current.ToNewResult<IReadOnlyList<HeldRole>>();
+                return current.PassUp<IReadOnlyList<HeldRole>>();
             }
 
-            var present = current.Value!.Select(row => row.Identifier("Id")).ToHashSet();
+            var present = currentValue!.Select(row => row.Identifier("Id")).ToHashSet();
             var held = named
                 .Where(row => present.Contains(row.Identifier("UserRoleId")))
                 .Select(row => new HeldRole(
@@ -94,50 +97,52 @@ public sealed class UserRolesHeld : IUserRolesHeld
             // Every role an assignment names must still exist (FDW-5222). One that does not is refused by name rather than handed on:
             // a caller that looked it up would find nothing, and the person's profile would fail to read with nothing saying why.
             var missing = await MissingRole(held, cancellationToken).ConfigureAwait(false);
-            if (missing.IsFailure)
+            if (!missing.HasSucceeded(out var missingValue))
             {
-                return missing.ToNewResult<IReadOnlyList<HeldRole>>();
+                return missing.PassUp<IReadOnlyList<HeldRole>>();
             }
 
-            if (missing.Value is { } roleId)
+            if (missingValue is { } roleId)
             {
-                return GenericResult<IReadOnlyList<HeldRole>>.Failure(UserRolesHeldLog.AssignedRoleMissing(_logger, userId.ToString("D"), roleId.ToString("D")));
+                return Failure.From(UserRolesHeldLog<UserRolesHeld>.AssignedRoleMissing(_logger, userId.ToString("D"), roleId.ToString("D")));
             }
 
-            UserRolesHeldLog.Read(_logger, userId.ToString("D"), held.Count);
-            return GenericResult<IReadOnlyList<HeldRole>>.Success(held);
+            UserRolesHeldLog<UserRolesHeld>.Read(_logger, userId.ToString("D"), held.Count);
+            return Result<IReadOnlyList<HeldRole>>.Succeeded(held);
         }
         catch (InvalidOperationException unreadable)
         {
-            return GenericResult<IReadOnlyList<HeldRole>>.Failure(UserRolesHeldLog.AssignmentUnreadable(_logger, userId.ToString("D"), unreadable.Message));
+            return Failure.From(UserRolesHeldLog<UserRolesHeld>.AssignmentUnreadable(_logger, userId.ToString("D"), unreadable.Message));
         }
     }
 
     // The first role an assignment names that has no current, undeleted row, or none when every one is there.
-    private async Task<IGenericResult<Guid?>> MissingRole(IReadOnlyList<HeldRole> held, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Guid?>> MissingRole(IReadOnlyList<HeldRole> held, CancellationToken cancellationToken)
     {
         var named = held.Select(role => role.RoleId).Distinct().ToList();
         if (named.Count == 0)
         {
-            return GenericResult<Guid?>.Success(null);
+            return Result<Guid?>.NoValue();
         }
 
         var roles = await _roles.Page(In("Id", named.Cast<object>().ToList()), ByRowId, 0, named.Count, true, cancellationToken).ConfigureAwait(false);
-        if (roles.IsFailure)
+        if (!roles.HasSucceeded(out var rolesValue))
         {
-            return roles.ToNewResult<Guid?>();
+            return roles.PassUp<Guid?>();
         }
 
-        var present = roles.Value!.Select(row => row.Identifier("Id")).ToHashSet();
+        var present = rolesValue!.Select(row => row.Identifier("Id")).ToHashSet();
         foreach (var roleId in named)
         {
             if (!present.Contains(roleId))
             {
-                return GenericResult<Guid?>.Success(roleId);
+                return Result<Guid?>.Succeeded(roleId);
             }
         }
 
-        return GenericResult<Guid?>.Success(null);
+        return Result<Guid?>.NoValue();
     }
 
     private static FilterCondition In(string column, IReadOnlyList<object> values)

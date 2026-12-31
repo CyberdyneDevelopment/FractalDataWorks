@@ -10,6 +10,7 @@ using Fdw.Data.Abstractions;
 using Fdw.Data.MsSql.Logging;
 using Fdw.Data.MsSql.Results;
 using Fdw.Data.MsSql.Translators;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
 using Microsoft.Data.SqlClient;
@@ -59,7 +60,11 @@ public sealed class MsSqlDeleteTranslator : MsSqlDataCommandTranslatorBase
     /// <summary>
     /// Base Translate - dispatches to typed overload or returns error for invalid command types.
     /// </summary>
-    public override Task<IGenericResult<SqlCommand>> Translate(
+    [ReturnsResultCodes(20100, 21007, 21030, 91000, 91003, 91010)]
+    [ReturnsResultCodeRange(20000, 20001)]
+    [ReturnsResultCodeRange(21040, 21041)]
+    [ReturnsResultCodeRange(22080, 22104)]
+    public override Task<Result<SqlCommand>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
@@ -67,13 +72,12 @@ public sealed class MsSqlDeleteTranslator : MsSqlDataCommandTranslatorBase
     {
         if (command is IFilterableCommand filterableCommand)
         {
-            return Translate(filterableCommand, container, logger, cancellationToken);
+            return Translate(filterableCommand, container, logger.ForOwner<MsSqlDeleteTranslator>(), cancellationToken);
         }
 
-        return Task.FromResult(
-            GenericResult<SqlCommand>.Failure(
-                MsSqlTranslatorLog.InvalidCommandType(
-                    logger,
+        return Task.FromResult<Result<SqlCommand>>(
+            Failure.From(MsSqlTranslatorLog<MsSqlDeleteTranslator>.InvalidCommandType(
+                    logger.ForOwner<MsSqlDeleteTranslator>(),
                     "MsSqlDeleteTranslator",
                     "IFilterableCommand",
                     command.GetType().Name)));
@@ -84,35 +88,39 @@ public sealed class MsSqlDeleteTranslator : MsSqlDataCommandTranslatorBase
     /// Overload resolution ensures this method is called for DeleteCommand instances.
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Cannot be static - overload resolution pattern requires instance method")]
-    public Task<IGenericResult<SqlCommand>> Translate(
+    [ReturnsResultCodes(20100, 21007, 21030, 91003, 91010)]
+    [ReturnsResultCodeRange(20000, 20001)]
+    [ReturnsResultCodeRange(21040, 21041)]
+    [ReturnsResultCodeRange(22080, 22104)]
+    public Task<Result<SqlCommand>> Translate(
         IFilterableCommand command,
         IStorageContainer container,
-        ILogger logger,
+        ILogger<MsSqlDeleteTranslator> logger,
         CancellationToken cancellationToken = default)
     {
         try
         {
             if (container == null)
             {
-                return Task.FromResult(
-                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("ContainerNull"), logger));
+                return Task.FromResult<Result<SqlCommand>>(
+                    Failure.From(MsSqlDataResultCodes.ByName("ContainerNull"), logger));
             }
 
             // Validate container path is a database path
             if (container.Path is not IDatabasePath dbPath)
             {
-                return Task.FromResult(
-                    GenericResult<SqlCommand>.Failure(MsSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
+                return Task.FromResult<Result<SqlCommand>>(
+                    Failure.From(MsSqlDataResultCodes.ByName("InvalidContainerPath"), logger));
             }
 
             // A delete states its rows: a filter, soft-delete options, or AllRows. One with none is never sent (FDW-3660).
             if (DeleteScope.Problem(command) is { } problem)
-                return Task.FromResult(GenericResult<SqlCommand>.Failure(DeleteScopeLog.Refused(logger, container.Name, problem)));
+                return Task.FromResult<Result<SqlCommand>>(Failure.From(DeleteScopeLog<MsSqlDeleteTranslator>.Refused(logger, container.Name, problem)));
 
             // A filter value a date column cannot be compared with is refused here, with its own code, not sent to SQL Server as a parameter (FDW-4726).
             var refused = MsSqlDateValues.Refusal(container.Name, container.Schema.Fields, command.Filter, logger);
-            if (refused is not null)
-                return Task.FromResult(refused.ToNewResult<SqlCommand>());
+            if (!refused.IsSuccess)
+                return Task.FromResult(refused.PassUp<SqlCommand>());
 
             // A soft delete flags rows instead of removing them (FDW-1107).
             var soft = MsSqlSoftDeleteSql.For(command, container, dbPath.Dialect, allowAbsentSet: true, logger);
@@ -122,17 +130,14 @@ public sealed class MsSqlDeleteTranslator : MsSqlDataCommandTranslatorBase
             }
 
             // A command with no filter reaches here only with AllRows, so it deletes every row
-            return Task.FromResult(GenericResult<SqlCommand>.Success(
-                command.Filter is { Root: not null } filter
+            return Task.FromResult(Result<SqlCommand>.Succeeded(command.Filter is { Root: not null } filter
                     ? BuildDeleteStatement(dbPath, filter)
                     : CreateCommand($"DELETE FROM {BuildQualifiedTableName(dbPath)}")));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(
-                GenericResult<SqlCommand>.Failure(
-                    MsSqlDataResultCodes.ByName("DeleteTranslationFailed"), logger,
-                    ResultDetails.Create("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<SqlCommand>>(
+                Failure.From(MsSqlDataResultCodes.ByName("DeleteTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", ex.Message)));
         }
     }
 
@@ -140,26 +145,24 @@ public sealed class MsSqlDeleteTranslator : MsSqlDataCommandTranslatorBase
     /// Translates a delete that carries soft-delete options: the rows the filter matches and the mode selects (the marker
     /// matches, or the keys are absent from the source set) are flagged deleted instead of removed.
     /// </summary>
-    private static IGenericResult<SqlCommand> SoftDelete(IFilterableCommand command, IDatabasePath dbPath, MsSqlSoftDeleteFragments soft, ILogger logger)
+    /// <remarks>A refusal answers the reason's own coded message (FDW-6952): CMDDATA-22080..22104 for the options, MSSQL-21040..21041 for the staged keys.</remarks>
+    [ReturnsResultCodes(21007)]
+    [ReturnsResultCodeRange(22080, 22104)]
+    [ReturnsResultCodeRange(21040, 21041)]
+    private static Result<SqlCommand> SoftDelete(IFilterableCommand command, IDatabasePath dbPath, MsSqlSoftDeleteFragments soft, ILogger logger)
     {
-        if (soft.Problem is not null)
-            return MsSqlSoftDeleteSql.Refusal(soft, logger);
+        if (soft.Problem is { } problem)
+            return Failure.From(problem);
 
         // The soft-delete mode is itself the row selector (a marker or an absent-key set), so no filter is required.
         var filter = command.Filter?.Root is null ? null : command.Filter;
         var dialect = dbPath.Dialect;
-        var built = MsSqlSoftDeleteSql.BuildDelete(
+        return MsSqlSoftDeleteSql.BuildDelete(
             BuildQualifiedTableName(dbPath),
             dialect,
             soft,
             filter,
-            (statement, conditions) => BuildWhereClause(conditions, dialect, (n, v) => AddFilterParameter(statement, n, v), "t"),
-            out var problem);
-        return built is null
-            ? GenericResult<SqlCommand>.Failure(
-                MsSqlDataResultCodes.ByName("InvalidSoftDeleteOptions"), logger,
-                ResultDetails.Create("Reason", problem))
-            : GenericResult<SqlCommand>.Success(built);
+            (statement, conditions) => BuildWhereClause(conditions, dialect, (n, v) => AddFilterParameter(statement, n, v), "t"));
     }
 
     /// <summary>

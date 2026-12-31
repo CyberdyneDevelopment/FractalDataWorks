@@ -42,15 +42,14 @@ public static class ConnectionCredentialSecretName
     /// <param name="field">The credential field the secret holds, as the connection type declares it.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The name, or a <c>CredentialFieldNameRefused</c> failure when the field cannot be part of a storable name.</returns>
-    public static IGenericResult<string> Mint(string connectionName, string field, ILogger logger)
+    [ReturnsResultCodes(20010)]
+    public static Result<string> Mint(string connectionName, string field, ILogger logger)
     {
         var name = string.Create(CultureInfo.InvariantCulture, $"{Prefix}{Separator}{Guid.NewGuid():N}{Separator}{field}");
         return IsStorable(name)
-            ? GenericResult<string>.Success(name)
-            : GenericResult<string>.Failure(
-                ConnectionsResultCodes.ByName("CredentialFieldNameRefused"),
-                logger,
-                ResultDetails.Create("name", connectionName, "field", field).With("limit", MaxLength.ToString(CultureInfo.InvariantCulture)));
+            ? Result<string>.Succeeded(name)
+            : Failure.From(ConnectionsResultCodes.ByName("CredentialFieldNameRefused"),
+                logger, ResultDetails.Create("name", connectionName, "field", field).With("limit", MaxLength.ToString(CultureInfo.InvariantCulture)));
     }
 
     /// <summary>Tells whether the credential store minted a secret name, so the store may delete the secret it holds.</summary>

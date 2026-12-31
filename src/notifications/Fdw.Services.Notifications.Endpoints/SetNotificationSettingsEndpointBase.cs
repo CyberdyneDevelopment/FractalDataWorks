@@ -23,13 +23,13 @@ public abstract class SetNotificationSettingsEndpointBase : Endpoint<SetNotifica
 {
     private readonly INotificationConfigurationProvider _provider;
     private readonly IOutboundAddressPolicy _outboundAddresses;
-    private readonly ILogger _logger;
+    private readonly ILogger<SetNotificationSettingsEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="SetNotificationSettingsEndpointBase"/> class.</summary>
     /// <param name="logger">The logger for the endpoint.</param>
     /// <param name="provider">The notification domain's configuration provider.</param>
     /// <param name="outboundAddresses">The platform administrator's list of the addresses the host may call (FDW-9245).</param>
-    protected SetNotificationSettingsEndpointBase(ILogger logger, INotificationConfigurationProvider provider, IOutboundAddressPolicy outboundAddresses)
+    protected SetNotificationSettingsEndpointBase(ILogger<SetNotificationSettingsEndpointBase> logger, INotificationConfigurationProvider provider, IOutboundAddressPolicy outboundAddresses)
     {
         _logger = logger;
         _provider = provider;
@@ -57,57 +57,59 @@ public abstract class SetNotificationSettingsEndpointBase : Endpoint<SetNotifica
     /// <inheritdoc />
     public override async Task HandleAsync(SetNotificationSettingsRequest req, CancellationToken ct)
     {
-        NotificationEndpointLog.SettingNotificationSettings(_logger, req.Name);
+        NotificationEndpointLog<SetNotificationSettingsEndpointBase>.SettingNotificationSettings(_logger, req.Name);
 
         var existing = await _provider.Get(req.Name, ct).ConfigureAwait(false);
-        if (existing.IsFailure)
+        if (!existing.HasSucceeded(out var existingValue))
         {
-            await Send.ResultAsync(Answer(existing)).ConfigureAwait(false);
+            await Send.ResultAsync(Answer(existing.PassUp())).ConfigureAwait(false);
             return;
         }
 
-        if (existing.Value is not { } configuration)
+        if (existingValue is not { } configuration)
         {
-            await Send.ResultAsync(Answer(GenericResult.Failure(NotificationEndpointLog.NotificationNotFound(_logger, req.Name)))).ConfigureAwait(false);
+            await Send.ResultAsync(Answer(Failure.From(NotificationEndpointLog<SetNotificationSettingsEndpointBase>.NotificationNotFound(_logger, req.Name)))).ConfigureAwait(false);
             return;
         }
 
         var saved = await Save(req, configuration, ct).ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.IsSuccess)
         {
             await Send.ResultAsync(Answer(saved)).ConfigureAwait(false);
             return;
         }
 
-        NotificationEndpointLog.NotificationSettingsSet(_logger, req.Name);
+        NotificationEndpointLog<SetNotificationSettingsEndpointBase>.NotificationSettingsSet(_logger, req.Name);
         await Send.NoContentAsync(ct).ConfigureAwait(false);
     }
 
     // Sets the given settings on the configuration the type of the notification declares them for, then saves it.
-    private async Task<IGenericResult> Save(SetNotificationSettingsRequest req, INotificationImplementationConfiguration configuration, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Save(SetNotificationSettingsRequest req, INotificationImplementationConfiguration configuration, CancellationToken ct)
     {
         var type = NotificationServiceTypes.All().Values.FirstOrDefault(
             candidate => string.Equals(candidate.Name, configuration.Implementation, StringComparison.OrdinalIgnoreCase));
         if (type is null)
         {
-            return GenericResult.Failure(NotificationEndpointLog.UnknownNotificationImplementation(
+            return Failure.From(NotificationEndpointLog<SetNotificationSettingsEndpointBase>.UnknownNotificationImplementation(
                 _logger, req.Name, configuration.Implementation, string.Join(", ", NotificationServiceTypes.All().Values.Select(known => known.Name))));
         }
 
         var applied = NotificationSettings.Apply(type, configuration, req.Settings, creating: false, _logger);
-        if (applied.IsFailure)
+        if (!applied.IsSuccess)
         {
             return applied;
         }
 
         // A channel is saved only when every address it would call is one the platform administrator allows (FDW-9245).
         var reachable = await NotificationAddressGate.Admit(type, configuration, _outboundAddresses, _logger, ct).ConfigureAwait(false);
-        return reachable.IsFailure
+        return !reachable.IsSuccess
             ? reachable
             : await _provider.Update(configuration, configuration.Domain, configuration.Implementation, configuration.Name, ct).ConfigureAwait(false);
     }
 
-    private Microsoft.AspNetCore.Http.HttpResults.JsonHttpResult<Microsoft.AspNetCore.Mvc.ProblemDetails> Answer(IGenericResult failure)
+    private Microsoft.AspNetCore.Http.HttpResults.JsonHttpResult<Microsoft.AspNetCore.Mvc.ProblemDetails> Answer(Result failure)
     {
         var (status, problem) = ResultHttpStatusMapper.Map(failure, HttpContext);
         return Microsoft.AspNetCore.Http.TypedResults.Json(problem, statusCode: status);

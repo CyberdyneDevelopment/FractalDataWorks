@@ -59,7 +59,7 @@ internal sealed class ApiClientSlotValuesSteps : IDisposable
         var connections = new Mock<IConnectionConfigurationProvider>();
         connections.As<IPlatformOwnedReader<IConnectionImplementationConfiguration>>()
             .Setup(c => c.GetPlatformOwned(name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IConnectionImplementationConfiguration>.Success(Stored()));
+            .ReturnsAsync(Result<IConnectionImplementationConfiguration>.Succeeded(Stored()));
 
         var builder = Host.CreateApplicationBuilder();
         builder.Services.AddSingleton(connections.Object);

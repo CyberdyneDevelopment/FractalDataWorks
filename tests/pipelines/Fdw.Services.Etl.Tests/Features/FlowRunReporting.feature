@@ -40,13 +40,13 @@ Feature: What a run's executor measures and what its steps report
   @P0
   Scenario: A flow the caller cancels closes its stage Cancelled, not Failed
     When a tracked run runs a flow whose source waits, and the caller cancels the run
-    Then the reported run failed
+    Then the reported run was cancelled
     And the reporter was told "start No stage under run | flow 2 | cancelled"
 
   @P0
   Scenario: A flow stopped with the host writes what it did and leaves its stage record open
     When a tracked run runs a flow whose source waits, and the host stops the run
-    Then the reported run failed
+    Then the reported run was cancelled
     And the reporter was told "start No stage under run | flow 2"
 
   @P0

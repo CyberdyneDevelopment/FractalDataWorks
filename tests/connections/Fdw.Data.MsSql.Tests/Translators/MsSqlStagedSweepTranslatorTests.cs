@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -30,10 +31,10 @@ public sealed class MsSqlStagedSweepTranslatorTests
                 expected),
         };
 
-    private async Task<Fdw.Results.IGenericResult<Microsoft.Data.SqlClient.SqlCommand>> Run(SoftDeleteOptions options)
+    private async Task<Fdw.Results.Result<Microsoft.Data.SqlClient.SqlCommand>> Run(SoftDeleteOptions options)
     {
         var container = TestContainers.Table("Customers", TestContainers.Columns("Code", "Status", "IsDeleted", "DeletedAt"));
-        return await _sut.Translate(new DeleteCommand { SoftDelete = options }, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
+        return await _sut.Translate(new DeleteCommand { SoftDelete = options }, container.Object, NullLogger<MsSqlDeleteTranslator>.Instance, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -43,8 +44,8 @@ public sealed class MsSqlStagedSweepTranslatorTests
     {
         var result = await Run(Sweep(5));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         sql.ShouldContain("DECLARE @fdw_stage_found bigint = (SELECT COUNT_BIG(*) FROM [dbo].[CustomersStage] WHERE [StageKey] = @fdw_stage_key);");
         sql.ShouldContain($"THROW {MsSqlDeleteTranslator.StageRowCountMismatchError}, @fdw_stage_message, 1;");
         sql.ShouldContain("UPDATE t SET t.[IsDeleted] = @fdw_sd_flag, t.[DeletedAt] = SYSDATETIMEOFFSET() FROM [dbo].[Customers] AS t WHERE ");
@@ -53,9 +54,9 @@ public sealed class MsSqlStagedSweepTranslatorTests
         Regex.Matches(sql, @"\bUPDATE t\b", RegexOptions.None, System.TimeSpan.FromSeconds(1)).Count.ShouldBe(1);
         Regex.Matches(sql, @"\bDELETE\b", RegexOptions.None, System.TimeSpan.FromSeconds(1)).Count.ShouldBe(0);
         sql.ShouldNotContain("OPENJSON");
-        result.Value.Parameters["@fdw_stage_key"].Value.ShouldBe("00000000000000000000000000000001/load");
-        result.Value.Parameters["@fdw_stage_expected"].Value.ShouldBe(5L);
-        result.Value.Parameters.Contains("@fdw_rows").ShouldBeFalse();
+        resultValue.Parameters["@fdw_stage_key"].Value.ShouldBe("00000000000000000000000000000001/load");
+        resultValue.Parameters["@fdw_stage_expected"].Value.ShouldBe(5L);
+        resultValue.Parameters.Contains("@fdw_rows").ShouldBeFalse();
     }
 
     [Fact]
@@ -67,6 +68,7 @@ public sealed class MsSqlStagedSweepTranslatorTests
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("StageKey");
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22104");
     }
 
     [Fact]
@@ -78,6 +80,7 @@ public sealed class MsSqlStagedSweepTranslatorTests
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("Code");
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22104");
     }
 
     [Fact]
@@ -89,6 +92,7 @@ public sealed class MsSqlStagedSweepTranslatorTests
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("at least one");
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22094");
     }
 
     [Fact]

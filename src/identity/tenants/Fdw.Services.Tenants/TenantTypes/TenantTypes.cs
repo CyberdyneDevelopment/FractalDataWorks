@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Tenants.Logging;
@@ -25,13 +26,13 @@ public partial class TenantTypes : ServiceTypeCollectionBase<TenantType, ITenant
     {
         // Built at start, so a schema that does not hold the fields of a type stops the host and not the first read of a tenant (FDW-8314).
         AttachesAtStart<TenantConfigurationProvider>();
-        Requires<TenantStore>(TenantRegistrationLog.StoreNotRegistered);
+        Requires<TenantStore>(TenantRegistrationLog<ServiceRequirement>.StoreNotRegistered);
 
         var registerTypes = RegisterFunc;
         Registration((builder, loggerFactory) =>
         {
             var registered = registerTypes(builder, loggerFactory);
-            if (registered.IsFailure)
+            if (!registered.IsSuccess)
                 return registered;
 
             builder.Services.TryAddSingleton<TenantConfigurationProvider>(sp => new TenantConfigurationProvider(
@@ -42,8 +43,8 @@ public partial class TenantTypes : ServiceTypeCollectionBase<TenantType, ITenant
                 sp.GetRequiredService<ITenantConfigurationProvider>(), sp.GetRequiredService<IConfigurationGatewayProvider>(),
                 sp.GetRequiredService<TenantStore>().Tables, sp.GetService<ILogger<TenantProvider>>()));
 
-            TenantRegistrationLog.DomainRegistered(loggerFactory?.CreateLogger<TenantTypes>() ?? NullLogger<TenantTypes>.Instance, Options.Length);
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            TenantRegistrationLog<TenantTypes>.DomainRegistered(loggerFactory?.CreateLogger<TenantTypes>() ?? NullLogger<TenantTypes>.Instance, Options.Length);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

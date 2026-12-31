@@ -21,10 +21,14 @@ internal sealed class ConnectionRequirementHistory : IRequirementHistory
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<IRequirementEvent>>> List(Guid organizationId, Guid requirementId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<IRequirementEvent>>> List(Guid organizationId, Guid requirementId, CancellationToken cancellationToken = default) =>
         _runner.Run(organizationId, new ListRequirementEventsCommand(organizationId, requirementId), cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Record(Guid organizationId, IRequirementEvent step, CancellationToken cancellationToken = default) =>
-        await _runner.Run(organizationId, new RecordRequirementEventCommand(organizationId, step), cancellationToken).ConfigureAwait(false);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Record(Guid organizationId, IRequirementEvent step, CancellationToken cancellationToken = default) =>
+        (await _runner.Run(organizationId, new RecordRequirementEventCommand(organizationId, step), cancellationToken).ConfigureAwait(false)).WithoutValue();
 }

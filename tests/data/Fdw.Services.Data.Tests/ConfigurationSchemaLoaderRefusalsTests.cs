@@ -14,7 +14,7 @@ namespace Fdw.Services.Data.Tests;
 [Trait("Category", "SchemaLoader")]
 public sealed class ConfigurationSchemaLoaderRefusalsTests
 {
-    private static readonly Microsoft.Extensions.Logging.ILogger Log = NullLogger.Instance;
+    private static readonly Microsoft.Extensions.Logging.ILogger<ConfigurationSchemaLoaderRefusalsTests> Log = NullLogger<ConfigurationSchemaLoaderRefusalsTests>.Instance;
 
     private static IGenericMessage Refusal(string? schemaJson)
     {

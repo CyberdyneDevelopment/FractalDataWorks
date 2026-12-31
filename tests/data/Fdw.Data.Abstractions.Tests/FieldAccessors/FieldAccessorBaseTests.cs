@@ -76,8 +76,8 @@ public sealed class FieldAccessorBaseTests
         var result = accessor.GetValue(instance, "Id");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(42);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(42);
     }
 
     [Fact]
@@ -93,8 +93,8 @@ public sealed class FieldAccessorBaseTests
         var result = accessor.GetDecimalValue(instance, "Id");
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(42m);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(42m);
     }
 
     [Fact]
@@ -126,28 +126,28 @@ public sealed class FieldAccessorBaseTests
 
         public override IReadOnlyList<string> FieldNames => new[] { "Id", "Name" };
 
-        public override IGenericResult<object?> GetValue(object instance, string fieldName)
+        public override Result<object?> GetValue(object instance, string fieldName)
         {
             if (instance is not TestEntity entity)
-                return GenericResult<object?>.Failure(new GenericMessage("Invalid instance type"));
+                return Failure.From(new GenericMessage("Invalid instance type"));
 
             return fieldName switch
             {
-                "Id" => GenericResult<object?>.Success(entity.Id),
-                "Name" => GenericResult<object?>.Success(entity.Name),
-                _ => GenericResult<object?>.Failure(new GenericMessage($"Unknown field: {fieldName}"))
+                "Id" => Result<object?>.Succeeded(entity.Id),
+                "Name" => Result<object?>.Succeeded(entity.Name),
+                _ => Failure.From(new GenericMessage($"Unknown field: {fieldName}"))
             };
         }
 
-        public override IGenericResult<decimal> GetDecimalValue(object instance, string fieldName)
+        public override Result<decimal> GetDecimalValue(object instance, string fieldName)
         {
             if (instance is not TestEntity entity)
-                return GenericResult<decimal>.Failure(new GenericMessage("Invalid instance type"));
+                return Failure.From(new GenericMessage("Invalid instance type"));
 
             return fieldName switch
             {
-                "Id" => GenericResult<decimal>.Success(entity.Id),
-                _ => GenericResult<decimal>.Failure(new GenericMessage($"Field not numeric: {fieldName}"))
+                "Id" => Result<decimal>.Succeeded(entity.Id),
+                _ => Failure.From(new GenericMessage($"Field not numeric: {fieldName}"))
             };
         }
     }

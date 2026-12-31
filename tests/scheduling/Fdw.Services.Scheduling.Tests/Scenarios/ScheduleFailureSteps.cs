@@ -49,7 +49,7 @@ internal sealed class ScheduleFailureSteps
     };
 
     private readonly List<(Guid Schedule, string Kind, string Reason)> _paused = [];
-    private readonly List<IGenericResult> _reports = [];
+    private readonly List<Result> _reports = [];
     private readonly List<(string Container, EvaluationLinkConfiguration Link)> _links = [];
     private readonly Dictionary<Guid, IEvaluationImplementationConfiguration> _stored = [];
     private readonly Dictionary<Guid, IEvaluatorService> _evaluators = [];
@@ -61,20 +61,20 @@ internal sealed class ScheduleFailureSteps
     {
         private static readonly IPolicyType PauseSchedule = PolicyTypes.ByName("PauseSchedule");
 
-        public Task<IGenericResult> Act(Guid policyId, PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
+        public Task<Result> Act(Guid policyId, PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
         {
             paused.Add((firing.Subject.SubjectId, firing.Subject.Kind.Name, firing.Reason));
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
 
-        public Task<IGenericResult<Policy>> Get(Guid policyId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<Policy>.Success(new Policy(policyId, "Pause the schedule", PauseSchedule, PauseSchedule.NewConfiguration())));
+        public Task<Result<Policy>> Get(Guid policyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<Policy>.Succeeded(new Policy(policyId, "Pause the schedule", PauseSchedule, PauseSchedule.NewConfiguration())));
 
-        public Task<IGenericResult<IReadOnlyList<PolicyHold>>> HoldsAt(IEvaluationSubjectKind subjectKind, Guid subjectId, Guid tenantId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<IReadOnlyList<PolicyHold>>.Success([]));
+        public Task<Result<IReadOnlyList<PolicyHold>>> HoldsAt(IEvaluationSubjectKind subjectKind, Guid subjectId, Guid tenantId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<PolicyHold>>.Succeeded([]));
 
-        public Task<IGenericResult> CheckRules(IEvaluationType type, string evaluationName, IReadOnlyList<Guid> rulePolicies, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult.Success());
+        public Task<Result> CheckRules(IEvaluationType type, string evaluationName, IReadOnlyList<Guid> rulePolicies, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Succeeded());
     }
 
     // The open entries of rules that fire on entry, as ops.EvaluationEntry keeps them: one open entry per key.
@@ -82,19 +82,19 @@ internal sealed class ScheduleFailureSteps
     {
         private readonly HashSet<EvaluationEntryKey> _open = [];
 
-        public Task<IGenericResult<bool>> Enter(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<bool>.Success(_open.Add(key)));
+        public Task<Result<bool>> Enter(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<bool>.Succeeded(_open.Add(key)));
 
-        public Task<IGenericResult> Leave(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default)
+        public Task<Result> Leave(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default)
         {
             _open.Remove(key);
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
     }
 
     private sealed class Judgments : IEvaluationJudgments
     {
-        public Task<IGenericResult> Keep(EvaluationJudgment judgment, CancellationToken cancellationToken = default) => Task.FromResult(GenericResult.Success());
+        public Task<Result> Keep(EvaluationJudgment judgment, CancellationToken cancellationToken = default) => Task.FromResult(Result.Succeeded());
     }
 
     private ScheduleFailureReporter Reporter()
@@ -108,14 +108,14 @@ internal sealed class ScheduleFailureSteps
         gateway.Setup(g => g.Execute<IEnumerable<EvaluationLinkConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken _) => Task.FromResult(Links(command, target)));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(p => p.Get(DataStore)).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get(DataStore)).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var evaluations = new Mock<IEvaluationConfigurationProvider>();
         evaluations.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .Returns((Guid id, int _, ConfigurationReadOptions _, CancellationToken _) => Task.FromResult(GenericResult<IEvaluationImplementationConfiguration>.Success(_stored[id])));
+            .Returns((Guid id, int _, ConfigurationReadOptions _, CancellationToken _) => Task.FromResult(Result<IEvaluationImplementationConfiguration>.Succeeded(_stored[id])));
         var evaluators = new Mock<IEvaluationServiceProvider>();
         evaluators.Setup(p => p.Get(It.IsAny<IGenericConfiguration>(), It.IsAny<CancellationToken>()))
             .Returns((IGenericConfiguration configuration, CancellationToken _) =>
-                Task.FromResult(GenericResult<IEvaluatorService>.Success(_evaluators[((IEvaluationImplementationConfiguration)configuration).Id])));
+                Task.FromResult(Result<IEvaluatorService>.Succeeded(_evaluators[((IEvaluationImplementationConfiguration)configuration).Id])));
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupProperty(a => a.Current);
         var attached = new AttachedEvaluations(gateways.Object, evaluations.Object, DataStore);
@@ -131,16 +131,16 @@ internal sealed class ScheduleFailureSteps
     }
 
     // Answers a query of a link table from the scenario's links of that table, filtered by the query's own criteria (SubjectId, IsCurrent, IsDeleted).
-    private IGenericResult<IEnumerable<EvaluationLinkConfiguration>> Links(IDataCommand command, DataStoreTarget target)
+    private Result<IEnumerable<EvaluationLinkConfiguration>> Links(IDataCommand command, DataStoreTarget target)
     {
         if (_linksFail)
         {
-            return GenericResult<IEnumerable<EvaluationLinkConfiguration>>.Failure(new GenericMessage("the evaluations are unreadable"));
+            return Failure.From(new GenericMessage("the evaluations are unreadable"));
         }
 
         var filter = Assert.IsType<QueryCommand<EvaluationLinkConfiguration>>(command).Filter?.Root;
         Assert.NotNull(filter);
-        return GenericResult<IEnumerable<EvaluationLinkConfiguration>>.Success(
+        return Result<IEnumerable<EvaluationLinkConfiguration>>.Succeeded(
         [
             .. _links.Where(link => string.Equals(link.Container, target.Container, StringComparison.Ordinal)
                     && InMemoryQuery.Matches(
@@ -149,7 +149,7 @@ internal sealed class ScheduleFailureSteps
                             ["SubjectId"] = link.Link.SubjectId, ["IsCurrent"] = link.Link.IsCurrent, ["IsDeleted"] = link.Link.IsDeleted,
                         },
                         filter,
-                        NullLogger.Instance).Value)
+                        NullLogger.Instance).ShouldHaveSucceeded())
                 .Select(link => link.Link),
         ]);
     }
@@ -196,7 +196,7 @@ internal sealed class ScheduleFailureSteps
         {
             Id = Guid.NewGuid(), Name = name, Domain = "Evaluation", Implementation = "ServerScheduleFails", IsEnabled = true, FiresOnEntry = true, Rules = PauseAt(atLeast),
         };
-        Attach("Server", Tenant, stored, new FailedFiresEvaluator<ServerScheduleFailsEvaluationConfiguration>(stored, NullLogger.Instance));
+        Attach("Server", Tenant, stored, new FailedFiresEvaluator<ServerScheduleFailsEvaluationConfiguration>(stored, NullLogger<FailedFiresEvaluator<ServerScheduleFailsEvaluationConfiguration>>.Instance));
     }
 
     [Given("the schedule {string} states the evaluation {string} that pauses it at {int} failed fires in a row")]
@@ -206,7 +206,7 @@ internal sealed class ScheduleFailureSteps
         {
             Id = Guid.NewGuid(), Name = name, Domain = "Evaluation", Implementation = "ScheduleFails", IsEnabled = true, FiresOnEntry = true, Rules = PauseAt(atLeast),
         };
-        Attach("Schedule", Schedules[schedule], stored, new FailedFiresEvaluator<ScheduleFailsEvaluationConfiguration>(stored, NullLogger.Instance));
+        Attach("Schedule", Schedules[schedule], stored, new FailedFiresEvaluator<ScheduleFailsEvaluationConfiguration>(stored, NullLogger<FailedFiresEvaluator<ScheduleFailsEvaluationConfiguration>>.Instance));
     }
 
     // A Waits evaluation (FDW-9495) judges the run queue, not a fire: the runner leaves it out of a fire's evaluations, so no evaluator of it is built.

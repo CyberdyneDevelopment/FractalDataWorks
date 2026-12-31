@@ -16,26 +16,28 @@ public abstract partial class DomainConfigurationProviderBase<TImplementationCon
     /// A record that carries the Id of the member is that member and is written. So is every record of a domain whose table has no tenant, and of one whose record holds its
     /// tenant: there the member was looked for in the record's own tenant.
     /// </remarks>
-    private async Task<IGenericResult> SaveTarget(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> SaveTarget(
         TDomain? holder, Guid recordId, string name, ConfigurationWriteScope unit, CancellationToken ct)
     {
         if (holder is null or ITenantOwnedDomainConfiguration || recordId == holder.Id || !_commands.TableCarriesTenant)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var fields = await DomainRowFields(holder.Id, unit, ct).ConfigureAwait(false);
-        if (fields.IsFailure) return fields;
+        if (!fields.HasSucceeded(out var values)) return fields.PassUp();
 
-        if (fields.Value is not { } values)
-            return GenericResult.Failure(
-                DefaultConfigurationProviderLog.DomainRowNotFound(_logger, typeof(TImplementationConfiguration).Name, holder.Id.ToString()));
+        if (values is null)
+            return Failure.From(
+                DefaultConfigurationProviderLog<DomainConfigurationProviderBase<TImplementationConfiguration, TDomain>>.DomainRowNotFound(_logger, typeof(TImplementationConfiguration).Name, holder.Id.ToString()));
 
         var tenant = RowIdentifier(new ConfigurationRow(values), nameof(ITenantOwnedDomainConfiguration.TenantId), holder.Id, "the row states no tenant");
-        if (tenant.IsFailure) return tenant;
+        if (!tenant.HasSucceeded(out var holderTenant)) return tenant.PassUp();
 
-        return IsTheWriters(tenant.Value, unit.ActiveTenant)
-            ? GenericResult.Success()
-            : GenericResult.Failure(DefaultConfigurationProviderLog.NameHeldInAnotherTenant(
-                _logger, typeof(TImplementationConfiguration).Name, name, holder.Id, tenant.Value));
+        return IsTheWriters(holderTenant, unit.ActiveTenant)
+            ? Result.Succeeded()
+            : Failure.From(DefaultConfigurationProviderLog<DomainConfigurationProviderBase<TImplementationConfiguration, TDomain>>.NameHeldInAnotherTenant(
+                _logger, typeof(TImplementationConfiguration).Name, name, holder.Id, holderTenant));
     }
 
     // The platform's own tenants write each other's rows, and a context without a tenant is the platform's.

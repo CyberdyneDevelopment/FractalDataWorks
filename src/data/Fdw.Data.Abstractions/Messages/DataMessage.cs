@@ -18,7 +18,7 @@ public abstract class DataMessage : MessageTemplate<MessageSeverity>, IDataMessa
     /// <param name="severity">The message severity.</param>
     /// <param name="message">The message text.</param>
     /// <param name="code">The optional error code.</param>
-    protected DataMessage(int id, string name, MessageSeverity severity,
+    protected DataMessage([Fdw.Collections.Attributes.TypeOptionId] int id, string name, MessageSeverity severity,
         string message, string? code = null)
         : base(id, name, severity, message, code, "Data", null, null)
     {

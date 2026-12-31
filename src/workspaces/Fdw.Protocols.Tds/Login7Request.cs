@@ -102,10 +102,12 @@ public sealed class Login7Request
     public bool HasFeatureExtension { get; private init; }
 
     /// <summary>Parses a LOGIN7 payload.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="payload">The message payload.</param>
     /// <param name="logger">The logger for a malformed message.</param>
     /// <returns>The login, or the refusal.</returns>
-    public static IGenericResult<Login7Request> Parse(byte[] payload, ILogger logger)
+    [ReturnsResultCodes(20001)]
+    public static Result<Login7Request> Parse<TOwner>(byte[] payload, ILogger<TOwner> logger)
     {
         if (payload.Length < FixedLength)
             return Malformed(logger, $"it is {payload.Length} bytes, shorter than the 94-byte fixed part");
@@ -137,8 +139,8 @@ public sealed class Login7Request
         if (reader.Overrun)
             return Malformed(logger, "a field's offset and length run past the end of the payload");
 
-        TdsProtocolLog.LoginRead(logger, login.TdsVersion, login.UserName, login.ApplicationName, login.Database);
-        return GenericResult<Login7Request>.Success(login);
+        TdsProtocolLog<TOwner>.LoginRead(logger, login.TdsVersion, login.UserName, login.ApplicationName, login.Database);
+        return Result<Login7Request>.Succeeded(login);
     }
 
     /// <summary>Gets a value indicating whether the client asked for a feature by its id.</summary>
@@ -201,6 +203,7 @@ public sealed class Login7Request
         return features;
     }
 
-    private static IGenericResult<Login7Request> Malformed(ILogger logger, string reason)
-        => GenericResult<Login7Request>.Failure(TdsProtocolLog.Malformed(logger, "login packet", reason));
+    [ReturnsResultCodes(20001)]
+    private static Result<Login7Request> Malformed<TOwner>(ILogger<TOwner> logger, string reason)
+        => Failure.From(TdsProtocolLog<TOwner>.Malformed(logger, "login packet", reason));
 }

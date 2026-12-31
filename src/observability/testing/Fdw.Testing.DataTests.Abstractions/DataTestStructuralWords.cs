@@ -16,14 +16,15 @@ namespace Fdw.Testing.DataTests.Abstractions;
 internal static class DataTestStructuralWords
 {
     /// <summary>Gets Gherkin's dialect of <paramref name="language"/>, or records that Gherkin does not know it.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="keywords">The keywords, to say which one states words in the language.</param>
     /// <param name="language">The language.</param>
     /// <param name="problems">Where a problem is recorded.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="dialect">Gherkin's dialect, when it knows the language.</param>
     /// <returns><see langword="true"/> when Gherkin knows the language.</returns>
-    public static bool TryGetGherkinDialect(List<IDataTestKeyword> keywords, string language, List<IGenericMessage> problems,
-        ILogger logger, [NotNullWhen(true)] out GherkinDialect? dialect)
+    public static bool TryGetGherkinDialect<TOwner>(List<IDataTestKeyword> keywords, string language, List<IGenericMessage> problems,
+        ILogger<TOwner> logger, [NotNullWhen(true)] out GherkinDialect? dialect)
     {
         try
         {
@@ -33,7 +34,7 @@ internal static class DataTestStructuralWords
         catch (NoSuchLanguageException ex)
         {
             var keyword = keywords.First(declared => declared.Languages.Contains(language, StringComparer.Ordinal));
-            problems.Add(DataTestVocabularyLog.LanguageUnknown(logger, keyword.Name, language, ex.Message));
+            problems.Add(DataTestVocabularyLog<TOwner>.LanguageUnknown(logger, keyword.Name, language, ex.Message));
             dialect = null;
             return false;
         }

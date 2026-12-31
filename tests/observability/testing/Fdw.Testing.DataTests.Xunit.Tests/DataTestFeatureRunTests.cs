@@ -71,7 +71,7 @@ public sealed class DataTestFeatureRunTests
             Path.Combine(AppContext.BaseDirectory, "DataTestMessages", "messages.feature.ndjson"), TestContext.Current.CancellationToken);
         var read = ResultFormats.ByName("CucumberMessages").Read(written, NullLogger.Instance);
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.Scenarios.Select(scenario => (scenario.Name, scenario.Outcome.Name))
+        read.ShouldHaveSucceeded().Scenarios.Select(scenario => (scenario.Name, scenario.Outcome.Name))
             .ShouldBe([("too many", "Failed"), ("enough", "Passed")]);
     }
 

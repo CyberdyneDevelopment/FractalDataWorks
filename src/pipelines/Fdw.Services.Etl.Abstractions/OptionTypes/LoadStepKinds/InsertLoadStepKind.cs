@@ -7,7 +7,7 @@ namespace Fdw.Services.Etl.Abstractions.OptionTypes;
 public sealed class InsertLoadStepKind : LoadStepKindBase
 {
     /// <summary>Initializes a new instance of the <see cref="InsertLoadStepKind"/> class.</summary>
-    public InsertLoadStepKind() : base("Insert", "The output rows are inserted into the destination.", usesKeyColumns: false, usesCompareColumns: false, usesWriteColumns: true, allowsVersioning: false, allowsSoftDelete: false, usesSourceDataSet: false, usesRows: true, acceptsRejectedRecords: true)
+    public InsertLoadStepKind() : base("Insert", "The output rows are inserted into the destination.", usesKeyColumns: false, usesCompareColumns: false, usesWriteColumns: true, allowsVersioning: false, allowsSoftDelete: false, usesRows: true, acceptsRejectedRecords: true)
     {
     }
 }

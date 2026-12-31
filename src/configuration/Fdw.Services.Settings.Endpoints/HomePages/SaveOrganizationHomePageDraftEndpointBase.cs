@@ -17,10 +17,10 @@ public abstract class SaveOrganizationHomePageDraftEndpointBase : Endpoint<SaveO
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<SaveOrganizationHomePageDraftEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="SaveOrganizationHomePageDraftEndpointBase"/> class.</summary>
-    protected SaveOrganizationHomePageDraftEndpointBase(IHomePages pages, IOrganizationScope organizations, IAdministrativeAudit audit, ILogger logger)
+    protected SaveOrganizationHomePageDraftEndpointBase(IHomePages pages, IOrganizationScope organizations, IAdministrativeAudit audit, ILogger<SaveOrganizationHomePageDraftEndpointBase> logger)
     {
         _pages = pages;
         _organizations = organizations;
@@ -42,16 +42,16 @@ public abstract class SaveOrganizationHomePageDraftEndpointBase : Endpoint<SaveO
     public override async Task HandleAsync(SaveOrganizationHomePageDraftRequest req, CancellationToken ct)
     {
         var scope = await OrganizationHomePageAccess.Check(_organizations, req.OrganizationId, OrganizationHomePageAccess.Write, ct).ConfigureAwait(false);
-        if (scope.IsFailure || scope.Value is not { } held)
+        if (!scope.HasSucceeded(out var scopeValue) || scopeValue is not { } held)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(scope, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(scope.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var saved = await HomePageChange.Save(_pages, _audit, EndpointLogger, held, req.Page, ct).ConfigureAwait(false);
-        if (saved.IsFailure || saved.Value is not { } response)
+        if (!saved.HasSucceeded(out var savedValue) || savedValue is not { } response)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(saved, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(saved.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

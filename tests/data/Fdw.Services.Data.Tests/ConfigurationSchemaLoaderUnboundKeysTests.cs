@@ -18,7 +18,7 @@ public sealed class ConfigurationSchemaLoaderUnboundKeysTests
 {
     private const string Code = "DATA-61147";
 
-    private static readonly Microsoft.Extensions.Logging.ILogger Log = NullLogger.Instance;
+    private static readonly Microsoft.Extensions.Logging.ILogger<ConfigurationSchemaLoaderUnboundKeysTests> Log = NullLogger<ConfigurationSchemaLoaderUnboundKeysTests>.Instance;
 
     // A schema with a store, a path, a container and two or three fields; the extras are inserted where the test says.
     private static string Schema(string storeKeys = "", string pathKeys = "", string containerKeys = "", string fieldKeys = "", int fields = 3, string connectionKind = "MockConnection", string configuration = "", string extraSections = "")
@@ -41,7 +41,7 @@ public sealed class ConfigurationSchemaLoaderUnboundKeysTests
             .Replace("@EXTRA@", extraSections, StringComparison.Ordinal);
     }
 
-    private static IGenericResult<Fdw.Services.Data.Configuration.ConfigurationSchema> Load(string schemaJson)
+    private static Result<Fdw.Services.Data.Configuration.ConfigurationSchema> Load(string schemaJson)
     {
         var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"schema-fdw6584-{Guid.NewGuid():N}.json");
         System.IO.File.WriteAllText(path, schemaJson);

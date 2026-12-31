@@ -47,19 +47,23 @@ public abstract class ListWorkspaceItemsEndpointBase : CrudPageEndpointBase<Work
         "Streams one page of the workspace's items of the type in name order, sized by ?skip= and ?take=; ?q= keeps the items whose name contains the text.";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ConfigurationPage<WorkspaceItem>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<WorkspaceItem>>> LoadPage(PaginatedListRequest paging, CancellationToken ct)
     {
         var query = new WorkspaceItemsQuery(FromRoute("ItemType"), Search.Search is { } search ? search.Text : null, paging.Skip, paging.Take);
         var listed = await _items.List(FromRoute("Name"), query, ct).ConfigureAwait(false);
-        return listed.IsFailure || listed.Value is not { } page
-            ? listed.ToNewResult<ConfigurationPage<WorkspaceItem>>()
-            : GenericResult<ConfigurationPage<WorkspaceItem>>.Success(
+        return !listed.HasSucceeded(out var listedValue) || listedValue is not { } page
+            ? listed.PassUp<ConfigurationPage<WorkspaceItem>>()
+            : Result<ConfigurationPage<WorkspaceItem>>.Succeeded(
                 new ConfigurationPage<WorkspaceItem>(paging.Skip, paging.Take, page.HasMore, _ => page.Items.ToAsyncEnumerable(), null));
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<WorkspaceItemDto>> ToSummary(WorkspaceItem item, CancellationToken ct)
-        => Task.FromResult<IGenericResult<WorkspaceItemDto>>(GenericResult<WorkspaceItemDto>.Success(new WorkspaceItemDto
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<WorkspaceItemDto>> ToSummary(WorkspaceItem item, CancellationToken ct)
+        => Task.FromResult<Result<WorkspaceItemDto>>(Result<WorkspaceItemDto>.Succeeded(new WorkspaceItemDto
         {
             Id = item.Id,
             Name = item.Name,

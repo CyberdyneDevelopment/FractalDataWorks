@@ -20,6 +20,6 @@ internal sealed class NeedingStepBuilder : FlowStepBuilderBase
 
     public override IReadOnlyList<Type> Needs => _needs;
 
-    public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context) =>
-        GenericResult<IFlowStep>.Success(new FlowSkippedStep(component.Name, component.ComponentType, context.Logger));
+    public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context) =>
+        Result<IFlowStep>.Succeeded(new FlowSkippedStep(component.Name, component.ComponentType, context.Logger));
 }

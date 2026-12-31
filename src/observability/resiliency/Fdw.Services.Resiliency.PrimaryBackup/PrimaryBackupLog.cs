@@ -9,9 +9,10 @@ namespace Fdw.Services.Resiliency.PrimaryBackup;
 /// <summary>
 /// MessageLogging methods for PrimaryBackup resiliency strategy.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [ExcludeFromCodeCoverage]
 [MessageLoggingTypeCode("PRIMARYBACKUP")]
-public static partial class PrimaryBackupLog
+public static partial class PrimaryBackupLog<T>
 {
     // ═══════════════════════════════════════════════════════════════════════════
     // PrimaryBackup Strategy Events (7110-7119)
@@ -25,7 +26,7 @@ public static partial class PrimaryBackupLog
         Level = LogLevel.Error,
         Message = "PrimaryBackup received wrong configuration type: expected PrimaryBackupResiliencyConfiguration, got '{configType}'")]
     public static partial IGenericMessage WrongConfigurationType(
-        ILogger logger,
+        ILogger<T> logger,
         string configType);
 
     /// <summary>
@@ -36,7 +37,7 @@ public static partial class PrimaryBackupLog
         Level = LogLevel.Error,
         Message = "PrimaryBackup requires IPrimaryBackupResiliencyContext: executionId={executionId}, contextType='{contextType}'")]
     public static partial IGenericMessage WrongContextType(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         string contextType);
 
@@ -48,7 +49,7 @@ public static partial class PrimaryBackupLog
         Level = LogLevel.Warning,
         Message = "PrimaryBackup: Failed to toggle refresh schedule: executionId={executionId}, scheduleId={scheduleId}, reason='{reason}'")]
     public static partial IGenericMessage ScheduleToggleFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Guid executionId,
         Guid scheduleId,
         string reason);

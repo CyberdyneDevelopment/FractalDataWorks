@@ -22,7 +22,9 @@ internal static class LoadSoftDeletes
     /// <param name="markerAllowed">Whether the kind can flag the rows whose marker matches.</param>
     /// <param name="absent">The keys of the source set, for the absent-from-source mode.</param>
     /// <returns>The options, or a failure saying why the row's soft delete cannot be used.</returns>
-    public static IGenericResult<SoftDeleteOptions> Create(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<SoftDeleteOptions> Create(
         LoadCommandInput input,
         string loadKind,
         bool absentAllowed,
@@ -48,12 +50,14 @@ internal static class LoadSoftDeletes
             Marker = mode.RequiresMarker ? new SoftDeleteMarker(row.SoftDeleteMarkerColumn!, row.SoftDeleteMarkerValue!) : null,
             AbsentFromSource = absentMode ? absent : null,
         };
+        // The command layer's own coded message is the cause, passed up whole; the load's message after it says where (FDW-6952).
         var problem = options.FirstProblem();
         return problem is null
-            ? GenericResult<SoftDeleteOptions>.Success(options)
-            : GenericResult<SoftDeleteOptions>.Failure(PipelineRunLog.LoadOptionsRefused(input.Logger, input.Owner, loadKind, problem.Message));
+            ? Result<SoftDeleteOptions>.Succeeded(options)
+            : Failure.From(problem).Caused(PipelineRunLog<PipelineLoadExecutor>.LoadOptionsRefused(input.Logger, input.Owner, loadKind));
     }
 
-    private static IGenericResult<SoftDeleteOptions> Refused(LoadCommandInput input, string mode, string loadKind, string reason)
-        => GenericResult<SoftDeleteOptions>.Failure(PipelineRunLog.SoftDeleteModeNotForLoad(input.Logger, input.Owner, mode, loadKind, reason));
+    [ReturnsResultCodes(20223)]
+    private static Result<SoftDeleteOptions> Refused(LoadCommandInput input, string mode, string loadKind, string reason)
+        => Failure.From(PipelineRunLog<PipelineLoadExecutor>.SoftDeleteModeNotForLoad(input.Logger, input.Owner, mode, loadKind, reason));
 }

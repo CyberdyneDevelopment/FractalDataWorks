@@ -9,6 +9,8 @@ namespace Fdw.Services.Terminal;
 /// <summary>
 /// Service for managing persistent terminal sessions.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ITerminalService
 {
     /// <summary>
@@ -21,7 +23,7 @@ public interface ITerminalService
     /// <param name="workingDirectory">Optional working directory.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result containing the created session.</returns>
-    Task<IGenericResult<ITerminalSession>> CreateSession(
+    Task<Result<ITerminalSession>> CreateSession(
         Guid userId,
         string name,
         string command,
@@ -35,7 +37,7 @@ public interface ITerminalService
     /// <param name="sessionId">The session identifier.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The session if found, null otherwise.</returns>
-    Task<IGenericResult<ITerminalSession?>> GetSession(Guid sessionId, CancellationToken ct = default);
+    Task<Result<ITerminalSession?>> GetSession(Guid sessionId, CancellationToken ct = default);
 
     /// <summary>
     /// Gets all active sessions for a user.
@@ -43,7 +45,7 @@ public interface ITerminalService
     /// <param name="userId">The user identifier.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A list of active sessions.</returns>
-    Task<IGenericResult<IReadOnlyList<ITerminalSession>>> GetUserSessions(Guid userId, CancellationToken ct = default);
+    Task<Result<IReadOnlyList<ITerminalSession>>> GetUserSessions(Guid userId, CancellationToken ct = default);
 
     /// <summary>
     /// Terminates a terminal session.
@@ -51,5 +53,5 @@ public interface ITerminalService
     /// <param name="sessionId">The session identifier.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult> TerminateSession(Guid sessionId, CancellationToken ct = default);
+    Task<Result> TerminateSession(Guid sessionId, CancellationToken ct = default);
 }

@@ -51,15 +51,19 @@ internal sealed class DocumentLinkTargetsSteps(DocumentLinkTargetsState state)
 
     [When("a document is linked to the {string} {string}")]
     public async Task ADocumentIsLinked(string kind, string name) =>
-        state.Answer = await state.Store().Links.Add(
-            DocumentLinkTargetsState.Organization, state.Link(kind, name), 7, TestContext.Current.CancellationToken);
+        state.Answer = (await state.Store().Links.Add(
+            DocumentLinkTargetsState.Organization, state.Link(kind, name), 7, TestContext.Current.CancellationToken)).WithoutValue();
 
     [When("the sources are checked")]
     public void TheSourcesAreChecked() =>
         state.Answer = LinkTargetSources.Check([new CitedLinkTargetSource(state.Cited), .. state.OtherSources], [], NullLogger.Instance);
 
     [Then("the link is accepted")]
-    public void TheLinkIsAccepted() => state.Answer.ShouldNotBeNull().IsSuccess.ShouldBeTrue(state.Answer.CurrentMessage);
+    public void TheLinkIsAccepted()
+    {
+        var answer = state.Answer.ShouldNotBeNull();
+        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
+    }
 
     [Then("the link is refused {word}")]
     public void TheLinkIsRefused(string code) => Refused(code);
@@ -77,8 +81,8 @@ internal sealed class DocumentLinkTargetsSteps(DocumentLinkTargetsState state)
     [Then("the refusal lists the kinds {string} in any order")]
     public void TheRefusalLists(string kinds)
     {
-        var shown = state.Answer.ShouldNotBeNull().Details.ShouldNotBeNull();
-        var message = state.Answer.Code.ShouldNotBeNull().FormatMessage(shown);
+        var answer = state.Answer.ShouldNotBeNull();
+        var message = answer.Code.ShouldNotBeNull().FormatMessage(answer.Details.ShouldNotBeNull());
         foreach (var kind in kinds.Split(", "))
         {
             message.ShouldContain(kind);

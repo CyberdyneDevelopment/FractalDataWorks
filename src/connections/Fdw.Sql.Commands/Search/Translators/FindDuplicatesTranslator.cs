@@ -16,11 +16,12 @@ public sealed class FindDuplicatesTranslator : SqlCommandTranslatorBase<FindDupl
 {
     public FindDuplicatesTranslator() : base("FindDuplicates", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(FindDuplicatesCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(FindDuplicatesCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<FindDuplicatesTranslator>.Instance;
-        FindDuplicatesTranslatorLog.Translating(logger, nameof(FindDuplicatesCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(FindDuplicatesTranslatorLog.NotYetImplemented(logger, nameof(FindDuplicatesCommand))));
+        FindDuplicatesTranslatorLog<FindDuplicatesTranslator>.Translating(logger, nameof(FindDuplicatesCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(FindDuplicatesTranslatorLog<FindDuplicatesTranslator>.NotYetImplemented(logger, nameof(FindDuplicatesCommand))));
     }
 }

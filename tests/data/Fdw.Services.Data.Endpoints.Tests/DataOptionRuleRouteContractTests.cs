@@ -115,170 +115,170 @@ public sealed class DataOptionRuleRouteContractTests
     private sealed class AddDataOptionRule : AddDataOptionRuleEndpointBase
     {
         public AddDataOptionRule()
-            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
+            : base(NullLogger<AddDataOptionRuleEndpointBase>.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class AddDataOptionValues : AddDataOptionValuesEndpointBase
     {
         public AddDataOptionValues()
-            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
+            : base(NullLogger<AddDataOptionValuesEndpointBase>.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class ChangeDataOptionRule : ChangeDataOptionRuleEndpointBase
     {
         public ChangeDataOptionRule()
-            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
+            : base(NullLogger<ChangeDataOptionRuleEndpointBase>.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class ChangeDataOptionValue : ChangeDataOptionValueEndpointBase
     {
         public ChangeDataOptionValue()
-            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
+            : base(NullLogger<ChangeDataOptionValueEndpointBase>.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class CheckDataOptionPath : CheckDataOptionPathEndpointBase
     {
         public CheckDataOptionPath()
-            : base(NullLogger.Instance)
+            : base(NullLogger<CheckDataOptionPathEndpointBase>.Instance)
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class GetDataOptionLimits : GetDataOptionLimitsEndpointBase
     {
         public GetDataOptionLimits()
-            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRules>())
+            : base(NullLogger<GetDataOptionLimitsEndpointBase>.Instance, Mock.Of<IDataConfigurationRules>())
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class GetDataOptionRule : GetDataOptionRuleEndpointBase
     {
         public GetDataOptionRule()
-            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
+            : base(NullLogger<GetDataOptionRuleEndpointBase>.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class GetDataOptionTree : GetDataOptionTreeEndpointBase
     {
         public GetDataOptionTree()
-            : base(NullLogger.Instance)
+            : base(NullLogger<GetDataOptionTreeEndpointBase>.Instance)
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class ListDataOptionCustodians : ListDataOptionCustodiansEndpointBase
     {
         public ListDataOptionCustodians()
-            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRuleNames>())
+            : base(NullLogger<ListDataOptionCustodiansEndpointBase>.Instance, Mock.Of<IDataConfigurationRuleNames>())
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class ListDataOptionOwners : ListDataOptionOwnersEndpointBase
     {
         public ListDataOptionOwners()
-            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRuleNames>(), Mock.Of<IDomainRecordProvider<OrganizationDomainConfiguration>>(), Mock.Of<IWorkspaceConfigurationProvider>(), Mock.Of<IWorkspaceAccessPolicy>())
+            : base(NullLogger<ListDataOptionOwnersEndpointBase>.Instance, Mock.Of<IDataConfigurationRuleNames>(), Mock.Of<IDomainRecordProvider<OrganizationDomainConfiguration>>(), Mock.Of<IWorkspaceConfigurationProvider>(), Mock.Of<IWorkspaceAccessPolicy>())
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class ListDataOptionPermissions : ListDataOptionPermissionsEndpointBase
     {
         public ListDataOptionPermissions()
-            : base(NullLogger.Instance, Mock.Of<IAuthenticationContextAccessor>())
+            : base(NullLogger<ListDataOptionPermissionsEndpointBase>.Instance, Mock.Of<IAuthenticationContextAccessor>())
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class ListDataOptionRuleHistory : ListDataOptionRuleHistoryEndpointBase
     {
         public ListDataOptionRuleHistory()
-            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRules>())
+            : base(NullLogger<ListDataOptionRuleHistoryEndpointBase>.Instance, Mock.Of<IDataConfigurationRules>())
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class ListDataOptionRules : ListDataOptionRulesEndpointBase
     {
         public ListDataOptionRules()
-            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
+            : base(NullLogger<ListDataOptionRulesEndpointBase>.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class RemoveDataOptionRule : RemoveDataOptionRuleEndpointBase
     {
         public RemoveDataOptionRule()
-            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
+            : base(NullLogger<RemoveDataOptionRuleEndpointBase>.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class RemoveDataOptionValues : RemoveDataOptionValuesEndpointBase
     {
         public RemoveDataOptionValues()
-            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
+            : base(NullLogger<RemoveDataOptionValuesEndpointBase>.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class RestoreDataOptionRule : RestoreDataOptionRuleEndpointBase
     {
         public RestoreDataOptionRule()
-            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
+            : base(NullLogger<RestoreDataOptionRuleEndpointBase>.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 
     private sealed class SwitchDataOptionRule : SwitchDataOptionRuleEndpointBase
     {
         public SwitchDataOptionRule()
-            : base(NullLogger.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
+            : base(NullLogger<SwitchDataOptionRuleEndpointBase>.Instance, Mock.Of<IDataConfigurationRules>(), Mock.Of<IDataConfigurationRuleNames>())
         {
         }
 
-        public IGenericResult Refusal() => NotBuilt();
+        public Result Refusal() => NotBuilt();
     }
 }

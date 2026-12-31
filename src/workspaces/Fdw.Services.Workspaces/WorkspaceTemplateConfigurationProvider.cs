@@ -20,7 +20,7 @@ public sealed class WorkspaceTemplateConfigurationProvider
     public const string ImplementationName = "WorkspaceTemplate";
 
     private readonly string _containerName;
-    private readonly ILogger _logger;
+    private readonly ILogger<WorkspaceTemplateConfigurationProvider> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="WorkspaceTemplateConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -41,8 +41,10 @@ public sealed class WorkspaceTemplateConfigurationProvider
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> AdmitsName(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> AdmitsName(
         IWorkspaceTemplateImplementationConfiguration record, string name, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => SharedConfigurationName.Admits<WorkspaceTemplateDomainConfiguration>(
+        => SharedConfigurationName.Admits<WorkspaceTemplateDomainConfiguration, WorkspaceTemplateConfigurationProvider>(
             unit, new DataStoreTarget(DataStoreName, PathName, _containerName), record.Id, name, record.TenantId, _logger, cancellationToken);
 }

@@ -77,21 +77,19 @@ public class ListCalculationVersionCountTests
         var allowed = may ?? (_ => true);
         rig.Calculations
             .Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<CalculationEntityDomainConfiguration>>.Success(
-                new ConfigurationPage<CalculationEntityDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(calculations))));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<CalculationEntityDomainConfiguration>>.Succeeded(new ConfigurationPage<CalculationEntityDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(calculations))));
         rig.Versions
             .Setup(v => v.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
             .Callback((DomainQuery query, CancellationToken _) => rig.VersionsAsked.Add(query))
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<CalculationVersionDomainConfiguration>>.Success(
-                new ConfigurationPage<CalculationVersionDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(versions))));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<CalculationVersionDomainConfiguration>>.Succeeded(new ConfigurationPage<CalculationVersionDomainConfiguration>(query.Skip, query.Take, false, _ => Stream(versions))));
         rig.Ancestry
             .Setup(a => a.Get(PlaceKinds.Organization, Finance, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<PlaceStep>>.Success([new PlaceStep(PlaceKinds.Organization, Finance, 0), new PlaceStep(PlaceKinds.Tenant, Tenant, 1)]));
+            .ReturnsAsync(Result<IReadOnlyList<PlaceStep>>.Succeeded([new PlaceStep(PlaceKinds.Organization, Finance, 0), new PlaceStep(PlaceKinds.Tenant, Tenant, 1)]));
         rig.Authority
             .Setup(a => a.May(It.IsAny<string>(), It.IsAny<ThingScope>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, ThingScope scope, CancellationToken _) => allowed(scope)
-                ? GenericResult.Success()
-                : GenericResult.Failure(new GenericMessage("the caller does not hold the right there")));
+                ? Result.Succeeded()
+                : Failure.From(new GenericMessage("the caller does not hold the right there")));
         return rig;
     }
 
@@ -106,18 +104,18 @@ public class ListCalculationVersionCountTests
         return accessor.Object;
     }
 
-    private static async Task<(IGenericResult<ConfigurationPage<CalculationEntityDomainConfiguration>> Page, IReadOnlyList<CalculationEntitySummaryDto> Items)> List(Rig rig)
+    private static async Task<(Result<ConfigurationPage<CalculationEntityDomainConfiguration>> Page, IReadOnlyList<CalculationEntitySummaryDto> Items)> List(Rig rig)
     {
         var endpoint = new Endpoint(rig);
         var page = await endpoint.Page().ConfigureAwait(false);
         var items = new List<CalculationEntitySummaryDto>();
-        if (page.IsSuccess)
+        if (page.HasSucceeded(out var pageValue))
         {
-            await foreach (var calculation in page.Value!.Items)
+            await foreach (var calculation in pageValue!.Items)
             {
                 var item = await endpoint.Summarize(calculation).ConfigureAwait(false);
-                item.IsSuccess.ShouldBeTrue();
-                items.Add(item.Value!);
+                item.HasSucceeded(out var itemValue).ShouldBeTrue();
+                items.Add(itemValue!);
             }
         }
 
@@ -135,7 +133,7 @@ public class ListCalculationVersionCountTests
 
         var (page, items) = await List(rig);
 
-        page.IsSuccess.ShouldBeTrue();
+        page.HasSucceeded(out _).ShouldBeTrue();
         items.Single(item => item.Name == "NetRevenue").VersionCount.ShouldBe(2);
         items.Single(item => item.Name == "Margin").VersionCount.ShouldBe(1);
     }
@@ -180,19 +178,18 @@ public class ListCalculationVersionCountTests
         rig.Calculations
             .Setup(p => p.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
             .Callback((DomainQuery query, CancellationToken _) => asked = query)
-            .ReturnsAsync((DomainQuery query, CancellationToken _) => GenericResult<ConfigurationPage<CalculationEntityDomainConfiguration>>.Success(
-                new ConfigurationPage<CalculationEntityDomainConfiguration>(query.Skip, query.Take, false, _ => Stream<CalculationEntityDomainConfiguration>([tagged]), 1)));
+            .ReturnsAsync((DomainQuery query, CancellationToken _) => Result<ConfigurationPage<CalculationEntityDomainConfiguration>>.Succeeded(new ConfigurationPage<CalculationEntityDomainConfiguration>(query.Skip, query.Take, false, _ => Stream<CalculationEntityDomainConfiguration>([tagged]), 1)));
         var tags = new Mock<ITagService>(MockBehavior.Strict);
         tags
             .Setup(t => t.ThingsOf("Calculation", It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<Guid>>.Success([tagged.Id]));
+            .ReturnsAsync(Result<IReadOnlyList<Guid>>.Succeeded([tagged.Id]));
         var endpoint = new Endpoint(rig, tags.Object);
         endpoint.Ask("?q=revenue&total=true", ["finance"]);
 
         var page = await endpoint.Page();
 
-        page.IsSuccess.ShouldBeTrue();
-        page.Value!.Total.ShouldBe(1);
+        page.HasSucceeded(out var pageValue).ShouldBeTrue();
+        pageValue!.Total.ShouldBe(1);
         var query = asked.ShouldNotBeNull();
         query.Search.ShouldNotBeNull().Text.ShouldBe("revenue");
         query.IncludeTotal.ShouldBeTrue();
@@ -209,13 +206,13 @@ public class ListCalculationVersionCountTests
         {
             var context = new DefaultHttpContext();
             context.Request.QueryString = new QueryString(queryString);
-            Search = ListSearch.Parse(context, NullLogger.Instance).Value!;
+            Search = ListSearch.Parse(context, NullLogger<Endpoint>.Instance).ShouldHaveSucceeded()!;
             TaggedWith = tagNames;
         }
 
-        public Task<IGenericResult<ConfigurationPage<CalculationEntityDomainConfiguration>>> Page()
+        public Task<Result<ConfigurationPage<CalculationEntityDomainConfiguration>>> Page()
             => LoadPage(new PaginatedListRequest { Skip = 0, Take = 25 }, CancellationToken.None);
 
-        public Task<IGenericResult<CalculationEntitySummaryDto>> Summarize(CalculationEntityDomainConfiguration calculation) => ToSummary(calculation, CancellationToken.None);
+        public Task<Result<CalculationEntitySummaryDto>> Summarize(CalculationEntityDomainConfiguration calculation) => ToSummary(calculation, CancellationToken.None);
     }
 }

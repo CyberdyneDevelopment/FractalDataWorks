@@ -67,25 +67,27 @@ public sealed class DatabaseAuthorizationCodeStore : IAuthorizationCodeStore
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<string>> Issue(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string>> Issue(
         string flowName, IssuedToken token, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(flowName) || token is null)
-            return GenericResult<string>.Failure(DatabaseAuthorizationCodeStoreLog.IssueArgumentsMissing(_logger));
+            return Failure.From(DatabaseAuthorizationCodeStoreLog<DatabaseAuthorizationCodeStore>.IssueArgumentsMissing(_logger));
 
         using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
         var flow = await _flows.Get(flowName, cancellationToken).ConfigureAwait(false);
-        if (flow.IsFailure)
-            return flow.ToNewResult<string>();
+        if (!flow.HasSucceeded(out var flowValue))
+            return flow.PassUp<string>();
 
-        if (flow.Value!.SecretManagerName is not { } secretManagerName || flow.Value.SecretKeyName is not { } secretKeyName)
-            return GenericResult<string>.Failure(DatabaseAuthorizationCodeStoreLog.NoExecutionKey(_logger, flowName));
+        if (flowValue!.SecretManagerName is not { } secretManagerName || flowValue.SecretKeyName is not { } secretKeyName)
+            return Failure.From(DatabaseAuthorizationCodeStoreLog<DatabaseAuthorizationCodeStore>.NoExecutionKey(_logger, flowName));
 
         // Why from the flow (FDW-898): how long a code stays redeemable is the deployment's per-flow
         // decision (auth.AuthenticationFlowConfiguration.CodeLifetime), not a compiled-in constant.
-        if (flow.Value.CodeLifetime is not { } codeLifetime)
-            return GenericResult<string>.Failure(DatabaseAuthorizationCodeStoreLog.NoCodeLifetime(_logger, flowName));
+        if (flowValue.CodeLifetime is not { } codeLifetime)
+            return Failure.From(DatabaseAuthorizationCodeStoreLog<DatabaseAuthorizationCodeStore>.NoCodeLifetime(_logger, flowName));
 
         var encrypted = await _encryption.Execute(
             new EncryptCommand
@@ -95,8 +97,8 @@ public sealed class DatabaseAuthorizationCodeStore : IAuthorizationCodeStore
                 Plaintext = JsonSerializer.SerializeToUtf8Bytes(token),
             },
             cancellationToken).ConfigureAwait(false);
-        if (encrypted.IsFailure)
-            return encrypted.ToNewResult<string>();
+        if (!encrypted.HasSucceeded(out var encryptedValue))
+            return encrypted.PassUp<string>();
 
         var code = Base64Url(RandomNumberGenerator.GetBytes(32));
 
@@ -107,27 +109,31 @@ public sealed class DatabaseAuthorizationCodeStore : IAuthorizationCodeStore
             {
                 CodeHash = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(code)),
                 FlowName = flowName,
-                EncryptedToken = encrypted.Value!,
+                EncryptedToken = encryptedValue!,
                 ExpiresAt = DateTimeOffset.UtcNow.Add(codeLifetime),
             });
 
         var result = await _gateways.Execute<int>(AuthenticationStepTypes.StateConnection, call, cancellationToken).ConfigureAwait(false);
-        if (result.IsFailure)
+        if (result.IsCancelled) return result.PassUp<string>();
+
+        if (!result.HasSucceeded(out _))
         {
-            DatabaseAuthorizationCodeStoreLog.IssueWriteFailed(_logger, flowName);
-            return result.ToNewResult<string>();
+            DatabaseAuthorizationCodeStoreLog<DatabaseAuthorizationCodeStore>.IssueWriteFailed(_logger, flowName);
+            return result.PassUp<string>();
         }
 
-        DatabaseAuthorizationCodeStoreLog.Issued(_logger, flowName);
-        return GenericResult<string>.Success(code);
+        DatabaseAuthorizationCodeStoreLog<DatabaseAuthorizationCodeStore>.Issued(_logger, flowName);
+        return Result<string>.Succeeded(code);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<RedeemedCode>> Redeem(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<RedeemedCode>> Redeem(
         string code, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(code))
-            return GenericResult<RedeemedCode>.Failure(DatabaseAuthorizationCodeStoreLog.CodeMissing(_logger));
+            return Failure.From(DatabaseAuthorizationCodeStoreLog<DatabaseAuthorizationCodeStore>.CodeMissing(_logger));
 
         using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
@@ -143,15 +149,14 @@ public sealed class DatabaseAuthorizationCodeStore : IAuthorizationCodeStore
             .Value(new AuthorizationCodeRedeemUpdate { RedeemedAt = now });
 
         var redeemed = await _gateways.Execute<int>(AuthenticationStepTypes.StateConnection, redeemCall, cancellationToken).ConfigureAwait(false);
-        // An update that failed says nothing about the code, so its failure goes on, never as a code that cannot be redeemed.
-        if (redeemed.IsFailure)
-            return redeemed.ToNewResult<RedeemedCode>();
+        // An update that broke says nothing about the code: it passes up, never as a code that cannot be redeemed (FDW-10742).
+        if (!redeemed.HasSucceeded(out var redeemedValue)) return redeemed.PassUp<RedeemedCode>();
 
-        if (redeemed.Value != 1)
+        if (redeemedValue != 1)
         {
             // Missing, expired, and already-redeemed land here identically: telling them apart would
             // tell a caller the code was real.
-            return GenericResult<RedeemedCode>.Failure(DatabaseAuthorizationCodeStoreLog.NotRedeemable(_logger));
+            return Failure.From(DatabaseAuthorizationCodeStoreLog<DatabaseAuthorizationCodeStore>.NotRedeemable(_logger));
         }
 
         // Safe now, not a race: the guarded UPDATE reporting one row means the row is ours alone.
@@ -161,22 +166,24 @@ public sealed class DatabaseAuthorizationCodeStore : IAuthorizationCodeStore
 
         var read = await _gateways.Execute<IEnumerable<AuthorizationCodeEntity>>(AuthenticationStepTypes.StateConnection, readCall, cancellationToken)
             .ConfigureAwait(false);
-        if (read.IsFailure)
+        if (read.IsCancelled) return read.PassUp<RedeemedCode>();
+
+        if (!read.HasSucceeded(out var readValue))
         {
-            DatabaseAuthorizationCodeStoreLog.RedeemReadBackFailed(_logger);
-            return read.ToNewResult<RedeemedCode>();
+            DatabaseAuthorizationCodeStoreLog<DatabaseAuthorizationCodeStore>.RedeemReadBackFailed(_logger);
+            return read.PassUp<RedeemedCode>();
         }
 
-        var entity = read.Value!.FirstOrDefault();
+        var entity = readValue!.FirstOrDefault();
         if (entity is null)
-            return GenericResult<RedeemedCode>.Failure(DatabaseAuthorizationCodeStoreLog.RedeemReadBackFailed(_logger));
+            return Failure.From(DatabaseAuthorizationCodeStoreLog<DatabaseAuthorizationCodeStore>.RedeemReadBackFailed(_logger));
 
         var flow = await _flows.Get(entity.FlowName, cancellationToken).ConfigureAwait(false);
-        if (flow.IsFailure)
-            return flow.ToNewResult<RedeemedCode>();
+        if (!flow.HasSucceeded(out var flowValue))
+            return flow.PassUp<RedeemedCode>();
 
-        if (flow.Value!.SecretManagerName is not { } secretManagerName || flow.Value.SecretKeyName is not { } secretKeyName)
-            return GenericResult<RedeemedCode>.Failure(DatabaseAuthorizationCodeStoreLog.NoExecutionKey(_logger, entity.FlowName));
+        if (flowValue!.SecretManagerName is not { } secretManagerName || flowValue.SecretKeyName is not { } secretKeyName)
+            return Failure.From(DatabaseAuthorizationCodeStoreLog<DatabaseAuthorizationCodeStore>.NoExecutionKey(_logger, entity.FlowName));
 
         var plaintext = await _encryption.Execute(
             new DecryptCommand
@@ -186,15 +193,15 @@ public sealed class DatabaseAuthorizationCodeStore : IAuthorizationCodeStore
                 Ciphertext = entity.EncryptedToken,
             },
             cancellationToken).ConfigureAwait(false);
-        if (plaintext.IsFailure)
-            return plaintext.ToNewResult<RedeemedCode>();
+        if (!plaintext.HasSucceeded(out var plaintextValue))
+            return plaintext.PassUp<RedeemedCode>();
 
-        var token = JsonSerializer.Deserialize<IssuedToken>(plaintext.Value!);
+        var token = JsonSerializer.Deserialize<IssuedToken>(plaintextValue!);
         if (token is null)
-            return GenericResult<RedeemedCode>.Failure(DatabaseAuthorizationCodeStoreLog.TokenUnreadable(_logger, entity.FlowName));
+            return Failure.From(DatabaseAuthorizationCodeStoreLog<DatabaseAuthorizationCodeStore>.TokenUnreadable(_logger, entity.FlowName));
 
-        DatabaseAuthorizationCodeStoreLog.Redeemed(_logger, entity.FlowName);
-        return GenericResult<RedeemedCode>.Success(new RedeemedCode { FlowName = entity.FlowName, Token = token });
+        DatabaseAuthorizationCodeStoreLog<DatabaseAuthorizationCodeStore>.Redeemed(_logger, entity.FlowName);
+        return Result<RedeemedCode>.Succeeded(new RedeemedCode { FlowName = entity.FlowName, Token = token });
     }
 
     private static string Base64Url(byte[] bytes)

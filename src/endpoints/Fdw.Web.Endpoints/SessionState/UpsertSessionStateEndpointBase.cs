@@ -46,17 +46,17 @@ public abstract class UpsertSessionStateEndpointBase : Endpoint<UpsertSessionSta
     {
         if (CallerClaims.UserId(User) is not { } userId)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SessionStateEndpointLog.UpsertSessionStateNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SessionStateEndpointLog<UpsertSessionStateEndpointBase>.UpsertSessionStateNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        SessionStateEndpointLog.UpsertingState(_logger, userId, req.Key);
+        SessionStateEndpointLog<UpsertSessionStateEndpointBase>.UpsertingState(_logger, userId, req.Key);
 
         var result = await _sessionState.SaveState(userId, req.Key, req.Value, ct).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out _))
         {
-            SessionStateEndpointLog.OperationFailed(_logger, "Upsert");
+            SessionStateEndpointLog<UpsertSessionStateEndpointBase>.OperationFailed(_logger, "Upsert");
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }

@@ -1,0 +1,115 @@
+key	old	band	canonical	source	reason
+ConfigurationGatewayLog.ResolveContainerStoreNotFound	11016	3		FDW-5820 kind B; FDW-5819	the store a container is looked up in is not in the tree: something asked for is absent
+DataNodeTreeLog.RootNodeNotFound	11000	3		FDW-5820 kind B; FDW-5992	the named root node is not among the tree's roots: absent
+DataNodeTreeLog.FieldNotFoundInContainer	11001	3		FDW-5820 kind B; FDW-5992	the named field is not in the container: absent
+DataNodeTreeLog.LeafFieldHasNoChild	11002	3		FDW-5820 kind B; FDW-5992	a leaf field has no child of that name: absent. The same meaning is DataStoreLoaderLog.LeafFieldHasNoChild 41009 (band 4); one meaning, two numbers
+DataStoreLoaderLog.PathNotFound	11124	3		FDW-5820 kind B; FDW-5992	the named path is not in the data store: absent
+DataStoreLoaderLog.ContainerNotFoundInPath	11128	3		FDW-5820 kind B; FDW-5992	the named container is not in the path: absent
+DataStoreLoaderLog.LeafFieldHasNoChild	41009	3		FDW-5992	a leaf field has no child of that name: absent, not a conflict. Same meaning as DataNodeTreeLog.LeafFieldHasNoChild 11002
+WorkspaceFoundingLog.SettingNotDeclared	14301	6		FDW-5820 kind B; FDW-5938	a setting that has no value and no declared default: configuration is not stated
+ScheduleRunRecordLog.StoreUnavailable	14311	7		FDW-5820 kind B	the configuration store is not available: a dependency
+ScheduleRunRecordLog.NotRecorded	14310	?		FDW-5820 kind B	the message covers 'no current row took the update' (Missing 3 or Conflict 4) and 'more than one took it' (Internal 9) under one number: one message per reason is needed before a band can be proposed
+ConfigurationGatewayProviderLog.ConnectionNameMissing	61020	2		FDW-5806 data list	a required input (the connection name) was not supplied: Validation
+ConfigurationGatewayLog.ResolveContainerEmpty	61025	2		FDW-5806 data list	a required input (the container) is empty: Validation. Frees 61025 for ConnectionKindNotRegistered, which keeps it (6)
+ConfigurationGatewayProviderLog.GatewayNull	61021	2		FDW-5806 data list	a required input (the gateway to register) was null: Validation
+ConfigurationGatewayProviderLog.GatewayNamesNoConnection	61023	2		FDW-5806 data list	a required input (the gateway's connection name) is not stated: Validation
+ConfigurationGatewayLog.ResolveContainerNotFoundInAnyPath	61024	3		FDW-5806 data list	the container is in no path of the store: absent. Frees 61024 for ConnectionDeclaresNoKind, which keeps it (6)
+ConfigurationGatewayLog.ExecuteException	71003	9		FDW-5806 data list	an exception thrown by Execute: unexpected
+ConfigurationGatewayLog.ExecuteFailed	71002	?		FDW-5806 data list; FDW-10131	replaced by one message for each reason: TargetWithoutDataStore 91995, ContainerNotDeclared 61963. A failure it received passes up with its own number
+DataGatewayLogger.BeginTransactionFailed	71009	7		FDW-5806 data list; FDW-10131	keeps its number for a transaction the connection did not begin. TransactionEnded 41764 (a command after the end) and TransactionContainerNotDeclared 61964 are messages of their own
+DataGatewayLogger.VectorizedNotSupported	21013	2		FDW-5806 data list; FDW-10131	the request gives the data store, and the caller can give another: Validation
+code:ConfigurationGatewayAlreadyRegisteredCode	61017	4		FDW-5806 data list	a second registration of an existing gateway: Conflict. Frees 61017 for DataStoreProviderLog.NoDataStoreTypeFoundAtStartup, which keeps it (6)
+code:HostDeclaredStoreRefusedCode	20007	10		FDW-5806 data list	a request refused because the caller may not use a host-declared store: a permission refusal, Forbidden
+DataSetRowReaderLog.OverRowCap	21101	13		FDW-5819	the data set holds more rows than the cap allows reading: too large
+DataStoreLoaderLog.BuilderConfigureWrongType	91016	6		FDW-5819	a builder was handed a configuration of the wrong type; the same condition in the services domain is InvalidConfigurationType 60003 (Configuration)
+ConfigurationRowReaderLog.AllReturnedNoResult	61062	9		FDW-5806 services list	the gateway answered success with no value, which its contract does not allow: unexpected state in a callee
+ConfigurationRowReaderLog.CountReturnedNoResult	61060	9		FDW-5806 services list	same as 61062: success with no number. Same condition as DefaultConfigurationProviderLog.CountReturnedNoResult 61030
+ConfigurationRowReaderLog.PageReturnedNoResult	61061	9		FDW-5806 services list	same as 61062: success with no page
+DefaultConfigurationProviderLog.CountReturnedNoResult	61030	9		FDW-5806 services list	success with no number; 61030 is also DomainPageReturnedNoResult (two meanings on one number)
+DefaultConfigurationProviderLog.DomainPageReturnedNoResult	61030	9		FDW-5806 services list	success with no page; shares 61030 with CountReturnedNoResult
+DefaultConfigurationProviderLog.DomainListReturnedNoResult	61084	9		FDW-5806 services list	success with no list
+DefaultConfigurationProviderLog.ChildQueryReturnedNoResult	61027	9		FDW-5806 services list	success with no result for the child query
+DefaultConfigurationProviderLog.WriteReturnedNoRow	61018	9		FDW-5806 services list	the write answered success with no key values for the row
+DefaultConfigurationProviderLog.AggregateChildrenUnloaded	61028	6		FDW-5806 services list; FDW-10131	a log line now: the caller receives the failure of the child, with its own number
+DefaultConfigurationProviderLog.PlacementUnavailable	21711	6		FDW-5806 services list	'this host registers no placement': the host is not set up for it
+DefaultConfigurationProviderLog.SetOwnerKeyRepeated	21064	9		FDW-5806 services list; FDW-10131	stored rows contradict each other; the caller's request was right: Internal
+DefaultConfigurationProviderLog.SetChildKeyUnreadable	21065	9		FDW-5806 services list; FDW-10131	stored rows contradict each other; the caller's request was right: Internal
+DefaultConfigurationProviderLog.SetChildOrphaned	21066	9		FDW-5806 services list; FDW-10131	stored rows contradict each other; the caller's request was right: Internal
+DefaultConfigurationProviderLog.ChildCascadeModeUnknown	21068	6		FDW-5806 services list	a configuration type declares a cascade mode nothing implements: a declaration fault
+DefaultConfigurationProviderLog.ChildLogicalKeyNotDeclared	21069	6		FDW-5806 services list	a container hangs from its owner's Id and declares no logical key: a declaration fault
+DefaultConfigurationProviderLog.ContainerNotFoundInStore	31000	6		FDW-5806 services list	a container the configuration names is not in its store: a configuration fault (the services consultant's reading)
+DefaultConfigurationProviderLog.NoSuitableKeyForContainer	31001	6		FDW-5806 services list	no key the container declares can be used: a configuration fault
+DefaultConfigurationProviderLog.OwnerLogicalKeyMissing	31004	6		FDW-5806 services list	an owner type's container declares no logical key: a configuration fault
+DefaultConfigurationProviderLog.OwnerLogicalKeyEmpty	31005	2		FDW-5806 services list	an owner passed with an empty logical key: a bad argument (31005 is also used for a field-not-found in the data endpoints)
+DefaultConfigurationProviderLog.DataStoreNotFound	31006	6		FDW-5806 services list	the data store the configuration names is not on the gateway: a configuration fault
+DefaultConfigurationProviderLog.PathNotFound	31007	6		FDW-5806 services list	the path the configuration names is not in the store: a configuration fault
+DefaultConfigurationProviderLog.ContainerKeyNotDeclared	31008	6		FDW-5806 services list	a container declares no key of the type asked for: a configuration fault
+DefaultConfigurationProviderLog.UntypedSaveTypeMismatch	91003	2		FDW-5806 services list	the caller saved a value of a type the provider does not handle: the caller's mistake
+DefaultConfigurationProviderLog.ProviderCannotJoinWrite	91005	6		FDW-5806 services list	a registered implementation provider cannot join a unit of work: a registration fault
+DefaultConfigurationProviderLog.ProviderCannotSupersede	90004	9		FDW-5806 services list; FDW-10131	not supported, which is what 90004 is
+DefaultConfigurationProviderLog.TreeAsOfNotSupported	21080		90004	FDW-5806 services list	a tree cannot be read as of a past instant: the catalog's canonical NotSupported, 90004 (the catalog places NotSupported in category 9)
+MsSqlConnectionLogger.PermissionDenied	50001	10		FDW-5806 connections list	the login is known and not permitted: Forbidden, not Auth. Returned through SqlErrorHandlers.FailureMessages (read, 3 hops)
+MsSqlConnectionLogger.SqlLoginFailed	71037	5		FDW-5806 connections list	the server rejected the login: Auth, not Dependency. Returned through SqlErrorHandlers.FailureMessages
+MsSqlConnectionLogger.SqlQueryTimeout	81001	11		FDW-5806 connections list; FDW-10131	the statement ran past its time limit (SQL error -2): GatewayTimeout. A lock not granted in time (1222) is a message of its own, SqlLockTimeout 81002, Transient
+MsSqlConnectionLogger.SqlStatementRefused	90000	9		FDW-5806 connections list; FDW-10131	515 and 8003 have one reason, the application built the statement wrongly (FDW-1180): Internal
+MsSqlConnectionLogger.NoMapperFound	90003	9		FDW-5806 connections list; FDW-10131	a type has no mapper: a fault in the code, Internal in all three connections
+ConnectionLimitLog.QueryTimeoutExceeded	81001	11		FDW-5806 connections list	the configured query timeout was exceeded: GatewayTimeout
+ConnectionLimitLog.QueryTimeoutExceededNoLimit	81006	11		FDW-5806 connections list	a query timeout with no configured limit: GatewayTimeout. No production call site in this tree
+ConnectionLimitLog.MaxResultSizeExceeded	21002	13		FDW-5806 connections list	the result is larger than the connection's cap: PayloadTooLarge, not Validation
+code:RequestTimeoutCode@Fdw.Services.Connections.Http.Abstractions	80000	11		FDW-5806 connections list	an HTTP request to the remote timed out: GatewayTimeout (the connections consultant), not Transient. Returned by reference-servicetypes' HttpConnection
+code:AuthenticationValidationFailedCode@Fdw.Services.Connections.MsSql	51000	2		FDW-5822	an authentication setting is missing or wrong in the connection's configuration: Validation, not Auth (a configuration of the connection, not a credential refusal)
+code:AuthenticationValidationFailedCode@Fdw.Data.Sqlite	50000	2		FDW-5822	as for MsSql: a missing or wrong authentication setting, Validation
+ConnectionLimitLog.ConcurrencyBlocked	81003	15		connections consultant	the concurrency cap on the connection was reached: TooManyRequests, not Transient
+DataSetResolverLog.ChainTooDeep	40002	2		connections consultant (40002 is the catalog's VersionConflict)	a variation chain longer than the stated limit is refused: input over a limit, Validation. 40002 is canonical VersionConflict in the catalog and this is not a version conflict, so it must leave 40002
+MsSqlConnectionLogger.SqlStageRowCountMismatch	40002	4		connections consultant (40002 is the catalog's VersionConflict)	the absent-key sweep was refused because the staged row count did not match: stays a Conflict (4) but is not a version conflict, so it moves off the canonical 40002 to its package's own number. Returned through SqlErrorHandlers.FailureMessages (read)
+DocumentStoreLog.CommandNotNarrowable	42800	9		connections consultant; FDW-10131	the store does not know the command type: not supported, and not a Conflict
+MsSqlConnectionLogger.ExecutionFailed	71006	?		connections consultant; FDW-10131	replaced by one message for each reason: UnitOfWorkNoLongerActive 41014 (the unit of work had ended), CommandNotSupportedInUnitOfWork 90005 (a command no translator takes), TranslationGaveNoCommand 91014 (a translator answered nothing)
+PostgreSqlConnectionLog.NoMapperFound	71004	9		connections consultant; FDW-10131	a type has no mapper: a fault in the code, Internal in all three connections
+PostgreSqlConnectionLog.MappingFailed	71005		90002	connections consultant	mapping a type failed: the catalog's canonical ConversionFailed 90002, which MsSqlConnectionLogger.MappingFailed already carries. Returned by reference-servicetypes
+UserNamesLog.AccountNotFound	51100	3		FDW-5938	the signed-in person has no user account: absent
+UserNamesLog.NameBlank	51101	3		FDW-5938	the account has no user name: a value that is absent
+BindingLog.TenantUnknown	91194	3		FDW-5938	the user has no tenant: absent
+SessionLog.CsrfRefused	51504	10		FDW-5938	a known caller refused by CSRF protection: Forbidden
+PasswordCredentialLog.Refused	91241	5		FDW-5938	the credential presented was not accepted: Auth. Used by reference-servicetypes' step, not by this tree
+PasswordCredentialLog.NothingPresented	91242	5		FDW-5938	no username and password to prove a caller by: Auth (or Validation 2 if the owner reads it as a missing input)
+SignInRecordLog.Failed	91520	7		FDW-5938	the sign-in record could not be written to the store: a dependency, which loses the gateway's retryable band as Internal
+SignInRecordLog.ReadFailed	91521	7		FDW-5938	the last sign-ins could not be read from the store: a dependency
+SignInRecordLog.ListFailed	91522	7		FDW-5938	the sign-ins could not be read from the store: a dependency
+RevocationLog.RevokeFailed	91196	7		FDW-5973	the revocation store failed: a dependency
+RevocationLog.CheckFailed	91198	7		FDW-5973	the revocation store failed: a dependency
+RevocationLog.UserRevokeFailed	91207	7		FDW-5973	the revocation store failed ending a user's sessions: a dependency
+SchedulingLogger.EventTriggerCannotComputeNextRunTime	41001		90004	FDW-5820 coordinator; FDW-5476	'event triggers have no automatic next run time': an operation this trigger type does not do, the catalog's NotSupported 90004. Level states success (Debug)
+SchedulingLogger.ManualTriggerCannotComputeNextRunTime	41000		90004	FDW-5820 coordinator; FDW-5476	as the event trigger: NotSupported 90004. Level states success (Debug)
+EtlLog.CommandExecutionNotSupported	41000		90004	FDW-5909	'does not support generic command execution': NotSupported 90004, not a Conflict
+HealthMonitorLog.CommandsNotSupported	41001		90004	FDW-5909	'does not accept commands': NotSupported 90004, not a Conflict
+DataVaultLog.GenericCommandRejected	41001		90004	FDW-5909	'vaults expose no generic commands': NotSupported 90004, not a Conflict
+GraphRunnerLog.LimitNotANumber	59801	6		FDW-5821	a stated limit is not a number: a configuration value is wrong, not an Auth failure
+McpBridgeLog.NoRouteTable	40000	6		FDW-5821	this host has no route table to map onto: a host set-up fault, not a Conflict
+WebMcpLog.NoRouteTable	40000	6		FDW-5821	same as the MCP bridge: no route table on this host
+code:PlacementTenantUnknownCode	20043	?		FDW-5821	about the caller's identity numbered in Validation; whether an unknown tenant is Missing 3 or Auth 5 depends on how the placement is called
+code:PlacementUserUnknownCode	20044	?		FDW-5821	about the caller's identity numbered in Validation; Missing 3 or Auth 5
+code:ConfigurationNameAmbiguousCode	20001	?		FDW-5821 (a judgement call)	a configuration name matches more than one row: Conflict 4 or Validation 2; the services consultant itself called it a judgement call
+DataSetSourceMapperLog.TransformTypeNotFieldTransformer	41000	6		FDW-5939	a mapping names an operation that is not a field transformer: the mapping's configuration is wrong, not a Conflict
+DataSetSourceMapperLog.PayloadParseFailed	91000	2		FDW-5939	the payload could not be parsed: bad input
+DataSetSourceMapperLog.RecordSelectorFailed	91001	2		FDW-5939	the record selector failed on the payload: bad input
+DataSetSourceMapperLog.FieldExtractionFailed	91002	2		FDW-5939	the field XPath failed on the payload: bad input
+code:DataSetStatusWindowNotStatedCode	90003	6		FDW-5939	a setting that is not stated: configuration
+DataSetBuilderLog.JoinBuildFailed	91009	6		FDW-5939; FDW-10131	the join in the data set definition cannot be built: Configuration
+code:CommandGenerationFailedCode	70001	9		FDW-5939	any exception inside in-memory text generation: unexpected, not a Dependency (no I/O)
+code:PrimaryKeyNameMissingCode	90001	2		FDW-5939	a command that lacks a name: bad input
+RowSourceLog.FormatChoiceNotStated	91003	6		FDW-5982	a stored container states no choice its row format needs: configuration. Returned by StreamRecordsEndpointBase (switch on the constant, read)
+RowSourceLog.FormatChoiceNotUsable	91004	6		FDW-5982	a stored format choice cannot be used as written: configuration. Returned by StreamRecordsEndpointBase
+FieldTransformerLog.InputNotConvertibleToLong	91005	2		FDW-5982	the input value cannot be converted: bad input
+FieldTransformerLog.DivisionByZero	91007	2		FDW-5982	the divisor of the data is zero: bad input
+FieldTransformerLog.ParameterNameMissing	91010	6		FDW-5982	the transform's 'name' parameter is not configured: configuration
+FieldTransformerLog.ParameterNameUnknown	91011	6		FDW-5982	the transform's configured name is not a run parameter: configuration
+code:OwnerUnresolvedCode	90001	5		FDW-5982	no signed-in user to own the workspace item: Auth, not Internal
+DataSetResolverLog.ParentMissing	40001	3		FDW-5939	the view a variation narrows is not there: absent, not a Conflict
+SessionLog.SessionIdMissing	21502	5		finder (b); FDW-10131	no session was presented; its neighbour "no live session for the id" is 51501: Auth
+SqliteConnectionLog.ConfigurationNull	9741	2		finder (e)	the factory received a null configuration: bad input
+SqliteConnectionLog.DataSourceMissing	9749	6		finder (e)	the connection's DataSource is missing: configuration
+SqliteConnectionLog.SecretManagerNotFound	9744	3		finder (e)	the named secret manager is absent
+SqliteConnectionLog.MappingFailed	9747		90002	finder (e); connections consultant	mapping a type failed: the catalog's canonical ConversionFailed 90002, the number MsSqlConnectionLogger.MappingFailed already carries
+SqliteConnectionLog.NoMapperFound	9746	?		finder (e)	same condition as MsSqlConnectionLogger.NoMapperFound (6 or 9)
+SqliteConnectionLog.ConnectionFailedWithException	9752	7		finder (e)	opening the SQLite connection threw: a dependency
+SqliteConnectionLog.CreationFailedWithException	9753	9		finder (e)	creating the connection threw while building it: unexpected

@@ -42,13 +42,17 @@ public abstract class RemoveGraphIntendedSourceEndpointBase : CrudDeleteEndpoint
     protected override string GetResourceIdentifier(GraphIntendedSourceRouteRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(GraphIntendedSourceRouteRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(GraphIntendedSourceRouteRequest request, CancellationToken ct)
     {
         var found = await _dataSetProvider.Get(request.Name, ct).ConfigureAwait(false);
-        return found.IsFailure ? found.ToNewResult<bool>() : GenericResult<bool>.Success(found.Value is not null);
+        return !found.HasSucceeded(out var foundValue) ? found.PassUp<bool>() : Result<bool>.Succeeded(foundValue is not null);
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult> Delete(GraphIntendedSourceRouteRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result> Delete(GraphIntendedSourceRouteRequest request, CancellationToken ct)
         => GraphDataSetEdits.RemoveIntendedSource(_dataSetProvider, request, Logger, ct);
 }

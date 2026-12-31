@@ -28,24 +28,26 @@ public static class SecretManagerDescriptions
     /// <param name="reader">Reads the description.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success, or the failure of the read, which fails the route.</returns>
-    public static async Task<IGenericResult> Fill(JsonObject shown, ISecretManagerImplementationConfiguration stored, IDescriptionReader reader, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Fill(JsonObject shown, ISecretManagerImplementationConfiguration stored, IDescriptionReader reader, CancellationToken cancellationToken = default)
     {
         if (stored is not IDescribedConfiguration || !shown.ContainsKey(SettingName))
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var read = await reader.ReadMany(SecretManagerDescriptionType.OptionName, DescriptionTextSubType.OptionName, [stored.Id], cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            return read;
+            return read.PassUp();
         }
 
-        if (read.Value.TryGetValue(stored.Id, out var entry))
+        if (readValue.TryGetValue(stored.Id, out var entry))
         {
             shown[SettingName] = JsonValue.Create(entry.Text);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

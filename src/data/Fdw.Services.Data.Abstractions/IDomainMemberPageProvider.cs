@@ -13,6 +13,8 @@ namespace Fdw.Services.Data.Abstractions;
 /// fields of the domain record; the members of the page are then composed as <see cref="IDomainConfigurationProvider{TImplementationConfiguration}"/>
 /// composes them. A domain that declares what its list searches reads each member's own description in the query that reads its row.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDomainMemberPageProvider<TImplementationConfiguration>
     where TImplementationConfiguration : IImplementationConfiguration
 {
@@ -28,6 +30,6 @@ public interface IDomainMemberPageProvider<TImplementationConfiguration>
     /// implementation row. A member deleted while the page was read is left out and is not counted. The one row read past the page, to learn that another
     /// follows, is neither composed nor checked.
     /// </returns>
-    Task<IGenericResult<ConfigurationPage<TImplementationConfiguration>>> Get(
+    Task<Result<ConfigurationPage<TImplementationConfiguration>>> Get(
         DomainQuery query, int levels, ConfigurationReadOptions options, CancellationToken ct = default);
 }

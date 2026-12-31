@@ -18,7 +18,8 @@ public sealed class SwitchFlowStepBuilder : FlowStepBuilderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
+    [ReturnsResultCodes(20954)]
+    public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
     {
         if (component.VariableName is not { Length: > 0 } variable
             || DecisionTests.StatedText(component, SwitchComponentType.OutcomesSetting) is not { } outcomes
@@ -28,7 +29,7 @@ public sealed class SwitchFlowStepBuilder : FlowStepBuilderBase
         }
 
         return bool.TryParse(otherwise, out var hasOtherwise)
-            ? GenericResult<IFlowStep>.Success(new FlowSwitchStep(component.Name, variable, SwitchComponentType.OutcomesOf(outcomes), hasOtherwise, context.Logger))
-            : GenericResult<IFlowStep>.Failure(GraphLog.StepInvalid(context.Logger, component.Name, component.ComponentType, $"otherwise '{otherwise}' is not true or false"));
+            ? Result<IFlowStep>.Succeeded(new FlowSwitchStep(component.Name, variable, SwitchComponentType.OutcomesOf(outcomes), hasOtherwise, context.Logger))
+            : Failure.From(GraphLog<FlowBuildContext>.StepInvalid(context.Logger, component.Name, component.ComponentType, $"otherwise '{otherwise}' is not true or false"));
     }
 }

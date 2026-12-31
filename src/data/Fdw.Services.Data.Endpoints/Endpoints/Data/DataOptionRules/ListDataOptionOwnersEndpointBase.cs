@@ -43,7 +43,7 @@ public abstract class ListDataOptionOwnersEndpointBase : DataOptionRuleServiceEn
     /// <param name="workspaces">Lists the workspaces.</param>
     /// <param name="workspaceAccess">Whether the caller may view a workspace.</param>
     protected ListDataOptionOwnersEndpointBase(
-        ILogger? logger,
+        ILogger<ListDataOptionOwnersEndpointBase>? logger,
         IDataConfigurationRuleNames names,
         IDomainRecordProvider<OrganizationDomainConfiguration> organizations,
         IWorkspaceConfigurationProvider workspaces,
@@ -60,27 +60,28 @@ public abstract class ListDataOptionOwnersEndpointBase : DataOptionRuleServiceEn
     protected override string RouteName => "ListDataOptionOwners";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<PaginatedResponse<DataOptionOwnerChoicePayload>>> Run(ListDataOptionOwnersRequest request, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<PaginatedResponse<DataOptionOwnerChoicePayload>>> Run(ListDataOptionOwnersRequest request, CancellationToken cancellationToken)
     {
         if (request.Kind is not { } kind)
-            return GenericResult<PaginatedResponse<DataOptionOwnerChoicePayload>>.Failure(DataOptionRulesEndpointLog.RuleFieldMissing(EndpointLogger, RouteName, "kind"));
+            return Failure.From(DataOptionRulesEndpointLog<DataOptionRuleContractEndpointBase<ListDataOptionOwnersRequest, PaginatedResponse<DataOptionOwnerChoicePayload>>>.RuleFieldMissing(EndpointLogger, RouteName, "kind"));
 
         var window = await Window(request.Page, request.PageSize, cancellationToken).ConfigureAwait(false);
-        if (!window.IsSuccess || window.Value is null)
-            return window.ToNewResult<PaginatedResponse<DataOptionOwnerChoicePayload>>();
+        if (!window.HasSucceeded(out var windowValue) || windowValue is null)
+            return window.PassUp<PaginatedResponse<DataOptionOwnerChoicePayload>>();
 
         var named = await Choices(kind, cancellationToken).ConfigureAwait(false);
-        if (!named.IsSuccess || named.Value is null)
-            return named.ToNewResult<PaginatedResponse<DataOptionOwnerChoicePayload>>();
+        if (!named.HasSucceeded(out var namedValue) || namedValue is null)
+            return named.PassUp<PaginatedResponse<DataOptionOwnerChoicePayload>>();
 
-        var matching = named.Value
+        var matching = namedValue
             .Where(choice => string.IsNullOrEmpty(request.Search) || choice.Value.Contains(request.Search, StringComparison.OrdinalIgnoreCase))
             .OrderBy(choice => choice.Value, StringComparer.OrdinalIgnoreCase)
             .ThenBy(choice => choice.Key)
             .Select(choice => new DataOptionOwnerChoicePayload { Id = choice.Key, Name = choice.Value })
             .ToList();
-        return GenericResult<PaginatedResponse<DataOptionOwnerChoicePayload>>.Success(
-            PaginatedResponse<DataOptionOwnerChoicePayload>.Create([.. matching.Skip(window.Value.Skip).Take(window.Value.Take)], window.Value.Page, window.Value.Take, matching.Count));
+        return Result<PaginatedResponse<DataOptionOwnerChoicePayload>>.Succeeded(PaginatedResponse<DataOptionOwnerChoicePayload>.Create([.. matching.Skip(windowValue.Skip).Take(windowValue.Take)], windowValue.Page, windowValue.Take, matching.Count));
     }
 
     /// <inheritdoc />
@@ -97,66 +98,70 @@ public abstract class ListDataOptionOwnersEndpointBase : DataOptionRuleServiceEn
     }
 
     // The owners of one kind the caller may choose, each with its name. A kind that is neither organization nor workspace is refused with its own code.
-    private async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Choices(string kind, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyDictionary<Guid, string>>> Choices(string kind, CancellationToken cancellationToken)
     {
         if (string.Equals(kind, DataOptionOwnerKinds.Organization.Name, StringComparison.Ordinal))
             return await OrganizationChoices(cancellationToken).ConfigureAwait(false);
 
         if (!string.Equals(kind, DataOptionOwnerKinds.Workspace.Name, StringComparison.Ordinal))
-            return GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(
-                DataOptionRulesLog.OwnerKindNotFound(EndpointLogger, kind, string.Join(", ", DataOptionOwnerKinds.ForRules().Select(known => known.Name))));
+            return Failure.From(DataOptionRulesLog<DataOptionRuleContractEndpointBase<ListDataOptionOwnersRequest, PaginatedResponse<DataOptionOwnerChoicePayload>>>.OwnerKindNotFound(EndpointLogger, kind, string.Join(", ", DataOptionOwnerKinds.ForRules().Select(known => known.Name))));
 
         var ids = await ViewableWorkspaceIds(cancellationToken).ConfigureAwait(false);
-        return ids.IsSuccess && ids.Value is { } viewable
+        return ids.HasSucceeded(out var idsValue) && idsValue is { } viewable
             ? await _names.Owners(kind, viewable, cancellationToken).ConfigureAwait(false)
-            : ids.ToNewResult<IReadOnlyDictionary<Guid, string>>();
+            : ids.PassUp<IReadOnlyDictionary<Guid, string>>();
     }
 
     // The organization domain keeps its fields (tenant, slug, flags) on its domain record and its implementation carries none of them, so the composing read of a whole organization can
     // never answer for it (ListFieldNotOnImplementation); a page of domain records is the read the domain serves (FDW-4233). The tenant schema has no row-level security, so the read is
     // narrowed to the caller's tenant by the one mechanism every organization list uses, TenantOrganizations (FDW-4828), with the read size from the setting DataOptionOwnerReadSize
     // (FDW-6717); a tenant with more organizations than the size fails, because a list that silently dropped some would hide where a rule may be owned.
-    private async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> OrganizationChoices(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyDictionary<Guid, string>>> OrganizationChoices(CancellationToken cancellationToken)
     {
         var tenant = TenantOrganizations.CallerTenant(User, EndpointLogger, RouteName);
-        if (!tenant.IsSuccess)
-            return tenant.ToNewResult<IReadOnlyDictionary<Guid, string>>();
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp<IReadOnlyDictionary<Guid, string>>();
 
         var organizations = await _organizations
-            .OfTenant(tenant.Value, HttpContext.RequestServices.GetRequiredService<IEffectiveSettingsProvider>(), SettingDefinitions.DataOptionOwnerReadSize, EndpointLogger, cancellationToken)
+            .OfTenant(tenantValue, HttpContext.RequestServices.GetRequiredService<IEffectiveSettingsProvider>(), SettingDefinitions.DataOptionOwnerReadSize, EndpointLogger, cancellationToken)
             .ConfigureAwait(false);
-        if (!organizations.IsSuccess || organizations.Value is not { } rows)
-            return organizations.ToNewResult<IReadOnlyDictionary<Guid, string>>();
+        if (!organizations.HasSucceeded(out var organizationsValue) || organizationsValue is not { } rows)
+            return organizations.PassUp<IReadOnlyDictionary<Guid, string>>();
 
         var named = new Dictionary<Guid, string>();
         foreach (var row in rows)
         {
             if (string.IsNullOrWhiteSpace(row.Name))
-                return GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(
-                    DataOptionRulesLog.OwnerNotFound(EndpointLogger, DataOptionOwnerKinds.Organization.Name, row.Id.ToString("D")));
+                return Failure.From(DataOptionRulesLog<DataOptionRuleContractEndpointBase<ListDataOptionOwnersRequest, PaginatedResponse<DataOptionOwnerChoicePayload>>>.OwnerNotFound(EndpointLogger, DataOptionOwnerKinds.Organization.Name, row.Id.ToString("D")));
 
             named[row.Id] = row.Name;
         }
 
-        return GenericResult<IReadOnlyDictionary<Guid, string>>.Success(named);
+        return Result<IReadOnlyDictionary<Guid, string>>.Succeeded(named);
     }
 
-    private async Task<IGenericResult<IReadOnlyList<Guid>>> ViewableWorkspaceIds(CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<Guid>>> ViewableWorkspaceIds(CancellationToken cancellationToken)
     {
         var workspaces = await _workspaces.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (!workspaces.IsSuccess || workspaces.Value is null)
-            return workspaces.ToNewResult<IReadOnlyList<Guid>>();
+        if (!workspaces.HasSucceeded(out var workspacesValue) || workspacesValue is null)
+            return workspaces.PassUp<IReadOnlyList<Guid>>();
 
         var ids = new List<Guid>();
-        foreach (var workspace in workspaces.Value)
+        foreach (var workspace in workspacesValue)
         {
             var viewable = await _workspaceAccess.MayView(workspace, cancellationToken).ConfigureAwait(false);
             if (viewable.IsSuccess)
                 ids.Add(workspace.Id);
             else if (WorkspaceAccessRefusals.IsUndetermined(viewable))
-                return viewable.ToNewResult<IReadOnlyList<Guid>>();
+                return viewable.PassUp<IReadOnlyList<Guid>>();
         }
 
-        return GenericResult<IReadOnlyList<Guid>>.Success(ids);
+        return Result<IReadOnlyList<Guid>>.Succeeded(ids);
     }
 }

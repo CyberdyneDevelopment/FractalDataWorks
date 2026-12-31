@@ -75,37 +75,40 @@ public sealed class ConnectionDisabledStates : IConnectionDisabledStates, IConne
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<ConnectionDisabledRecord?>> Read(Guid connectionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ConnectionDisabledRecord?>> Read(Guid connectionId, CancellationToken cancellationToken = default)
     {
         var gateway = Gateway();
-        if (gateway.IsFailure)
+        if (!gateway.HasSucceeded(out var gatewayValue))
         {
-            return gateway.ToNewResult<ConnectionDisabledRecord?>();
+            return gateway.PassUp<ConnectionDisabledRecord?>();
         }
 
-        var current = await ReadCurrent(gateway.Value!, connectionId, useCache: true, cancellationToken).ConfigureAwait(false);
-        if (current.IsFailure)
+        var current = await ReadCurrent(gatewayValue!, connectionId, useCache: true, cancellationToken).ConfigureAwait(false);
+        if (!current.HasSucceeded(out var currentValue))
         {
-            return current.ToNewResult<ConnectionDisabledRecord?>();
+            return current.PassUp<ConnectionDisabledRecord?>();
         }
 
-        return GenericResult<ConnectionDisabledRecord?>.Success(
-            current.Value is { EnabledAt: null } disabled ? Record(disabled) : null);
+        return currentValue is { EnabledAt: null } disabled ? Result<ConnectionDisabledRecord?>.Succeeded(Record(disabled)) : Result<ConnectionDisabledRecord?>.NoValue();
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>> ReadMany(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>> ReadMany(
         IReadOnlyCollection<Guid> connectionIds, CancellationToken cancellationToken = default)
     {
         if (connectionIds.Count == 0)
         {
-            return GenericResult<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>.Success(new Dictionary<Guid, ConnectionDisabledRecord>());
+            return Result<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>.Succeeded(new Dictionary<Guid, ConnectionDisabledRecord>());
         }
 
         var gateway = Gateway();
-        if (gateway.IsFailure)
+        if (!gateway.HasSucceeded(out var gatewayValue))
         {
-            return gateway.ToNewResult<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>();
+            return gateway.PassUp<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>();
         }
 
         var command = new QueryCommand<ConnectionDisabledConfiguration>
@@ -125,116 +128,117 @@ public sealed class ConnectionDisabledStates : IConnectionDisabledStates, IConne
             }
         };
 
-        var rows = await gateway.Value!.Execute<IEnumerable<ConnectionDisabledConfiguration>>(command, Target(), useCache: false, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure)
+        var rows = await gatewayValue!.Execute<IEnumerable<ConnectionDisabledConfiguration>>(command, Target(), useCache: false, cancellationToken).ConfigureAwait(false);
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
         {
-            return GenericResult<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>.Failure(
-                ConnectionDisabledLog.ReadManyFailed(_logger, connectionIds.Count, rows.FailureReason().Message));
+            return rows.Caused(ConnectionDisabledLog<ConnectionDisabledStates>.ReadManyFailed(_logger, connectionIds.Count, (rows.IsFailure ? rows.FailureReason().Message : rows.CurrentMessage ?? string.Empty))).WithoutValue().PassUp<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>();
         }
 
         // One current row per connection; a row with an EnabledAt is a connection enabled again.
-        IReadOnlyDictionary<Guid, ConnectionDisabledRecord> disabled = (rows.Value ?? [])
+        IReadOnlyDictionary<Guid, ConnectionDisabledRecord> disabled = rowsValue
             .Where(row => row.EnabledAt is null)
             .ToDictionary(row => row.ConnectionId, Record);
-        return GenericResult<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>.Success(disabled);
+        return Result<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>.Succeeded(disabled);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<ConnectionDisabledRecord>> Disable(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ConnectionDisabledRecord>> Disable(
         Guid connectionId, Guid requestingTenantId, bool requesterMayDisableOtherTenants, string reason, string disabledBy, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(reason))
         {
-            return GenericResult<ConnectionDisabledRecord>.Failure(ConnectionDisabledLog.TextMissing(_logger, connectionId, "reason", "disable"));
+            return Failure.From(ConnectionDisabledLog<ConnectionDisabledStates>.TextMissing(_logger, connectionId, "reason", "disable"));
         }
 
         if (string.IsNullOrWhiteSpace(disabledBy))
         {
-            return GenericResult<ConnectionDisabledRecord>.Failure(ConnectionDisabledLog.TextMissing(_logger, connectionId, "name of who disables it", "disable"));
+            return Failure.From(ConnectionDisabledLog<ConnectionDisabledStates>.TextMissing(_logger, connectionId, "name of who disables it", "disable"));
         }
 
         var gateway = Gateway();
-        if (gateway.IsFailure)
+        if (!gateway.HasSucceeded(out var gatewayValue))
         {
-            return gateway.ToNewResult<ConnectionDisabledRecord>();
+            return gateway.PassUp<ConnectionDisabledRecord>();
         }
 
         // Why the owner is read and checked first (FDW-4192): the escalation service runs a consequence under the system identity, which the row-level security policy lets write any tenant's rows,
         // so the policy cannot refuse a tenant's rule that disables another tenant's connection. Only the connection's own tenant may disable it, unless the caller states that the requester may disable another's (a global-tenant rule the platform allows).
-        var owner = await ReadOwner(gateway.Value!, connectionId, cancellationToken).ConfigureAwait(false);
-        if (owner.IsFailure || owner.Value is null)
+        var owner = await ReadOwner(gatewayValue!, connectionId, cancellationToken).ConfigureAwait(false);
+        if (!owner.HasSucceeded(out var ownerValue) || ownerValue is null)
         {
-            return owner.ToNewResult<ConnectionDisabledRecord>();
+            return owner.PassUp<ConnectionDisabledRecord>();
         }
 
-        if (owner.Value.TenantId != requestingTenantId && !requesterMayDisableOtherTenants)
+        if (ownerValue.TenantId != requestingTenantId && !requesterMayDisableOtherTenants)
         {
-            return GenericResult<ConnectionDisabledRecord>.Failure(
-                ConnectionDisabledLog.OtherTenantsConnection(_logger, connectionId, owner.Value.TenantId, requestingTenantId));
+            return Failure.From(ConnectionDisabledLog<ConnectionDisabledStates>.OtherTenantsConnection(_logger, connectionId, ownerValue.TenantId, requestingTenantId));
         }
 
-        var current = await ReadCurrent(gateway.Value!, connectionId, useCache: false, cancellationToken).ConfigureAwait(false);
-        if (current.IsFailure)
+        var current = await ReadCurrent(gatewayValue!, connectionId, useCache: false, cancellationToken).ConfigureAwait(false);
+        if (!current.HasSucceeded(out var currentValue))
         {
-            return current.ToNewResult<ConnectionDisabledRecord>();
+            return current.PassUp<ConnectionDisabledRecord>();
         }
 
-        if (current.Value is { EnabledAt: null } already)
+        if (currentValue is { EnabledAt: null } already)
         {
-            ConnectionDisabledLog.AlreadyDisabled(_logger, connectionId);
-            return GenericResult<ConnectionDisabledRecord>.Success(Record(already));
+            ConnectionDisabledLog<ConnectionDisabledStates>.AlreadyDisabled(_logger, connectionId);
+            return Result<ConnectionDisabledRecord>.Succeeded(Record(already));
         }
 
         var row = new ConnectionDisabledConfiguration
         {
-            Id = current.Value is null ? Guid.CreateVersion7() : current.Value.Id,
+            Id = currentValue is null ? Guid.CreateVersion7() : currentValue.Id,
             ConnectionId = connectionId,
             DisabledAt = _time.GetUtcNow(),
             DisabledReason = reason,
             DisabledBy = disabledBy,
-            TenantId = owner.Value.TenantId,
-            VisibilityGroupId = owner.Value.VisibilityGroupId,
+            TenantId = ownerValue.TenantId,
+            VisibilityGroupId = ownerValue.VisibilityGroupId,
             CreateDate = _time.GetUtcNow(),
         };
 
-        var saved = await Save(gateway.Value!, row, current.Value is not null, cancellationToken).ConfigureAwait(false);
-        if (saved.IsFailure)
+        var saved = await Save(gatewayValue!, row, currentValue is not null, cancellationToken).ConfigureAwait(false);
+        if (!saved.HasSucceeded(out _))
         {
             // A write the row-level security policy refuses stays a forbidden failure, with its own code, so the caller can tell it from a fault (FDW-4193).
             return FailureCategory.IsForbidden(saved)
-                ? saved.ToNewResult<ConnectionDisabledRecord>()
-                : GenericResult<ConnectionDisabledRecord>.Failure(
-                    ConnectionDisabledLog.DisableNotSaved(_logger, connectionId, saved.FailureReason().Message));
+                ? saved.PassUp<ConnectionDisabledRecord>()
+                : saved.Caused(ConnectionDisabledLog<ConnectionDisabledStates>.DisableNotSaved(_logger, connectionId, saved.IsFailure ? saved.FailureReason().Message : saved.CurrentMessage ?? string.Empty)).WithoutValue().PassUp<ConnectionDisabledRecord>();
         }
 
-        ConnectionDisabledLog.Disabled(_logger, connectionId, disabledBy, reason);
-        return GenericResult<ConnectionDisabledRecord>.Success(Record(row));
+        ConnectionDisabledLog<ConnectionDisabledStates>.Disabled(_logger, connectionId, disabledBy, reason);
+        return Result<ConnectionDisabledRecord>.Succeeded(Record(row));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Enable(Guid connectionId, string reason, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Enable(Guid connectionId, string reason, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(reason))
         {
-            return GenericResult.Failure(ConnectionDisabledLog.TextMissing(_logger, connectionId, "reason", "enable"));
+            return Failure.From(ConnectionDisabledLog<ConnectionDisabledStates>.TextMissing(_logger, connectionId, "reason", "enable"));
         }
 
         var gateway = Gateway();
-        if (gateway.IsFailure)
+        if (!gateway.HasSucceeded(out var gatewayValue))
         {
-            return gateway;
+            return gateway.PassUp();
         }
 
-        var current = await ReadCurrent(gateway.Value!, connectionId, useCache: false, cancellationToken).ConfigureAwait(false);
-        if (current.IsFailure)
+        var current = await ReadCurrent(gatewayValue!, connectionId, useCache: false, cancellationToken).ConfigureAwait(false);
+        if (!current.HasSucceeded(out var currentValue))
         {
-            return current;
+            return current.PassUp();
         }
 
-        if (current.Value is not { EnabledAt: null } disabled)
+        if (currentValue is not { EnabledAt: null } disabled)
         {
-            ConnectionDisabledLog.NotDisabled(_logger, connectionId);
-            return GenericResult.Success();
+            ConnectionDisabledLog<ConnectionDisabledStates>.NotDisabled(_logger, connectionId);
+            return Result.Succeeded();
         }
 
         var row = new ConnectionDisabledConfiguration
@@ -257,49 +261,53 @@ public sealed class ConnectionDisabledStates : IConnectionDisabledStates, IConne
         // platform administrator changes a role of another tenant. A state that names no tenant cannot be written as one, and is never given a stand-in.
         if (disabled.TenantId is not { } stateTenant)
         {
-            return GenericResult.Failure(ConnectionDisabledLog.StateTenantMissing(_logger, connectionId));
+            return Failure.From(ConnectionDisabledLog<ConnectionDisabledStates>.StateTenantMissing(_logger, connectionId));
         }
 
         // Whether the caller's tenant may change another tenant's connection is configuration (FDW-4459): decided here, before the scope below changes whose tenant is in force.
         var permitted = await _crossTenant.Permit(CrossTenantChangeOption.ConnectionEnable, stateTenant, _accessor.Current?.ActiveTenantId, cancellationToken).ConfigureAwait(false);
-        if (permitted.IsFailure)
+        if (!permitted.IsSuccess)
         {
             return permitted;
         }
 
         var enabledBy = _accessor.Current?.UserId ?? LogPlaceholders.NullName;
-        IGenericResult<ConfigurationWriteResult> saved;
+        Result<ConfigurationWriteResult> saved;
         using (new SystemAuthenticationContextScope(_accessor, stateTenant))
         {
-            saved = await Save(gateway.Value!, row, replacesCurrent: true, cancellationToken).ConfigureAwait(false);
+            saved = await Save(gatewayValue!, row, replacesCurrent: true, cancellationToken).ConfigureAwait(false);
         }
 
-        if (saved.IsFailure)
+        if (!saved.HasSucceeded(out _))
         {
             // A write the row-level security policy refuses stays a forbidden failure, with our own code and sentence, so the caller can tell it from a fault and is never
-            // told the database's text (FDW-4193, FDW-4459).
+            // told the database's text (FDW-4193, FDW-4459). Any other result of the save, a cancel included, passes up whole.
             return FailureCategory.IsForbidden(saved)
-                ? GenericResult.Failure(ConnectionDisabledLog.EnableRefusedBySecurityPolicy(_logger, connectionId))
-                : GenericResult.Failure(ConnectionDisabledLog.EnableNotSaved(_logger, connectionId, saved.FailureReason().Message));
+                ? Failure.From(ConnectionDisabledLog<ConnectionDisabledStates>.EnableRefusedBySecurityPolicy(_logger, connectionId))
+                : saved.Caused(ConnectionDisabledLog<ConnectionDisabledStates>.EnableNotSaved(_logger, connectionId, saved.IsFailure ? saved.FailureReason().Message : saved.CurrentMessage ?? string.Empty)).WithoutValue();
         }
 
-        ConnectionDisabledLog.Enabled(_logger, connectionId, enabledBy, reason);
-        return GenericResult.Success();
+        ConnectionDisabledLog<ConnectionDisabledStates>.Enabled(_logger, connectionId, enabledBy, reason);
+        return Result.Succeeded();
     }
 
-    private IGenericResult<IConfigurationGateway> Gateway()
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<IConfigurationGateway> Gateway()
     {
         var gateway = _gateways.Get(_dataStoreName);
-        return gateway.IsSuccess
+        return gateway.HasSucceeded(out _)
             ? gateway
-            : GenericResult<IConfigurationGateway>.Failure(ConnectionDisabledLog.GatewayUnavailable(_logger, _dataStoreName, gateway.FailureReason().Message));
+            : gateway.Caused(ConnectionDisabledLog<ConnectionDisabledStates>.GatewayUnavailable(_logger, _dataStoreName, gateway.IsFailure ? gateway.FailureReason().Message : gateway.CurrentMessage ?? string.Empty)).WithoutValue().PassUp<IConfigurationGateway>();
     }
 
     private DataStoreTarget Target() => new(_dataStoreName, PathName, ContainerName);
 
     // The current row of a connection, or nothing when the connection never had one: kept for StateKeptFor whether it was read for a command
     // or read for itself by a change, so no read of the row is ever kept longer.
-    private async Task<IGenericResult<ConnectionDisabledConfiguration?>> ReadCurrent(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ConnectionDisabledConfiguration?>> ReadCurrent(
         IConfigurationGateway gateway, Guid connectionId, bool useCache, CancellationToken cancellationToken)
     {
         var command = new QueryCommand<ConnectionDisabledConfiguration>
@@ -321,29 +329,33 @@ public sealed class ConnectionDisabledStates : IConnectionDisabledStates, IConne
         };
 
         var rows = await gateway.Execute<IEnumerable<ConnectionDisabledConfiguration>>(command, Target(), useCache, cancellationToken).ConfigureAwait(false);
-        return rows.IsSuccess
-            ? GenericResult<ConnectionDisabledConfiguration?>.Success((rows.Value ?? []).FirstOrDefault())
-            : GenericResult<ConnectionDisabledConfiguration?>.Failure(ConnectionDisabledLog.ReadFailed(_logger, connectionId, rows.FailureReason().Message));
+        return rows.HasSucceeded(out var rowsValue) && rowsValue is not null
+            ? (rowsValue.FirstOrDefault()) is { } found ? Result<ConnectionDisabledConfiguration?>.Succeeded(found) : Result<ConnectionDisabledConfiguration?>.NoValue()
+            : rows.Caused(ConnectionDisabledLog<ConnectionDisabledStates>.ReadFailed(_logger, connectionId, rows.IsFailure ? rows.FailureReason().Message : rows.CurrentMessage ?? string.Empty)).WithoutValue().PassUp<ConnectionDisabledConfiguration?>();
     }
 
     /// <inheritdoc/>
     /// <remarks>The same read of the connection's row a disable makes to stamp the state with the connection's own tenant (FDW-4192).</remarks>
-    public async Task<IGenericResult<Guid>> TenantOf(Guid connectionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Guid>> TenantOf(Guid connectionId, CancellationToken cancellationToken = default)
     {
         var gateway = Gateway();
-        if (gateway.IsFailure)
+        if (!gateway.HasSucceeded(out var gatewayValue))
         {
-            return gateway.ToNewResult<Guid>();
+            return gateway.PassUp<Guid>();
         }
 
-        var owner = await ReadOwner(gateway.Value!, connectionId, cancellationToken).ConfigureAwait(false);
-        return owner.IsFailure || owner.Value is not { } connection
-            ? owner.ToNewResult<Guid>()
-            : GenericResult<Guid>.Success(connection.TenantId);
+        var owner = await ReadOwner(gatewayValue!, connectionId, cancellationToken).ConfigureAwait(false);
+        return !owner.HasSucceeded(out var ownerValue) || ownerValue is not { } connection
+            ? owner.PassUp<Guid>()
+            : Result<Guid>.Succeeded(connection.TenantId);
     }
 
     // The part of the connection's row that says whose it is (its tenant and visibility group): a connection that is not there to this reader is a failure and never a stand-in tenant.
-    private async Task<IGenericResult<ConnectionTenantConfiguration>> ReadOwner(IConfigurationGateway gateway, Guid connectionId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ConnectionTenantConfiguration>> ReadOwner(IConfigurationGateway gateway, Guid connectionId, CancellationToken cancellationToken)
     {
         var command = new QueryCommand<ConnectionTenantConfiguration>
         {
@@ -364,17 +376,19 @@ public sealed class ConnectionDisabledStates : IConnectionDisabledStates, IConne
 
         var rows = await gateway.Execute<IEnumerable<ConnectionTenantConfiguration>>(
             command, new DataStoreTarget(_dataStoreName, PathName, ConnectionContainerName), useCache: false, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure)
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
         {
-            return GenericResult<ConnectionTenantConfiguration>.Failure(ConnectionDisabledLog.TenantNotRead(_logger, connectionId, rows.FailureReason().Message));
+            return rows.Caused(ConnectionDisabledLog<ConnectionDisabledStates>.TenantNotRead(_logger, connectionId, (rows.IsFailure ? rows.FailureReason().Message : rows.CurrentMessage ?? string.Empty))).WithoutValue().PassUp<ConnectionTenantConfiguration>();
         }
 
-        return (rows.Value ?? []).FirstOrDefault() is { } connection
-            ? GenericResult<ConnectionTenantConfiguration>.Success(connection)
-            : GenericResult<ConnectionTenantConfiguration>.Failure(ConnectionDisabledLog.ConnectionNotFound(_logger, connectionId));
+        return rowsValue.FirstOrDefault() is { } connection
+            ? Result<ConnectionTenantConfiguration>.Succeeded(connection)
+            : Failure.From(ConnectionDisabledLog<ConnectionDisabledStates>.ConnectionNotFound(_logger, connectionId));
     }
 
-    private Task<IGenericResult<ConfigurationWriteResult>> Save(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<ConfigurationWriteResult>> Save(
         IConfigurationGateway gateway, ConnectionDisabledConfiguration row, bool replacesCurrent, CancellationToken cancellationToken)
         => gateway.Execute<ConfigurationWriteResult>(
             new ConfigurationSaveCommand<ConnectionDisabledConfiguration>(row, replacesCurrent), Target(), cancellationToken);

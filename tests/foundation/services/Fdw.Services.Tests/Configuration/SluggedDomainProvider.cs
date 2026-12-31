@@ -20,5 +20,5 @@ internal sealed class SluggedDomainProvider(IConfigurationGatewayProvider gatewa
     /// <param name="nameOrSlug">The name or the slug.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>Whether one is there.</returns>
-    public Task<IGenericResult<bool>> Has(string nameOrSlug, CancellationToken cancellationToken) => HasDomainRow(nameOrSlug, cancellationToken);
+    public Task<Result<bool>> Has(string nameOrSlug, CancellationToken cancellationToken) => HasDomainRow(nameOrSlug, cancellationToken);
 }

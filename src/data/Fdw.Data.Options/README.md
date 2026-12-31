@@ -18,7 +18,7 @@ An unknown option type or option gives the collection's NotFound sentinel, whose
 
 - `DataOptions` is the root collection of option types. A member is a dispatcher (`ByName(optionName)`, `Options`), like `DefaultValues` in `Fdw.Data.Abstractions`.
 - `SelectList` is the first option type. Its child collection `SelectListOptions` has `Include` (puts the value in the list) and `Exclude` (takes it out).
-- `Apply` returns `IGenericResult<DataOptionOutcome>`. `DataOptionOutcome` is not generic on its type, because a caller holds only strings read from rows; `SelectListOutcome` carries the resulting list.
+- `Apply` returns `Result<DataOptionOutcome>`. `DataOptionOutcome` is not generic on its type, because a caller holds only strings read from rows; `SelectListOutcome` carries the resulting list.
 - An inactive row changes nothing. Values compare exactly (ordinal) and are never listed twice. Exclude applies after Include (`IDataOption.ApplyOrder`), so the list does not depend on the order the rows were read in.
 
 **Registration.** `SelectList` joins `DataOptions` from `Fdw.Data.Options`, a different assembly from the root, so the registration is written into the executable that references both, by the `Fdw.Registration.SourceGenerators` analyzer (`OutputItemType="Analyzer"`), as it is for every cross-assembly type option. A host or test executable without that generator finds `DataOptions.ByName("SelectList")` is the NotFound sentinel, and `Apply` fails with `DATAOPTION-31000`; it is a loud failure, never a default. Library projects need nothing.

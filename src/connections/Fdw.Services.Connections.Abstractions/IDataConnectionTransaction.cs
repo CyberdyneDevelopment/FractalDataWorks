@@ -30,7 +30,10 @@ public interface IDataConnectionTransaction : IAsyncDisposable
     /// <summary>
     /// Executes a data command inside this transaction against the unified container, returning a typed result.
     /// </summary>
-    Task<IGenericResult<T>> Execute<T>(
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(60000, 119999)]
+    [ReturnsResultCodeRange(130000, 139999)]
+    Task<Result<T>> Execute<T>(
         IDataCommand command,
         IDataContainer container,
         CancellationToken cancellationToken = default);
@@ -38,7 +41,10 @@ public interface IDataConnectionTransaction : IAsyncDisposable
     /// <summary>
     /// Executes a data command inside this transaction against the unified container, returning a non-generic result.
     /// </summary>
-    Task<IGenericResult> Execute(
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(60000, 119999)]
+    [ReturnsResultCodeRange(130000, 139999)]
+    Task<Result> Execute(
         IDataCommand command,
         IDataContainer container,
         CancellationToken cancellationToken = default);
@@ -46,10 +52,17 @@ public interface IDataConnectionTransaction : IAsyncDisposable
     /// <summary>
     /// Commits all operations performed within this transaction.
     /// </summary>
-    Task<IGenericResult> Commit(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(40000, 49999)]
+    [ReturnsResultCodeRange(70000, 99999)]
+    [ReturnsResultCodeRange(110000, 119999)]
+    Task<Result> Commit(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Rolls back all operations performed within this transaction.
     /// </summary>
-    Task<IGenericResult> Rollback(CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(40000, 49999)]
+    [ReturnsResultCodeRange(70000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    [ReturnsResultCodeRange(110000, 119999)]
+    Task<Result> Rollback(CancellationToken cancellationToken = default);
 }

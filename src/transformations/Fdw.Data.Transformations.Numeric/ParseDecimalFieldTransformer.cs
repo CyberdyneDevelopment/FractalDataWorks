@@ -39,20 +39,21 @@ public sealed class ParseDecimalFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         var text = input.ToString();
         if (text is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         var culture = CultureInfo.InvariantCulture;
@@ -64,10 +65,10 @@ public sealed class ParseDecimalFieldTransformer : FieldTransformationBase
 
         if (decimal.TryParse(text, NumberStyles.Any, culture, out var result))
         {
-            return Task.FromResult(GenericResult<object?>.Success(result));
+            return Task.FromResult(Result<object?>.Succeeded(result));
         }
 
-        return Task.FromResult(GenericResult<object?>.Success(null));
+        return Task.FromResult(Result<object?>.NoValue());
     }
 
 

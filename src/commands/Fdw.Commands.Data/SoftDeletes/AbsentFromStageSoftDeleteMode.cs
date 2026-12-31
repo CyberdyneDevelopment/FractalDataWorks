@@ -1,7 +1,10 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Fdw.Collections.Attributes;
+using Fdw.Commands.Data.Logging;
 using Fdw.Messages;
+using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Results;
 
 namespace Fdw.Commands.Data.SoftDeletes;
 
@@ -29,24 +32,26 @@ public sealed class AbsentFromStageSoftDeleteMode : SoftDeleteModeBase
     /// Why an expected count of at least one: a stage that is empty, or holds fewer rows than were appended, would make every target row look gone. The
     /// translator compares the count with the stage in the same batch as the sweep.
     /// </remarks>
+    [ReturnsResultCodes(22083, 22086)]
+    [ReturnsResultCodeRange(22089, 22094)]
     public override IGenericMessage? Problem(SoftDeleteOptions options)
     {
         if (options.Marker is not null)
-            return Problem("an absent-from-stage soft delete takes no marker");
+            return SoftDeleteOptionsLog<AbsentFromStageSoftDeleteMode>.MarkerNotTaken(NullLogger<AbsentFromStageSoftDeleteMode>.Instance, Name);
         if (options.AbsentFromSource is not null)
-            return Problem("an absent-from-stage soft delete takes a stage, not a source set");
+            return SoftDeleteOptionsLog<AbsentFromStageSoftDeleteMode>.SourceSetGivenForStage(NullLogger<AbsentFromStageSoftDeleteMode>.Instance);
         if (options.AbsentFromStage is not { } staged)
-            return Problem("an absent-from-stage soft delete names its stage");
+            return SoftDeleteOptionsLog<AbsentFromStageSoftDeleteMode>.StageMissing(NullLogger<AbsentFromStageSoftDeleteMode>.Instance);
         if (staged.Stage is null)
-            return Problem("an absent-from-stage soft delete names the stage container");
+            return SoftDeleteOptionsLog<AbsentFromStageSoftDeleteMode>.StageContainerMissing(NullLogger<AbsentFromStageSoftDeleteMode>.Instance);
         if (string.IsNullOrWhiteSpace(staged.StageKeyColumn))
-            return Problem("an absent-from-stage soft delete names the stage key column");
+            return SoftDeleteOptionsLog<AbsentFromStageSoftDeleteMode>.StageKeyColumnUnnamed(NullLogger<AbsentFromStageSoftDeleteMode>.Instance);
         if (string.IsNullOrWhiteSpace(staged.StageKey))
-            return Problem("an absent-from-stage soft delete states its stage key");
+            return SoftDeleteOptionsLog<AbsentFromStageSoftDeleteMode>.StageKeyMissing(NullLogger<AbsentFromStageSoftDeleteMode>.Instance);
         if (staged.KeyColumns.Count == 0 || staged.KeyColumns.Any(string.IsNullOrWhiteSpace))
-            return Problem("the staged key set names at least one key column, none blank");
+            return SoftDeleteOptionsLog<AbsentFromStageSoftDeleteMode>.StagedKeysMissing(NullLogger<AbsentFromStageSoftDeleteMode>.Instance);
         return staged.ExpectedRows < 1
-            ? Problem("an absent-from-stage soft delete states the rows it staged, at least one")
+            ? SoftDeleteOptionsLog<AbsentFromStageSoftDeleteMode>.StagedRowsMissing(NullLogger<AbsentFromStageSoftDeleteMode>.Instance, staged.ExpectedRows)
             : null;
     }
 }

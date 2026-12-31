@@ -95,7 +95,7 @@ internal sealed class PromotionUnitStore(Guid targetWorkspaceId, string targetWo
         _rows.Any(row => Matches(row, resourceType, resourceId) && row["WorkspaceConfigurationId"] is Guid held && held == workspaceId);
 
     /// <inheritdoc />
-    public Task<IGenericResult<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
+    public Task<Result<T>> Execute<T>(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default)
     {
         if (typeof(T) == typeof(IEnumerable<WorkspaceDomainConfiguration>))
             return Answer<T>(new[] { new WorkspaceDomainConfiguration { Id = targetWorkspaceId, TenantId = targetTenantId, Name = targetWorkspaceName, Domain = "Workspace", Implementation = WorkspaceConfigurationProvider.ImplementationName } });
@@ -115,11 +115,11 @@ internal sealed class PromotionUnitStore(Guid targetWorkspaceId, string targetWo
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default) =>
+    public Task<Result> Execute(IDataCommand command, DataStoreTarget target, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException("A promotion makes no write without a result.");
 
     /// <inheritdoc />
-    public Task<IGenericResult> Commit(CancellationToken cancellationToken = default)
+    public Task<Result> Commit(CancellationToken cancellationToken = default)
     {
         Committed = true;
         foreach (var write in _pending)
@@ -128,24 +128,24 @@ internal sealed class PromotionUnitStore(Guid targetWorkspaceId, string targetWo
         Kept.AddRange(_pendingContainers);
         _pending.Clear();
         _pendingContainers.Clear();
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Rollback(CancellationToken cancellationToken = default)
+    public Task<Result> Rollback(CancellationToken cancellationToken = default)
     {
         RolledBack = true;
         _pending.Clear();
         _pendingContainers.Clear();
         _retiredInUnit.Clear();
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 
     /// <inheritdoc />
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
-    private static Task<IGenericResult<T>> Answer<T>(object answer) =>
-        Task.FromResult<IGenericResult<T>>(GenericResult<T>.Success((T)answer));
+    private static Task<Result<T>> Answer<T>(object answer) =>
+        Task.FromResult<Result<T>>(Result<T>.Succeeded((T)answer));
 
     private static bool Matches(Dictionary<string, object?> row, string resourceType, Guid resourceId) =>
         row["ResourceId"] is Guid held && held == resourceId && string.Equals((string?)row["ResourceType"], resourceType, StringComparison.Ordinal);

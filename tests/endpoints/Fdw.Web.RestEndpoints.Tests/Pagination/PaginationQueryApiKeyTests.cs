@@ -30,13 +30,13 @@ public sealed class PaginationQueryApiKeyTests
         {
             settings
                 .Setup(s => s.Read<int>(name, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(value)));
+                .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(value)));
             return;
         }
 
         settings
             .Setup(s => s.Read<int>(name, tenantId, roleName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(value)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(value)));
     }
 
     // The interactive settings are declared for every test: the caller either never reads the ApiKey ones, or never reads these.
@@ -45,10 +45,10 @@ public sealed class PaginationQueryApiKeyTests
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
         settings
             .Setup(s => s.Read<int>(SettingDefinitions.DefaultPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(100)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(100)));
         settings
             .Setup(s => s.Read<int>(SettingDefinitions.MaxPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(1000)));
+            .ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(1000)));
         if (apiKeyDefault is { } defaultSize)
             Declare(settings, SettingDefinitions.ApiKeyDefaultPaginationSize, defaultSize);
         if (apiKeyMax is { } maxSize)
@@ -84,21 +84,21 @@ public sealed class PaginationQueryApiKeyTests
     [Fact]
     public async Task AnApiKeyWithNoTakeAndNoLimitIsUnlimited()
     {
-        var paging = await PaginationQuery.Parse(Context("", Settings(0, 0).Object, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context("", Settings(0, 0).Object, ApiKey()), NullLogger<PaginationQueryApiKeyTests>.Instance, TestContext.Current.CancellationToken);
 
-        paging.IsSuccess.ShouldBeTrue();
-        paging.Value!.IsUnlimited.ShouldBeTrue();
-        paging.Value.Take.ShouldBe(PaginatedListRequest.NoLimitTake);
-        paging.Value.Take.ShouldBeGreaterThan(100);
+        paging.HasSucceeded(out var pagingValue).ShouldBeTrue();
+        pagingValue!.IsUnlimited.ShouldBeTrue();
+        pagingValue.Take.ShouldBe(PaginatedListRequest.NoLimitTake);
+        pagingValue.Take.ShouldBeGreaterThan(100);
     }
 
     [Fact]
     public async Task AnApiKeyWithATakeOf5000AndNoLimitGetsExactlyThat()
     {
-        var paging = await PaginationQuery.Parse(Context("?take=5000", Settings(0, 0).Object, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context("?take=5000", Settings(0, 0).Object, ApiKey()), NullLogger<PaginationQueryApiKeyTests>.Instance, TestContext.Current.CancellationToken);
 
-        paging.Value!.Take.ShouldBe(5000);
-        paging.Value.IsUnlimited.ShouldBeFalse();
+        paging.ShouldHaveSucceeded()!.Take.ShouldBe(5000);
+        paging.ShouldHaveSucceeded().IsUnlimited.ShouldBeFalse();
     }
 
     [Fact]
@@ -106,12 +106,12 @@ public sealed class PaginationQueryApiKeyTests
     {
         var settings = Settings(0, 0).Object;
 
-        var byDefault = await PaginationQuery.Parse(Context("", settings, SignedIn()), NullLogger.Instance, TestContext.Current.CancellationToken);
-        var capped = await PaginationQuery.Parse(Context("?take=5000", settings, SignedIn()), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var byDefault = await PaginationQuery.Parse(Context("", settings, SignedIn()), NullLogger<PaginationQueryApiKeyTests>.Instance, TestContext.Current.CancellationToken);
+        var capped = await PaginationQuery.Parse(Context("?take=5000", settings, SignedIn()), NullLogger<PaginationQueryApiKeyTests>.Instance, TestContext.Current.CancellationToken);
 
-        byDefault.Value!.Take.ShouldBe(100);
-        byDefault.Value.IsUnlimited.ShouldBeFalse();
-        capped.Value!.Take.ShouldBe(1000);
+        byDefault.ShouldHaveSucceeded()!.Take.ShouldBe(100);
+        byDefault.ShouldHaveSucceeded().IsUnlimited.ShouldBeFalse();
+        capped.ShouldHaveSucceeded()!.Take.ShouldBe(1000);
     }
 
     // Why the agent claim is not the marker: it is on agent keys only, and a person signed in can carry any claim a token holds.
@@ -128,21 +128,21 @@ public sealed class PaginationQueryApiKeyTests
     {
         var settings = Settings(50, 200).Object;
 
-        var byDefault = await PaginationQuery.Parse(Context("", settings, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
-        var capped = await PaginationQuery.Parse(Context("?take=900", settings, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var byDefault = await PaginationQuery.Parse(Context("", settings, ApiKey()), NullLogger<PaginationQueryApiKeyTests>.Instance, TestContext.Current.CancellationToken);
+        var capped = await PaginationQuery.Parse(Context("?take=900", settings, ApiKey()), NullLogger<PaginationQueryApiKeyTests>.Instance, TestContext.Current.CancellationToken);
 
-        byDefault.Value!.Take.ShouldBe(50);
-        byDefault.Value.IsUnlimited.ShouldBeFalse();
-        capped.Value!.Take.ShouldBe(200);
+        byDefault.ShouldHaveSucceeded()!.Take.ShouldBe(50);
+        byDefault.ShouldHaveSucceeded().IsUnlimited.ShouldBeFalse();
+        capped.ShouldHaveSucceeded()!.Take.ShouldBe(200);
     }
 
     [Fact]
     public async Task ANoLimitDefaultUnderANonZeroMaxIsCutAtTheMax()
     {
-        var paging = await PaginationQuery.Parse(Context("", Settings(0, 200).Object, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context("", Settings(0, 200).Object, ApiKey()), NullLogger<PaginationQueryApiKeyTests>.Instance, TestContext.Current.CancellationToken);
 
-        paging.Value!.Take.ShouldBe(200);
-        paging.Value.IsUnlimited.ShouldBeFalse();
+        paging.ShouldHaveSucceeded()!.Take.ShouldBe(200);
+        paging.ShouldHaveSucceeded().IsUnlimited.ShouldBeFalse();
     }
 
     [Fact]
@@ -151,9 +151,9 @@ public sealed class PaginationQueryApiKeyTests
         var settings = Settings(0, 0);
         Declare(settings, SettingDefinitions.ApiKeyMaxPaginationSize, 50, TenantId);
 
-        var paging = await PaginationQuery.Parse(Context("?take=500", settings.Object, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context("?take=500", settings.Object, ApiKey()), NullLogger<PaginationQueryApiKeyTests>.Instance, TestContext.Current.CancellationToken);
 
-        paging.Value!.Take.ShouldBe(50);
+        paging.ShouldHaveSucceeded()!.Take.ShouldBe(50);
     }
 
     [Fact]
@@ -162,9 +162,9 @@ public sealed class PaginationQueryApiKeyTests
         var settings = Settings(0, 0);
         Declare(settings, SettingDefinitions.ApiKeyMaxPaginationSize, 20, TenantId, "Auditor");
 
-        var paging = await PaginationQuery.Parse(Context("?take=500", settings.Object, ApiKey("Auditor")), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context("?take=500", settings.Object, ApiKey("Auditor")), NullLogger<PaginationQueryApiKeyTests>.Instance, TestContext.Current.CancellationToken);
 
-        paging.Value!.Take.ShouldBe(20);
+        paging.ShouldHaveSucceeded()!.Take.ShouldBe(20);
     }
 
     [Fact]
@@ -172,7 +172,7 @@ public sealed class PaginationQueryApiKeyTests
     {
         var settings = Settings(0, 0);
 
-        await PaginationQuery.Parse(Context("", settings.Object, ApiKey("Auditor")), NullLogger.Instance, TestContext.Current.CancellationToken);
+        await PaginationQuery.Parse(Context("", settings.Object, ApiKey("Auditor")), NullLogger<PaginationQueryApiKeyTests>.Instance, TestContext.Current.CancellationToken);
 
         settings.Verify(s => s.Read<int>(SettingDefinitions.ApiKeyMaxPaginationSize, TenantId, "Auditor", It.IsAny<CancellationToken>()), Times.Once);
         settings.Verify(s => s.Read<int>(SettingDefinitions.ApiKeyDefaultPaginationSize, TenantId, "Auditor", It.IsAny<CancellationToken>()), Times.Once);
@@ -187,7 +187,7 @@ public sealed class PaginationQueryApiKeyTests
     {
         var settings = Settings(defaultDeclared ? 0 : null, maxDeclared ? 0 : null);
 
-        var paging = await PaginationQuery.Parse(Context("", settings.Object, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context("", settings.Object, ApiKey()), NullLogger<PaginationQueryApiKeyTests>.Instance, TestContext.Current.CancellationToken);
 
         paging.IsFailure.ShouldBeTrue();
     }
@@ -195,7 +195,7 @@ public sealed class PaginationQueryApiKeyTests
     [Fact]
     public async Task ANegativeApiKeySettingFailsTheRequest()
     {
-        var paging = await PaginationQuery.Parse(Context("", Settings(0, -1).Object, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context("", Settings(0, -1).Object, ApiKey()), NullLogger<PaginationQueryApiKeyTests>.Instance, TestContext.Current.CancellationToken);
 
         paging.IsFailure.ShouldBeTrue();
     }
@@ -203,10 +203,10 @@ public sealed class PaginationQueryApiKeyTests
     [Fact]
     public async Task TheApiKeySettingsAreNotNeededByASignedInUser()
     {
-        var paging = await PaginationQuery.Parse(Context("", Settings(null, null).Object, SignedIn()), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var paging = await PaginationQuery.Parse(Context("", Settings(null, null).Object, SignedIn()), NullLogger<PaginationQueryApiKeyTests>.Instance, TestContext.Current.CancellationToken);
 
-        paging.IsSuccess.ShouldBeTrue();
-        paging.Value!.Take.ShouldBe(100);
+        paging.HasSucceeded(out var pagingValue).ShouldBeTrue();
+        pagingValue!.Take.ShouldBe(100);
     }
 
     [Fact]
@@ -214,19 +214,19 @@ public sealed class PaginationQueryApiKeyTests
     {
         var context = Context("", Settings(0, 0).Object, ApiKey());
 
-        var first = await PaginationQuery.ResolvePage(context, NullLogger.Instance, page: 1, requestedPageSize: null, TestContext.Current.CancellationToken);
-        var second = await PaginationQuery.ResolvePage(context, NullLogger.Instance, page: 2, requestedPageSize: null, TestContext.Current.CancellationToken);
+        var first = await PaginationQuery.ResolvePage(context, NullLogger<PaginationQueryApiKeyTests>.Instance, page: 1, requestedPageSize: null, TestContext.Current.CancellationToken);
+        var second = await PaginationQuery.ResolvePage(context, NullLogger<PaginationQueryApiKeyTests>.Instance, page: 2, requestedPageSize: null, TestContext.Current.CancellationToken);
 
-        first.Value!.IsUnlimited.ShouldBeTrue();
-        first.Value.Skip.ShouldBe(0);
+        first.ShouldHaveSucceeded()!.IsUnlimited.ShouldBeTrue();
+        first.ShouldHaveSucceeded().Skip.ShouldBe(0);
         second.IsFailure.ShouldBeTrue();
     }
 
     [Fact]
     public async Task TheBatchSizeOfAnUnlimitedReadIsTheDefaultPaginationSize()
     {
-        var batch = await PaginationQuery.ResolveBatchSize(Context("", Settings(0, 0).Object, ApiKey()), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var batch = await PaginationQuery.ResolveBatchSize(Context("", Settings(0, 0).Object, ApiKey()), NullLogger<PaginationQueryApiKeyTests>.Instance, TestContext.Current.CancellationToken);
 
-        batch.Value.ShouldBe(100);
+        batch.ShouldHaveSucceeded().ShouldBe(100);
     }
 }

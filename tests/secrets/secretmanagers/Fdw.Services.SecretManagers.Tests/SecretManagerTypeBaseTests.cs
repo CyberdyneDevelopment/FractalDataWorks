@@ -54,7 +54,7 @@ public sealed class SecretManagerTypeBaseTests
         {
         Registration((builder, loggerFactory) =>
         {
-                return GenericResult<IHostApplicationBuilder>.Success(builder);
+                return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         }

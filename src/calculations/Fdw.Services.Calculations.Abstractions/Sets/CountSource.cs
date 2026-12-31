@@ -43,65 +43,70 @@ public sealed class CountSource : RowSourceDefinition
     public override string? TableName => _per;
 
     /// <inheritdoc />
-    public override IGenericResult<IReadOnlyList<DriverRow>> Drivers(string output, SetRunScope scope, IReadOnlyList<ICompiledCalculation> compiled)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<IReadOnlyList<DriverRow>> Drivers(string output, SetRunScope scope, IReadOnlyList<ICompiledCalculation> compiled)
     {
         var bases = Bases(output, scope);
-        if (bases.IsFailure)
+        if (!bases.HasSucceeded(out var basesValue))
         {
-            return bases.ToNewResult<IReadOnlyList<DriverRow>>();
+            return bases.PassUp<IReadOnlyList<DriverRow>>();
         }
 
         var drivers = new List<DriverRow>();
-        foreach (var record in bases.Value!)
+        foreach (var record in basesValue!)
         {
             var counted = Expand(output, scope, compiled[0], record, drivers);
-            if (counted.IsFailure)
+            if (!counted.IsSuccess)
             {
-                return counted.ToNewResult<IReadOnlyList<DriverRow>>();
+                return counted.PassUp<IReadOnlyList<DriverRow>>();
             }
         }
 
-        return GenericResult<IReadOnlyList<DriverRow>>.Success(drivers);
+        return Result<IReadOnlyList<DriverRow>>.Succeeded(drivers);
     }
 
-    private IGenericResult<List<Dictionary<string, object?>>> Bases(string output, SetRunScope scope)
+    [ReturnsResultCodes(22022, 91010)]
+    private Result<List<Dictionary<string, object?>>> Bases(string output, SetRunScope scope)
     {
         if (_per is null)
         {
-            return GenericResult<List<Dictionary<string, object?>>>.Success([SetRecord.Merge(scope.Scalars, new Dictionary<string, object?>(StringComparer.Ordinal))]);
+            return Result<List<Dictionary<string, object?>>>.Succeeded([SetRecord.Merge(scope.Scalars, new Dictionary<string, object?>(StringComparer.Ordinal))]);
         }
 
         var rows = scope.Table(output, _per);
-        if (rows.IsFailure)
+        if (!rows.HasSucceeded(out var rowsValue))
         {
-            return rows.ToNewResult<List<Dictionary<string, object?>>>();
+            return rows.PassUp<List<Dictionary<string, object?>>>();
         }
 
-        var records = new List<Dictionary<string, object?>>(rows.Value!.Count);
-        foreach (var row in rows.Value)
+        var records = new List<Dictionary<string, object?>>(rowsValue!.Count);
+        foreach (var row in rowsValue)
         {
             records.Add(SetRecord.Merge(scope.Scalars, row));
         }
 
-        return GenericResult<List<Dictionary<string, object?>>>.Success(records);
+        return Result<List<Dictionary<string, object?>>>.Succeeded(records);
     }
 
-    private IGenericResult Expand(string output, SetRunScope scope, ICompiledCalculation count, Dictionary<string, object?> record, List<DriverRow> drivers)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result Expand(string output, SetRunScope scope, ICompiledCalculation count, Dictionary<string, object?> record, List<DriverRow> drivers)
     {
         var value = SetValue.Of(count, record);
-        if (value.IsFailure)
+        if (!value.HasSucceeded(out var valueValue))
         {
-            return value;
+            return value.PassUp();
         }
 
-        var n = value.Value;
+        var n = valueValue;
         if (n < 0m || n != decimal.Truncate(n) || n > scope.Limits.MaxRows)
         {
             return SetFailure.Of("SetRowCountInvalid", scope.Logger, output, $"the count formula gave {n}; the limit is {scope.Limits.MaxRows}");
         }
 
         var limit = WithinLimit(output, drivers.Count + (int)n, scope);
-        if (limit.IsFailure)
+        if (!limit.IsSuccess)
         {
             return limit;
         }
@@ -112,6 +117,6 @@ public sealed class CountSource : RowSourceDefinition
             drivers.Add(new DriverRow(row));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

@@ -39,11 +39,17 @@ public abstract class StageToolFlowComponentBuilder : FlowComponentBuilderBase
     /// <param name="component">The stored component.</param>
     /// <param name="stage">The stage it holds.</param>
     /// <param name="context">What the run builds with.</param>
-    /// <returns>The refusal, or <see langword="null"/> when the stage can run.</returns>
-    protected virtual IGenericResult<IFlowComponent>? Unsupported(PipelineComponentConfiguration component, PipelineTransformConfiguration stage, FlowBuildContext context) => null;
+    /// <returns>The refusal, or a success when the stage can run.</returns>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Result Unsupported(PipelineComponentConfiguration component, PipelineTransformConfiguration stage, FlowBuildContext context) => Result.Succeeded();
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result<IFlowComponent> Create(PipelineComponentConfiguration component, FlowBuildContext context)
     {
         if (component.Stages.Count != 1)
         {
@@ -53,13 +59,13 @@ public abstract class StageToolFlowComponentBuilder : FlowComponentBuilderBase
         var stage = component.Stages[0];
         if (!string.Equals(stage.OperationType, _stageKind, StringComparison.OrdinalIgnoreCase))
         {
-            return GenericResult<IFlowComponent>.Failure(GraphLog.ComponentInvalid(
+            return Failure.From(GraphLog<FlowBuildContext>.ComponentInvalid(
                 context.Logger, component.Name, component.ComponentType, $"the tool runs the stage kind '{_stageKind}', but the stage it holds is of kind '{stage.OperationType}'"));
         }
 
         if (TransformTypes.ByName(stage.OperationType) is not TransformTypeBase kind || ReferenceEquals(kind, TransformTypes.NotFound))
         {
-            return GenericResult<IFlowComponent>.Failure(GraphLog.ComponentInvalid(
+            return Failure.From(GraphLog<FlowBuildContext>.ComponentInvalid(
                 context.Logger, component.Name, component.ComponentType, $"the stage kind '{stage.OperationType}' is not one this platform has"));
         }
 
@@ -69,18 +75,17 @@ public abstract class StageToolFlowComponentBuilder : FlowComponentBuilderBase
         }
 
         var unsupported = Unsupported(component, stage, context);
-        if (unsupported is not null)
+        if (!unsupported.IsSuccess)
         {
-            return unsupported;
+            return unsupported.PassUp<IFlowComponent>();
         }
 
         if (component.ErrorOutput is null && kind.RejectsRecords(stage))
         {
-            return GenericResult<IFlowComponent>.Failure(GraphLog.ComponentInvalid(
+            return Failure.From(GraphLog<FlowBuildContext>.ComponentInvalid(
                 context.Logger, component.Name, component.ComponentType, "the tool rejects records, so the component names an error output to take them (errorOutput)"));
         }
 
-        return GenericResult<IFlowComponent>.Success(
-            new FlowStageAdapter(component.Name, kind, stage, context.NewTransformContext(), component.BatchSize, component.ErrorOutput));
+        return Result<IFlowComponent>.Succeeded(new FlowStageAdapter(component.Name, kind, stage, context.NewTransformContext(), component.BatchSize, component.ErrorOutput));
     }
 }

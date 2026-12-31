@@ -20,15 +20,17 @@ public sealed class NoRepeatedValuesStepExecutor : DataTestStepExecutorBase
         : base("NoRepeatedValues", typeof(DataTestNoRepeatedValuesStep)) { }
 
     /// <inheritdoc />
-    public override Task<IGenericResult> Execute(IDataTestStep step, DataTestRunContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result> Execute(IDataTestStep step, DataTestRunContext context, CancellationToken cancellationToken = default)
     {
         var typed = (DataTestNoRepeatedValuesStep)step;
         var seen = new HashSet<object?[]>(DataTestKeyComparer.Instance);
         return DataTestContainerRows.Read(
             context, typed.Address, typed.Fields, typed.Filter,
             values => seen.Add(values)
-                ? GenericResult.Success()
-                : GenericResult.Failure(DataTestRunLog.ValuesRepeated(
+                ? Result.Succeeded()
+                : Failure.From(DataTestRunLog<DataTestRunContext>.ValuesRepeated(
                     context.Logger, typed.Address.ToString(), string.Join(", ", typed.Fields), DataTestKeyComparer.Text(values))),
             cancellationToken);
     }

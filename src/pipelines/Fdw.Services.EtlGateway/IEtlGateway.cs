@@ -28,7 +28,9 @@ public interface IEtlGateway
     /// <param name="dataStore">The name of the data store to run it on.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The command's answer, or why it was refused or failed.</returns>
-    Task<IGenericResult<T>> Execute<T>(IScriptedDataCommand<T> command, string dataStore, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<T>> Execute<T>(IScriptedDataCommand<T> command, string dataStore, CancellationToken cancellationToken = default);
 
     /// <summary>Runs a maintenance command on a data store whose database can be maintained (FDW-10372).</summary>
     /// <remarks>
@@ -39,5 +41,7 @@ public interface IEtlGateway
     /// <param name="dataStore">The name of the data store to run it on.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>What was done, or why the command was refused or failed.</returns>
-    Task<IGenericResult<MaintenanceOutcome>> Execute(IMaintenanceCommand command, string dataStore, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<MaintenanceOutcome>> Execute(IMaintenanceCommand command, string dataStore, CancellationToken cancellationToken = default);
 }

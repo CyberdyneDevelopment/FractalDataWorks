@@ -18,6 +18,8 @@ public sealed class QualifiedJoinHandler : TableReferenceHandlerBase<QualifiedJo
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<SqlRowSet> Handle(QualifiedJoin reference, SqlScope outer)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result<SqlRowSet> Handle(QualifiedJoin reference, SqlScope outer)
         => InMemorySelect.Qualified(reference, outer);
 }

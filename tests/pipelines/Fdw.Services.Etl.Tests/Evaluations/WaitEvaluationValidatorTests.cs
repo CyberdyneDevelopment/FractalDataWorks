@@ -20,7 +20,7 @@ public sealed class WaitEvaluationValidatorTests
     [InlineData("Schedule", "None")]
     public void AModeTheOwnerCanStateIsAccepted(string owner, string mode)
     {
-        WaitEvaluationValidator.Check(owner, new WaitEvaluationLevelPayload { Mode = mode }, NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        WaitEvaluationValidator.Check(owner, new WaitEvaluationLevelPayload { Mode = mode }, NullLogger<WaitEvaluationValidatorTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Theory]
@@ -32,7 +32,7 @@ public sealed class WaitEvaluationValidatorTests
     [InlineData("Server", "Inherit", "cannot be stated by a Server")]
     public void AModeThatIsMissingUnknownOrNotTheOwnersToStateIsRefusedNamingIt(string owner, string? mode, string reason)
     {
-        var judged = WaitEvaluationValidator.Check(owner, new WaitEvaluationLevelPayload { Mode = mode }, NullLogger.Instance);
+        var judged = WaitEvaluationValidator.Check(owner, new WaitEvaluationLevelPayload { Mode = mode }, NullLogger<WaitEvaluationValidatorTests>.Instance);
 
         judged.IsFailure.ShouldBeTrue();
         judged.CurrentMessage.ShouldNotBeNull().ShouldContain(reason);

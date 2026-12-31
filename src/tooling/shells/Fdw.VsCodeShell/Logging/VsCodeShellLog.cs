@@ -8,8 +8,9 @@ namespace Fdw.VsCodeShell.Logging;
 /// Message logging for the VS Code shell's command dispatch surface.
 /// EventId ranges follow the result-code categories: 32xxx NotFound, 92xxx Internal.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("VSCODE")]
-public static partial class VsCodeShellLog
+public static partial class VsCodeShellLog<T>
 {
     /// <summary>
     /// Logs a POST to /vscode/commands/{id} for a command no option declares.
@@ -20,7 +21,7 @@ public static partial class VsCodeShellLog
         Message = "No VS Code command '{commandId}' is declared by any registered option",
         TypeCode = new[] { 'V', 'S', 'C', 'O', 'D', 'E' })]
     public static partial IGenericMessage UnknownCommand(
-        ILogger logger,
+        ILogger<T> logger,
         string commandId);
 
     /// <summary>
@@ -37,7 +38,7 @@ public static partial class VsCodeShellLog
         Message = "VS Code command '{commandId}' is declared but no handler is registered for it — was VsCodeCommandTypes.Register called?",
         TypeCode = new[] { 'V', 'S', 'C', 'O', 'D', 'E' })]
     public static partial IGenericMessage HandlerNotRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string commandId);
 
     /// <summary>
@@ -49,6 +50,6 @@ public static partial class VsCodeShellLog
         Message = "VS Code command '{commandId}' handler returned a failure",
         TypeCode = new[] { 'V', 'S', 'C', 'O', 'D', 'E' })]
     public static partial IGenericMessage HandlerFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string commandId);
 }

@@ -52,60 +52,74 @@ public sealed class DevSessionManager : IDevSessionManager
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IDevSession>> Open(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IDevSession>> Open(
         SessionRequest request,
         CancellationToken cancellationToken = default)
         => OpenCore(request, parentSessionId: null, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IDevSession>> OpenNested(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDevSession>> OpenNested(
         Guid parentSessionId,
         SessionRequest request,
         CancellationToken cancellationToken = default)
     {
         var parent = Get(parentSessionId);
-        if (parent.IsFailure) return parent;
+        if (!parent.HasSucceeded(out _)) return parent;
 
         return await OpenCore(request, parentSessionId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public IGenericResult<IDevSession> Get(Guid sessionId)
+    [ReturnsResultCodes(32030)]
+    public Result<IDevSession> Get(Guid sessionId)
         => _sessions.TryGetValue(sessionId, out var session)
-            ? GenericResult<IDevSession>.Success(session)
-            : GenericResult<IDevSession>.Failure(DevSessionManagerLog.SessionNotFoundById(_logger, sessionId));
+            ? Result<IDevSession>.Succeeded(session)
+            : Failure.From(DevSessionManagerLog<DevSessionManager>.SessionNotFoundById(_logger, sessionId));
 
     /// <inheritdoc />
-    public IGenericResult<IDevSession> Get(string key)
+    [ReturnsResultCodes(32031)]
+    public Result<IDevSession> Get(string key)
     {
         if (string.IsNullOrWhiteSpace(key)) throw new ArgumentException("Key is required.", nameof(key));
 
         var match = FindLiveByKey(key);
         return match is null
-            ? GenericResult<IDevSession>.Failure(DevSessionManagerLog.SessionNotFoundByKey(_logger, key))
-            : GenericResult<IDevSession>.Success(match);
+            ? Failure.From(DevSessionManagerLog<DevSessionManager>.SessionNotFoundByKey(_logger, key))
+            : Result<IDevSession>.Succeeded(match);
     }
 
     /// <inheritdoc />
     public IReadOnlyList<IDevSession> List() => _sessions.Values.ToArray();
 
     /// <inheritdoc />
-    public Task<IGenericResult<IDevSession>> Sleep(Guid sessionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(32030, 92036)]
+    [ReturnsResultCodeRange(42033, 42034)]
+    public Task<Result<IDevSession>> Sleep(Guid sessionId, CancellationToken cancellationToken = default)
         => Transition(sessionId, SleepingStateName, DevSessionTopics.Slept, "slept", cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IDevSession>> Wake(Guid sessionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(32030, 92036)]
+    [ReturnsResultCodeRange(42033, 42034)]
+    public Task<Result<IDevSession>> Wake(Guid sessionId, CancellationToken cancellationToken = default)
         => Transition(sessionId, OpenStateName, DevSessionTopics.Woke, "woken", cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IDevSession>> Close(Guid sessionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(32030, 92036)]
+    [ReturnsResultCodeRange(42033, 42034)]
+    public Task<Result<IDevSession>> Close(Guid sessionId, CancellationToken cancellationToken = default)
         => Transition(sessionId, DoneStateName, DevSessionTopics.Closed, "closed", cancellationToken);
 
     private const string OpenStateName = "Open";
     private const string SleepingStateName = "Sleeping";
     private const string DoneStateName = "Done";
 
-    private async Task<IGenericResult<IDevSession>> OpenCore(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IDevSession>> OpenCore(
         SessionRequest request,
         Guid? parentSessionId,
         CancellationToken cancellationToken)
@@ -113,36 +127,34 @@ public sealed class DevSessionManager : IDevSessionManager
         var existing = FindLiveByKey(request.Key);
         if (existing is not null)
         {
-            DevSessionManagerLog.SessionReused(_logger, existing.Id, request.Key);
-            return GenericResult<IDevSession>.Success(existing);
+            DevSessionManagerLog<DevSessionManager>.SessionReused(_logger, existing.Id, request.Key);
+            return Result<IDevSession>.Succeeded(existing);
         }
 
         var isolationLevel = IsolationLevels.ByName(request.IsolationLevelName);
         if (isolationLevel == IsolationLevels.NotFound)
         {
-            return GenericResult<IDevSession>.Failure(
-                DevSessionManagerLog.UnknownIsolationLevel(_logger, request.IsolationLevelName));
+            return Failure.From(DevSessionManagerLog<DevSessionManager>.UnknownIsolationLevel(_logger, request.IsolationLevelName));
         }
 
         var openState = SessionStates.ByName(OpenStateName);
         if (openState == SessionStates.NotFound)
         {
-            return GenericResult<IDevSession>.Failure(
-                DevSessionManagerLog.StateNotRegistered(_logger, OpenStateName));
+            return Failure.From(DevSessionManagerLog<DevSessionManager>.StateNotRegistered(_logger, OpenStateName));
         }
 
         var materialized = await isolationLevel
             .Materialize(_engine, request.Isolation, cancellationToken)
             .ConfigureAwait(false);
-        if (materialized.IsFailure)
+        if (!materialized.HasSucceeded(out var materializedValue))
         {
-            return materialized.ToNewResult<IDevSession>();
+            return materialized.PassUp<IDevSession>();
         }
 
         var session = new DevSession(
             Guid.NewGuid(),
             request.Key,
-            materialized.Value!,
+            materializedValue!,
             openState,
             DateTimeOffset.UtcNow,
             parentSessionId);
@@ -150,19 +162,21 @@ public sealed class DevSessionManager : IDevSessionManager
 
         if (parentSessionId is null)
         {
-            DevSessionManagerLog.SessionOpened(_logger, session.Id, session.Key, session.Copy.BranchName);
+            DevSessionManagerLog<DevSessionManager>.SessionOpened(_logger, session.Id, session.Key, session.Copy.BranchName);
             await PublishLifecycle(session, DevSessionTopics.Opened, cancellationToken).ConfigureAwait(false);
         }
         else
         {
-            DevSessionManagerLog.NestedSessionOpened(_logger, session.Id, parentSessionId.Value, session.Key);
+            DevSessionManagerLog<DevSessionManager>.NestedSessionOpened(_logger, session.Id, parentSessionId.Value, session.Key);
             await PublishLifecycle(session, DevSessionTopics.NestedOpened, cancellationToken).ConfigureAwait(false);
         }
 
-        return GenericResult<IDevSession>.Success(session);
+        return Result<IDevSession>.Succeeded(session);
     }
 
-    private async Task<IGenericResult<IDevSession>> Transition(
+    [ReturnsResultCodes(32030, 92036)]
+    [ReturnsResultCodeRange(42033, 42034)]
+    private async Task<Result<IDevSession>> Transition(
         Guid sessionId,
         string targetStateName,
         string topicLeaf,
@@ -171,37 +185,33 @@ public sealed class DevSessionManager : IDevSessionManager
     {
         if (!_sessions.TryGetValue(sessionId, out var session))
         {
-            return GenericResult<IDevSession>.Failure(
-                DevSessionManagerLog.SessionNotFoundById(_logger, sessionId));
+            return Failure.From(DevSessionManagerLog<DevSessionManager>.SessionNotFoundById(_logger, sessionId));
         }
 
         if (session.State.IsTerminal)
         {
-            return GenericResult<IDevSession>.Failure(
-                DevSessionManagerLog.SessionIsTerminal(_logger, sessionId, session.State.Name, attemptedOperation));
+            return Failure.From(DevSessionManagerLog<DevSessionManager>.SessionIsTerminal(_logger, sessionId, session.State.Name, attemptedOperation));
         }
 
         if (string.Equals(targetStateName, OpenStateName, StringComparison.Ordinal)
             && !string.Equals(session.State.Name, SleepingStateName, StringComparison.Ordinal))
         {
-            return GenericResult<IDevSession>.Failure(
-                DevSessionManagerLog.InvalidTransition(_logger, sessionId, session.State.Name, attemptedOperation));
+            return Failure.From(DevSessionManagerLog<DevSessionManager>.InvalidTransition(_logger, sessionId, session.State.Name, attemptedOperation));
         }
 
         var targetState = SessionStates.ByName(targetStateName);
         if (targetState == SessionStates.NotFound)
         {
-            return GenericResult<IDevSession>.Failure(
-                DevSessionManagerLog.StateNotRegistered(_logger, targetStateName));
+            return Failure.From(DevSessionManagerLog<DevSessionManager>.StateNotRegistered(_logger, targetStateName));
         }
 
         var previousStateName = session.State.Name;
         session.TransitionTo(targetState, DateTimeOffset.UtcNow);
-        DevSessionManagerLog.SessionTransitioned(_logger, sessionId, previousStateName, targetState.Name);
+        DevSessionManagerLog<DevSessionManager>.SessionTransitioned(_logger, sessionId, previousStateName, targetState.Name);
 
         await PublishLifecycle(session, topicLeaf, cancellationToken).ConfigureAwait(false);
 
-        return GenericResult<IDevSession>.Success(session);
+        return Result<IDevSession>.Succeeded(session);
     }
 
     private async Task PublishLifecycle(DevSession session, string leaf, CancellationToken cancellationToken)

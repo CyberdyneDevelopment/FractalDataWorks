@@ -66,12 +66,10 @@ internal sealed class PipelineRunEndsWithItsParentSteps(IUnitTestRuntimeProvider
         _host = await NewHost();
         var fireTime = DateTimeOffset.UtcNow.AddMinutes(-1);
         var accepted = await Host.Accept(new PipelineFireKey(_tenant, $"{Guid.NewGuid():D}:{fireTime:O}", fireTime), runMode);
-        accepted.IsSuccess.ShouldBeTrue(accepted.CurrentMessage);
-        _running = accepted.Value.Run;
+        _running = accepted.ShouldHaveSucceeded().Run;
         (await Host.AskToRun(_running, _tenant)).Starts.ShouldBeTrue();
         var child = await Host.AcceptUnder(_running, _tenant);
-        child.IsSuccess.ShouldBeTrue(child.CurrentMessage);
-        _waiting = child.Value;
+        _waiting = child.ShouldHaveSucceeded();
     }
 
     [Given("a waiting run an earlier version ended in its record only")]

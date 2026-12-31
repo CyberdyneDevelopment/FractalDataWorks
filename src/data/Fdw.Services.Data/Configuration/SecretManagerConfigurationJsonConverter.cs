@@ -55,7 +55,7 @@ public sealed class SecretManagerConfigurationJsonConverter : JsonConverter<ISec
             throw new SchemaRefusalException(
                 $"Secret manager '{name}' names implementation '{implementation}', which is not registered in SecretManagerTypes. "
                 + "Reference the package that provides that [Implementation] so its module initializer registers it before the schema is loaded.",
-                log => ConfigurationGatewayProviderLog.SecretManagerKindNotRegistered(log, name, implementation));
+                log => ConfigurationGatewayProviderLog<SchemaRefusalException>.SecretManagerKindNotRegistered(log, name, implementation));
         }
 
         var bodyType = kind.ConfigurationType;

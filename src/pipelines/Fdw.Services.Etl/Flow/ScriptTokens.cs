@@ -63,12 +63,16 @@ public static partial class ScriptTokens
     }
 
     /// <summary>Replaces every token with the value of the parameter or variable it names.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="owner">The step or component the script belongs to, for the failure.</param>
     /// <param name="text">The script text.</param>
     /// <param name="values">The parameters and variables as they are now, by name.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The text to run, or the failure that names the owner and the name that has no value or whose value is not a name.</returns>
-    public static IGenericResult<string> Render(string owner, string text, IReadOnlyDictionary<string, object?> values, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<string> Render<TOwner>(string owner, string text, IReadOnlyDictionary<string, object?> values, ILogger<TOwner> logger)
     {
         IGenericMessage? refused = null;
         var rendered = Token().Replace(text, match =>
@@ -82,7 +86,7 @@ public static partial class ScriptTokens
             var found = values.FirstOrDefault(pair => string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase));
             if (found.Key is null || found.Value is null)
             {
-                refused = FlowLog.ScriptTokenNotGiven(logger, owner, name);
+                refused = FlowLog<TOwner>.ScriptTokenNotGiven(logger, owner, name);
                 return match.Value;
             }
 
@@ -94,19 +98,19 @@ public static partial class ScriptTokens
                     return list;
                 }
 
-                refused = FlowDataOptionsLog.ListNotWritable(logger, owner, "script", name);
+                refused = FlowDataOptionsLog<TOwner>.ListNotWritable(logger, owner, "script", name);
                 return match.Value;
             }
 
             var value = Convert.ToString(found.Value, CultureInfo.InvariantCulture);
             if (value is null || !ASqlName().IsMatch(value))
             {
-                refused = FlowLog.ScriptTokenNotAName(logger, owner, name);
+                refused = FlowLog<TOwner>.ScriptTokenNotAName(logger, owner, name);
                 return match.Value;
             }
 
             return value;
         });
-        return refused is null ? GenericResult<string>.Success(rendered) : GenericResult<string>.Failure(refused);
+        return refused is null ? Result<string>.Succeeded(rendered) : Failure.From(refused);
     }
 }

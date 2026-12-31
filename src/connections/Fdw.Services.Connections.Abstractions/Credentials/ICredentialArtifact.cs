@@ -21,12 +21,12 @@ namespace Fdw.Services.Connections.Abstractions;
 /// <example>
 /// <code>
 /// // Factory receives artifact from provider
-/// public IGenericResult&lt;IGenericConnection&gt; Get(
+/// public Result&lt;IGenericConnection&gt; Get(
 ///     IConnectionImplementationConfiguration config,
 ///     ICredentialArtifact credentials)
 /// {
 ///     if (credentials is not OAuthClientArtifact oauthArtifact)
-///         return GenericResult&lt;IGenericConnection&gt;.Failure(new GenericMessage("Wrong artifact type"));
+///         return Failure.From(MyLog.WrongArtifactType(logger));
 ///
 ///     var clientId = oauthArtifact.ClientId;
 ///     var clientSecret = oauthArtifact.ClientSecret;

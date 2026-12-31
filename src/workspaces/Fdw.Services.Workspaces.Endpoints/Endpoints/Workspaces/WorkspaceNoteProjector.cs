@@ -43,7 +43,9 @@ public sealed class WorkspaceNoteProjector
     /// unreadable user store is not an account that no longer resolves. A note that states no workspace, or one <paramref name="workspaceNames"/> does not name,
     /// and a read that succeeds with no value are refused (<c>WorkspaceLoadReturnedNoValue</c>), never projected with a name chosen here.
     /// </returns>
-    public async Task<IGenericResult<IList<WorkspaceNoteResponse>>> Threads(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IList<WorkspaceNoteResponse>>> Threads(
         IReadOnlyDictionary<Guid, string> workspaceNames,
         IReadOnlyList<INoteImplementationConfiguration> current,
         IReadOnlyList<INoteImplementationConfiguration> selected,
@@ -70,20 +72,20 @@ public sealed class WorkspaceNoteProjector
             raisedIn[note.Id] = workspaceName;
         }
         var authors = await AuthorNames(shown, cancellationToken).ConfigureAwait(false);
-        if (authors.IsFailure)
-            return authors.ToNewResult<IList<WorkspaceNoteResponse>>();
-        if (authors.Value is not { } authorNames)
+        if (!authors.HasSucceeded(out var authorsValue))
+            return authors.PassUp<IList<WorkspaceNoteResponse>>();
+        if (authorsValue is not { } authorNames)
             return NoValue<IList<WorkspaceNoteResponse>>("the note authors");
 
         // One read of each kind's label source for all the subjects the page shows, not one per subject.
         var labels = await _labels.Of(shown.Select(note => (Kind: note.SubjectType, Id: note.SubjectId)), cancellationToken).ConfigureAwait(false);
-        if (labels.IsFailure)
-            return labels.ToNewResult<IList<WorkspaceNoteResponse>>();
-        if (labels.Value is not { } subjectLabels)
+        if (!labels.HasSucceeded(out var labelsValue))
+            return labels.PassUp<IList<WorkspaceNoteResponse>>();
+        if (labelsValue is not { } subjectLabels)
             return NoValue<IList<WorkspaceNoteResponse>>("the subject labels");
 
         IList<WorkspaceNoteResponse> threads = [.. tops.Select(top => Respond(top, raisedIn, answers, authorNames, subjectLabels, new HashSet<Guid>()))];
-        return GenericResult<IList<WorkspaceNoteResponse>>.Success(threads);
+        return Result<IList<WorkspaceNoteResponse>>.Succeeded(threads);
     }
 
     /// <summary>Projects one note, with the replies it has.</summary>
@@ -93,24 +95,27 @@ public sealed class WorkspaceNoteProjector
     /// <param name="note">The note.</param>
     /// <param name="cancellationToken">A token to cancel the reads.</param>
     /// <returns>Success with the note; a failure from a label source, passed up unchanged.</returns>
-    public async Task<IGenericResult<WorkspaceNoteResponse>> One(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<WorkspaceNoteResponse>> One(
         string workspaceName, IReadOnlyList<INoteImplementationConfiguration> current, INoteImplementationConfiguration note, CancellationToken cancellationToken = default)
     {
         if (note.WorkspaceId is not { } workspaceId)
             return NoValue<WorkspaceNoteResponse>($"note {note.Id}");
 
         var projected = await Threads(new Dictionary<Guid, string> { [workspaceId] = workspaceName }, current, [note], cancellationToken).ConfigureAwait(false);
-        if (projected.IsFailure)
-            return projected.ToNewResult<WorkspaceNoteResponse>();
+        if (!projected.HasSucceeded(out var projectedValue))
+            return projected.PassUp<WorkspaceNoteResponse>();
 
         // The one note asked for is the one thread: an answer without it is a fault of the projection, never an empty response.
-        return projected.Value is [var thread, ..]
-            ? GenericResult<WorkspaceNoteResponse>.Success(thread)
+        return projectedValue is [var thread, ..]
+            ? Result<WorkspaceNoteResponse>.Succeeded(thread)
             : NoValue<WorkspaceNoteResponse>(workspaceName);
     }
 
-    private IGenericResult<T> NoValue<T>(string what) =>
-        GenericResult<T>.Failure(WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), _logger, ResultDetails.Create("name", what));
+    [ReturnsResultCodes(90000)]
+    private Result<T> NoValue<T>(string what) =>
+        Failure.From(WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), _logger, ResultDetails.Create("name", what));
 
     private static List<INoteImplementationConfiguration> Descendants(
         IReadOnlyList<INoteImplementationConfiguration> tops, ILookup<Guid, INoteImplementationConfiguration> answers)
@@ -132,7 +137,9 @@ public sealed class WorkspaceNoteProjector
         return shown;
     }
 
-    private async Task<IGenericResult<Dictionary<Guid, string?>>> AuthorNames(IReadOnlyList<INoteImplementationConfiguration> notes, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Dictionary<Guid, string?>>> AuthorNames(IReadOnlyList<INoteImplementationConfiguration> notes, CancellationToken cancellationToken)
     {
         // Resolved once per distinct author rather than once per note: a busy workspace is mostly one person's notes, and the same lookup repeated per row
         // is the shape that turns a list into N queries.
@@ -142,15 +149,15 @@ public sealed class WorkspaceNoteProjector
             var user = await _users.Get(authorId, cancellationToken).ConfigureAwait(false);
 
             // A read that failed ends the read, as it is: an unreadable user store must not look like a departed account (FDW-8984 did the same for a promotion's sources).
-            if (user.IsFailure)
-                return user.ToNewResult<Dictionary<Guid, string?>>();
+            if (!user.HasSucceeded(out var userValue))
+                return user.PassUp<Dictionary<Guid, string?>>();
 
             // Null, never empty. The client draws initials from this, so an empty string gives an empty avatar that reads as a rendering bug rather
             // than as a departed colleague; a read that succeeded and found no user, or one with no name, is the one case the note still shows, with no name.
-            names[authorId] = user.Value is { Name.Length: > 0 } found ? found.Name : null;
+            names[authorId] = userValue is { Name.Length: > 0 } found ? found.Name : null;
         }
 
-        return GenericResult<Dictionary<Guid, string?>>.Success(names);
+        return Result<Dictionary<Guid, string?>>.Succeeded(names);
     }
 
     private static WorkspaceNoteResponse Respond(

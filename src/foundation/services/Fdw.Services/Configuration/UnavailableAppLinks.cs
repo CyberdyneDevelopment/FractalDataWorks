@@ -17,39 +17,45 @@ namespace Fdw.Services.Configuration;
 /// </remarks>
 public sealed class UnavailableAppLinks : IConfigurationAppLinks
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<UnavailableAppLinks> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="UnavailableAppLinks"/> class.</summary>
     /// <param name="logger">The logger.</param>
-    public UnavailableAppLinks(ILogger? logger = null)
+    public UnavailableAppLinks(ILogger<UnavailableAppLinks>? logger = null)
     {
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<UnavailableAppLinks>.Instance;
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Attach(AppLinkRequest request, string app, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult.Failure(DefaultConfigurationProviderLog.AppLinksUnavailable(_logger, app)));
+    [ReturnsResultCodes(21713)]
+    public Task<Result> Attach(AppLinkRequest request, string app, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Failure.From(DefaultConfigurationProviderLog<UnavailableAppLinks>.AppLinksUnavailable(_logger, app)));
 
     /// <inheritdoc />
-    public Task<IGenericResult> Detach(AppLinkRequest request, string app, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult.Failure(DefaultConfigurationProviderLog.AppLinksUnavailable(_logger, app)));
+    [ReturnsResultCodes(21713)]
+    public Task<Result> Detach(AppLinkRequest request, string app, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Failure.From(DefaultConfigurationProviderLog<UnavailableAppLinks>.AppLinksUnavailable(_logger, app)));
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<AppLink>>> AppsOf(AppLinkRequest request, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult<IReadOnlyList<AppLink>>>(GenericResult<IReadOnlyList<AppLink>>.Success([]));
+    [ReturnsResultCodes]
+    public Task<Result<IReadOnlyList<AppLink>>> AppsOf(AppLinkRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<IReadOnlyList<AppLink>>.Succeeded([]));
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<Guid>>> MembersOf(string kind, string app, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult<IReadOnlyList<Guid>>>(GenericResult<IReadOnlyList<Guid>>.Failure(DefaultConfigurationProviderLog.AppLinksUnavailable(_logger, app)));
+    [ReturnsResultCodes(21713)]
+    public Task<Result<IReadOnlyList<Guid>>> MembersOf(string kind, string app, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<IReadOnlyList<Guid>>>(Failure.From(DefaultConfigurationProviderLog<UnavailableAppLinks>.AppLinksUnavailable(_logger, app)));
 
     /// <inheritdoc />
-    public Task<IGenericResult<IFilterNode>> InApp(string kind, string app, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult<IFilterNode>>(GenericResult<IFilterNode>.Failure(DefaultConfigurationProviderLog.AppLinksUnavailable(_logger, app)));
+    [ReturnsResultCodes(21713)]
+    public Task<Result<IFilterNode>> InApp(string kind, string app, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<IFilterNode>>(Failure.From(DefaultConfigurationProviderLog<UnavailableAppLinks>.AppLinksUnavailable(_logger, app)));
 
     /// <inheritdoc />
-    public Task<IGenericResult> Release(AppLinkRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public Task<Result> Release(AppLinkRequest request, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
-        DefaultConfigurationProviderLog.AppLinksNotKept(_logger, request.Kind, request.Name);
-        return Task.FromResult(GenericResult.Success());
+        DefaultConfigurationProviderLog<UnavailableAppLinks>.AppLinksNotKept(_logger, request.Kind, request.Name);
+        return Task.FromResult(Result.Succeeded());
     }
 }

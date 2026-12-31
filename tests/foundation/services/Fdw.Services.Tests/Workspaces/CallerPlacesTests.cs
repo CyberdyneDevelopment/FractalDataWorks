@@ -41,7 +41,7 @@ public class CallerPlacesTests
         var ancestry = new Mock<IPlaceAncestry>();
         ancestry
             .Setup(a => a.Get(kind, id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<PlaceStep>>.Success(steps));
+            .ReturnsAsync(Result<IReadOnlyList<PlaceStep>>.Succeeded(steps));
         return ancestry.Object;
     }
 
@@ -72,11 +72,11 @@ public class CallerPlacesTests
         var steps = new[] { new PlaceStep(PlaceKinds.Organization, Finance, 0), new PlaceStep(PlaceKinds.Tenant, Tenant, 1) };
         var ancestry = Ancestry(PlaceKinds.Organization, Finance, steps);
 
-        var own = await CallerPlaces.Above(ancestry, new CallerPlace(PlaceKinds.Organization, Finance, Tenant), NullLogger.Instance, TestContext.Current.CancellationToken);
-        var other = await CallerPlaces.Above(ancestry, new CallerPlace(PlaceKinds.Organization, Finance, OtherTenant), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var own = await CallerPlaces.Above(ancestry, new CallerPlace(PlaceKinds.Organization, Finance, Tenant), NullLogger<CallerPlacesTests>.Instance, TestContext.Current.CancellationToken);
+        var other = await CallerPlaces.Above(ancestry, new CallerPlace(PlaceKinds.Organization, Finance, OtherTenant), NullLogger<CallerPlacesTests>.Instance, TestContext.Current.CancellationToken);
 
-        own.IsSuccess.ShouldBeTrue();
-        own.Value.ShouldBe(steps);
+        own.HasSucceeded(out var ownValue).ShouldBeTrue();
+        ownValue.ShouldBe(steps);
         other.IsFailure.ShouldBeTrue();
     }
 

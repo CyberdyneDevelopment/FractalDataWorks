@@ -26,7 +26,7 @@ public sealed class NotificationAddressGateTests
     private static readonly Uri MailServer = new("smtp://mail.example.com:587");
     private static readonly Uri Internal = new("http://10.20.30.41:8080/api");
 
-    private static (Mock<INotificationType> Type, INotificationImplementationConfiguration Channel) Calling(IGenericResult<IReadOnlyList<Uri>> answer)
+    private static (Mock<INotificationType> Type, INotificationImplementationConfiguration Channel) Calling(Result<IReadOnlyList<Uri>> answer)
     {
         var channel = new Mock<INotificationImplementationConfiguration>();
         channel.SetupGet(c => c.Name).Returns("OnCall");
@@ -36,8 +36,8 @@ public sealed class NotificationAddressGateTests
         return (type, channel.Object);
     }
 
-    private static IGenericResult<IReadOnlyList<Uri>> Addresses(params Uri[] addresses)
-        => GenericResult<IReadOnlyList<Uri>>.Success(addresses);
+    private static Result<IReadOnlyList<Uri>> Addresses(params Uri[] addresses)
+        => Result<IReadOnlyList<Uri>>.Succeeded(addresses);
 
     private static Mock<IOutboundAddressPolicy> Policy(params Uri[] allowed)
     {
@@ -45,8 +45,8 @@ public sealed class NotificationAddressGateTests
         policy
             .Setup(p => p.Check(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Uri address, CancellationToken _) => Array.IndexOf(allowed, address) >= 0
-                ? GenericResult.Success()
-                : GenericResult.Failure(
+                ? Result.Succeeded()
+                : Failure.From(
                     ServicesResultCodes.ByName("OutboundAddressNotAllowed"),
                     ResultDetails.Create("address", address.ToString(), "setting", "AllowedOutboundAddresses")));
         return policy;
@@ -94,7 +94,7 @@ public sealed class NotificationAddressGateTests
     [Trait("Category", "Notifications.FDW9245")]
     public async Task AChannelTypeThatCannotDecideItsAddressesIsRefusedAndTheListIsNeverAsked()
     {
-        var undetermined = GenericResult<IReadOnlyList<Uri>>.Failure(
+        var undetermined = Failure.From(
             NotificationResultCodes.ByName("NotificationAddressUndetermined"),
             ResultDetails.Create("name", "OnCall", "reason", "the address is not absolute"));
         var (type, channel) = Calling(undetermined);

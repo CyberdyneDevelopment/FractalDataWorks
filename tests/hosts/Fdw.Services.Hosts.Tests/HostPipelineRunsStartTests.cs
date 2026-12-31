@@ -33,10 +33,10 @@ public sealed class HostPipelineRunsStartTests
     {
         RowIs(new HostPipelineRunsConfiguration { Name = EtlHost, OperationalConnection = "OpsDb", HostsRuns = true, HostsQueuedRuns = true });
 
-        var read = await HostPipelineRunsStart.Read(_provider.Object, EtlHost, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await HostPipelineRunsStart.Read(_provider.Object, EtlHost, NullLogger<HostPipelineRunsStartTests>.Instance, TestContext.Current.CancellationToken);
 
         read.IsSuccess.ShouldBeTrue();
-        var runs = read.Value.ShouldNotBeNull();
+        var runs = read.ShouldHaveSucceeded().ShouldNotBeNull();
         runs.HostName.ShouldBe(EtlHost);
         runs.OperationalConnection.ShouldBe("OpsDb");
         runs.HostsAtOnceRuns.ShouldBeTrue();
@@ -50,9 +50,9 @@ public sealed class HostPipelineRunsStartTests
     {
         RowIs(new HostPipelineRunsConfiguration { Name = EtlHost, OperationalConnection = "OpsDb", HostsRuns = true, HostsQueuedRuns = false });
 
-        var read = await HostPipelineRunsStart.Read(_provider.Object, EtlHost, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await HostPipelineRunsStart.Read(_provider.Object, EtlHost, NullLogger<HostPipelineRunsStartTests>.Instance, TestContext.Current.CancellationToken);
 
-        var runs = read.Value.ShouldNotBeNull();
+        var runs = read.ShouldHaveSucceeded().ShouldNotBeNull();
         runs.OperationalConnection.ShouldBe("OpsDb");
         runs.HostsAtOnceRuns.ShouldBeTrue();
         runs.HostsQueuedRuns.ShouldBeFalse();
@@ -65,9 +65,9 @@ public sealed class HostPipelineRunsStartTests
     {
         RowIs(new HostPipelineRunsConfiguration { Name = "FdwReferenceApi", OperationalConnection = "OpsDb", HostsRuns = false, HostsQueuedRuns = false });
 
-        var read = await HostPipelineRunsStart.Read(_provider.Object, "FdwReferenceApi", NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await HostPipelineRunsStart.Read(_provider.Object, "FdwReferenceApi", NullLogger<HostPipelineRunsStartTests>.Instance, TestContext.Current.CancellationToken);
 
-        var runs = read.Value.ShouldNotBeNull();
+        var runs = read.ShouldHaveSucceeded().ShouldNotBeNull();
         runs.OperationalConnection.ShouldBe("OpsDb");
         runs.HostsAtOnceRuns.ShouldBeFalse();
         runs.HostsQueuedRuns.ShouldBeFalse();
@@ -79,13 +79,13 @@ public sealed class HostPipelineRunsStartTests
     public async Task AHostWithNoRowStopsWithItsCode()
     {
         _provider.Setup(p => p.Get(EtlHost, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineRunsImplementationConfiguration>.Success(null!));
-        _provider.Setup(p => p.HasRow(EtlHost, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(false));
+            .ReturnsAsync(Result<IPipelineRunsImplementationConfiguration>.NoValue());
+        _provider.Setup(p => p.HasRow(EtlHost, It.IsAny<CancellationToken>())).ReturnsAsync(Result<bool>.Succeeded(false));
 
-        var read = await HostPipelineRunsStart.Read(_provider.Object, EtlHost, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await HostPipelineRunsStart.Read(_provider.Object, EtlHost, NullLogger<HostPipelineRunsStartTests>.Instance, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
-        var expected = HostPipelineRunsLog.RowMissing(NullLogger.Instance, EtlHost).Code;
+        var expected = HostPipelineRunsLog<HostPipelineRunsStartTests>.RowMissing(NullLogger<HostPipelineRunsStartTests>.Instance, EtlHost).Code;
         read.Messages.ShouldContain(message => message.Code == expected);
     }
 
@@ -96,10 +96,10 @@ public sealed class HostPipelineRunsStartTests
     {
         RowIs(new HostPipelineRunsConfiguration { Name = EtlHost, OperationalConnection = " ", HostsQueuedRuns = true });
 
-        var read = await HostPipelineRunsStart.Read(_provider.Object, EtlHost, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await HostPipelineRunsStart.Read(_provider.Object, EtlHost, NullLogger<HostPipelineRunsStartTests>.Instance, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
-        var expected = HostPipelineRunsLog.OperationalConnectionNotStated(NullLogger.Instance, EtlHost).Code;
+        var expected = HostPipelineRunsLog<HostPipelineRunsStartTests>.OperationalConnectionNotStated(NullLogger<HostPipelineRunsStartTests>.Instance, EtlHost).Code;
         read.Messages.ShouldContain(message => message.Code == expected);
     }
 
@@ -109,13 +109,13 @@ public sealed class HostPipelineRunsStartTests
     public async Task ARowWithNoImplementationRecordStopsTheHostWithItsCode()
     {
         _provider.Setup(p => p.Get(EtlHost, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineRunsImplementationConfiguration>.Success(null!));
-        _provider.Setup(p => p.HasRow(EtlHost, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<bool>.Success(true));
+            .ReturnsAsync(Result<IPipelineRunsImplementationConfiguration>.NoValue());
+        _provider.Setup(p => p.HasRow(EtlHost, It.IsAny<CancellationToken>())).ReturnsAsync(Result<bool>.Succeeded(true));
 
-        var read = await HostPipelineRunsStart.Read(_provider.Object, EtlHost, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await HostPipelineRunsStart.Read(_provider.Object, EtlHost, NullLogger<HostPipelineRunsStartTests>.Instance, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
-        var expected = HostPipelineRunsLog.ImplementationRowMissing(NullLogger.Instance, EtlHost).Code;
+        var expected = HostPipelineRunsLog<HostPipelineRunsStartTests>.ImplementationRowMissing(NullLogger<HostPipelineRunsStartTests>.Instance, EtlHost).Code;
         read.Messages.ShouldContain(message => message.Code == expected);
     }
 
@@ -128,10 +128,10 @@ public sealed class HostPipelineRunsStartTests
     {
         RowIs(new HostPipelineRunsConfiguration { Name = EtlHost, OperationalConnection = "OpsDb", HostsRuns = hostsRuns, HostsQueuedRuns = hostsQueuedRuns });
 
-        var read = await HostPipelineRunsStart.Read(_provider.Object, EtlHost, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await HostPipelineRunsStart.Read(_provider.Object, EtlHost, NullLogger<HostPipelineRunsStartTests>.Instance, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
-        var expected = HostPipelineRunsLog.RunSwitchesNotStated(NullLogger.Instance, EtlHost).Code;
+        var expected = HostPipelineRunsLog<HostPipelineRunsStartTests>.RunSwitchesNotStated(NullLogger<HostPipelineRunsStartTests>.Instance, EtlHost).Code;
         read.Messages.ShouldContain(message => message.Code == expected);
     }
 
@@ -142,9 +142,9 @@ public sealed class HostPipelineRunsStartTests
     {
         var failed = new GenericMessage(MessageSeverity.Error, "the server tier could not be read");
         _provider.Setup(p => p.Get(EtlHost, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineRunsImplementationConfiguration>.Failure(failed));
+            .ReturnsAsync(Failure.From(failed));
 
-        var read = await HostPipelineRunsStart.Read(_provider.Object, EtlHost, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var read = await HostPipelineRunsStart.Read(_provider.Object, EtlHost, NullLogger<HostPipelineRunsStartTests>.Instance, TestContext.Current.CancellationToken);
 
         read.IsFailure.ShouldBeTrue();
         read.Messages.ShouldContain(failed);
@@ -164,7 +164,7 @@ public sealed class HostPipelineRunsStartTests
         var read = HostPipelineRunsStart.ReadAtRegistration(builder, NullLoggerFactory.Instance);
 
         read.IsSuccess.ShouldBeTrue();
-        read.Value.ShouldNotBeNull().HostsQueuedRuns.ShouldBeFalse();
+        read.ShouldHaveSucceeded().ShouldNotBeNull().HostsQueuedRuns.ShouldBeFalse();
         _provider.Verify(p => p.Get(EtlHost, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -180,7 +180,7 @@ public sealed class HostPipelineRunsStartTests
         var read = HostPipelineRunsStart.ReadAtRegistration(builder, NullLoggerFactory.Instance);
 
         read.IsFailure.ShouldBeTrue();
-        var expected = HostPipelineRunsLog.ReadServiceMissing(NullLogger.Instance, nameof(IConfigurationGatewayProvider)).Code;
+        var expected = HostPipelineRunsLog<HostPipelineRunsStartTests>.ReadServiceMissing(NullLogger<HostPipelineRunsStartTests>.Instance, nameof(IConfigurationGatewayProvider)).Code;
         read.Messages.ShouldContain(message => message.Code == expected);
     }
 
@@ -197,5 +197,5 @@ public sealed class HostPipelineRunsStartTests
 
     private void RowIs(HostPipelineRunsConfiguration row)
         => _provider.Setup(p => p.Get(row.Name, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineRunsImplementationConfiguration>.Success(row));
+            .ReturnsAsync(Result<IPipelineRunsImplementationConfiguration>.Succeeded(row));
 }

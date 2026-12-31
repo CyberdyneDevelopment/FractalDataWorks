@@ -18,10 +18,11 @@ public sealed class PartialWorkspaceReadinessClass : WorkspaceReadinessClassBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult Tally(WorkspaceReadinessResponse response, ICollection<string> blocked, string dataSetName, ILogger logger)
+    [ReturnsResultCodes]
+    public override Result Tally(WorkspaceReadinessResponse response, ICollection<string> blocked, string dataSetName, ILogger logger)
     {
         response.Partial++;
         blocked.Add(dataSetName);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

@@ -26,7 +26,7 @@ public sealed class IdentityHttpClientAddressTests
         var policy = new Mock<IOutboundAddressPolicy>(MockBehavior.Strict);
         policy
             .Setup(p => p.Check(It.IsAny<Uri>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Uri address, CancellationToken _) => GenericResult.Failure(
+            .ReturnsAsync((Uri address, CancellationToken _) => Failure.From(
                 ServicesResultCodes.ByName("OutboundAddressNotAllowed"),
                 ResultDetails.Create("address", address.ToString(), "setting", "AllowedOutboundAddresses")));
 

@@ -32,10 +32,10 @@ public sealed class WorkspaceItemsTests
 
         public string ItemType => itemType;
 
-        public Task<IGenericResult<WorkspaceItemPage>> List(WorkspaceItemsAsked asked, CancellationToken cancellationToken = default)
+        public Task<Result<WorkspaceItemPage>> List(WorkspaceItemsAsked asked, CancellationToken cancellationToken = default)
         {
             Asked.Add(asked);
-            return Task.FromResult<IGenericResult<WorkspaceItemPage>>(GenericResult<WorkspaceItemPage>.Success(
+            return Task.FromResult<Result<WorkspaceItemPage>>(Result<WorkspaceItemPage>.Succeeded(
                 WorkspaceItemPage.Of(names.Select(name => new WorkspaceItem(Guid.NewGuid(), name, itemType, null, default, asked.Rights)), asked)));
         }
     }
@@ -43,7 +43,7 @@ public sealed class WorkspaceItemsTests
     private static WorkspaceItems Items(WorkspaceConfiguration workspace, WorkspaceAccessPolicy policy, params IWorkspaceItemSource[] sources)
     {
         var workspaces = new Mock<IWorkspaceConfigurationProvider>(MockBehavior.Strict);
-        workspaces.Setup(w => w.Get("Quakes", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IWorkspaceImplementationConfiguration>.Success(workspace));
+        workspaces.Setup(w => w.Get("Quakes", It.IsAny<CancellationToken>())).ReturnsAsync(Result<IWorkspaceImplementationConfiguration>.Succeeded(workspace));
         return new WorkspaceItems(workspaces.Object, policy, sources);
     }
 
@@ -52,7 +52,7 @@ public sealed class WorkspaceItemsTests
         Id = Guid.NewGuid(), Name = name, ResourceType = itemType, ResourceId = id is { } same ? same : Guid.NewGuid(), Relationship = relationship,
     };
 
-    private static Task<IGenericResult<WorkspaceItemPage>> Ask(WorkspaceItems items, string itemType, string? search = null, int skip = 0, int take = 50)
+    private static Task<Result<WorkspaceItemPage>> Ask(WorkspaceItems items, string itemType, string? search = null, int skip = 0, int take = 50)
         => items.List("Quakes", new WorkspaceItemsQuery(itemType, search, skip, take), TestContext.Current.CancellationToken);
 
     [Fact]
@@ -67,10 +67,10 @@ public sealed class WorkspaceItemsTests
 
         var listed = await Ask(Items(workspace, CallerInWorkspace.Policy()), "DataStore");
 
-        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
-        listed.Value!.Items.Select(item => (item.Name, item.ItemType)).ShouldBe([("Acme", "DataContainer"), ("Beta", "DataStore"), ("Sales", "DataStore")]);
-        listed.Value.Items.ShouldAllBe(item => item.Rights == new WorkspaceItemRights(true, true, false, false));
-        listed.Value.HasMore.ShouldBeFalse();
+        var page = listed.ShouldHaveSucceeded();
+        page.Items.Select(item => (item.Name, item.ItemType)).ShouldBe([("Acme", "DataContainer"), ("Beta", "DataStore"), ("Sales", "DataStore")]);
+        page.Items.ShouldAllBe(item => item.Rights == new WorkspaceItemRights(true, true, false, false));
+        page.HasMore.ShouldBeFalse();
     }
 
     [Fact]
@@ -80,13 +80,13 @@ public sealed class WorkspaceItemsTests
         workspace.Resources = [.. new[] { "A1", "A2", "A3", "B1" }.Select(name => Linked("DataSet", name))];
         var items = Items(workspace, CallerInWorkspace.Policy());
 
-        var first = await Ask(items, "DataSet", "a", take: 2);
-        var second = await Ask(items, "DataSet", "a", skip: 2, take: 2);
+        var first = (await Ask(items, "DataSet", "a", take: 2)).ShouldHaveSucceeded();
+        var second = (await Ask(items, "DataSet", "a", skip: 2, take: 2)).ShouldHaveSucceeded();
 
-        first.Value!.Items.Select(item => item.Name).ShouldBe(["A1", "A2"]);
-        first.Value.HasMore.ShouldBeTrue();
-        second.Value!.Items.Select(item => item.Name).ShouldBe(["A3"]);
-        second.Value.HasMore.ShouldBeFalse();
+        first.Items.Select(item => item.Name).ShouldBe(["A1", "A2"]);
+        first.HasMore.ShouldBeTrue();
+        second.Items.Select(item => item.Name).ShouldBe(["A3"]);
+        second.HasMore.ShouldBeFalse();
     }
 
     [Fact]
@@ -96,7 +96,7 @@ public sealed class WorkspaceItemsTests
 
         var listed = await Ask(Items(CallerInWorkspace.Workspace("Steward"), CallerInWorkspace.Policy(), source), TestMembersOnlyWorkspaceItemType.TypeName, "pl", 0, 7);
 
-        listed.Value!.Items.ShouldHaveSingleItem().Name.ShouldBe("Plan");
+        listed.ShouldHaveSucceeded().Items.ShouldHaveSingleItem().Name.ShouldBe("Plan");
         var asked = source.Asked.ShouldHaveSingleItem();
         (asked.Search, asked.Skip, asked.Take, asked.Rights).ShouldBe(("pl", 0, 7, WorkspaceItemRights.All));
     }

@@ -1,3 +1,4 @@
+using System.Threading;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -45,25 +46,25 @@ public sealed class ApiTestSuiteScreen : ScreenBase
     }
 
     /// <inheritdoc />
-    public override async Task<NavigationResult> Show()
+    public override async Task<NavigationResult> Show(CancellationToken cancellationToken = default)
     {
         RenderHeader();
 
-        var folders = await suite.GetFolders().ConfigureAwait(false);
-        if (folders.IsFailure)
+        var folders = await suite.GetFolders(cancellationToken).ConfigureAwait(false);
+        if (!folders.HasSucceeded(out var foldersValue))
         {
-            RenderWarning(folders.FailureReason().Message);
+            RenderRefusal(folders.WithoutValue());
             Console.WriteLine();
 
             if (Console.Confirm($"[{Theme.Colors.Primary}]Pull the OpenAPI document and generate it now?[/]", true))
             {
-                return await Refresh().ConfigureAwait(false);
+                return await Refresh(cancellationToken).ConfigureAwait(false);
             }
 
             return NavigationResult.Pop();
         }
 
-        RenderCoverage(folders.Value ?? []);
+        RenderCoverage(foldersValue ?? []);
 
         var choices = new List<(string Id, string Label)>
         {
@@ -83,10 +84,10 @@ public sealed class ApiTestSuiteScreen : ScreenBase
 
         return selected.Id switch
         {
-            "run-all" => await RunAndReport(null).ConfigureAwait(false),
-            "run-folder" => await RunFolder(folders.Value ?? []).ConfigureAwait(false),
-            "failures" => await ShowFailures().ConfigureAwait(false),
-            "refresh" => await Refresh().ConfigureAwait(false),
+            "run-all" => await RunAndReport(null, cancellationToken).ConfigureAwait(false),
+            "run-folder" => await RunFolder(foldersValue ?? [], cancellationToken).ConfigureAwait(false),
+            "failures" => await ShowFailures(cancellationToken).ConfigureAwait(false),
+            "refresh" => await Refresh(cancellationToken).ConfigureAwait(false),
             _ => NavigationResult.Pop(),
         };
     }
@@ -115,7 +116,7 @@ public sealed class ApiTestSuiteScreen : ScreenBase
         Console.WriteLine();
     }
 
-    private async Task<NavigationResult> RunFolder(IReadOnlyList<NewmanFolder> folders)
+    private async Task<NavigationResult> RunFolder(IReadOnlyList<NewmanFolder> folders, CancellationToken cancellationToken)
     {
         if (folders.Count == 0)
         {
@@ -130,10 +131,10 @@ public sealed class ApiTestSuiteScreen : ScreenBase
                 .UseConverter(f => $"{f.Name} ({f.RequestCount.ToString(CultureInfo.InvariantCulture)})")
                 .HighlightStyle(new Style(Theme.Colors.Selected)));
 
-        return await RunAndReport(picked.Name).ConfigureAwait(false);
+        return await RunAndReport(picked.Name, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<NavigationResult> RunAndReport(string? folder)
+    private async Task<NavigationResult> RunAndReport(string? folder, CancellationToken cancellationToken)
     {
         Console.WriteLine();
         Console.MarkupLine($"[{Theme.Colors.Info}]Running {Markup.Escape(folder ?? ScreenPlaceholders.WholeSuite)}…[/]");
@@ -141,16 +142,16 @@ public sealed class ApiTestSuiteScreen : ScreenBase
 
         // The runner streams its own output to this terminal, so there is no spinner here —
         // hiding a long run behind a spinner would hide the only progress there is.
-        var run = await suite.Run(folder).ConfigureAwait(false);
+        var run = await suite.Run(folder, cancellationToken).ConfigureAwait(false);
         Console.WriteLine();
 
-        if (run.IsFailure)
+        if (!run.HasSucceeded(out var runValue))
         {
-            RenderWarning(run.FailureReason().Message);
+            RenderRefusal(run.WithoutValue());
             return Pause();
         }
 
-        var result = run.Value!;
+        var result = runValue!;
         var summary =
             $"{result.Requests.ToString(CultureInfo.InvariantCulture)} request(s), " +
             $"{result.Assertions.ToString(CultureInfo.InvariantCulture)} assertion(s), " +
@@ -165,27 +166,27 @@ public sealed class ApiTestSuiteScreen : ScreenBase
 
         RenderWarning(summary);
         Console.WriteLine();
-        await RenderFailures().ConfigureAwait(false);
+        await RenderFailures(cancellationToken).ConfigureAwait(false);
         return Pause();
     }
 
-    private async Task<NavigationResult> ShowFailures()
+    private async Task<NavigationResult> ShowFailures(CancellationToken cancellationToken)
     {
         Console.WriteLine();
-        await RenderFailures().ConfigureAwait(false);
+        await RenderFailures(cancellationToken).ConfigureAwait(false);
         return Pause();
     }
 
-    private async Task RenderFailures()
+    private async Task RenderFailures(CancellationToken cancellationToken)
     {
-        var failures = await suite.GetLastFailures().ConfigureAwait(false);
-        if (failures.IsFailure)
+        var failures = await suite.GetLastFailures(cancellationToken).ConfigureAwait(false);
+        if (!failures.HasSucceeded(out var failuresValue))
         {
-            RenderWarning(failures.FailureReason().Message);
+            RenderRefusal(failures.WithoutValue());
             return;
         }
 
-        var list = failures.Value ?? [];
+        var list = failuresValue ?? [];
         if (list.Count == 0)
         {
             RenderSuccess("Every assertion in the last run passed.");
@@ -213,19 +214,19 @@ public sealed class ApiTestSuiteScreen : ScreenBase
             $"[{Theme.Colors.Muted}]A 404 on 'requires auth' means the route is not mapped. A 5xx means the API's own log has a stack.[/]");
     }
 
-    private async Task<NavigationResult> Refresh()
+    private async Task<NavigationResult> Refresh(CancellationToken cancellationToken)
     {
         Console.WriteLine();
-        var refreshed = await suite.Refresh().ConfigureAwait(false);
+        var refreshed = await suite.Refresh(cancellationToken).ConfigureAwait(false);
         Console.WriteLine();
 
-        if (refreshed.IsFailure)
+        if (!refreshed.HasSucceeded(out var refreshedValue))
         {
-            RenderWarning(refreshed.FailureReason().Message);
+            RenderRefusal(refreshed.WithoutValue());
             return Pause();
         }
 
-        var r = refreshed.Value!;
+        var r = refreshedValue!;
         RenderSuccess(
             $"{r.Paths.ToString(CultureInfo.InvariantCulture)} path(s), " +
             $"{r.Operations.ToString(CultureInfo.InvariantCulture)} operation(s) → " +

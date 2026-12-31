@@ -20,7 +20,7 @@ public sealed class PipelineParameterCheckTests
     [Trait("Category", "Etl")]
     public void AJsonArrayForAListParameterIsAccepted()
     {
-        var result = PipelineParameterCheck.Check(Declared(isList: true), Supplied("[\"Name\",\"City\"]"), NullLogger.Instance);
+        var result = PipelineParameterCheck.Check(Declared(isList: true), Supplied("[\"Name\",\"City\"]"), NullLogger<PipelineParameterCheckTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
     }
@@ -30,7 +30,7 @@ public sealed class PipelineParameterCheckTests
     [Trait("Category", "Etl")]
     public void PlainTextForAListParameterIsRefused()
     {
-        var result = PipelineParameterCheck.Check(Declared(isList: true), Supplied("Name"), NullLogger.Instance);
+        var result = PipelineParameterCheck.Check(Declared(isList: true), Supplied("Name"), NullLogger<PipelineParameterCheckTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
     }
@@ -40,7 +40,7 @@ public sealed class PipelineParameterCheckTests
     [Trait("Category", "Etl")]
     public void AParameterNotDeclaredAsAListStillTakesSingleText()
     {
-        var result = PipelineParameterCheck.Check(Declared(isList: false), Supplied("Name"), NullLogger.Instance);
+        var result = PipelineParameterCheck.Check(Declared(isList: false), Supplied("Name"), NullLogger<PipelineParameterCheckTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
     }

@@ -19,7 +19,7 @@ namespace Fdw.Data.Transformations;
 [TypeOption(typeof(TransformationTypes), "Timezone")]
 public sealed class TimezoneFieldTransformer : FieldTransformationBase
 {
-    private static readonly ILogger Logger = NullLogger.Instance;
+    private static readonly ILogger<TimezoneFieldTransformer> Logger = NullLogger<TimezoneFieldTransformer>.Instance;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TimezoneFieldTransformer"/> class.
@@ -44,21 +44,22 @@ public sealed class TimezoneFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes(21001)]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         var timeZone = ResolveTimeZone(context.Parameters);
 
-        return Task.FromResult<IGenericResult<object?>>(Moment(input, SourceTimeZone.Of(context.Parameters)) is { } moment
-            ? GenericResult<object?>.Success(TimeZoneInfo.ConvertTime(moment, timeZone))
-            : GenericResult<object?>.Failure(FieldTransformerLog.SourceTimeZoneRequired(Logger, Name)));
+        return Task.FromResult<Result<object?>>(Moment(input, SourceTimeZone.Of(context.Parameters)) is { } moment
+            ? Result<object?>.Succeeded(TimeZoneInfo.ConvertTime(moment, timeZone))
+            : Failure.From(FieldTransformerLog<TimezoneFieldTransformer>.SourceTimeZoneRequired(Logger, Name)));
     }
 
 

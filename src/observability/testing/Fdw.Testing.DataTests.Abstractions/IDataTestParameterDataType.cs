@@ -8,6 +8,8 @@ namespace Fdw.Testing.DataTests.Abstractions;
 /// The data type of a data test parameter (FDW-9686): what text it captures from a step line, and how it reads that text, or the step's data
 /// table, into a value. Reading is pure: a name of a data set or a connection is read as a name, never resolved.
 /// </summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IDataTestParameterDataType : ITypeOption<int, IDataTestParameterDataType>
 {
     /// <summary>Gets whether the type reads the data table under a step rather than text in the step line.</summary>
@@ -25,12 +27,12 @@ public interface IDataTestParameterDataType : ITypeOption<int, IDataTestParamete
     /// <param name="text">The captured text.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The value, or the refusal naming the parameter.</returns>
-    IGenericResult<object> ReadText(string parameter, string text, ILogger logger);
+    Result<object> ReadText(string parameter, string text, ILogger logger);
 
     /// <summary>Reads the data table under a step for a parameter.</summary>
     /// <param name="parameter">The parameter's name, for the refusal.</param>
     /// <param name="table">The data table.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The value, or the refusal naming the parameter.</returns>
-    IGenericResult<object> ReadTable(string parameter, DataTestTable table, ILogger logger);
+    Result<object> ReadTable(string parameter, DataTestTable table, ILogger logger);
 }

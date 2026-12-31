@@ -18,6 +18,8 @@ public sealed class InPredicatePushdownHandler : PushdownConditionHandlerBase<In
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<QueryFilterNode> Handle(InPredicate condition, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result<QueryFilterNode> Handle(InPredicate condition, SqlTable table, string qualifier, SqlScope scope)
         => PushdownFilter.In(condition, table, qualifier, scope);
 }

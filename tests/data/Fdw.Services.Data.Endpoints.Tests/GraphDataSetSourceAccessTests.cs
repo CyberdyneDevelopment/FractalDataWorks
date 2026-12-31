@@ -34,7 +34,7 @@ public sealed class GraphDataSetSourceAccessTests
         var authorization = new Mock<IFrameworkAuthorizationService>();
         authorization.Setup(a => a.Authorize(It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), "read", It.IsAny<System.Threading.CancellationToken>()))
             .ReturnsAsync((IAuthenticationContext _, string resource, string _, System.Threading.CancellationToken _) =>
-                GenericResult<bool>.Success(resources.Contains(resource, System.StringComparer.Ordinal)));
+                Result<bool>.Succeeded(resources.Contains(resource, System.StringComparer.Ordinal)));
         return authorization;
     }
 
@@ -43,8 +43,8 @@ public sealed class GraphDataSetSourceAccessTests
     {
         var answer = await new GraphDataSetSourceAccess(Grants("datasets", "datastores").Object).MayReadEvery(Reading(DataSetSource(), ContainerSource()), new Mock<IAuthenticationContext>().Object, TestContext.Current.CancellationToken);
 
-        answer.IsSuccess.ShouldBeTrue();
-        answer.Value.ShouldBeTrue();
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue();
+        answerValue.ShouldBeTrue();
     }
 
     [Fact]
@@ -52,8 +52,8 @@ public sealed class GraphDataSetSourceAccessTests
     {
         var answer = await new GraphDataSetSourceAccess(Grants("datasets").Object).MayReadEvery(Reading(DataSetSource(), ContainerSource()), new Mock<IAuthenticationContext>().Object, TestContext.Current.CancellationToken);
 
-        answer.IsSuccess.ShouldBeTrue();
-        answer.Value.ShouldBeFalse();
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue();
+        answerValue.ShouldBeFalse();
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class GraphDataSetSourceAccessTests
         var authorization = Grants("datasets");
         var answer = await new GraphDataSetSourceAccess(authorization.Object).MayReadEvery(Reading(DataSetSource()), new Mock<IAuthenticationContext>().Object, TestContext.Current.CancellationToken);
 
-        answer.Value.ShouldBeTrue();
+        answer.ShouldHaveSucceeded().ShouldBeTrue();
         authorization.Verify(a => a.Authorize(It.IsAny<IAuthenticationContext>(), "datastores", It.IsAny<string>(), It.IsAny<System.Threading.CancellationToken>()), Times.Never);
     }
 
@@ -72,7 +72,7 @@ public sealed class GraphDataSetSourceAccessTests
         var authorization = Grants();
         var answer = await new GraphDataSetSourceAccess(authorization.Object).MayReadEvery(Reading(), new Mock<IAuthenticationContext>().Object, TestContext.Current.CancellationToken);
 
-        answer.Value.ShouldBeTrue();
+        answer.ShouldHaveSucceeded().ShouldBeTrue();
         authorization.VerifyNoOtherCalls();
     }
 
@@ -83,7 +83,7 @@ public sealed class GraphDataSetSourceAccessTests
         graph.Intents.Add(new GraphDataSetIntentConfiguration { IntentKind = "DataStore", DataStoreName = "Gas", Ordinal = 0 });
         var answer = await new GraphDataSetSourceAccess(Grants("datasets").Object).MayReadEvery(graph, new Mock<IAuthenticationContext>().Object, TestContext.Current.CancellationToken);
 
-        answer.Value.ShouldBeFalse();
+        answer.ShouldHaveSucceeded().ShouldBeFalse();
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class GraphDataSetSourceAccessTests
     {
         var authorization = new Mock<IFrameworkAuthorizationService>();
         authorization.Setup(a => a.Authorize(It.IsAny<IAuthenticationContext>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<System.Threading.CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Failure(new GenericMessage("the authorization store is down")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the authorization store is down")));
         var answer = await new GraphDataSetSourceAccess(authorization.Object).MayReadEvery(Reading(DataSetSource()), new Mock<IAuthenticationContext>().Object, TestContext.Current.CancellationToken);
 
         answer.IsFailure.ShouldBeTrue();

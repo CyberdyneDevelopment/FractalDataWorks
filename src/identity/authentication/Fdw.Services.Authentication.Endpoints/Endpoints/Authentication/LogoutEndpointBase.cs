@@ -19,12 +19,12 @@ namespace Fdw.Services.Authentication.Endpoints;
 /// </summary>
 public abstract class LogoutEndpointBase : EndpointWithoutRequest
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<LogoutEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LogoutEndpointBase"/> class.
     /// </summary>
-    protected LogoutEndpointBase(ILogger logger)
+    protected LogoutEndpointBase(ILogger<LogoutEndpointBase> logger)
     {
         _logger = logger;
     }
@@ -108,25 +108,25 @@ public abstract class LogoutEndpointBase : EndpointWithoutRequest
     {
         var username = User.Identity?.Name;
 
-        AuthenticationEndpointLog.LoggingOut(_logger, username);
+        AuthenticationEndpointLog<LogoutEndpointBase>.LoggingOut(_logger, username);
 
         try
         {
             var result = await PerformLogout(username, ct).ConfigureAwait(false);
-            if (result.IsFailure)
+            if (!result.IsSuccess)
             {
                 var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(result, HttpContext);
                 await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
                 return;
             }
 
-            AuthenticationEndpointLog.LogoutCompleted(_logger, username);
+            AuthenticationEndpointLog<LogoutEndpointBase>.LogoutCompleted(_logger, username);
             await Send.NoContentAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            AuthenticationEndpointLog.AuthenticationException(_logger, ex, "logout");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthenticationEndpointLog.LogoutFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            AuthenticationEndpointLog<LogoutEndpointBase>.AuthenticationException(_logger, ex, "logout");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthenticationEndpointLog<LogoutEndpointBase>.LogoutFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
@@ -137,5 +137,7 @@ public abstract class LogoutEndpointBase : EndpointWithoutRequest
     /// <param name="username">The username of the user being logged out, for logging; null when absent.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Success when the session is ended; a failure otherwise, which the caller is told.</returns>
-    protected abstract Task<IGenericResult> PerformLogout(string? username, CancellationToken ct);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result> PerformLogout(string? username, CancellationToken ct);
 }

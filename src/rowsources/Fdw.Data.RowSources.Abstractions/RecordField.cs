@@ -51,6 +51,7 @@ public sealed class RecordField : IDataField
     public IReadOnlyList<IDataNode> Nodes => [];
 
     /// <inheritdoc />
-    public IGenericResult<IDataNode> Node(string name) =>
-        GenericResult<IDataNode>.Failure(RowSourceLog.RecordFieldHasNoChild(NullLogger.Instance, Name, name));
+    [ReturnsResultCodes(31001)]
+    public Result<IDataNode> Node(string name) =>
+        Failure.From(RowSourceLog<RecordField>.RecordFieldHasNoChild(NullLogger<RecordField>.Instance, Name, name));
 }

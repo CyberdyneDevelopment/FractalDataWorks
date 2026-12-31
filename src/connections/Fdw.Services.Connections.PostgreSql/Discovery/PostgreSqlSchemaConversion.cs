@@ -60,19 +60,21 @@ public static class PostgreSqlSchemaConversion
     /// <summary>
     /// Resolves the container type option a PostgreSQL discovery gives what it found (FDW-6309, FDW-6387).
     /// </summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="logger">The logger the coded messages are written through.</param>
     /// <param name="discoveredWord">The word the discoverer wrote for what it found: <c>Table</c> or <c>View</c>. A discovery fact, not an option name.</param>
     /// <returns>
     /// The connection type's own option, <c>PostgreSqlTable</c> or <c>PostgreSqlView</c>; a failure when the word maps to none, and a
     /// failure when ContainerTypes does not hold the option (the lookup answers the NotFound placeholder, which is never used as a type).
     /// </returns>
-    public static IGenericResult<IContainerType> GetContainerType(ILogger logger, string discoveredWord)
+    [ReturnsResultCodes(31010)]
+    public static Result<IContainerType> GetContainerType<TOwner>(ILogger<TOwner> logger, string discoveredWord)
     {
         // This connection type names its options after the discoverer's word: Table is PostgreSqlTable, View is PostgreSqlView.
         var option = ContainerTypes.ByName("PostgreSql" + discoveredWord);
         return ReferenceEquals(option, ContainerTypes.NotFound)
-            ? GenericResult<IContainerType>.Failure(PostgreSqlSchemaDiscoveryLog.ContainerTypeWordNotMapped(logger, discoveredWord))
-            : GenericResult<IContainerType>.Success(option);
+            ? Failure.From(PostgreSqlSchemaDiscoveryLog<TOwner>.ContainerTypeWordNotMapped(logger, discoveredWord))
+            : Result<IContainerType>.Succeeded(option);
     }
 
     /// <summary>

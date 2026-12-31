@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <RootNamespace>Fdw.Data.DataStores.SqlServer</RootNamespace>
     <AssemblyName>Fdw.Data.DataStores.SqlServer</AssemblyName>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -21,12 +21,12 @@
     <!-- Source Generators -->
     <ProjectReference Include="..\..\foundation\messagelogging\Fdw.MessageLogging.SourceGenerators\Fdw.MessageLogging.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\foundation\collections\Fdw.Collections.SourceGenerators\Fdw.Collections.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="..\..\data\Fdw.Data.Importers.Abstractions\Fdw.Data.Importers.Abstractions.csproj" />
     <ProjectReference Include="..\..\connections\Fdw.Services.Connections\Fdw.Services.Connections.csproj" />
     <ProjectReference Include="..\..\connections\Fdw.Services.Connections.MsSql\Fdw.Services.Connections.MsSql.csproj" />
     <ProjectReference Include="..\..\data\Fdw.Services.Data.Abstractions\Fdw.Services.Data.Abstractions.csproj" />
     <ProjectReference Include="..\..\data\Fdw.Services.Data\Fdw.Services.Data.csproj" />
     <ProjectReference Include="..\..\data\Fdw.Data.SourceGenerators\Fdw.Data.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <ProjectReference Include="..\..\data\Fdw.Data.Importers.Abstractions\Fdw.Data.Importers.Abstractions.csproj" />
   </ItemGroup>
 
   <ItemGroup>

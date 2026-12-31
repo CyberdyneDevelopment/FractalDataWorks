@@ -16,11 +16,12 @@ public sealed class ValidateSyntaxTranslator : SqlCommandTranslatorBase<Validate
 {
     public ValidateSyntaxTranslator() : base("ValidateSyntax", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(ValidateSyntaxCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(ValidateSyntaxCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<ValidateSyntaxTranslator>.Instance;
-        ValidateSyntaxTranslatorLog.Translating(logger, nameof(ValidateSyntaxCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(ValidateSyntaxTranslatorLog.NotYetImplemented(logger, nameof(ValidateSyntaxCommand))));
+        ValidateSyntaxTranslatorLog<ValidateSyntaxTranslator>.Translating(logger, nameof(ValidateSyntaxCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(ValidateSyntaxTranslatorLog<ValidateSyntaxTranslator>.NotYetImplemented(logger, nameof(ValidateSyntaxCommand))));
     }
 }

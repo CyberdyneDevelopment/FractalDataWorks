@@ -32,7 +32,7 @@ public sealed class NotificationSettingsUnmappedTests
     [Trait("Category", "Api")]
     public void ATypeWhoseConfigurationHasNoMapperIsRefusedAtStartNamingTheTypeAndTheConfiguration()
     {
-        var checkedType = NotificationSettings.Check(TypeOf(Severity), NullLogger.Instance);
+        var checkedType = NotificationSettings.Check(TypeOf(Severity), NullLogger<NotificationSettingsUnmappedTests>.Instance);
 
         checkedType.IsFailure.ShouldBeTrue();
         checkedType.Messages[^1].Code.ShouldBe("NOTIFICATION-61031");
@@ -45,7 +45,7 @@ public sealed class NotificationSettingsUnmappedTests
     [Trait("Category", "Api")]
     public void ATypeThatDeclaresOnlySecretSettingsNeedsNoMapper()
     {
-        NotificationSettings.Check(TypeOf(Secret), NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        NotificationSettings.Check(TypeOf(Secret), NullLogger<NotificationSettingsUnmappedTests>.Instance).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public sealed class NotificationSettingsUnmappedTests
         var configuration = new UnmappedNotificationConfiguration();
         var given = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["Severity"] = JsonDocument.Parse("\"Warning\"").RootElement };
 
-        var applied = NotificationSettings.Apply(TypeOf(Severity), configuration, given, creating: false, NullLogger.Instance);
+        var applied = NotificationSettings.Apply(TypeOf(Severity), configuration, given, creating: false, NullLogger<NotificationSettingsUnmappedTests>.Instance);
 
         applied.IsFailure.ShouldBeTrue();
         applied.Messages[^1].Code.ShouldBe("NOTIFICATION-61031");

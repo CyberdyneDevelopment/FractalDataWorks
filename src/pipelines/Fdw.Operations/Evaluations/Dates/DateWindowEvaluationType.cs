@@ -50,17 +50,19 @@ public sealed class DateWindowEvaluationType : EvaluationTypeOptionBase<IEvaluat
     /// The zone must be one the server knows (<c>TimeZoneUnknown</c>, OPS-20025) and the kind an option (<c>EvaluationConfigurationInvalid</c>); the window must state what its
     /// kind states and nothing else (<c>DateWindowInvalid</c>, OPS-20026).
     /// </remarks>
-    public override Task<IGenericResult> Check(IEvaluationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(20020, 90002, 91010)]
+    [ReturnsResultCodeRange(20025, 20026)]
+    public override Task<Result> Check(IEvaluationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (configuration is not DateWindowEvaluationConfiguration window)
         {
             return Task.FromResult(Refused(configuration.Name, nameof(DateWindowEvaluationConfiguration), "is not a DateWindow evaluation's configuration", logger));
         }
 
-        IGenericResult zone = DateEvaluationChecks.Zone(window.Name, window.TimeZone, logger);
-        if (zone.IsFailure)
+        var zone = DateEvaluationChecks.Zone(window.Name, window.TimeZone, logger);
+        if (!zone.HasSucceeded(out _))
         {
-            return Task.FromResult(zone);
+            return Task.FromResult(zone.PassUp());
         }
 
         var unknownDay = window.Days.FirstOrDefault(stated => !WeekDays.All().Any(day => string.Equals(day.Name, stated.Day, StringComparison.Ordinal)));
@@ -70,12 +72,15 @@ public sealed class DateWindowEvaluationType : EvaluationTypeOptionBase<IEvaluat
         }
 
         var kind = DateEvaluationChecks.Kind(window, logger);
-        return Task.FromResult(kind.IsFailure || kind.Value is not { } shape ? kind : DateEvaluationChecks.Shape(window, shape, logger));
+        return Task.FromResult(!kind.HasSucceeded(out var kindValue) || kindValue is not { } shape ? kind.PassUp() : DateEvaluationChecks.Shape(window, shape, logger));
     }
 
     /// <inheritdoc/>
     /// <remarks>Days is stated as the names of the days, each a child row of its own; every other member is read as the base reads it.</remarks>
-    protected override IGenericResult ReadMember(DateWindowEvaluationConfiguration configuration, EvaluationConfigurationField field, JsonElement value, string evaluation, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result ReadMember(DateWindowEvaluationConfiguration configuration, EvaluationConfigurationField field, JsonElement value, string evaluation, ILogger logger)
     {
         if (!string.Equals(field.Name, nameof(DateWindowEvaluationConfiguration.Days), StringComparison.Ordinal))
         {
@@ -83,19 +88,22 @@ public sealed class DateWindowEvaluationType : EvaluationTypeOptionBase<IEvaluat
         }
 
         var days = ReadTexts(field, value, evaluation, logger);
-        if (days.IsFailure || days.Value is not { } names)
+        if (!days.HasSucceeded(out var daysValue) || daysValue is not { } names)
         {
-            return days;
+            return days.PassUp();
         }
 
         configuration.Days = [.. names.Select(day => new DateWindowEvaluationDayConfiguration { Id = Guid.CreateVersion7(), Day = day })];
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc/>
     /// <remarks>Days is written as the names of the days, as a request states them.</remarks>
-    protected override IGenericResult<JsonNode?> WriteMember(DateWindowEvaluationConfiguration configuration, EvaluationConfigurationField field, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Result<JsonNode?> WriteMember(DateWindowEvaluationConfiguration configuration, EvaluationConfigurationField field, ILogger logger)
         => string.Equals(field.Name, nameof(DateWindowEvaluationConfiguration.Days), StringComparison.Ordinal)
-            ? GenericResult<JsonNode?>.Success(new JsonArray([.. configuration.Days.Select(day => JsonValue.Create(day.Day))]))
+            ? Result<JsonNode?>.Succeeded(new JsonArray([.. configuration.Days.Select(day => JsonValue.Create(day.Day))]))
             : base.WriteMember(configuration, field, logger);
 }

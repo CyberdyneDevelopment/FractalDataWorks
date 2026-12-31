@@ -20,7 +20,7 @@ internal static class NoApiKeyDetails
     {
         var store = new Mock<IApiKeyAuthorizationDetailStore>();
         store.Setup(s => s.Read(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<AuthorizationDetail>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<AuthorizationDetail>>.Succeeded([]));
         return store.Object;
     }
 }

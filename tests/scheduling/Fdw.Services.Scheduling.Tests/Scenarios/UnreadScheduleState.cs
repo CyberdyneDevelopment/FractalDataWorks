@@ -8,7 +8,7 @@ namespace Fdw.Services.Scheduling.Tests.Scenarios;
 internal sealed class UnreadScheduleState
 {
     /// <summary>What the pass, or the list read, answers.</summary>
-    public IGenericResult Answer { get; set; } = GenericResult.Success();
+    public Result Answer { get; set; } = Result.Succeeded();
 
     public UnreadSchedulePassLog Log { get; } = new();
 

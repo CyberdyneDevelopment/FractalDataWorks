@@ -49,8 +49,7 @@ public sealed class OwnedWorkspaceRoutes(
         // The retiring of a deleted workspace's variations comes after the delete this scenario judges; its read answers a failure and ends there.
         var variations = new Mock<IDataSetVariationConfigurationProvider>();
         variations.Setup(v => v.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<DataSetVariationDomainConfiguration>>.Failure(
-                DataStoreItemOwnershipLog.StoreNotFound(NullLogger.Instance, "variations")));
+            .ReturnsAsync(Failure.From(DataStoreItemOwnershipLog<OwnedWorkspaceRoutes>.StoreNotFound(NullLogger<OwnedWorkspaceRoutes>.Instance, "variations")));
         return Factory.Create<DeleteRoute>(context, NullLogger<DeleteWorkspaceEndpointBase>.Instance, workspaces, access, variations.Object);
     }
 
@@ -89,10 +88,10 @@ public sealed class OwnedWorkspaceRoutes(
         : UpdateWorkspaceEndpointBase(logger, workspaces, access)
     {
         // The route finds the workspace first and changes it second, as its base does: a row that records no registered kind ends it before anything is saved.
-        public async Task<IGenericResult<WorkspaceDetailResponse>> Change(UpdateWorkspaceRequest request, CancellationToken ct)
+        public async Task<Result<WorkspaceDetailResponse>> Change(UpdateWorkspaceRequest request, CancellationToken ct)
         {
             var found = await FindForUpdate(request, ct);
-            return found.IsFailure ? found.ToNewResult<WorkspaceDetailResponse>() : await Update(request, found.Value!, ct);
+            return found.HasSucceeded(out var foundValue) && foundValue is not null ? await Update(request, foundValue, ct) : found.PassUp<WorkspaceDetailResponse>();
         }
     }
 
@@ -101,7 +100,7 @@ public sealed class OwnedWorkspaceRoutes(
         : GetWorkspaceEndpointBase(logger, workspaces, access)
     {
         // What the route answers; none for a workspace it answers 404 for.
-        public Task<IGenericResult<WorkspaceDetailResponse?>> Read(WorkspaceNameRequest request, CancellationToken ct) => FindByIdentifier(request, ct);
+        public Task<Result<WorkspaceDetailResponse?>> Read(WorkspaceNameRequest request, CancellationToken ct) => FindByIdentifier(request, ct);
     }
 
     public sealed class CreateRoute(
@@ -110,7 +109,7 @@ public sealed class OwnedWorkspaceRoutes(
         : CreateWorkspaceEndpointBase(logger, workspaces, accessor)
     {
         // The step the route makes once the name is known to be free: the lifecycle is judged, the workspace saved and read back.
-        public Task<IGenericResult<WorkspaceDetailResponse>> Make(CreateWorkspaceRequest request, CancellationToken ct) => Create(request, ct);
+        public Task<Result<WorkspaceDetailResponse>> Make(CreateWorkspaceRequest request, CancellationToken ct) => Create(request, ct);
     }
 
     public sealed class ListRoute(
@@ -118,20 +117,20 @@ public sealed class OwnedWorkspaceRoutes(
         : ListWorkspacesEndpointBase(logger, workspaces, access)
     {
         // The page the route loads, and the workspaces of it the route admits: a name that is not a kind ends it before any page is read.
-        public async Task<IGenericResult<IReadOnlyList<string>>> Names(CancellationToken ct)
+        public async Task<Result<IReadOnlyList<string>>> Names(CancellationToken ct)
         {
             var page = await LoadPage(new PaginatedListRequest { Skip = 0, Take = 50 }, ct);
-            if (page.IsFailure) return page.ToNewResult<IReadOnlyList<string>>();
+            if (!page.HasSucceeded(out var pageValue)) return page.PassUp<IReadOnlyList<string>>();
 
             List<string> names = [];
-            await foreach (var item in page.Value!.Items.WithCancellation(ct))
+            await foreach (var item in pageValue!.Items.WithCancellation(ct))
             {
                 var admitted = await Admits(item, ct);
-                if (admitted.IsFailure) return admitted.ToNewResult<IReadOnlyList<string>>();
-                if (admitted.Value) names.Add(item.Name);
+                if (!admitted.HasSucceeded(out var admittedValue)) return admitted.PassUp<IReadOnlyList<string>>();
+                if (admittedValue) names.Add(item.Name);
             }
 
-            return GenericResult<IReadOnlyList<string>>.Success(names);
+            return Result<IReadOnlyList<string>>.Succeeded(names);
         }
     }
 
@@ -159,7 +158,7 @@ public sealed class OwnedWorkspaceRoutes(
         public async Task Raise(UpdateWorkspaceMemberRoleRequest request, CancellationToken ct)
         {
             var found = await FindForUpdate(request, ct);
-            if (found.IsSuccess && found.Value is { } member) await Update(request, member, ct);
+            if (found.HasSucceeded(out var foundValue) && foundValue is { } member) await Update(request, member, ct);
         }
     }
 
@@ -178,7 +177,7 @@ public sealed class OwnedWorkspaceRoutes(
         IAuthenticationContextAccessor accessor, IWorkspaceAccessPolicy access)
         : RequestWorkspaceMembershipEndpointBase(logger, workspaces, accessor, access)
     {
-        public Task<IGenericResult<WorkspaceMembershipRequestDto>> Ask(RequestWorkspaceMembershipRequest request, CancellationToken ct) => Create(request, ct);
+        public Task<Result<WorkspaceMembershipRequestDto>> Ask(RequestWorkspaceMembershipRequest request, CancellationToken ct) => Create(request, ct);
     }
 
     public sealed class RequestsRoute(
@@ -186,6 +185,6 @@ public sealed class OwnedWorkspaceRoutes(
         IWorkspaceAccessPolicy access)
         : ListWorkspaceMembershipRequestsEndpointBase(logger, workspaces, access)
     {
-        public Task<IGenericResult<List<WorkspaceMembershipRequestDto>>> Requests(WorkspaceNameRequest request, CancellationToken ct) => LoadItems(request, ct);
+        public Task<Result<List<WorkspaceMembershipRequestDto>>> Requests(WorkspaceNameRequest request, CancellationToken ct) => LoadItems(request, ct);
     }
 }

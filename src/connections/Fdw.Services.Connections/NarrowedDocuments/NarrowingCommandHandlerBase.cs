@@ -20,7 +20,9 @@ public abstract class NarrowingCommandHandlerBase : TypeOptionBase<NarrowingComm
     }
 
     /// <inheritdoc/>
-    public abstract IGenericResult<IDocumentCommand> Rewrite(IDocumentCommand command, DocumentScope folder, Func<IGenericMessage> refused);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<IDocumentCommand> Rewrite(IDocumentCommand command, DocumentScope folder, Func<IGenericMessage> refused);
 }
 
 /// <summary>A narrowing command handler for one command class.</summary>
@@ -37,12 +39,16 @@ public abstract class NarrowingCommandHandlerBase<TCommand> : NarrowingCommandHa
     }
 
     /// <inheritdoc/>
-    public sealed override IGenericResult<IDocumentCommand> Rewrite(IDocumentCommand command, DocumentScope folder, Func<IGenericMessage> refused) =>
-        command is TCommand typed ? Rewrite(typed, folder) : GenericResult<IDocumentCommand>.Failure(refused());
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public sealed override Result<IDocumentCommand> Rewrite(IDocumentCommand command, DocumentScope folder, Func<IGenericMessage> refused) =>
+        command is TCommand typed ? Rewrite(typed, folder) : Failure.From(refused());
 
     /// <summary>Rewrites the command.</summary>
     /// <param name="command">The command.</param>
     /// <param name="folder">The folder the paths are placed under.</param>
     /// <returns>The command with its paths under the folder, or the failure of a path that does not resolve.</returns>
-    protected abstract IGenericResult<IDocumentCommand> Rewrite(TCommand command, DocumentScope folder);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected abstract Result<IDocumentCommand> Rewrite(TCommand command, DocumentScope folder);
 }

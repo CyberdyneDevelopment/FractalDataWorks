@@ -2,6 +2,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Operations.Endpoints.Fields;
 using Microsoft.AspNetCore.Http;
 using Fdw.Operations.Abstractions.Evaluations;
@@ -76,7 +77,14 @@ public abstract class GetEvaluationTypesEndpointBase : EndpointWithoutRequest<Ev
     // EvaluationTypes refuses at Register a type that states none, so there is always one to answer.
     private string Stated(IEvaluationType type, string setting)
     {
-        var stated = EvaluationPermissions.Of(type, setting, Logger);
-        return stated.IsSuccess ? stated.Value! : string.Empty;
+        var stated = EvaluationPermissions.Of(type, setting, Logger.ForOwner<GetEvaluationTypesEndpointBase>());
+        if (stated.HasSucceeded(out var statedValue) && statedValue is not null)
+        {
+            return statedValue;
+        }
+
+        // The other types are still listed. EvaluationPermissions.Of has logged the type.
+        stated.LogAndEnd(reason => reason);
+        return string.Empty;
     }
 }

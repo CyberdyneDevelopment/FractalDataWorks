@@ -17,7 +17,7 @@ public sealed class WorkspaceSubjectFilterTests
         var judged = WorkspaceSubjectFilter.Stated("Reporting", "DataSet", Guid.NewGuid(), NullLogger.Instance);
 
         judged.IsSuccess.ShouldBeTrue();
-        judged.Value.ShouldBeTrue();
+        judged.ShouldHaveSucceeded().ShouldBeTrue();
     }
 
     [Theory]
@@ -29,7 +29,7 @@ public sealed class WorkspaceSubjectFilterTests
         var judged = WorkspaceSubjectFilter.Stated("Reporting", kind, null, NullLogger.Instance);
 
         judged.IsSuccess.ShouldBeTrue();
-        judged.Value.ShouldBeFalse();
+        judged.ShouldHaveSucceeded().ShouldBeFalse();
     }
 
     [Fact]

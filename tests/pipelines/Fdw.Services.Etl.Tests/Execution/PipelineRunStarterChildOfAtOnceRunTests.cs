@@ -35,10 +35,10 @@ public sealed class PipelineRunStarterChildOfAtOnceRunTests : IDisposable
     {
         _runs.Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>()))
             .Callback<PipelineStart, CancellationToken>((start, _) => _handed = start)
-            .ReturnsAsync(GenericResult<Guid>.Success(Child));
+            .ReturnsAsync(Result<Guid>.Succeeded(Child));
         _pipelines
             .Setup(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(new GraphPipelineConfiguration { Id = PipelineId, Name = "Report" }));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(new GraphPipelineConfiguration { Id = PipelineId, Name = "Report" }));
     }
 
     public void Dispose() => _atOnce.Dispose();
@@ -66,7 +66,7 @@ public sealed class PipelineRunStarterChildOfAtOnceRunTests : IDisposable
 
         var result = await Sut().Start(Start(Parent), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _handed.ShouldNotBeNull();
         _handed.RequiredRunMode.ShouldBe("AtOnce");
         _handed.ParentLimits.ShouldBeSameAs(limits);
@@ -79,7 +79,7 @@ public sealed class PipelineRunStarterChildOfAtOnceRunTests : IDisposable
     {
         var result = await Sut().Start(Start(Parent), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _handed.ShouldNotBeNull();
         _handed.RequiredRunMode.ShouldBeNull();
         _handed.ParentLimits.ShouldBeNull();
@@ -95,7 +95,7 @@ public sealed class PipelineRunStarterChildOfAtOnceRunTests : IDisposable
 
         var result = await Sut().Start(Start(Parent), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _handed.ShouldNotBeNull();
         _handed.RequiredRunMode.ShouldBeNull();
     }
@@ -108,7 +108,7 @@ public sealed class PipelineRunStarterChildOfAtOnceRunTests : IDisposable
         // Why a parent id that nothing holds and not no parent: the start of a run states its parent (it is required), so "no limits to count against" is a parent the host holds no at-once run for.
         var result = await Sut().Start(Start(Child), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _handed.ShouldNotBeNull();
         _handed.RequiredRunMode.ShouldBeNull();
         _handed.ParentLimits.ShouldBeNull();

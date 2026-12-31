@@ -22,7 +22,7 @@ public sealed class FlowBuildContributionRegistrationTests
     private static ServiceCollection Registered(params IFlowStepBuilder[] steps)
     {
         var services = new ServiceCollection();
-        var registered = FlowBuildNeeds.Register(services, steps, [], NullLogger.Instance);
+        var registered = FlowBuildNeeds.Register(services, steps, [], NullLogger<FlowBuildContributionRegistrationTests>.Instance);
         registered.IsSuccess.ShouldBeTrue(registered.CurrentMessage);
         return services;
     }
@@ -47,7 +47,7 @@ public sealed class FlowBuildContributionRegistrationTests
     [Trait("Category", "CoreFramework")]
     public void ANeedThatIsNotAConcreteContributionIsRefusedNamingTheBuilderAndTheType()
     {
-        var registered = FlowBuildNeeds.Register(new ServiceCollection(), [new NeedingStepBuilder("Ask", typeof(string))], [], NullLogger.Instance);
+        var registered = FlowBuildNeeds.Register(new ServiceCollection(), [new NeedingStepBuilder("Ask", typeof(string))], [], NullLogger<FlowBuildContributionRegistrationTests>.Instance);
 
         registered.IsFailure.ShouldBeTrue();
         var message = registered.Messages.ShouldHaveSingleItem();
@@ -64,10 +64,10 @@ public sealed class FlowBuildContributionRegistrationTests
         using var provider = Provider(Registered(new NeedingStepBuilder("Ask", typeof(AnswerContribution))));
 
         using var scope = provider.CreateScope();
-        var resolved = FlowBuildNeeds.Resolve(scope.ServiceProvider, NullLogger.Instance);
+        var resolved = FlowBuildNeeds.Resolve(scope.ServiceProvider, NullLogger<FlowBuildContributionRegistrationTests>.Instance);
 
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value.ShouldNotBeNull().Find<AnswerContribution>().ShouldNotBeNull();
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        resolvedValue.ShouldNotBeNull().Find<AnswerContribution>().ShouldNotBeNull();
     }
 
     [Fact]
@@ -79,9 +79,9 @@ public sealed class FlowBuildContributionRegistrationTests
         using var firstRun = provider.CreateScope();
         using var secondRun = provider.CreateScope();
 
-        var first = FlowBuildNeeds.Resolve(firstRun.ServiceProvider, NullLogger.Instance).Value.ShouldNotBeNull().Find<AnswerContribution>().ShouldNotBeNull();
-        var again = FlowBuildNeeds.Resolve(firstRun.ServiceProvider, NullLogger.Instance).Value.ShouldNotBeNull().Find<AnswerContribution>().ShouldNotBeNull();
-        var second = FlowBuildNeeds.Resolve(secondRun.ServiceProvider, NullLogger.Instance).Value.ShouldNotBeNull().Find<AnswerContribution>().ShouldNotBeNull();
+        var first = FlowBuildNeeds.Resolve(firstRun.ServiceProvider, NullLogger<FlowBuildContributionRegistrationTests>.Instance).ShouldHaveSucceeded().ShouldNotBeNull().Find<AnswerContribution>().ShouldNotBeNull();
+        var again = FlowBuildNeeds.Resolve(firstRun.ServiceProvider, NullLogger<FlowBuildContributionRegistrationTests>.Instance).ShouldHaveSucceeded().ShouldNotBeNull().Find<AnswerContribution>().ShouldNotBeNull();
+        var second = FlowBuildNeeds.Resolve(secondRun.ServiceProvider, NullLogger<FlowBuildContributionRegistrationTests>.Instance).ShouldHaveSucceeded().ShouldNotBeNull().Find<AnswerContribution>().ShouldNotBeNull();
 
         again.ShouldBeSameAs(first);
         second.ShouldNotBeSameAs(first);
@@ -97,7 +97,7 @@ public sealed class FlowBuildContributionRegistrationTests
         using var provider = Provider(services);
 
         using var scope = provider.CreateScope();
-        var resolved = FlowBuildNeeds.Resolve(scope.ServiceProvider, NullLogger.Instance);
+        var resolved = FlowBuildNeeds.Resolve(scope.ServiceProvider, NullLogger<FlowBuildContributionRegistrationTests>.Instance);
 
         resolved.IsFailure.ShouldBeTrue();
         var message = resolved.Messages.ShouldHaveSingleItem();
@@ -113,7 +113,7 @@ public sealed class FlowBuildContributionRegistrationTests
         using var provider = Provider(Registered(new NeedingStepBuilder("Ask", typeof(UnresolvableContribution))));
 
         using var scope = provider.CreateScope();
-        var resolved = FlowBuildNeeds.Resolve(scope.ServiceProvider, NullLogger.Instance);
+        var resolved = FlowBuildNeeds.Resolve(scope.ServiceProvider, NullLogger<FlowBuildContributionRegistrationTests>.Instance);
 
         resolved.IsFailure.ShouldBeTrue();
         var message = resolved.Messages.ShouldHaveSingleItem();
@@ -128,7 +128,7 @@ public sealed class FlowBuildContributionRegistrationTests
     {
         var registered = new FlowBuildContributions([new AnswerContribution()]);
 
-        var unused = FlowBuildNeeds.Unused(registered, [new NeedingStepBuilder("Ask")], [], NullLogger.Instance);
+        var unused = FlowBuildNeeds.Unused(registered, [new NeedingStepBuilder("Ask")], [], NullLogger<FlowBuildContributionRegistrationTests>.Instance);
 
         var warning = unused.ShouldHaveSingleItem();
         warning.Code.ShouldBe(Unused);
@@ -142,7 +142,7 @@ public sealed class FlowBuildContributionRegistrationTests
     {
         var services = new ServiceCollection();
 
-        FlowBuildNeeds.Register(services, FlowStepBuilders.All(), FlowComponentBuilders.All(), NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        FlowBuildNeeds.Register(services, FlowStepBuilders.All(), FlowComponentBuilders.All(), NullLogger<FlowBuildContributionRegistrationTests>.Instance).IsSuccess.ShouldBeTrue();
 
         services.ShouldNotContain(d => d.ServiceType == typeof(IFlowBuildContribution));
     }

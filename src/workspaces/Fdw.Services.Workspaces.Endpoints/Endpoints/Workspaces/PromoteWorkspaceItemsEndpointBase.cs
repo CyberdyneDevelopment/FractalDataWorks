@@ -45,7 +45,7 @@ public abstract class PromoteWorkspaceItemsEndpointBase : Endpoint<PromoteWorksp
     {
         var promoted = await _promotion.Promote(
             req.Name, new PromotionRequest(req.Target, [.. req.Items.Select(item => new PromotionItemRequest(item.Kind, item.Id))]), ct).ConfigureAwait(false);
-        if (promoted.IsFailure || promoted.Value is not { } records)
+        if (!promoted.HasSucceeded(out var promotedValue) || promotedValue is not { } records)
         {
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(promoted, HttpContext);
             await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);

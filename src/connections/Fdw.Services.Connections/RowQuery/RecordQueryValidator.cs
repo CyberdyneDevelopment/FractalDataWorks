@@ -23,7 +23,10 @@ public static class RecordQueryValidator
     /// <summary>
     /// Validates both the join count/shape and the filter tree.
     /// </summary>
-    public static IGenericResult ValidateShape(IFilterNode? filterRoot, IReadOnlyList<IJoinExpression> joins, ILogger logger)
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result ValidateShape<TOwner>(IFilterNode? filterRoot, IReadOnlyList<IJoinExpression> joins, ILogger<TOwner> logger)
     {
         var joinResult = ValidateJoins(joins, logger);
         if (!joinResult.IsSuccess)
@@ -32,10 +35,12 @@ public static class RecordQueryValidator
         return ValidateFilter(filterRoot, logger);
     }
 
-    private static IGenericResult ValidateJoins(IReadOnlyList<IJoinExpression> joins, ILogger logger)
+    [ReturnsResultCodeRange(21010, 21011)]
+    [ReturnsResultCodes(21020)]
+    private static Result ValidateJoins<TOwner>(IReadOnlyList<IJoinExpression> joins, ILogger<TOwner> logger)
     {
         if (joins.Count == 0)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         // Each join is INNER on at least one column pair, and starts from the queried container or from a
         // container an earlier join brought in -- the chain a child row walks to its implementation
@@ -45,24 +50,26 @@ public static class RecordQueryValidator
         {
             // Joined as its rows are, a gathered join would repeat each row once per gathered row and hold none of the gathered text (FDW-8143).
             if (join.Gathered is not null)
-                return GenericResult.Failure(RecordQueryLog.UnsupportedGatheredJoin(logger, join.TargetContainerName));
+                return Failure.From(RecordQueryLog<TOwner>.UnsupportedGatheredJoin(logger, join.TargetContainerName));
 
             if (!string.Equals(join.JoinType, "INNER", StringComparison.OrdinalIgnoreCase) || join.JoinConditions.Count == 0)
-                return GenericResult.Failure(RecordQueryLog.UnsupportedJoinShape(logger, join.JoinType, join.JoinConditions.Count));
+                return Failure.From(RecordQueryLog<TOwner>.UnsupportedJoinShape(logger, join.JoinType, join.JoinConditions.Count));
 
             if (join.SourceContainerName is { } source && !joined.Contains(source))
-                return GenericResult.Failure(RecordQueryLog.UnknownJoinSource(logger, source, join.TargetContainerName));
+                return Failure.From(RecordQueryLog<TOwner>.UnknownJoinSource(logger, source, join.TargetContainerName));
 
             joined.Add(join.TargetContainerName);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    internal static IGenericResult ValidateFilter(IFilterNode? node, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result ValidateFilter<TOwner>(IFilterNode? node, ILogger<TOwner> logger)
     {
         if (node is null)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var handler = RowQueryNodes.HandlerFor(node);
         return ReferenceEquals(handler, RowQueryNodeHandlers.NotFound)
@@ -70,21 +77,25 @@ public static class RecordQueryValidator
             : handler.ValidateOperators(node, logger);
     }
 
-    internal static IGenericResult UnsupportedNode(IFilterNode node, ILogger logger) =>
-        GenericResult.Failure(RecordQueryLog.UnsupportedFilterNodeType(logger, node.GetType().Name));
+    [ReturnsResultCodes(21013)]
+    internal static Result UnsupportedNode<TOwner>(IFilterNode node, ILogger<TOwner> logger) =>
+        Failure.From(RecordQueryLog<TOwner>.UnsupportedFilterNodeType(logger, node.GetType().Name));
 
-    internal static IGenericResult ValidateConditionOperator(FilterCondition condition, ILogger logger)
+    [ReturnsResultCodes(21012)]
+    internal static Result ValidateConditionOperator<TOwner>(FilterCondition condition, ILogger<TOwner> logger)
     {
         if (!string.Equals(condition.Operator.SqlOperator, "=", StringComparison.Ordinal)
             && !string.Equals(condition.Operator.SqlOperator, "IN", StringComparison.Ordinal))
-            return GenericResult.Failure(RecordQueryLog.UnsupportedFilterOperator(logger, condition.PropertyName, condition.Operator.SqlOperator));
-        return GenericResult.Success();
+            return Failure.From(RecordQueryLog<TOwner>.UnsupportedFilterOperator(logger, condition.PropertyName, condition.Operator.SqlOperator));
+        return Result.Succeeded();
     }
 
-    internal static IGenericResult ValidateGroupOperators(FilterGroup group, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result ValidateGroupOperators<TOwner>(FilterGroup group, ILogger<TOwner> logger)
     {
         if (group.Operator != LogicalOperator.And)
-            return GenericResult.Failure(RecordQueryLog.UnsupportedFilterOperator(logger, "(group)", group.Operator.SqlOperator));
+            return Failure.From(RecordQueryLog<TOwner>.UnsupportedFilterOperator(logger, "(group)", group.Operator.SqlOperator));
 
         foreach (var child in group.Nodes)
         {
@@ -93,6 +104,6 @@ public static class RecordQueryValidator
                 return childResult;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

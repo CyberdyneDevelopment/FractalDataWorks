@@ -18,5 +18,7 @@ public abstract class WorkspaceReadinessClassBase : TypeOptionBase<WorkspaceRead
     }
 
     /// <inheritdoc />
-    public abstract IGenericResult Tally(WorkspaceReadinessResponse response, ICollection<string> blocked, string dataSetName, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result Tally(WorkspaceReadinessResponse response, ICollection<string> blocked, string dataSetName, ILogger logger);
 }

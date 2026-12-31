@@ -18,6 +18,7 @@ public sealed class ListNarrowingCommandHandler : NarrowingCommandHandlerBase<Li
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<IDocumentCommand> Rewrite(ListCommand command, DocumentScope folder) =>
+    [ReturnsResultCodes(20450, 91010)]
+    protected override Result<IDocumentCommand> Rewrite(ListCommand command, DocumentScope folder) =>
         NarrowedPaths.Below(folder, command.Folder, path => new ListCommand(path, command.Recursive, command.PageSize, command.Continuation));
 }

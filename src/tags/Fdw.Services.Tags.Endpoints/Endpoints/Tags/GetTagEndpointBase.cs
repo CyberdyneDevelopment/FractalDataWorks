@@ -27,11 +27,16 @@ public abstract class GetTagEndpointBase : CrudGetEndpointBase<TagNameRequest, T
     protected override string GetResourceIdentifier(TagNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<TagResponse?>> FindByIdentifier(TagNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<TagResponse?>> FindByIdentifier(TagNameRequest request, CancellationToken ct)
     {
-        var tag = await _tags.Get(request.Name, ct).ConfigureAwait(false);
-        return tag.IsSuccess && tag.Value is { } found
-            ? GenericResult<TagResponse?>.Success(TagResponseMapper.From(found))
-            : GenericResult<TagResponse?>.Success(null);
+        var tag = (await _tags.Get(request.Name, ct).ConfigureAwait(false)).NoValueWhenMissing();
+        if (!tag.HasSucceeded(out var tagValue))
+            return tag.PassUp<TagResponse?>();
+
+        return tagValue is { } found
+            ? Result<TagResponse?>.Succeeded(TagResponseMapper.From(found))
+            : Result<TagResponse?>.NoValue();
     }
 }

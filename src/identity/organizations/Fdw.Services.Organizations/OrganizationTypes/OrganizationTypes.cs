@@ -28,13 +28,13 @@ public partial class OrganizationTypes : ServiceTypeCollectionBase<OrganizationT
     {
         // Built at start, so a schema that does not hold the fields of a type stops the host and not the first read of an organization (FDW-8314).
         AttachesAtStart<OrganizationConfigurationProvider>();
-        Requires<OrganizationStore>(OrganizationRegistrationLog.StoreNotRegistered);
+        Requires<OrganizationStore>(OrganizationRegistrationLog<ServiceRequirement>.StoreNotRegistered);
 
         var registerTypes = RegisterFunc;
         Registration((builder, loggerFactory) =>
         {
             var registered = registerTypes(builder, loggerFactory);
-            if (registered.IsFailure)
+            if (!registered.IsSuccess)
                 return registered;
 
             builder.Services.TryAddSingleton<OrganizationConfigurationProvider>(sp => new OrganizationConfigurationProvider(
@@ -46,8 +46,8 @@ public partial class OrganizationTypes : ServiceTypeCollectionBase<OrganizationT
             // Every new tenant is made with its default organization, whichever option writes tenants.
             builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<ICreatedWith<NewTenant>, DefaultOrganizationOfTenant>());
 
-            OrganizationRegistrationLog.DomainRegistered(loggerFactory?.CreateLogger<OrganizationTypes>() ?? NullLogger<OrganizationTypes>.Instance, Options.Length);
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            OrganizationRegistrationLog<OrganizationTypes>.DomainRegistered(loggerFactory?.CreateLogger<OrganizationTypes>() ?? NullLogger<OrganizationTypes>.Instance, Options.Length);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

@@ -46,19 +46,19 @@ public sealed class DataSetOwnFilterReadTests
         container.Setup(c => c.Parent.Store.ConnectionId).Returns(ConnectionId);
         var stores = new Mock<IDataStoreProvider>();
         stores.Setup(s => s.Get("Store", "dbo", "Order", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataContainer>.Success(container.Object));
+            .ReturnsAsync(Result<IDataContainer>.Succeeded(container.Object));
 
         var sent = new List<IDataCommand>();
         var connection = new Mock<IDataConnection>();
         connection.Setup(c => c.Execute<IEnumerable<IDataRow>>(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, IDataContainer, CancellationToken>((command, _, _) => sent.Add(command))
-            .ReturnsAsync(GenericResult<IEnumerable<IDataRow>>.Success(Array.Empty<IDataRow>()));
+            .ReturnsAsync(Result<IEnumerable<IDataRow>>.Succeeded(Array.Empty<IDataRow>()));
         connection.As<IRecordSourceConnection>()
             .Setup(c => c.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, IDataContainer, CancellationToken>((command, _, _) => sent.Add(command))
-            .ReturnsAsync(GenericResult<IRecordSource<DataRecord>>.Success(new Mock<IRecordSource<DataRecord>>().Object));
+            .ReturnsAsync(Result<IRecordSource<DataRecord>>.Succeeded(new Mock<IRecordSource<DataRecord>>().Object));
         var connections = new Mock<IDataConnectionProvider>();
-        connections.Setup(c => c.Get(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataConnection>.Success(connection.Object));
+        connections.Setup(c => c.Get(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataConnection>.Succeeded(connection.Object));
 
         var config = new SimpleDataSetConfiguration
         {
@@ -90,7 +90,7 @@ public sealed class DataSetOwnFilterReadTests
 
         return (new DataSetExecutionContext(
             config, connections.Object, stores.Object,
-            new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance), Resolver(), NullLogger.Instance), sent);
+            new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance), Resolver(), NullLogger.Instance, new ContainerReader(null, null, null)), sent);
     }
 
     private static FieldMappingTransformationResolver Resolver()
@@ -98,14 +98,14 @@ public sealed class DataSetOwnFilterReadTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<FieldMappingTransformationConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<FieldMappingTransformationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<FieldMappingTransformationConfiguration>>.Succeeded([]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return new FieldMappingTransformationResolver(
             gateways.Object,
             new TransformationConfigurationProvider(
                 NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries()));
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries(), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded()))));
     }
 
     private static List<string> ConditionNames(IDataCommand sent) =>
@@ -127,7 +127,7 @@ public sealed class DataSetOwnFilterReadTests
             new QueryCommand<IDataRow> { Filter = CallerFilter(), Paging = new PagingExpression { Skip = 0, Take = 10 } },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         ConditionNames(sent.ShouldHaveSingleItem()).ShouldBe(["status", "qty"]);
     }
 
@@ -140,7 +140,7 @@ public sealed class DataSetOwnFilterReadTests
         var result = await new SimpleDataSetType().Execute<IEnumerable<IDataRow>>(
             context, new QueryCommand<IDataRow>(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var condition = ((IQueryCommand)sent.ShouldHaveSingleItem()).Filter.ShouldNotBeNull().Root.ShouldBeAssignableTo<IFilterCondition>().ShouldNotBeNull();
         condition.PropertyName.ShouldBe("status");
         condition.Value.ShouldBe("open");
@@ -155,7 +155,7 @@ public sealed class DataSetOwnFilterReadTests
         var opened = await new SimpleDataSetType().OpenStream(
             context, new QueryCommand<IDataRow> { Filter = CallerFilter() }, 100, TestContext.Current.CancellationToken);
 
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
+        opened.HasSucceeded(out _).ShouldBeTrue(opened.CurrentMessage);
         ConditionNames(sent.ShouldHaveSingleItem()).ShouldBe(["status", "qty"]);
     }
 
@@ -188,7 +188,7 @@ public sealed class DataSetOwnFilterReadTests
         {
             var found = new Mock<IDataContainer> { DefaultValue = DefaultValue.Mock };
             found.Setup(c => c.Parent.Store.ConnectionId).Returns(id);
-            stores.Setup(s => s.Get("Store", "dbo", container, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataContainer>.Success(found.Object));
+            stores.Setup(s => s.Get("Store", "dbo", container, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataContainer>.Succeeded(found.Object));
 
             var records = new Mock<IRecordSource<DataRecord>>();
             records.Setup(r => r.Schema).Returns(new RecordSchema([.. schema.Select(name => Mock.Of<Fdw.Data.Abstractions.IDataField>(f => f.Name == name))]));
@@ -197,8 +197,8 @@ public sealed class DataSetOwnFilterReadTests
             connection.As<IRecordSourceConnection>()
                 .Setup(c => c.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
                 .Callback<IDataCommand, IDataContainer, CancellationToken>((command, _, _) => sentBySource[container] = command)
-                .ReturnsAsync(GenericResult<IRecordSource<DataRecord>>.Success(records.Object));
-            connections.Setup(c => c.Get(id, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataConnection>.Success(connection.Object));
+                .ReturnsAsync(Result<IRecordSource<DataRecord>>.Succeeded(records.Object));
+            connections.Setup(c => c.Get(id, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataConnection>.Succeeded(connection.Object));
         }
 
         var config = new FederatedDataSetConfiguration
@@ -223,20 +223,20 @@ public sealed class DataSetOwnFilterReadTests
         };
         var context = new DataSetExecutionContext(
             config, connections.Object, stores.Object,
-            new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance), Resolver(), NullLogger.Instance,
+            new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance), Resolver(), NullLogger.Instance, new ContainerReader(null, null, null),
             joinPolicy: FederatedDataSetTypeTests.Joins(ignoresCase: true));
 
         var result = await new FederatedDataSetType().Execute<IEnumerable<DataRecord>>(
             context, new QueryCommand<DataRecord>(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var orders = ((IQueryCommand)sentBySource["Order"]).Filter.ShouldNotBeNull().Root.ShouldBeAssignableTo<IFilterCondition>().ShouldNotBeNull();
         orders.PropertyName.ShouldBe("status");
         orders.Value.ShouldBe("open");
         ((IQueryCommand)sentBySource["Customer"]).Filter.ShouldBeNull();
     }
 
-    private static async IAsyncEnumerable<IGenericResult<DataRecord>> NoRows()
+    private static async IAsyncEnumerable<Result<DataRecord>> NoRows()
     {
         await Task.CompletedTask;
         yield break;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Connections.Abstractions;
@@ -28,7 +29,7 @@ namespace Fdw.Services.Data.Tests;
 [Trait("Category", "SchemaSecretManagers")]
 public sealed class SchemaSecretManagersTests
 {
-    private static readonly ILogger Log = NullLogger.Instance;
+    private static readonly ILogger<SchemaSecretManagersTests> Log = NullLogger<SchemaSecretManagersTests>.Instance;
 
     private static ServiceProvider Factories()
         => new ServiceCollection().AddSingleton<ISyntheticSecretManagerFactory>(new SyntheticSecretManagerFactory(NullLoggerFactory.Instance)).BuildServiceProvider();
@@ -55,11 +56,11 @@ public sealed class SchemaSecretManagersTests
     {
         var built = SchemaSecretManagers.Build(Schema([]), Factories(), Log);
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        var asked = await built.Value!.Get("anything", TestContext.Current.CancellationToken);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        var asked = await builtValue!.Get("anything", TestContext.Current.CancellationToken);
         asked.IsFailure.ShouldBeTrue();
-        asked.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog.SecretManagerNotDeclared(Log, "anything")));
-        (await built.Value.Get(TestContext.Current.CancellationToken)).Value!.ShouldBeEmpty();
+        asked.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog<SchemaSecretManagersTests>.SecretManagerNotDeclared(Log, "anything")));
+        (await builtValue.Get(TestContext.Current.CancellationToken)).ShouldHaveSucceeded()!.ShouldBeEmpty();
     }
 
     [Fact]
@@ -68,10 +69,10 @@ public sealed class SchemaSecretManagersTests
     {
         var built = SchemaSecretManagers.Build(Schema([Manager("Bootstrap", "FDW6360_A_")]), Factories(), Log);
 
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        var found = await built.Value!.Get("bootstrap", TestContext.Current.CancellationToken);
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        found.Value!.Name.ShouldBe("Bootstrap");
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        var found = await builtValue!.Get("bootstrap", TestContext.Current.CancellationToken);
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        foundValue!.Name.ShouldBe("Bootstrap");
     }
 
     [Fact]
@@ -81,7 +82,7 @@ public sealed class SchemaSecretManagersTests
         var built = SchemaSecretManagers.Build(Schema([Manager("Bootstrap", "X_", "NoSuchKind")]), Factories(), Log);
 
         built.IsFailure.ShouldBeTrue();
-        built.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog.SecretManagerKindNotRegistered(Log, "Bootstrap", "NoSuchKind")));
+        built.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog<SchemaSecretManagersTests>.SecretManagerKindNotRegistered(Log, "Bootstrap", "NoSuchKind")));
     }
 
     [Fact]
@@ -91,7 +92,7 @@ public sealed class SchemaSecretManagersTests
         var built = SchemaSecretManagers.Build(Schema([Manager("Bootstrap", "X_", SyntheticNeedsStoreSecretManagerType.OptionName)]), Factories(), Log);
 
         built.IsFailure.ShouldBeTrue();
-        built.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog.SecretManagerNeedsConfigurationStore(Log, "Bootstrap", SyntheticNeedsStoreSecretManagerType.OptionName)));
+        built.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog<SchemaSecretManagersTests>.SecretManagerNeedsConfigurationStore(Log, "Bootstrap", SyntheticNeedsStoreSecretManagerType.OptionName)));
     }
 
     [Fact]
@@ -101,7 +102,7 @@ public sealed class SchemaSecretManagersTests
         var built = SchemaSecretManagers.Build(Schema([Manager("Bootstrap", "A_"), Manager("bootstrap", "B_")]), Factories(), Log);
 
         built.IsFailure.ShouldBeTrue();
-        built.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog.SecretManagerDeclaredTwice(Log, "bootstrap")));
+        built.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog<SchemaSecretManagersTests>.SecretManagerDeclaredTwice(Log, "bootstrap")));
     }
 
     [Fact]
@@ -111,20 +112,20 @@ public sealed class SchemaSecretManagersTests
         var built = SchemaSecretManagers.Build(Schema([Manager("Bootstrap", "A_", implementation: string.Empty)]), Factories(), Log);
 
         built.IsFailure.ShouldBeTrue();
-        built.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog.SecretManagerDeclaresNoKind(Log, "Bootstrap")));
+        built.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog<SchemaSecretManagersTests>.SecretManagerDeclaresNoKind(Log, "Bootstrap")));
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     public async Task TheProviderOfTheDeclaredManagersIsReadOnlyAndRefusesToRegisterAnyOtherWithACodedMessage()
     {
-        var built = SchemaSecretManagers.Build(Schema([Manager("Bootstrap", "A_")]), Factories(), Log).Value!;
+        var built = SchemaSecretManagers.Build(Schema([Manager("Bootstrap", "A_")]), Factories(), Log).ShouldHaveSucceeded()!;
 
         var registered = built.Register("Synthetic", () => throw new InvalidOperationException("never called"));
         var byId = await built.Get(Guid.NewGuid(), TestContext.Current.CancellationToken);
 
         registered.IsFailure.ShouldBeTrue();
-        registered.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog.SchemaSecretManagersAreReadOnly(Log, "Register")));
+        registered.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog<SchemaSecretManagersTests>.SchemaSecretManagersAreReadOnly(Log, "Register")));
         byId.IsFailure.ShouldBeTrue();
     }
 
@@ -133,12 +134,12 @@ public sealed class SchemaSecretManagersTests
     public void AConnectionThatNamesAManagerTheSchemaDoesNotDeclareIsRefusedNamingBoth()
     {
         var schema = Schema([Manager("Bootstrap", "A_")], Connection("Platform", "ghost", "KEY"));
-        var provider = SchemaSecretManagers.Build(schema, Factories(), Log).Value!;
+        var provider = SchemaSecretManagers.Build(schema, Factories(), Log).ShouldHaveSucceeded()!;
 
         var checkedSchema = SchemaSecretManagers.CheckConnections(schema, provider, Log, TestContext.Current.CancellationToken);
 
         checkedSchema.IsFailure.ShouldBeTrue();
-        checkedSchema.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog.ConnectionNamesUndeclaredSecretManager(Log, "Platform", "ghost")));
+        checkedSchema.Messages.Last().Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog<SchemaSecretManagersTests>.ConnectionNamesUndeclaredSecretManager(Log, "Platform", "ghost")));
     }
 
     // FDW-6387, FDW-6331: a connection that names no authentication method reads no secret, so registering it is not refused for want of credential
@@ -149,7 +150,7 @@ public sealed class SchemaSecretManagersTests
     {
         var noMethod = new MockConnectionConfiguration { Name = "synthetic-echo", Implementation = SecretProbeConnectionType.OptionName };
         var schema = Schema([Manager("Bootstrap", "FDW6387_A_")], noMethod);
-        var provider = SchemaSecretManagers.Build(schema, Factories(), Log).Value!;
+        var provider = SchemaSecretManagers.Build(schema, Factories(), Log).ShouldHaveSucceeded()!;
 
         var checkedSchema = SchemaSecretManagers.CheckConnections(schema, provider, Log, TestContext.Current.CancellationToken);
 
@@ -167,7 +168,7 @@ public sealed class SchemaSecretManagersTests
 
         slots.IsFailure.ShouldBeTrue();
         slots.CurrentMessage.ShouldNotBeNull().ShouldContain("names no authentication method");
-        kind.ReadsStoredSecret(noMethod, Log).Value.ShouldBeFalse();
+        kind.ReadsStoredSecret(noMethod, Log).ShouldHaveSucceeded().ShouldBeFalse();
     }
 
     [Fact]
@@ -175,12 +176,12 @@ public sealed class SchemaSecretManagersTests
     public void AConnectionThatNeedsASecretAndNamesNoKeyIsRefusedAndNoLoginWithoutAPasswordIsBuilt()
     {
         var schema = Schema([Manager("Bootstrap", "A_")], Connection("Platform", "Bootstrap", string.Empty));
-        var provider = SchemaSecretManagers.Build(schema, Factories(), Log).Value!;
+        var provider = SchemaSecretManagers.Build(schema, Factories(), Log).ShouldHaveSucceeded()!;
 
         var checkedSchema = SchemaSecretManagers.CheckConnections(schema, provider, Log, TestContext.Current.CancellationToken);
 
         checkedSchema.IsFailure.ShouldBeTrue();
-        checkedSchema.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog.ConnectionNamesNoSecretKey(Log, "Platform", "SecretKeyName")));
+        checkedSchema.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog<SchemaSecretManagersTests>.ConnectionNamesNoSecretKey(Log, "Platform", "SecretKeyName")));
     }
 
     [Fact]
@@ -188,12 +189,12 @@ public sealed class SchemaSecretManagersTests
     public void AConnectionThatNamesAKeyAndNoManagerIsRefused()
     {
         var schema = Schema([Manager("Bootstrap", "A_")], Connection("Platform", string.Empty, "KEY"));
-        var provider = SchemaSecretManagers.Build(schema, Factories(), Log).Value!;
+        var provider = SchemaSecretManagers.Build(schema, Factories(), Log).ShouldHaveSucceeded()!;
 
         var checkedSchema = SchemaSecretManagers.CheckConnections(schema, provider, Log, TestContext.Current.CancellationToken);
 
         checkedSchema.IsFailure.ShouldBeTrue();
-        checkedSchema.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog.ConnectionNamesNoSecretManager(Log, "Platform", "SecretKeyName")));
+        checkedSchema.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog<SchemaSecretManagersTests>.ConnectionNamesNoSecretManager(Log, "Platform", "SecretKeyName")));
     }
 
     [Fact]
@@ -201,7 +202,7 @@ public sealed class SchemaSecretManagersTests
     public void ADeclaredSecretWhoseVariableIsNotSetIsRefusedNamingTheConnectionTheManagerAndTheKey()
     {
         var schema = Schema([Manager("Bootstrap", "FDW6360_UNSET_")], Connection("Platform", "Bootstrap", "NOT_SET_KEY"));
-        var provider = SchemaSecretManagers.Build(schema, Factories(), Log).Value!;
+        var provider = SchemaSecretManagers.Build(schema, Factories(), Log).ShouldHaveSucceeded()!;
 
         var checkedSchema = SchemaSecretManagers.CheckConnections(schema, provider, Log, TestContext.Current.CancellationToken);
 
@@ -220,7 +221,7 @@ public sealed class SchemaSecretManagersTests
         try
         {
             var schema = Schema([Manager("Bootstrap", "FDW6360_")], Connection("Platform", "Bootstrap", "SET_KEY_ONE"));
-            var provider = SchemaSecretManagers.Build(schema, Factories(), Log).Value!;
+            var provider = SchemaSecretManagers.Build(schema, Factories(), Log).ShouldHaveSucceeded()!;
 
             SchemaSecretManagers.CheckConnections(schema, provider, Log, TestContext.Current.CancellationToken).IsSuccess.ShouldBeTrue();
         }
@@ -237,14 +238,14 @@ public sealed class SchemaSecretManagersTests
         var manager = new Moq.Mock<ISecretManager>(Moq.MockBehavior.Strict);
         manager
             .Setup(m => m.Execute(Moq.It.IsAny<ISecretManagerCommand<SecretValue>>(), Moq.It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<SecretValue>.Success(new SecretValue("KEY", string.Empty)));
+            .ReturnsAsync(Result<SecretValue>.Succeeded(new SecretValue("KEY", string.Empty)));
         var provider = new SchemaSecretManagerProvider(new Dictionary<string, ISecretManager> { ["Bootstrap"] = manager.Object });
         var schema = Schema([], Connection("Platform", "Bootstrap", "KEY"));
 
         var checkedSchema = SchemaSecretManagers.CheckConnections(schema, provider, Log, TestContext.Current.CancellationToken);
 
         checkedSchema.IsFailure.ShouldBeTrue();
-        checkedSchema.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog.ConnectionSecretNotAvailable(Log, "Platform", "Bootstrap", "KEY", "the secret's value is empty")));
+        checkedSchema.FirstFailureMessage().ShouldNotBeNull().Message.Code.ShouldBe(CodeOf(ConfigurationGatewayProviderLog<SchemaSecretManagersTests>.ConnectionSecretNotAvailable(Log, "Platform", "Bootstrap", "KEY", "the secret's value is empty")));
     }
 
     [Fact]
@@ -261,9 +262,9 @@ public sealed class SchemaSecretManagersTests
                 [Manager("Bootstrap", "FDW6360_")],
                 Connection("First", "Bootstrap", "LEAK_KEY"),
                 Connection("Second", "ghost", "LEAK_KEY"));
-            var provider = SchemaSecretManagers.Build(schema, Factories(), captured).Value!;
+            var provider = SchemaSecretManagers.Build(schema, Factories(), captured.ForOwner<SchemaSecretManagersTests>()).ShouldHaveSucceeded()!;
 
-            var checkedSchema = SchemaSecretManagers.CheckConnections(schema, provider, captured, TestContext.Current.CancellationToken);
+            var checkedSchema = SchemaSecretManagers.CheckConnections(schema, provider, captured.ForOwner<SchemaSecretManagersTests>(), TestContext.Current.CancellationToken);
 
             checkedSchema.IsFailure.ShouldBeTrue();
             checkedSchema.CurrentMessage.ShouldNotBeNull().ShouldNotContain(secret);
@@ -282,7 +283,7 @@ public sealed class SchemaSecretManagersTests
     {
         var schema = Schema([], new MockConnectionConfiguration { Name = "Platform", Implementation = "NoSuchConnectionKind" });
 
-        SchemaSecretManagers.CheckConnections(schema, SchemaSecretManagers.Build(schema, Factories(), Log).Value!, Log, TestContext.Current.CancellationToken).IsSuccess.ShouldBeTrue();
+        SchemaSecretManagers.CheckConnections(schema, SchemaSecretManagers.Build(schema, Factories(), Log).ShouldHaveSucceeded()!, Log, TestContext.Current.CancellationToken).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -291,7 +292,7 @@ public sealed class SchemaSecretManagersTests
     {
         // MockConnection has no credential slot at all: nothing is read, nothing is refused, and nothing about the connection changes.
         var schema = Schema([], new MockConnectionConfiguration { Name = "Platform", Implementation = MockConnectionType.OptionName });
-        var provider = SchemaSecretManagers.Build(schema, Factories(), Log).Value!;
+        var provider = SchemaSecretManagers.Build(schema, Factories(), Log).ShouldHaveSucceeded()!;
 
         SchemaSecretManagers.CheckConnections(schema, provider, Log, TestContext.Current.CancellationToken).IsSuccess.ShouldBeTrue();
     }
@@ -301,7 +302,7 @@ public sealed class SchemaSecretManagersTests
     public void AConnectionKindAnswersACodedRefusalForAFactoryThatIsNotItsOwnAndForTheEmptyKind()
     {
         var factory = new Moq.Mock<IConnectionFactory>(Moq.MockBehavior.Strict).Object;
-        var provider = SchemaSecretManagers.Build(Schema([]), Factories(), Log).Value!;
+        var provider = SchemaSecretManagers.Build(Schema([]), Factories(), Log).ShouldHaveSucceeded()!;
 
         var foreign = Fdw.Services.Connections.ConnectionTypes.ByName(MockConnectionType.OptionName).ImplementationProvider(factory, provider, null);
         var empty = Fdw.Services.Connections.ConnectionTypes.NotFound.ImplementationProvider(factory, provider, null);
@@ -322,8 +323,8 @@ public sealed class SchemaSecretManagersTests
         {
             var loaded = ConfigurationSchemaLoader.Load(path, Log);
 
-            loaded.IsSuccess.ShouldBeTrue(loaded.CurrentMessage);
-            var manager = loaded.Value!.SecretManagers.ShouldHaveSingleItem().ShouldBeOfType<SyntheticSecretManagerConfiguration>();
+            loaded.HasSucceeded(out var loadedValue).ShouldBeTrue(loaded.CurrentMessage);
+            var manager = loadedValue!.SecretManagers.ShouldHaveSingleItem().ShouldBeOfType<SyntheticSecretManagerConfiguration>();
             (manager.Name, manager.Implementation, manager.Prefix).ShouldBe(("Bootstrap", "Synthetic", "FDW6360_"));
         }
         finally
@@ -363,13 +364,13 @@ public sealed class SchemaSecretManagersTests
         try
         {
             var loaded = ConfigurationSchemaLoader.Load(path, Log);
-            loaded.IsSuccess.ShouldBeTrue(loaded.CurrentMessage);
-            var provider = SchemaSecretManagers.Build(loaded.Value!, Factories(), Log).Value!;
+            loaded.HasSucceeded(out var loadedValue).ShouldBeTrue(loaded.CurrentMessage);
+            var provider = SchemaSecretManagers.Build(loadedValue!, Factories(), Log).ShouldHaveSucceeded()!;
 
-            var checkedSchema = SchemaSecretManagers.CheckConnections(loaded.Value!, provider, Log, TestContext.Current.CancellationToken);
+            var checkedSchema = SchemaSecretManagers.CheckConnections(loadedValue!, provider, Log, TestContext.Current.CancellationToken);
 
             checkedSchema.IsFailure.ShouldBeTrue();
-            return checkedSchema.FirstFailureMessage().ShouldNotBeNull().Message;
+            return checkedSchema.Messages.Last();
         }
         finally
         {

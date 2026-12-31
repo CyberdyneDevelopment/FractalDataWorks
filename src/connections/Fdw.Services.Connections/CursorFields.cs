@@ -27,22 +27,24 @@ namespace Fdw.Services.Connections;
 public static class CursorFields
 {
     /// <summary>Gets the fields a cursor over a command's rows builds its records over.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="command">The command the cursor reads.</param>
     /// <param name="container">The container the command is sent to.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The fields, in the order the records hold them, or why the columns of a query that joins or stacks containers cannot be read.</returns>
-    public static IGenericResult<IReadOnlyList<IDataField>> Of(IDataCommand command, IDataContainer container, ILogger logger)
+    [ReturnsResultCodeRange(22820, 22821)]
+    public static Result<IReadOnlyList<IDataField>> Of<TOwner>(IDataCommand command, IDataContainer container, ILogger<TOwner> logger)
     {
         if (command is not IQueryCommand query || (query is not { Joins.Count: > 0 } && query.Unions is not { Count: > 0 }))
-            return GenericResult<IReadOnlyList<IDataField>>.Success([.. container.Schema.Fields.OfType<IDataField>()]);
+            return Result<IReadOnlyList<IDataField>>.Succeeded([.. container.Schema.Fields.OfType<IDataField>()]);
 
         var columns = query.Projection?.Fields ?? [];
         if (columns.Count == 0)
-            return GenericResult<IReadOnlyList<IDataField>>.Failure(CursorFieldsLog.CombinedColumnsNotStated(logger, container.Name));
+            return Failure.From(CursorFieldsLog<TOwner>.CombinedColumnsNotStated(logger, container.Name));
 
         if (columns.FirstOrDefault(column => string.IsNullOrWhiteSpace(column.Alias)) is { } unaliased)
-            return GenericResult<IReadOnlyList<IDataField>>.Failure(CursorFieldsLog.CombinedColumnWithoutAlias(logger, container.Name, unaliased.PropertyName));
+            return Failure.From(CursorFieldsLog<TOwner>.CombinedColumnWithoutAlias(logger, container.Name, unaliased.PropertyName));
 
-        return GenericResult<IReadOnlyList<IDataField>>.Success([.. columns.Select(column => column.Alias).OfType<string>().Select((alias, ordinal) => new RecordField(alias, ordinal))]);
+        return Result<IReadOnlyList<IDataField>>.Succeeded([.. columns.Select(column => column.Alias).OfType<string>().Select((alias, ordinal) => new RecordField(alias, ordinal))]);
     }
 }

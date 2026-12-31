@@ -1,5 +1,6 @@
 using System;
 using Fdw.Collections;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions;
 using Fdw.Services.Authentication.Logging;
@@ -39,7 +40,9 @@ public abstract class OidcRedirectAddressSourceBase : TypeOptionBase<OidcRedirec
     /// <param name="allowedOrigins">The row's AllowedRedirectOrigins, as stated.</param>
     /// <param name="logger">The logger refusals are written to.</param>
     /// <returns>What the row states, checked; or the refusal naming what is wrong.</returns>
-    public IGenericResult<OidcRedirectAddress> Check(string authority, string? redirectUri, string? allowedOrigins, ILogger logger)
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<OidcRedirectAddress> Check(string authority, string? redirectUri, string? allowedOrigins, ILogger logger)
         => CheckRow(authority, redirectUri, allowedOrigins, logger);
 
     /// <summary>Gives the callback address for the sign-in request in hand.</summary>
@@ -47,7 +50,10 @@ public abstract class OidcRedirectAddressSourceBase : TypeOptionBase<OidcRedirec
     /// <param name="context">The sign-in request, or <see langword="null"/> when none is in hand.</param>
     /// <param name="logger">The logger refusals are written to.</param>
     /// <returns>The absolute callback address, or the refusal naming why there is none.</returns>
-    public IGenericResult<Uri> Resolve(IOidcAuthorityConfiguration configuration, HttpContext? context, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 109999)]
+    public Result<Uri> Resolve(IOidcAuthorityConfiguration configuration, HttpContext? context, ILogger logger)
         => ResolveAddress(configuration, context, logger);
 
     /// <summary>The source's own check of the row.</summary>
@@ -61,8 +67,10 @@ public abstract class OidcRedirectAddressSourceBase : TypeOptionBase<OidcRedirec
     /// public, and this one is protected. Every source overrides it; the sentinel is refused as a source no option
     /// answers to.
     /// </remarks>
-    protected virtual IGenericResult<OidcRedirectAddress> CheckRow(string authority, string? redirectUri, string? allowedOrigins, ILogger logger)
-        => GenericResult<OidcRedirectAddress>.Failure(RedirectAddressLog.SourceUnknown(logger, authority, Name, OidcRedirectAddressSources.KnownNames()));
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Result<OidcRedirectAddress> CheckRow(string authority, string? redirectUri, string? allowedOrigins, ILogger logger)
+        => Failure.From(RedirectAddressLog<OidcRedirectAddressSourceBase>.SourceUnknown(logger.ForOwner<OidcRedirectAddressSourceBase>(), authority, Name, OidcRedirectAddressSources.KnownNames()));
 
     /// <summary>The source's own step: gives the callback address for the request in hand.</summary>
     /// <param name="configuration">The authority, as its row was read and checked.</param>
@@ -70,6 +78,9 @@ public abstract class OidcRedirectAddressSourceBase : TypeOptionBase<OidcRedirec
     /// <param name="logger">The logger refusals are written to.</param>
     /// <returns>The absolute callback address, or the refusal.</returns>
     /// <remarks>Virtual and refusing rather than abstract, for the same reason as <see cref="CheckRow"/>.</remarks>
-    protected virtual IGenericResult<Uri> ResolveAddress(IOidcAuthorityConfiguration configuration, HttpContext? context, ILogger logger)
-        => GenericResult<Uri>.Failure(RedirectAddressLog.SourceUnknown(logger, configuration.Name, Name, OidcRedirectAddressSources.KnownNames()));
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 109999)]
+    protected virtual Result<Uri> ResolveAddress(IOidcAuthorityConfiguration configuration, HttpContext? context, ILogger logger)
+        => Failure.From(RedirectAddressLog<OidcRedirectAddressSourceBase>.SourceUnknown(logger.ForOwner<OidcRedirectAddressSourceBase>(), configuration.Name, Name, OidcRedirectAddressSources.KnownNames()));
 }

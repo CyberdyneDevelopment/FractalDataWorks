@@ -30,7 +30,9 @@ public abstract class SqlScalarFunctionBase : TypeOptionBase<SqlScalarFunctionBa
     public string SqlName { get; }
 
     /// <inheritdoc/>
-    public IGenericResult<object?> Evaluate(SqlFunctionCall call)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<object?> Evaluate(SqlFunctionCall call)
     {
         if (call.Arguments.Count < _fewest || call.Arguments.Count > _most)
         {
@@ -45,7 +47,9 @@ public abstract class SqlScalarFunctionBase : TypeOptionBase<SqlScalarFunctionBa
     /// <remarks>The function's own body; a caller evaluates through <see cref="Evaluate"/>, which checks the argument count first.</remarks>
     /// <param name="call">The call.</param>
     /// <returns>The value (null for NULL), or the refusal.</returns>
-    public abstract IGenericResult<object?> Run(SqlFunctionCall call);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<object?> Run(SqlFunctionCall call);
 
     private string Expected() => _fewest == _most ? $"{_fewest}" : $"{_fewest} to {_most}";
 }

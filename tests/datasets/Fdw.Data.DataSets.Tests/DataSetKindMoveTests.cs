@@ -42,8 +42,8 @@ public sealed class DataSetKindMoveTests
     {
         var moved = DataSetKindMove.To(Simple(), kind, NullLogger.Instance);
 
-        moved.IsSuccess.ShouldBeTrue(moved.CurrentMessage);
-        var target = moved.Value.ShouldNotBeNull();
+        moved.HasSucceeded(out var movedValue).ShouldBeTrue(moved.CurrentMessage);
+        var target = movedValue.ShouldNotBeNull();
         target.Implementation.ShouldBe(kind);
         target.ShouldBeAssignableTo<IJoinedDataSetConfiguration>();
         target.Id.ShouldBe(DataSetId);
@@ -108,8 +108,8 @@ public sealed class DataSetKindMoveTests
 
         var moved = DataSetKindMove.To(federated, "Compound", NullLogger.Instance);
 
-        moved.IsSuccess.ShouldBeTrue(moved.CurrentMessage);
-        var compound = moved.Value.ShouldBeOfType<CompoundDataSetConfiguration>();
+        moved.HasSucceeded(out var movedValue).ShouldBeTrue(moved.CurrentMessage);
+        var compound = movedValue.ShouldBeOfType<CompoundDataSetConfiguration>();
         compound.SourceCombination.ShouldBe("Join");
         compound.Joins.ShouldHaveSingleItem().JoinType.ShouldBe("Left");
     }

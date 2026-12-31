@@ -13,7 +13,7 @@ namespace Fdw.WebMcp.Mcp;
 /// (FDW-5721), worked out once the host is running and kept.
 /// </summary>
 /// <remarks>
-/// Never worked out at Initialize: the <c>ListeningAddress</c> source reads the addresses Kestrel bound,
+/// Never worked out before the host has started: the <c>ListeningAddress</c> source reads the addresses Kestrel bound,
 /// and Kestrel binds when the host starts. It is worked out when the host has started (where a failure
 /// stops the host) and on a tool call, which can only arrive once the server has bound; whichever comes
 /// first keeps the address. A failure is not kept, so it is reported each time it is asked.
@@ -36,23 +36,25 @@ public sealed class WebMcpSelfAddressResolver
     /// <summary>Gives the host's own address from the settings' source.</summary>
     /// <param name="settings">The host's WebMCP settings.</param>
     /// <returns>The address, or the refusal naming why there is none.</returns>
-    public IGenericResult<Uri> Resolve(WebMcpHostSettings settings)
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<Uri> Resolve(WebMcpHostSettings settings)
     {
         if (Volatile.Read(ref _address) is { } known)
         {
-            return GenericResult<Uri>.Success(known);
+            return Result<Uri>.Succeeded(known);
         }
 
         if (settings.SelfAddressSource is not { } source)
         {
-            return GenericResult<Uri>.Failure(McpBridgeLog.SelfAddressSourceMissing(_logger));
+            return Failure.From(McpBridgeLog<WebMcpSelfAddressResolver>.SelfAddressSourceMissing(_logger));
         }
 
         var resolved = source.Resolve(settings, _server, _logger);
-        if (resolved.IsSuccess && resolved.Value is { } address
+        if (resolved.HasSucceeded(out var resolvedValue) && resolvedValue is { } address
             && Interlocked.CompareExchange(ref _address, address, null) is null)
         {
-            McpBridgeLog.SelfAddressResolved(_logger, source.Name, address.ToString());
+            McpBridgeLog<WebMcpSelfAddressResolver>.SelfAddressResolved(_logger, source.Name, address.ToString());
         }
 
         return resolved;

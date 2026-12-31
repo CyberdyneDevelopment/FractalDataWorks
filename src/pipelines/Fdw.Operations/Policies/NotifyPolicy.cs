@@ -26,7 +26,9 @@ public sealed class NotifyPolicy : PolicyBase<NotifyPolicyConfiguration>
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult> Act(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Act(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
     {
         if (_notifier is null)
         {
@@ -34,6 +36,7 @@ public sealed class NotifyPolicy : PolicyBase<NotifyPolicyConfiguration>
         }
 
         return await _notifier.Notify(
+            firing.Subject.TenantId,
             [.. Configuration.Rules.OrderBy(rule => rule.Ordinal).Select(rule => rule.NotificationRuleId)],
             Title(firing),
             firing.Reason,

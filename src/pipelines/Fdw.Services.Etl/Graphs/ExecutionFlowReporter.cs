@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
@@ -68,7 +69,7 @@ public sealed class ExecutionFlowReporter : IFlowReporter, IHoldingBufferedWrite
     private readonly IExecutionTracker _tracker;
     private readonly Guid _runId;
     private readonly Guid? _tenantId;
-    private readonly ILogger _logger;
+    private readonly ILogger<GraphPipeline> _logger;
 
     // A step's id as the run made it, which is the Id of its execution, and that execution as this writer holds it (null when it could not be written).
     // Why no lock: the buffered writer makes one call at a time.
@@ -87,12 +88,12 @@ public sealed class ExecutionFlowReporter : IFlowReporter, IHoldingBufferedWrite
     /// <param name="runId">The execution the run is tracked as; the stages of its top-level steps are its children.</param>
     /// <param name="tenantId">The tenant of the run.</param>
     /// <param name="logger">The logger.</param>
-    public ExecutionFlowReporter(IExecutionTracker tracker, Guid runId, Guid? tenantId, ILogger? logger = null)
+    public ExecutionFlowReporter(IExecutionTracker tracker, Guid runId, Guid? tenantId, ILogger<GraphPipeline>? logger = null)
     {
         _tracker = tracker;
         _runId = runId;
         _tenantId = tenantId;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<GraphPipeline>.Instance;
     }
 
     /// <inheritdoc />
@@ -115,10 +116,11 @@ public sealed class ExecutionFlowReporter : IFlowReporter, IHoldingBufferedWrite
         var created = await _tracker
             .CreateItem(new ExecutionItemStart(step, ExecutionItemTypes.Stage, stepName, ExecutionStateTypes.Running) { TenantId = _tenantId, Actor = "Flow" }, under, cancellationToken)
             .ConfigureAwait(false);
-        if (created.IsFailure || created.Value is not { } item)
+        if (!created.HasSucceeded(out var createdValue) || createdValue is not { } item)
         {
             _written[step] = null;
-            GraphLog.ReportNotWritten(_logger, stepName, created.CurrentMessage);
+            // The step runs whether or not its record is written.
+            created.PassUp().LogAndEnd(reason => GraphLog<GraphPipeline>.ReportNotWritten(_logger, stepName, reason.Message));
             return;
         }
 
@@ -126,18 +128,18 @@ public sealed class ExecutionFlowReporter : IFlowReporter, IHoldingBufferedWrite
     }
 
     /// <inheritdoc />
-    public Task StepFinished(Guid stage, IGenericResult outcome, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
+    public Task StepFinished(Guid stage, Result outcome, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
     {
         var succeeded = outcome.IsSuccess;
         return End(
             stage,
-            new ExecutionItemEnd(succeeded ? ExecutionStateTypes.Completed : ExecutionStateTypes.Failed, endedAt, succeeded ? "Completed" : "Failed", outcome.CurrentMessage),
+            new ExecutionItemEnd(succeeded ? ExecutionStateTypes.Completed : ExecutionStateTypes.Failed, endedAt, succeeded ? "Completed" : "Failed", succeeded ? outcome.CurrentMessage : FailureRecordText.Of(outcome)),
             cancellationToken);
     }
 
     /// <inheritdoc />
     // Why Cancelled and not Failed: a cancelled step did not fail (FDW-3784).
-    // Why None and not the caller's token: the record says the step was cancelled, and the run's cancelled token would refuse the very write that records it.
+    [RunsToCompletion("The record says the step was cancelled; the cancelled token would refuse the write that records it.")]
     public Task StepCancelled(Guid stage, DateTimeOffset endedAt, CancellationToken cancellationToken = default)
         => End(stage, new ExecutionItemEnd(ExecutionStateTypes.Cancelled, endedAt, "Cancelled", "The run was cancelled"), CancellationToken.None);
 
@@ -314,6 +316,7 @@ public sealed class ExecutionFlowReporter : IFlowReporter, IHoldingBufferedWrite
 
     // Where the pass holds the write of a step's record: the step's own write, or a new one for a step already written. A record after the step's end in the
     // pass writes what the pass holds first. None for a step that was not written, which is logged.
+    [RunsToCompletion("The record is of work already done; a stop would leave it missing.")]
     private async Task<int?> HeldWrite(Guid stage, string subject)
     {
         if (_heldAt.TryGetValue(stage, out var at))
@@ -333,6 +336,7 @@ public sealed class ExecutionFlowReporter : IFlowReporter, IHoldingBufferedWrite
     }
 
     // What the pass holds, in one write of the tracker; a write the tracker refuses is written one record at a time.
+    [RunsToCompletion("The records are of steps that already ran; a stop would leave them missing.")]
     private async Task WriteHeldNow()
     {
         if (_held.Count == 0)
@@ -342,7 +346,7 @@ public sealed class ExecutionFlowReporter : IFlowReporter, IHoldingBufferedWrite
         _held.Clear();
         _heldAt.Clear();
         var written = await _tracker.Write(writes, CancellationToken.None).ConfigureAwait(false);
-        if (written.IsSuccess && written.Value is { } items)
+        if (written.HasSucceeded(out var writtenValue) && writtenValue is { } items)
         {
             for (var index = 0; index < writes.Count; index++)
                 _written[writes[index].Id] = items[index];
@@ -350,12 +354,14 @@ public sealed class ExecutionFlowReporter : IFlowReporter, IHoldingBufferedWrite
             return;
         }
 
-        GraphLog.ReportsWrittenOneByOne(_logger, writes.Count, written.CurrentMessage);
+        // The records are written one at a time instead.
+        written.PassUp().LogAndEnd(reason => GraphLog<GraphPipeline>.ReportsWrittenOneByOne(_logger, writes.Count, reason.Message));
         foreach (var write in writes)
             await WriteOne(write).ConfigureAwait(false);
     }
 
     // One write of a pass as the records outside a pass write it: the start, the events, the end, each its own write of the tracker.
+    [RunsToCompletion("The record is of work already done; a stop would leave it missing.")]
     private async Task WriteOne(ExecutionItemWrite write)
     {
         if (write.Start is { } start && !await Started(write, start).ConfigureAwait(false))
@@ -370,6 +376,7 @@ public sealed class ExecutionFlowReporter : IFlowReporter, IHoldingBufferedWrite
             Keep(write.Id, subject, await _tracker.Close(ended, end.FinalState, end.CompletedAt, end.ResultCode, end.ResultMessage, CancellationToken.None).ConfigureAwait(false));
     }
 
+    [RunsToCompletion("The record is of work already done; a stop would leave it missing.")]
     private async Task<bool> Started(ExecutionItemWrite write, ExecutionItemStart start)
     {
         var parent = write.Parent;
@@ -383,10 +390,11 @@ public sealed class ExecutionFlowReporter : IFlowReporter, IHoldingBufferedWrite
         }
 
         var created = await _tracker.CreateItem(start, parent, CancellationToken.None).ConfigureAwait(false);
-        if (created.IsFailure || created.Value is not { } item)
+        if (!created.HasSucceeded(out var createdValue) || createdValue is not { } item)
         {
             _written[start.Id] = null;
-            GraphLog.ReportNotWritten(_logger, start.Name, created.CurrentMessage);
+            // The step runs whether or not its record is written.
+            created.PassUp().LogAndEnd(reason => GraphLog<GraphPipeline>.ReportNotWritten(_logger, start.Name, reason.Message));
             return false;
         }
 
@@ -404,9 +412,10 @@ public sealed class ExecutionFlowReporter : IFlowReporter, IHoldingBufferedWrite
         }
 
         var run = await _tracker.Hold(_runId, cancellationToken).ConfigureAwait(false);
-        if (run.IsFailure || run.Value is not { } holding)
+        if (!run.HasSucceeded(out var runValue) || runValue is not { } holding)
         {
-            GraphLog.ReportNotWritten(_logger, stepName, run.CurrentMessage);
+            // The step runs whether or not its record is written; the next step holds the run again.
+            run.PassUp().LogAndEnd(reason => GraphLog<GraphPipeline>.ReportNotWritten(_logger, stepName, reason.Message));
             return null;
         }
 
@@ -415,11 +424,11 @@ public sealed class ExecutionFlowReporter : IFlowReporter, IHoldingBufferedWrite
     }
 
     // Keeps the execution a write answered as the one the step's next write starts from; a write that failed is logged and the execution is kept as it was.
-    private void Keep(Guid stage, string subject, IGenericResult<HeldExecutionItem> written)
+    private void Keep(Guid stage, string subject, Result<HeldExecutionItem> written)
     {
-        if (written.IsFailure || written.Value is not { } item)
+        if (!written.HasSucceeded(out var writtenValue) || writtenValue is not { } item)
         {
-            GraphLog.ReportNotWritten(_logger, subject, written.CurrentMessage);
+            GraphLog<GraphPipeline>.ReportNotWritten(_logger, subject, written.CurrentMessage);
             return;
         }
 
@@ -435,7 +444,7 @@ public sealed class ExecutionFlowReporter : IFlowReporter, IHoldingBufferedWrite
             return item;
         }
 
-        GraphLog.ReportUnderUnwritten(_logger, subject);
+        GraphLog<GraphPipeline>.ReportUnderUnwritten(_logger, subject);
         return null;
     }
 }

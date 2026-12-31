@@ -31,7 +31,7 @@ public abstract class RunSubjectEvaluationsEndpointBase : Endpoint<SubjectEvalua
     private IDataGateway RunRecords => _dataGateways.ByName(DataGatewayNames.HostServices);
 
     /// <summary>Initializes a new instance of the <see cref="RunSubjectEvaluationsEndpointBase"/> class.</summary>
-    protected RunSubjectEvaluationsEndpointBase(ILogger logger, IQualityChecks checks, IDataGatewayProvider dataGateways)
+    protected RunSubjectEvaluationsEndpointBase(ILogger<RunSubjectEvaluationsEndpointBase> logger, IQualityChecks checks, IDataGatewayProvider dataGateways)
     {
         Logger = logger;
         _checks = checks;
@@ -42,7 +42,7 @@ public abstract class RunSubjectEvaluationsEndpointBase : Endpoint<SubjectEvalua
     protected virtual string ReadPolicy => "datasets:read";
 
     /// <summary>Gets the logger.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<RunSubjectEvaluationsEndpointBase> Logger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -65,21 +65,21 @@ public abstract class RunSubjectEvaluationsEndpointBase : Endpoint<SubjectEvalua
     {
         if (!string.Equals(req.Kind, "DataSet", StringComparison.Ordinal))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(QualityCheckLog.KindNotRun(Logger, req.Kind)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(QualityCheckLog<RunSubjectEvaluationsEndpointBase>.KindNotRun(Logger, req.Kind)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // Why the tenant is read first: a verdict is kept under the caller's active tenant, so a caller with none is refused before any row is read, not after
         // a check has run whose verdict could not be kept.
         var tenant = EvaluationRuns.CallerTenant(User, Logger);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out var tenantValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(tenant, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var read = await _checks.OnDataSet(req.SubjectId, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } targets)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } targets)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(read, HttpContext)).ConfigureAwait(false);
             return;
@@ -95,7 +95,7 @@ public abstract class RunSubjectEvaluationsEndpointBase : Endpoint<SubjectEvalua
         // Why a failed read is the answer and not a 200 whose check "Failed" (FDW-1162): nothing ran. The read's own code decides the status, and a refusal's
         // reason reaches the caller through the mapper, written once.
         var rows = await EvaluationRunTarget.ReadRows(Gateway, enabled[0].DataSetName, Logger, ct).ConfigureAwait(false);
-        if (rows.IsFailure || rows.Value is not { } data)
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is not { } data)
         {
             var (statusCode, problem) = ResultHttpStatusMapper.Map(rows, HttpContext);
             await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
@@ -103,8 +103,8 @@ public abstract class RunSubjectEvaluationsEndpointBase : Endpoint<SubjectEvalua
         }
 
         var ran = await EvaluationRuns.CheckAndRecord(
-            _checks, RunRecords, Resolve<IHostPipelineRuns>().OperationalConnection, EvaluationRunTarget.Subject(enabled[0].DataSetId, enabled[0].DataSetName, tenant.Value, data), enabled, Logger, ct).ConfigureAwait(false);
-        if (ran.IsFailure || ran.Value is not { } answers)
+            _checks, RunRecords, Resolve<IHostPipelineRuns>().OperationalConnection, EvaluationRunTarget.Subject(enabled[0].DataSetId, enabled[0].DataSetName, tenantValue, data), enabled, Logger, ct).ConfigureAwait(false);
+        if (!ran.HasSucceeded(out var ranValue) || ranValue is not { } answers)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(ran, HttpContext)).ConfigureAwait(false);
             return;

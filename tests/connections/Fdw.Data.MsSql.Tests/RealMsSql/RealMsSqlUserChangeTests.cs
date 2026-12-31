@@ -29,9 +29,9 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
         var host = await UsersHost.Create(fixture);
         var user = await host.Seed();
         var read = await host.Users.Get(user, TestContext.Current.CancellationToken);
-        ShouldSucceed(read);
-        var copy = read.Value.ShouldNotBeNull();
-        ShouldSucceed(await Audience(host, user, null));
+        ShouldSucceed(read.WithoutValue());
+        var copy = read.ShouldHaveSucceeded().ShouldNotBeNull();
+        ShouldSucceed((await Audience(host, user, null)).WithoutValue());
         (await Current(user))["AudienceTenantId"].ShouldBeNull();
 
         var updated = await host.Users.Update(copy, "Users", "Users", copy.Name, TestContext.Current.CancellationToken);
@@ -61,8 +61,8 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
         host.Gateway.BindsSettings = true;
         var bound = await host.Users.Get(user, TestContext.Current.CancellationToken);
 
-        ShouldSucceed(bound);
-        bound.Value.ShouldNotBeNull().AudienceTenantId.ShouldBe(UsersHost.Larosai);
+        ShouldSucceed(bound.WithoutValue());
+        bound.ShouldHaveSucceeded().ShouldNotBeNull().AudienceTenantId.ShouldBe(UsersHost.Larosai);
         unbound.IsFailure.ShouldBeTrue();
         unbound.Messages.ShouldContain(message => message.Message.Contains("MaxParametersBeforeTempTable", StringComparison.Ordinal));
         host.Gateway.Errors.ShouldBeEmpty();
@@ -75,11 +75,11 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
     {
         var host = await UsersHost.Create(fixture);
         var user = await host.Seed();
-        ShouldSucceed(await Audience(host, user, null));
+        ShouldSucceed((await Audience(host, user, null)).WithoutValue());
 
         var counted = await Count(host, user);
 
-        ShouldSucceed(counted);
+        ShouldSucceed(counted.WithoutValue());
         var current = await Current(user);
         current["FailedLoginCount"].ShouldBe(1);
         current["AudienceTenantId"].ShouldBeNull();
@@ -93,8 +93,8 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
         TestContext.Current.TestOutputHelper.ShouldNotBeNull().WriteLine(
             $"GetUncached: {host.Gateway.Statements.Count} statements, {host.Gateway.Units - unitsBefore} unit of work"
             + string.Concat(host.Gateway.Statements.Select((sql, i) => $"{Environment.NewLine}{i + 1}: {sql}")));
-        ShouldSucceed(read);
-        read.Value.ShouldNotBeNull().AudienceTenantId.ShouldBeNull();
+        ShouldSucceed(read.WithoutValue());
+        read.ShouldHaveSucceeded().ShouldNotBeNull().AudienceTenantId.ShouldBeNull();
         host.Gateway.Statements.Count.ShouldBe(2);
         (host.Gateway.Units - unitsBefore).ShouldBe(1);
     }
@@ -113,17 +113,17 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
         List<Dictionary<string, object?>> afterSecond = [];
         first.Gateway.OnClaiming = async () =>
         {
-            ShouldSucceed(await Audience(second, user, UsersHost.Cyberdyne));
+            ShouldSucceed((await Audience(second, user, UsersHost.Cyberdyne)).WithoutValue());
             afterSecond = await Versions(user);
         };
 
         var refused = await Audience(first, user, null);
 
-        await ShouldBeRefusedAndLeave(refused, first, user, afterSecond);
+        await ShouldBeRefusedAndLeave(refused.WithoutValue(), first, user, afterSecond);
         (await Current(user))["AudienceTenantId"].ShouldBe(UsersHost.Cyberdyne);
 
         var sentAgain = await Audience(first, user, null);
-        ShouldSucceed(sentAgain);
+        ShouldSucceed(sentAgain.WithoutValue());
         (await Current(user))["AudienceTenantId"].ShouldBeNull();
     }
 
@@ -141,7 +141,7 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
         var second = await UsersHost.Create(fixture);
         var user = await first.Seed();
         var (holding, release) = HoldsItsCommit(second);
-        Task<IGenericResult<IUserImplementationConfiguration>>? secondChange = null;
+        Task<Result<IUserImplementationConfiguration>>? secondChange = null;
         first.Gateway.OnClaiming = async () =>
         {
             secondChange = secondReplacesTheDomainRow ? Email(second, user, "new@example.test") : Audience(second, user, UsersHost.Cyberdyne);
@@ -152,7 +152,7 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
         await ReleaseOnceOneWaits(release);
         var refused = await firstChange;
 
-        ShouldSucceed(await secondChange.ShouldNotBeNull());
+        ShouldSucceed((await secondChange.ShouldNotBeNull()).WithoutValue());
         refused.IsFailure.ShouldBeTrue();
         refused.Messages.ShouldContain(m => m.Code!.EndsWith(secondReplacesTheDomainRow ? MemberReplaced : VersionReplaced, StringComparison.Ordinal));
         first.Gateway.Errors.ShouldBeEmpty();
@@ -181,13 +181,13 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
         await ReleaseOnceOneWaits(release);
         var answered = await firstChange;
 
-        ShouldSucceed(await secondChange);
+        ShouldSucceed((await secondChange).WithoutValue());
         FailureCategory.IsMissing(answered).ShouldBeFalse();
         first.Gateway.Errors.ShouldBeEmpty();
         second.Gateway.Errors.ShouldBeEmpty();
         var current = await Current(user);
         current["Email"].ShouldBe("new@example.test");
-        if (answered.IsSuccess)
+        if (answered.HasSucceeded(out _))
         {
             current["AudienceTenantId"].ShouldBeNull();
             return;
@@ -215,8 +215,8 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
             refused.IsFailure.ShouldBeTrue();
             FailureCategory.IsMissing(refused).ShouldBeTrue(refused.CurrentMessage);
             var read = await host.Users.GetUncached(id, TestContext.Current.CancellationToken);
-            ShouldSucceed(read);
-            read.Value.ShouldBeNull();
+            ShouldSucceed(read.WithoutValue());
+            read.ShouldHaveSucceeded().ShouldBeNull();
         }
 
         (await fixture.Rows("SELECT RowId FROM usr.Users UNION ALL SELECT RowId FROM usr.UsersConfiguration")).Count.ShouldBe(before.Count);
@@ -224,27 +224,27 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
     }
 
     // A failure shows its own message, which the value of a failed result does not.
-    private static void ShouldSucceed(IGenericResult result) => result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+    private static void ShouldSucceed(Result result) => result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
 
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
 
-    private static Task<IGenericResult<IUserImplementationConfiguration>> Audience(UsersHost host, Guid user, Guid? audience)
+    private static Task<Result<IUserImplementationConfiguration>> Audience(UsersHost host, Guid user, Guid? audience)
         => Change(host, user, stored => stored.AudienceTenantId = audience);
 
-    private static Task<IGenericResult<IUserImplementationConfiguration>> Email(UsersHost host, Guid user, string email)
+    private static Task<Result<IUserImplementationConfiguration>> Email(UsersHost host, Guid user, string email)
         => Change(host, user, stored => stored.Email = email);
 
-    private static Task<IGenericResult<IUserImplementationConfiguration>> Count(UsersHost host, Guid user)
+    private static Task<Result<IUserImplementationConfiguration>> Count(UsersHost host, Guid user)
         => Change(host, user, stored => stored.FailedLoginCount++);
 
-    private static Task<IGenericResult<IUserImplementationConfiguration>> Change(
+    private static Task<Result<IUserImplementationConfiguration>> Change(
         UsersHost host, Guid user, Action<IUserImplementationConfiguration> change)
         => host.Users.Change(
             user,
             stored =>
             {
                 change(stored);
-                return GenericResult.Success();
+                return Result.Succeeded();
             },
             TestContext.Current.CancellationToken);
 
@@ -262,7 +262,7 @@ public sealed class RealMsSqlUserChangeTests(UsersDatabaseFixture fixture) : ICl
     }
 
     private async Task ShouldBeRefusedAndLeave(
-        IGenericResult refused, UsersHost host, Guid user, List<Dictionary<string, object?>> expected)
+        Result refused, UsersHost host, Guid user, List<Dictionary<string, object?>> expected)
     {
         refused.IsFailure.ShouldBeTrue();
         refused.Messages.ShouldContain(m => m.Code!.EndsWith(VersionReplaced, StringComparison.Ordinal));

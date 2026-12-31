@@ -28,7 +28,7 @@ public sealed class DefaultEtlGatewayServiceType : PipelineServiceTypeBase
             builder.Services.TryAddScoped<IEtlGateway, EtlGatewayService>();
             // The script service needs the gateway, so a host that has the gateway has it, and no other host is asked for it.
             builder.Services.TryAddScoped<IScriptService, ScriptService>();
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

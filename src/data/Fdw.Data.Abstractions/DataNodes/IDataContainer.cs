@@ -23,7 +23,7 @@ namespace Fdw.Data.Abstractions;
 /// <para>
 /// Consumers that need to look up a container by name and detect when it is absent should call
 /// <see cref="IDataNodePath.Container"/> and check <c>IsSuccess</c> on the returned
-/// <c>IGenericResult&lt;IDataContainer&gt;</c>.
+/// <c>Result&lt;IDataContainer&gt;</c>.
 /// </para>
 /// </remarks>
 public interface IDataContainer : IDataNode, IStorageContainer
@@ -58,5 +58,5 @@ public interface IDataContainer : IDataNode, IStorageContainer
     /// not match.
     /// </para>
     /// </remarks>
-    IGenericResult<IReadOnlyList<ReferencingKeyBinding>> ReferencingKeys { get; }
+    Result<IReadOnlyList<ReferencingKeyBinding>> ReferencingKeys { get; }
 }

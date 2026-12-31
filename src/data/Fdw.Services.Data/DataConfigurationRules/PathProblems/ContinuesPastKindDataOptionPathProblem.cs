@@ -5,6 +5,7 @@ using Fdw.Collections.Attributes;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Data.Options;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Results.Abstractions;
@@ -25,9 +26,10 @@ public sealed class ContinuesPastKindDataOptionPathProblem : DataOptionPathProbl
     }
 
     /// <inheritdoc />
+    [ReturnsResultCodes(31683)]
     public override IGenericMessage Message(ILogger logger, IResultDetails details, IReadOnlyList<string> path, string text)
     {
         var extra = details.GetValue<string>("Extra")!;
-        return DataOptionRulesLog.PathSegmentNotFound(logger, path.ToList().IndexOf(extra) + 1, extra, string.Empty);
+        return DataOptionRulesLog<ContinuesPastKindDataOptionPathProblem>.PathSegmentNotFound(logger.ForOwner<ContinuesPastKindDataOptionPathProblem>(), path.ToList().IndexOf(extra) + 1, extra, string.Empty);
     }
 }

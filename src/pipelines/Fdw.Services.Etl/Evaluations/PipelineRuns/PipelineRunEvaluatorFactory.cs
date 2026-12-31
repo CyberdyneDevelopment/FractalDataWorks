@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Fdw.MessageLogging;
 using Fdw.Operations.Evaluations;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Execution;
@@ -30,20 +31,22 @@ public sealed class PipelineRunEvaluatorFactory : EvaluatorFactoryBase<PipelineR
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<PipelineRunEvaluator> Create(PipelineRunEvaluationConfiguration configuration)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Result<PipelineRunEvaluator> Create(PipelineRunEvaluationConfiguration configuration)
     {
         if (configuration.Outcomes.Count == 0)
         {
-            return GenericResult<PipelineRunEvaluator>.Failure(PipelineFailureRuleLog.OutcomesNotStated(Logger, configuration.Name));
+            return Failure.From(PipelineFailureRuleLog<EvaluatorFactoryBase<PipelineRunEvaluator, PipelineRunEvaluationConfiguration>>.OutcomesNotStated(Logger, configuration.Name));
         }
 
         var uncounted = configuration.Outcomes.FirstOrDefault(outcome => !PipelineRunOutcomes.All().Any(
             counted => counted.IsCounted && string.Equals(counted.Name, outcome.Outcome, StringComparison.Ordinal)));
         return uncounted is null
             ? base.Create(configuration)
-            : GenericResult<PipelineRunEvaluator>.Failure(PipelineFailureRuleLog.CountedOutcomeUnknown(Logger, configuration.Name, uncounted.Outcome));
+            : Failure.From(PipelineFailureRuleLog<EvaluatorFactoryBase<PipelineRunEvaluator, PipelineRunEvaluationConfiguration>>.CountedOutcomeUnknown(Logger, configuration.Name, uncounted.Outcome));
     }
 
     /// <inheritdoc/>
-    protected override PipelineRunEvaluator Build(PipelineRunEvaluationConfiguration configuration) => new(configuration, _pipelines, _history, Logger);
+    protected override PipelineRunEvaluator Build(PipelineRunEvaluationConfiguration configuration) => new(configuration, _pipelines, _history, Logger.ForOwner<PipelineRunEvaluator>());
 }

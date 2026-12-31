@@ -28,7 +28,7 @@ public abstract class ListExecutionsEndpointBase : Endpoint<ListExecutionsReques
     /// <summary>
     /// Initializes a new instance of the <see cref="ListExecutionsEndpointBase"/> class.
     /// </summary>
-    protected ListExecutionsEndpointBase(ILogger logger, IExecutionTracker tracker)
+    protected ListExecutionsEndpointBase(ILogger<ListExecutionsEndpointBase> logger, IExecutionTracker tracker)
     {
         EndpointLogger = logger;
         _tracker = tracker;
@@ -42,7 +42,7 @@ public abstract class ListExecutionsEndpointBase : Endpoint<ListExecutionsReques
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListExecutionsEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -65,19 +65,19 @@ public abstract class ListExecutionsEndpointBase : Endpoint<ListExecutionsReques
     public override async Task HandleAsync(ListExecutionsRequest req, CancellationToken ct)
     {
         var paging = await PaginationQuery.ResolvePage(HttpContext, EndpointLogger, req.Page, req.PageSize, ct).ConfigureAwait(false);
-        if (paging.IsFailure)
+        if (!paging.HasSucceeded(out var pagingValue))
         {
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(paging, HttpContext);
             await Send.ResultAsync(TypedResults.Json(errorResponse, statusCode: statusCode)).ConfigureAwait(false);
             return;
         }
 
-        var page = paging.Value!;
+        var page = pagingValue!;
         OnListingExecutions(req.Page, page.Take);
         var itemTypeFilter = ExecutionListItemType.Of(req.ItemType, req.RootId.HasValue, !string.IsNullOrWhiteSpace(req.CorrelationId), out var refusal);
         if (refusal is not null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.ListExecutionsItemTypeUnknown(EndpointLogger, req.ItemType ?? string.Empty, string.Join(", ", ExecutionItemTypes.All().Select(type => type.Name)))), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<ListExecutionsEndpointBase>.ListExecutionsItemTypeUnknown(EndpointLogger, req.ItemType ?? string.Empty, string.Join(", ", ExecutionItemTypes.All().Select(type => type.Name)))), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -87,7 +87,13 @@ public abstract class ListExecutionsEndpointBase : Endpoint<ListExecutionsReques
             OnQueryingByCorrelationId(req.CorrelationId);
             var correlationResult = await _tracker.GetItems(req.CorrelationId, ct).ConfigureAwait(false);
 
-            if (!correlationResult.IsSuccess)
+            if (correlationResult.IsCancelled)
+            {
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(correlationResult, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            if (!correlationResult.HasSucceeded(out var correlation))
             {
                 var errorMessage = correlationResult.FailureReason().Message;
                 OnExecutionQueryFailed(errorMessage);
@@ -95,7 +101,7 @@ public abstract class ListExecutionsEndpointBase : Endpoint<ListExecutionsReques
                 return;
             }
 
-            var correlationItems = correlationResult.Value!;
+            var correlationItems = correlation!;
             var filteredItems = ApplyFilters(correlationItems, req);
             var pagedItems = filteredItems
                 .OrderByDescending(x => x.CreatedAt)
@@ -120,7 +126,7 @@ public abstract class ListExecutionsEndpointBase : Endpoint<ListExecutionsReques
             req.Page, page.Take,
             itemTypeFilter, StateFilter(req.State), req.CorrelationId, req.RootId, ct).ConfigureAwait(false);
 
-        if (listResult.IsFailure)
+        if (!listResult.HasSucceeded(out var list))
         {
             var errorMessage = listResult.NoValueReason().Message;
             OnExecutionQueryFailed(errorMessage);
@@ -128,15 +134,15 @@ public abstract class ListExecutionsEndpointBase : Endpoint<ListExecutionsReques
             return;
         }
 
-        if (listResult.Value == null)
+        if (list == null)
         {
             var errorMessage = listResult.NoValueReason().Message;
             OnExecutionQueryFailed(errorMessage);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.ListExecutionsReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<ListExecutionsEndpointBase>.ListExecutionsReturnedNothing(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var pagedResult = listResult.Value;
+        var pagedResult = list;
         OnExecutionsListed(pagedResult.Items.Count);
 
         await Send.OkAsync(new PaginatedResponse<ExecutionSummaryResponse>

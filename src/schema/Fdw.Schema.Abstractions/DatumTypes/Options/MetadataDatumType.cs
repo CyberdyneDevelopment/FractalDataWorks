@@ -28,6 +28,5 @@ public sealed class MetadataDatumType : DatumTypeBase
     }
 
     /// <inheritdoc />
-    /// <remarks>Only when the query includes metadata.</remarks>
-    public override bool IsReturned(bool includeMetadata, bool includeDescriptions, bool includeKeys, bool includePrivileged) => includeMetadata;
+    public override bool IsDefaultResult => false;
 }

@@ -48,7 +48,7 @@ public sealed class PostgreSqlBulkDeleteTranslatorTests
     private static List<Dictionary<string, object?>> Keys(int count) =>
         Enumerable.Range(1, count).Select(i => new Dictionary<string, object?> { ["code"] = $"C{i}" }).ToList();
 
-    private Task<IGenericResult<NpgsqlCommand>> Run(IEnumerable<Dictionary<string, object?>> rows, BulkDeleteOptions options, SoftDeleteOptions? soft = null)
+    private Task<Result<NpgsqlCommand>> Run(IEnumerable<Dictionary<string, object?>> rows, BulkDeleteOptions options, SoftDeleteOptions? soft = null)
         => _sut.Translate(
             new BulkDeleteCommand<Dictionary<string, object?>>(rows, options) { SoftDelete = soft },
             Container("code", "name", "is_deleted", "status"),
@@ -64,12 +64,12 @@ public sealed class PostgreSqlBulkDeleteTranslatorTests
         var result = await Run(Keys(500), new BulkDeleteOptions(["Code"]));
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.CommandText.ShouldBe("DELETE FROM \"public\".\"customers\" AS t "
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.CommandText.ShouldBe("DELETE FROM \"public\".\"customers\" AS t "
             + "USING json_populate_recordset(NULL::\"public\".\"customers\", @fdw_rows) AS s WHERE t.\"code\" = s.\"code\"");
-        result.Value.Parameters.Count.ShouldBe(1);
-        result.Value.Parameters[0].NpgsqlDbType.ShouldBe(NpgsqlDbType.Json);
-        ((string)result.Value.Parameters[0].Value!).ShouldContain("\"code\":\"C500\"");
+        resultValue.Parameters.Count.ShouldBe(1);
+        resultValue.Parameters[0].NpgsqlDbType.ShouldBe(NpgsqlDbType.Json);
+        ((string)resultValue.Parameters[0].Value!).ShouldContain("\"code\":\"C500\"");
     }
 
     [Fact]
@@ -84,8 +84,8 @@ public sealed class PostgreSqlBulkDeleteTranslatorTests
         var result = await Run(Keys(3), new BulkDeleteOptions(["code"]), soft);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        var sql = result.Value!.CommandText;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        var sql = resultValue!.CommandText;
         Regex.Matches(sql, @"\bUPDATE\b", RegexOptions.None, TimeSpan.FromSeconds(1)).Count.ShouldBe(1);
         sql.ShouldStartWith("UPDATE \"public\".\"customers\" AS t SET \"is_deleted\" = @fdw_sd_flag WHERE (EXISTS (SELECT 1 FROM json_populate_recordset(");
         sql.ShouldContain("\"status\" = @fdw_sd_match0");
@@ -99,7 +99,35 @@ public sealed class PostgreSqlBulkDeleteTranslatorTests
     {
         var result = await Run(Keys(1), new BulkDeleteOptions(["missing"]));
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("missing");
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22113");
+    }
+
+    // FDW-6952: a soft delete the target cannot take answers its own coded message, not DeleteTranslationFailed with the reason as exception text.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ASoftDeleteFlagColumnTheTargetDoesNotDeclareAnswersItsOwnCode()
+    {
+        var soft = new SoftDeleteOptions("no_such_flag", SoftDeleteModes.FilterMatches) { FlagValue = true };
+
+        var result = await Run(Keys(1), new BulkDeleteOptions(["code"]), soft);
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22096");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task AnAbsentKeySoftDeleteAnswersTheCodeOfAKindThatCannotStageIt()
+    {
+        var soft = new SoftDeleteOptions("is_deleted", SoftDeleteModes.AbsentFromSource) { FlagValue = true, AbsentFromSource = new AbsentKeySet(["code"], []) };
+
+        var result = await Run(Keys(1), new BulkDeleteOptions(["code"]), soft);
+
+        result.HasSucceeded(out _).ShouldBeFalse();
+        result.Messages.Select(m => m.Code).ShouldContain("CMDDATA-22100");
     }
 }

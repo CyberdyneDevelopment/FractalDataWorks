@@ -22,13 +22,17 @@ public sealed class AppConfigurationProvider
       IAppConfigurationProvider,
       IConfigurationWritePreparer<IAppImplementationConfiguration>,
       IReferencedConfigurationProvider<IAppImplementationConfiguration>,
-      IConfigurationTableCarriesTenant
+      IConfigurationTableCarriesTenant,
+      IConfigurationFieldSearch
 {
     // The app being written and one of the same name are passed over below, so a third row is what shows that another app is found.
     private const int HolderBesidesTheTwoPassedOver = 3;
 
-    private readonly ILogger _logger;
+    private readonly ILogger<AppConfigurationProvider> _logger;
     private readonly DataStoreTarget _links;
+
+    /// <summary>The fields a search of the apps reads.</summary>
+    public IReadOnlyList<string> SearchedFields { get; } = [nameof(AppDomainConfiguration.Name)];
 
     /// <summary>Initializes a new instance of the <see cref="AppConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -56,10 +60,12 @@ public sealed class AppConfigurationProvider
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success, also when the app holds nothing; otherwise the failure that stops the delete.</returns>
     /// <remarks>It closes the links the caller's session can change. One left in another tenant has no effect, because only apps that are there are listed.</remarks>
-    public async Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
-        => await unit.Write(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+        => (await unit.Write(
             new ConfigurationRetireCommand(new Dictionary<string, object?>(StringComparer.Ordinal) { [nameof(AppResourceRow.AppId)] = memberId }, markDeleted: true),
-            _links, cancellationToken).ConfigureAwait(false);
+            _links, cancellationToken).ConfigureAwait(false)).WithoutValue();
 
     /// <summary>Refuses an app whose name or slug already finds another app the caller can read.</summary>
     /// <param name="record">The app about to be written.</param>
@@ -69,11 +75,13 @@ public sealed class AppConfigurationProvider
     /// The platform's apps are read by every tenant, so a tenant cannot take the name or the slug of one for a slug either: one search finds an app by name or by slug, and it would then find two. A write into a caller's own unit is not
     /// prepared; the unique index on the slug and the tenant refuses a slug taken in the same tenant there, and between two writes at the same moment.
     /// </remarks>
-    public async Task<IGenericResult> Prepare(IAppImplementationConfiguration record, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Prepare(IAppImplementationConfiguration record, CancellationToken cancellationToken = default)
     {
         // An app with no slug is the validator's to refuse, with its own message.
         if (string.IsNullOrEmpty(record.Slug))
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         var page = await Get(
             new DomainQuery(
@@ -92,29 +100,30 @@ public sealed class AppConfigurationProvider
                 },
                 null, 0, HolderBesidesTheTwoPassedOver, false, null),
             cancellationToken).ConfigureAwait(false);
-        if (page.IsFailure)
-            return page;
+        if (!page.HasSucceeded(out var pageValue))
+            return page.PassUp();
 
         // A row of the same name is the app this write changes, or a name the base refuses; either way it is not a second app the text finds.
-        await foreach (var holder in page.Value!.Items.WithCancellation(cancellationToken).ConfigureAwait(false))
+        await foreach (var holder in pageValue!.Items.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             if (holder.Id != record.Id && !string.Equals(holder.Name, record.Name, StringComparison.OrdinalIgnoreCase))
-                return GenericResult.Failure(Refusal(record, holder));
+                return Failure.From(Refusal(record, holder));
         }
 
-        AppLog.SlugFree(_logger, record.Slug, record.Name);
-        return page.Value.Outcome;
+        AppLog<AppConfigurationProvider>.SlugFree(_logger, record.Slug, record.Name);
+        return pageValue.Outcome;
     }
 
     private static FilterCondition Holds(string field, string text)
         => new() { PropertyName = field, Operator = FilterOperators.ByName("Equal"), Value = text };
 
+    [ReturnsResultCodeRange(41301, 41302)]
     private IGenericMessage Refusal(IAppImplementationConfiguration record, AppDomainConfiguration holder)
     {
         if (string.Equals(holder.Slug, record.Slug, StringComparison.OrdinalIgnoreCase))
-            return AppLog.SlugTaken(_logger, record.Name, record.Slug, holder.Name);
+            return AppLog<AppConfigurationProvider>.SlugTaken(_logger, record.Name, record.Slug, holder.Name);
 
-        return AppLog.NameOrSlugFindsAnother(
+        return AppLog<AppConfigurationProvider>.NameOrSlugFindsAnother(
             _logger, record.Name, string.Equals(holder.Name, record.Slug, StringComparison.OrdinalIgnoreCase) ? record.Slug : record.Name, holder.Name);
     }
 }

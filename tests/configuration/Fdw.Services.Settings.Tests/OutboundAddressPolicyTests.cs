@@ -22,7 +22,7 @@ public sealed class OutboundAddressPolicyTests
     private const string Malformed = "SERVICES-90190";
 
     // Strict: the policy reads the server tier only, so a read that passes a tenant or a role is not set up and fails the test on the call itself.
-    private static OutboundAddressPolicy Policy(IGenericResult<StatedSetting<string>> read)
+    private static OutboundAddressPolicy Policy(Result<StatedSetting<string>> read)
     {
         var settings = new Mock<IEffectiveSettingsProvider>(MockBehavior.Strict);
         settings
@@ -32,10 +32,10 @@ public sealed class OutboundAddressPolicyTests
     }
 
     private static OutboundAddressPolicy Listing(string list)
-        => Policy(GenericResult<StatedSetting<string>>.Success(StatedSetting<string>.Of(list)));
+        => Policy(Result<StatedSetting<string>>.Succeeded(StatedSetting<string>.Of(list)));
 
     private static OutboundAddressPolicy Stating(StatedSetting<string> nothing)
-        => Policy(GenericResult<StatedSetting<string>>.Success(nothing));
+        => Policy(Result<StatedSetting<string>>.Succeeded(nothing));
 
     [Theory]
     [Trait("Priority", "P0")]
@@ -158,7 +158,7 @@ public sealed class OutboundAddressPolicyTests
     [Trait("Category", "Settings.FDW9221")]
     public async Task AListThatCannotBeReadAllowsNoAddressAndPassesTheFailureUp()
     {
-        var failed = GenericResult<StatedSetting<string>>.Failure(new GenericMessage("the store is down"));
+        var failed = Failure.From(new GenericMessage("the store is down"));
 
         var allowed = await Policy(failed).Check(new Uri("https://site.api.espn.com/"), TestContext.Current.CancellationToken);
 

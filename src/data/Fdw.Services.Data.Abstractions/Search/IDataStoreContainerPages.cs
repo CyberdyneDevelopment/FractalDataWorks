@@ -16,6 +16,8 @@ namespace Fdw.Services.Data.Abstractions;
 /// description and the descriptions of its fields and keys, as far as the <c>DescriptionSearchReach</c> setting says. Who may be shown a description is
 /// for the caller of this interface to decide.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDataStoreContainerPages
 {
     /// <summary>Reads one page of containers in container-name order.</summary>
@@ -27,7 +29,7 @@ public interface IDataStoreContainerPages
     /// <param name="includeTotal">True to count the containers the condition and the search keep.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The page, or the failure when a read failed, a description of a container of the page is broken, or the page is larger than a page may be.</returns>
-    Task<IGenericResult<DataStoreContainerPage>> Page(
+    Task<Result<DataStoreContainerPage>> Page(
         IFilterNode? condition, DomainSearch? search, bool descriptions, int skip, int take, bool includeTotal, CancellationToken cancellationToken = default);
 
     /// <summary>Answers which of these containers a description says the searched text of: the container's own, or one of a field or key it holds.</summary>
@@ -37,14 +39,14 @@ public interface IDataStoreContainerPages
     /// <returns>
     /// The ids found, read in one query for each key chunk and without any description; none when the search reaches names only; or the failure of a read.
     /// </returns>
-    Task<IGenericResult<IReadOnlyCollection<Guid>>> Described(
+    Task<Result<IReadOnlyCollection<Guid>>> Described(
         IReadOnlyCollection<Guid> containerIds, DomainSearch search, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the own descriptions of these containers, such as those a page shows.</summary>
     /// <param name="containerIds">The containers, by logical id.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The description of each container that has one, by logical id; or the failure when one cannot be read or its parts are broken.</returns>
-    Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Descriptions(
+    Task<Result<IReadOnlyDictionary<Guid, string>>> Descriptions(
         IReadOnlyCollection<Guid> containerIds, CancellationToken cancellationToken = default);
 
     /// <summary>Gets the most containers one page may hold.</summary>

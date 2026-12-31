@@ -8,6 +8,7 @@ using Fdw.Commands.Data;
 using Fdw.Commands.Data.Extensions;
 using Fdw.Results;
 using Fdw.Services.Authentication.Abstractions.Methods;
+using Fdw.Services.Authentication.Abstractions.Results;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authentication.Authorization;
 using Fdw.Services.Authentication.Logging;
@@ -52,11 +53,13 @@ public sealed class ApiKeyAuthorizationDetailStore : IApiKeyAuthorizationDetailS
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Store(Guid keyId, IReadOnlyList<AuthorizationDetail> details, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Store(Guid keyId, IReadOnlyList<AuthorizationDetail> details, CancellationToken cancellationToken = default)
     {
         // A key given no details has no row: that is what every key made before FDW-9649 is.
         if (details.Count == 0)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
@@ -66,15 +69,17 @@ public sealed class ApiKeyAuthorizationDetailStore : IApiKeyAuthorizationDetailS
             .Value(new ApiKeyAuthorizationDetailsEntry { KeyId = keyId, AuthorizationDetails = AuthorizationDetailsJson.Write(details) });
 
         var result = await _gateways.Execute<int>(AuthConnection.Name, call, cancellationToken).ConfigureAwait(false);
-        if (result.IsFailure)
-            return GenericResult.Caused(result, ApiKeyAuthorizationDetailsLog.StoreFailed(_logger, keyId));
+        if (!result.HasSucceeded(out _))
+            return result.Caused(ApiKeyAuthorizationDetailsLog<ApiKeyAuthorizationDetailStore>.StoreFailed(_logger, keyId)).WithoutValue();
 
-        ApiKeyAuthorizationDetailsLog.Stored(_logger, keyId, details.Count);
-        return GenericResult.Success();
+        ApiKeyAuthorizationDetailsLog<ApiKeyAuthorizationDetailStore>.Stored(_logger, keyId, details.Count);
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<AuthorizationDetail>>> Read(Guid keyId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<AuthorizationDetail>>> Read(Guid keyId, CancellationToken cancellationToken = default)
     {
         using var scope = new SystemAuthenticationContextScope(_authContextAccessor);
 
@@ -84,26 +89,32 @@ public sealed class ApiKeyAuthorizationDetailStore : IApiKeyAuthorizationDetailS
 
         var rows = await _gateways.Execute<IEnumerable<ApiKeyAuthorizationDetailsEntry>>(AuthConnection.Name, call, cancellationToken)
             .ConfigureAwait(false);
-        if (rows.IsFailure)
-            return GenericResult.Caused(rows, ApiKeyAuthorizationDetailsLog.ReadFailed(_logger, keyId)).ToNewResult<IReadOnlyList<AuthorizationDetail>>();
+        if (!rows.HasSucceeded(out var storedRows))
+            return rows.Caused(ApiKeyAuthorizationDetailsLog<ApiKeyAuthorizationDetailStore>.ReadFailed(_logger, keyId)).PassUp<IReadOnlyList<AuthorizationDetail>>();
 
-        var stored = rows.Value!.ToList();
+        var stored = storedRows!.ToList();
         if (stored.Count == 0)
         {
-            ApiKeyAuthorizationDetailsLog.DetailsRead(_logger, keyId, 0);
-            return GenericResult<IReadOnlyList<AuthorizationDetail>>.Success([]);
+            ApiKeyAuthorizationDetailsLog<ApiKeyAuthorizationDetailStore>.DetailsRead(_logger, keyId, 0);
+            return Result<IReadOnlyList<AuthorizationDetail>>.Succeeded([]);
         }
 
         if (stored.Count > 1)
-            return GenericResult<IReadOnlyList<AuthorizationDetail>>.Failure(ApiKeyAuthorizationDetailsLog.MoreThanOneRow(_logger, keyId, stored.Count));
+            return Failure.From(ApiKeyAuthorizationDetailsLog<ApiKeyAuthorizationDetailStore>.MoreThanOneRow(_logger, keyId, stored.Count));
 
-        // Why its own message and not the reader's: the reader's refusal says what a caller sent wrong (400); a stored row that no longer reads is
-        // this host's fault (500). The reader has logged which detail failed and why.
+        // Why its own code and not the reader's: the reader's refusal says what a caller sent wrong (400); a stored row that no longer reads is
+        // this host's fault (500). The reader's messages stay under it.
         var details = AuthorizationDetailsJson.Read(stored[0].AuthorizationDetails, _logger);
-        if (details.IsFailure)
-            return GenericResult<IReadOnlyList<AuthorizationDetail>>.Failure(ApiKeyAuthorizationDetailsLog.StoredUnreadable(_logger, keyId));
+        if (details.IsCancelled)
+            return details;
 
-        ApiKeyAuthorizationDetailsLog.DetailsRead(_logger, keyId, details.Value!.Count);
+        if (!details.HasSucceeded(out var detailValues))
+        {
+            ApiKeyAuthorizationDetailsLog<ApiKeyAuthorizationDetailStore>.StoredUnreadable(_logger, keyId);
+            return details.Chain(AuthenticationResultCodes.ByName("AuthorizationDetailsUnreadable"), _logger).PassUp<IReadOnlyList<AuthorizationDetail>>();
+        }
+
+        ApiKeyAuthorizationDetailsLog<ApiKeyAuthorizationDetailStore>.DetailsRead(_logger, keyId, detailValues!.Count);
         return details;
     }
 }

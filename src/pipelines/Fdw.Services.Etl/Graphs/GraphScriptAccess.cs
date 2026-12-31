@@ -29,20 +29,21 @@ public static class GraphScriptAccess
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">Cancels the question.</param>
     /// <returns>A success when the graph holds neither, or the caller may write scripts; otherwise a Forbidden failure naming the pipeline and the components.</returns>
-    public static async Task<IGenericResult> Check(
+    [ReturnsResultCodes(100001)]
+    public static async Task<Result> Check(
         GraphPipelineConfiguration graph, Func<CancellationToken, Task<bool>> mayWriteScripts, ILogger logger, CancellationToken cancellationToken = default)
     {
         var holding = GraphScripts.ComponentsHolding(graph);
         var maintaining = graph.Components.Where(component => ComponentTypes.ByName(component.ComponentType) is IMaintenanceComponentType).Select(component => component.Name).ToList();
         if ((holding.Count == 0 && maintaining.Count == 0) || await mayWriteScripts(cancellationToken).ConfigureAwait(false))
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var held = new[] { (Text: "script text", In: holding), (Text: "maintenance steps", In: maintaining) }
             .Where(part => part.In.Count > 0)
             .Select(part => $"{part.Text} in {string.Join(", ", part.In.Select(name => $"'{name}'"))}");
-        return GenericResult.Failure(
+        return Failure.From(
             EtlResultCodes.ByName("GraphScriptsNotPermitted"),
             logger,
             ResultDetails.Create("Reason", $"Pipeline '{graph.Name}' holds {string.Join(" and ", held)}, and saving either needs the {WritePolicy} permission, which the data engineer role has"));

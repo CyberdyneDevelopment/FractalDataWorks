@@ -27,20 +27,22 @@ internal sealed class CompiledOutput
 
     internal TableOutputDefinition Definition { get; }
 
-    internal IGenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>> Evaluate(SetRunScope scope, SetRowFailureHandler onRowFailure)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>> Evaluate(SetRunScope scope, SetRowFailureHandler onRowFailure)
     {
         var drivers = Definition.Rows.Drivers(Definition.Name, scope, _sources);
-        if (drivers.IsFailure)
+        if (!drivers.HasSucceeded(out var driversValue))
         {
-            return drivers.ToNewResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
+            return drivers.PassUp<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
         }
 
-        var rows = new List<IReadOnlyDictionary<string, object?>>(drivers.Value!.Count);
+        var rows = new List<IReadOnlyDictionary<string, object?>>(driversValue!.Count);
         var state = new CalculationRunState();
-        foreach (var driver in drivers.Value)
+        foreach (var driver in driversValue)
         {
             var row = Build(driver, scope, state);
-            if (row.IsFailure)
+            if (!row.HasSucceeded(out var rowValue))
             {
                 // Why the caller decides: a row that cannot be built is dropped or fails the set by the caller's rule, never by a default here.
                 var failure = new SetRowFailure(Definition.Name, driver.Values, string.Join("; ", row.Messages.Select(message => message.Message)));
@@ -49,59 +51,63 @@ internal sealed class CompiledOutput
                     continue;
                 }
 
-                return row.ToNewResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
+                return row.PassUp<IReadOnlyList<IReadOnlyDictionary<string, object?>>>();
             }
 
-            rows.Add(row.Value!);
+            rows.Add(rowValue!);
         }
 
-        return GenericResult<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Success(rows);
+        return Result<IReadOnlyList<IReadOnlyDictionary<string, object?>>>.Succeeded(rows);
     }
 
-    private IGenericResult<IReadOnlyDictionary<string, object?>> Build(DriverRow driver, SetRunScope scope, CalculationRunState state)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IReadOnlyDictionary<string, object?>> Build(DriverRow driver, SetRunScope scope, CalculationRunState state)
     {
         var record = new Dictionary<string, object?>(driver.Values, System.StringComparer.Ordinal);
         foreach (var value in _derived)
         {
             var computed = value.Compute(Definition.Name, driver, scope);
-            if (computed.IsFailure)
+            if (!computed.HasSucceeded(out var computedValue))
             {
-                return computed.ToNewResult<IReadOnlyDictionary<string, object?>>();
+                return computed.PassUp<IReadOnlyDictionary<string, object?>>();
             }
 
-            record[value.Name] = computed.Value;
+            record[value.Name] = computedValue;
         }
 
         var results = Formulas(record, state);
-        if (results.IsFailure)
+        if (!results.HasSucceeded(out var resultsValue))
         {
-            return results.ToNewResult<IReadOnlyDictionary<string, object?>>();
+            return results.PassUp<IReadOnlyDictionary<string, object?>>();
         }
 
-        var context = new OutputRowContext(Definition.Name, record, results.Value!, scope.Logger);
+        var context = new OutputRowContext(Definition.Name, record, resultsValue!, scope.Logger);
         var row = new Dictionary<string, object?>(Definition.Columns.Count, System.StringComparer.Ordinal);
         foreach (var column in Definition.Columns)
         {
             row[column.Name] = column.Value(context);
         }
 
-        return context.Failure is { } failure
-            ? failure.ToNewResult<IReadOnlyDictionary<string, object?>>()
-            : GenericResult<IReadOnlyDictionary<string, object?>>.Success(row);
+        return !context.Failure.IsSuccess
+            ? context.Failure.PassUp<IReadOnlyDictionary<string, object?>>()
+            : Result<IReadOnlyDictionary<string, object?>>.Succeeded(row);
     }
 
-    private IGenericResult<IReadOnlyDictionary<string, decimal>> Formulas(Dictionary<string, object?> record, CalculationRunState state)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private Result<IReadOnlyDictionary<string, decimal>> Formulas(Dictionary<string, object?> record, CalculationRunState state)
     {
         var computed = new Dictionary<string, decimal>(System.StringComparer.Ordinal);
         if (_columns is null)
         {
-            return GenericResult<IReadOnlyDictionary<string, decimal>>.Success(computed);
+            return Result<IReadOnlyDictionary<string, decimal>>.Succeeded(computed);
         }
 
         var results = new decimal[_columns.EmittedNames.Count];
         if (!_columns.TryEvaluate(record, results, state))
         {
-            return _columns.Describe(state).ToNewResult<IReadOnlyDictionary<string, decimal>>();
+            return _columns.Describe(state).PassUp<IReadOnlyDictionary<string, decimal>>();
         }
 
         for (var index = 0; index < results.Length; index++)
@@ -109,6 +115,6 @@ internal sealed class CompiledOutput
             computed[_columns.EmittedNames[index]] = results[index];
         }
 
-        return GenericResult<IReadOnlyDictionary<string, decimal>>.Success(computed);
+        return Result<IReadOnlyDictionary<string, decimal>>.Succeeded(computed);
     }
 }

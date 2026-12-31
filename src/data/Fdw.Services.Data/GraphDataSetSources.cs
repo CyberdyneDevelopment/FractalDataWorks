@@ -34,68 +34,74 @@ public sealed class GraphDataSetSources : IGraphDataSetSources
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>> DataSets(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>> DataSets(
         IReadOnlyCollection<string> names, CancellationToken cancellationToken = default)
     {
         var facts = new Dictionary<string, GraphDataSetSourceFacts>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var read = await GraphDataSetDefinitions.Read(_dataSets, name, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure)
+            if (!read.HasSucceeded(out var readValue))
             {
-                return read.ToNewResult<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>();
+                return read.PassUp<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>();
             }
 
-            facts[name] = read.Value is { } found
+            facts[name] = readValue is { } found
                 ? new GraphDataSetSourceFacts(true, found is IGraphDataSetConfiguration graph && !graph.IsBound(), GraphDataSetNestedReads.Of(found), found.Id)
                 : new GraphDataSetSourceFacts(false, false, []);
         }
 
-        return GenericResult<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>.Success(facts);
+        return Result<IReadOnlyDictionary<string, GraphDataSetSourceFacts>>.Succeeded(facts);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlySet<string>>> DataStores(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlySet<string>>> DataStores(
         IReadOnlyCollection<string> names, CancellationToken cancellationToken = default)
     {
         var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var read = await _dataStores.Get(name, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure)
+            if (!read.HasSucceeded(out var readValue))
             {
-                return read.ToNewResult<IReadOnlySet<string>>();
+                return read.PassUp<IReadOnlySet<string>>();
             }
 
-            if (read.Value is not null)
+            if (readValue is not null)
             {
                 existing.Add(name);
             }
         }
 
-        return GenericResult<IReadOnlySet<string>>.Success(existing);
+        return Result<IReadOnlySet<string>>.Succeeded(existing);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>> Fields(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>> Fields(
         IReadOnlyCollection<string> names, CancellationToken cancellationToken = default)
     {
         var answer = new Dictionary<string, IReadOnlyList<GraphDataSetFieldFact>>(StringComparer.OrdinalIgnoreCase);
         foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var read = await _dataSets.Get(name, ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure)
+            if (!read.HasSucceeded(out var readValue))
             {
-                return read.ToNewResult<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>();
+                return read.PassUp<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>();
             }
 
-            if (read.Value is { } found)
+            if (readValue is { } found)
             {
                 answer[name] = [.. found.Fields.Where(field => !field.IsDeleted).OrderBy(field => field.Ordinal).Select(field => new GraphDataSetFieldFact(field.Name, field.TypeName))];
             }
         }
 
-        return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>.Success(answer);
+        return Result<IReadOnlyDictionary<string, IReadOnlyList<GraphDataSetFieldFact>>>.Succeeded(answer);
     }
 
     /// <inheritdoc />
@@ -103,7 +109,9 @@ public sealed class GraphDataSetSources : IGraphDataSetSources
     /// One read of the data store narrowed on the container names, as the data store provider reads the containers it builds (FDW-4328): the store's own
     /// stored rows, never its connection. A store that is not there answers no container; any other failure of the read is the answer.
     /// </remarks>
-    public async Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>> Containers(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<string, IReadOnlyList<string>>>> Containers(
         string dataStore, IReadOnlyCollection<string> names, CancellationToken cancellationToken = default)
     {
         var read = await _dataStores.Get(
@@ -112,17 +120,17 @@ public sealed class GraphDataSetSources : IGraphDataSetSources
             new ChildNarrowing(typeof(DataContainerConfiguration), nameof(DataContainerConfiguration.Name), [.. names.Distinct(StringComparer.OrdinalIgnoreCase)]), ConfigurationReadOptions.WithoutFilledMembers,
             cancellationToken).ConfigureAwait(false);
         var found = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
             // Why only an absent store is no failure: the check judges a data store that is not there apart, so it holds no container here; any other failure of the read is the answer.
             return FailureCategory.IsMissing(read)
                 ? Answer(found)
-                : read.ToNewResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>();
+                : read.PassUp<IReadOnlyDictionary<string, IReadOnlyList<string>>>();
         }
 
         // Why every path is kept and none is picked: the data layer makes a container name unique within a PATH (UX_DataContainer_DataPathId_Name_Current), not within a store, so
         // one name can be held in two paths and the check says so (GraphDataSetContainerAmbiguous) instead of choosing one.
-        foreach (var path in read.Value?.Paths ?? [])
+        foreach (var path in readValue?.Paths ?? [])
         {
             foreach (var container in path.Containers)
             {
@@ -145,7 +153,9 @@ public sealed class GraphDataSetSources : IGraphDataSetSources
     /// path holding the name is that one; no path and the name in several paths is a failure, never a pick. The type of a field is its portable type, <c>FrameworkDataType</c>, the vocabulary
     /// a data set field's type uses; where nobody has stated it the field has no type, which is what it is, not a substitute.
     /// </remarks>
-    public async Task<IGenericResult<IReadOnlyList<GraphDataSetFieldFact>>> ContainerFields(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<GraphDataSetFieldFact>>> ContainerFields(
         string component, string dataStore, string? path, string container, ILogger logger, CancellationToken cancellationToken = default)
     {
         var details = ResultDetails.Create("component", component, "dataStore", dataStore, "container", container);
@@ -154,25 +164,25 @@ public sealed class GraphDataSetSources : IGraphDataSetSources
             ConfigurationLevels.WholeAggregate,
             new ChildNarrowing(typeof(DataContainerConfiguration), nameof(DataContainerConfiguration.Name), [container]), ConfigurationReadOptions.WithoutFilledMembers,
             cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
             return FailureCategory.IsMissing(read)
-                ? GenericResult<IReadOnlyList<GraphDataSetFieldFact>>.Failure(DataServiceResultCodes.ByName("ContainerFieldsStoreNotFound"), logger, details)
-                : read.ToNewResult<IReadOnlyList<GraphDataSetFieldFact>>();
+                ? Failure.From(DataServiceResultCodes.ByName("ContainerFieldsStoreNotFound"), logger, details)
+                : read.PassUp<IReadOnlyList<GraphDataSetFieldFact>>();
         }
 
         // Why a store that comes back empty is a store not found: a store that is not there is answered as no store, as it is for Containers.
-        if (read.Value is null)
+        if (readValue is null)
         {
-            return GenericResult<IReadOnlyList<GraphDataSetFieldFact>>.Failure(DataServiceResultCodes.ByName("ContainerFieldsStoreNotFound"), logger, details);
+            return Failure.From(DataServiceResultCodes.ByName("ContainerFieldsStoreNotFound"), logger, details);
         }
 
-        var held = read.Value.Paths
+        var held = readValue.Paths
             .SelectMany(storePath => storePath.Containers.Where(candidate => string.Equals(candidate.Name, container, StringComparison.OrdinalIgnoreCase)).Select(candidate => (Path: storePath.Name, Container: candidate)))
             .ToList();
         if (held.Count == 0)
         {
-            return GenericResult<IReadOnlyList<GraphDataSetFieldFact>>.Failure(DataServiceResultCodes.ByName("ContainerFieldsNotFound"), logger, details);
+            return Failure.From(DataServiceResultCodes.ByName("ContainerFieldsNotFound"), logger, details);
         }
 
         // Why no pick: the data layer makes a container name unique within a PATH, not within a store, so a name held in several paths with none stated is the caller's to settle.
@@ -182,21 +192,18 @@ public sealed class GraphDataSetSources : IGraphDataSetSources
             chosen = [.. held.Where(candidate => string.Equals(candidate.Path, path, StringComparison.OrdinalIgnoreCase))];
             if (chosen.Count == 0)
             {
-                return GenericResult<IReadOnlyList<GraphDataSetFieldFact>>.Failure(
-                    DataServiceResultCodes.ByName("ContainerFieldsInOtherPath"), logger, details.With("path", path).With("foundPath", string.Join(", ", held.Select(candidate => candidate.Path))));
+                return Failure.From(DataServiceResultCodes.ByName("ContainerFieldsInOtherPath"), logger, details.With("path", path).With("foundPath", string.Join(", ", held.Select(candidate => candidate.Path))));
             }
         }
         else if (held.Count > 1)
         {
-            return GenericResult<IReadOnlyList<GraphDataSetFieldFact>>.Failure(
-                DataServiceResultCodes.ByName("ContainerFieldsAmbiguous"), logger, details.With("paths", string.Join(", ", held.Select(candidate => candidate.Path))));
+            return Failure.From(DataServiceResultCodes.ByName("ContainerFieldsAmbiguous"), logger, details.With("paths", string.Join(", ", held.Select(candidate => candidate.Path))));
         }
 
-        return GenericResult<IReadOnlyList<GraphDataSetFieldFact>>.Success(
-            [.. chosen[0].Container.Fields.Where(field => !field.IsDeleted).OrderBy(field => field.Ordinal).Select(field => new GraphDataSetFieldFact(field.Name, field.FrameworkDataType))]);
+        return Result<IReadOnlyList<GraphDataSetFieldFact>>.Succeeded([.. chosen[0].Container.Fields.Where(field => !field.IsDeleted).OrderBy(field => field.Ordinal).Select(field => new GraphDataSetFieldFact(field.Name, field.FrameworkDataType))]);
     }
 
-    private static IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>> Answer(Dictionary<string, List<string>> found) =>
-        GenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>.Success(
-            found.ToDictionary(entry => entry.Key, entry => (IReadOnlyList<string>)[.. entry.Value.Distinct(StringComparer.OrdinalIgnoreCase)], StringComparer.OrdinalIgnoreCase));
+    [ReturnsResultCodes]
+    private static Result<IReadOnlyDictionary<string, IReadOnlyList<string>>> Answer(Dictionary<string, List<string>> found) =>
+        Result<IReadOnlyDictionary<string, IReadOnlyList<string>>>.Succeeded(found.ToDictionary(entry => entry.Key, entry => (IReadOnlyList<string>)[.. entry.Value.Distinct(StringComparer.OrdinalIgnoreCase)], StringComparer.OrdinalIgnoreCase));
 }

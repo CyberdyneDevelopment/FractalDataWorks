@@ -24,12 +24,12 @@ namespace Fdw.Services.Pipelines.Endpoints;
 public sealed class StageComputeCheck
 {
     private readonly ITransformationConfigurationProvider _transformations;
-    private readonly ILogger _logger;
+    private readonly ILogger<StageChainLookup> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="StageComputeCheck"/> class.</summary>
     /// <param name="transformations">Resolves the Built transformation a Compute stage applies.</param>
     /// <param name="logger">The logger the refusals are written to.</param>
-    public StageComputeCheck(ITransformationConfigurationProvider transformations, ILogger logger)
+    public StageComputeCheck(ITransformationConfigurationProvider transformations, ILogger<StageChainLookup> logger)
     {
         _transformations = transformations;
         _logger = logger;
@@ -63,21 +63,31 @@ public sealed class StageComputeCheck
             ? await _transformations.Get(name, cancellationToken).ConfigureAwait(false)
             : await _transformations.Get(compute.TransformationId!.Value, cancellationToken).ConfigureAwait(false);
         // A read that failed is a problem of its own, with the read's message: a store that cannot be read is not a transformation that does not exist (FDW-8952).
-        if (found.IsFailure || found.Value is null)
+        if (!found.HasSucceeded(out var foundValue))
         {
-            var missing = found.IsFailure
-                ? ComputeStageLog.TransformationNotRead(_logger, found.FailureReason().Message).Message
-                : name is not null
-                    ? ComputeStageLog.TransformationNotFound(_logger, name).Message
-                    : ComputeStageLog.TransformationIdNotFound(_logger, compute.TransformationId!.Value).Message;
+            // Ended here: a stage that cannot be checked is one of the pipeline's problems, and the problem gives the read's reason.
+            found.LogAndEnd(reason =>
+            {
+                var unread = ComputeStageLog<StageChainLookup>.TransformationNotRead(_logger, reason.Message);
+                problems.Add(Problem(stageNames, stagePositions, "Compute.Transformation", unread.Message));
+                return unread;
+            });
+            return;
+        }
+
+        if (foundValue is null)
+        {
+            var missing = name is not null
+                ? ComputeStageLog<StageChainLookup>.TransformationNotFound(_logger, name).Message
+                : ComputeStageLog<StageChainLookup>.TransformationIdNotFound(_logger, compute.TransformationId!.Value).Message;
             problems.Add(Problem(stageNames, stagePositions, "Compute.Transformation", missing));
             return;
         }
 
-        if (found.Value is not BuiltTransformationConfiguration built)
+        if (foundValue is not BuiltTransformationConfiguration built)
         {
             problems.Add(Problem(stageNames, stagePositions, "Compute.Transformation",
-                ComputeStageLog.TransformationNotBuilt(_logger, found.Value.Name, found.Value.Implementation).Message));
+                ComputeStageLog<StageChainLookup>.TransformationNotBuilt(_logger, foundValue.Name, foundValue.Implementation).Message));
             return;
         }
 
@@ -89,6 +99,22 @@ public sealed class StageComputeCheck
         foreach (var (member, reason) in ModeProblems(compute, built))
         {
             problems.Add(Problem(stageNames, stagePositions, member, reason));
+        }
+    }
+
+    // The id of a Built transformation stated by name. One that is not found, not Built or not read stays out, and the reader refuses it.
+    internal async Task Find(string name, Dictionary<string, Guid> ids, CancellationToken cancellationToken)
+    {
+        var found = await _transformations.Get(name, cancellationToken).ConfigureAwait(false);
+        if (!found.HasSucceeded(out var foundValue))
+        {
+            found.LogAndEnd(reason => ComputeStageLog<StageChainLookup>.TransformationNotRead(_logger, reason.Message));
+            return;
+        }
+
+        if (foundValue is BuiltTransformationConfiguration built)
+        {
+            ids[name] = built.Id;
         }
     }
 
@@ -105,7 +131,7 @@ public sealed class StageComputeCheck
         var stated = compute.Tables.Count > 0 ? "table bindings" : compute.Outputs.Count > 0 ? "output routes" : compute.Scalars.Count > 0 ? "single values" : compute.OnRowFailure is not null ? "onRowFailure" : null;
         if (stated is not null)
         {
-            problems.Add(("Compute.Tables", ComputeStageLog.SetMemberInRecordMode(_logger, built.Name, stated).Message));
+            problems.Add(("Compute.Tables", ComputeStageLog<StageChainLookup>.SetMemberInRecordMode(_logger, built.Name, stated).Message));
         }
 
         return problems;
@@ -115,10 +141,10 @@ public sealed class StageComputeCheck
     {
         if (name is not null && compute.TransformationId is not null)
         {
-            return ComputeStageLog.NamesBoth(_logger).Message;
+            return ComputeStageLog<StageChainLookup>.NamesBoth(_logger).Message;
         }
 
-        return name is null && compute.TransformationId is null ? ComputeStageLog.NamesNeither(_logger).Message : null;
+        return name is null && compute.TransformationId is null ? ComputeStageLog<StageChainLookup>.NamesNeither(_logger).Message : null;
     }
 
     // Every declared input has exactly one field, and every mapping names a declared input.
@@ -127,23 +153,23 @@ public sealed class StageComputeCheck
         var reasons = new List<string>();
         if (compute.Inputs.Any(input => string.IsNullOrWhiteSpace(input.InputName) || string.IsNullOrWhiteSpace(input.SourceField)))
         {
-            reasons.Add(ComputeStageLog.InputBlank(_logger).Message);
+            reasons.Add(ComputeStageLog<StageChainLookup>.InputBlank(_logger).Message);
             return reasons;
         }
 
         foreach (var repeated in compute.Inputs.GroupBy(input => input.InputName, StringComparer.Ordinal).Where(group => group.Count() > 1))
         {
-            reasons.Add(ComputeStageLog.InputMappedTwice(_logger, repeated.Key).Message);
+            reasons.Add(ComputeStageLog<StageChainLookup>.InputMappedTwice(_logger, repeated.Key).Message);
         }
 
         foreach (var declared in built.Inputs.Where(declared => !compute.Inputs.Any(input => string.Equals(input.InputName, declared.Name, StringComparison.Ordinal))))
         {
-            reasons.Add(ComputeStageLog.InputNotMapped(_logger, built.Name, declared.Name).Message);
+            reasons.Add(ComputeStageLog<StageChainLookup>.InputNotMapped(_logger, built.Name, declared.Name).Message);
         }
 
         foreach (var input in compute.Inputs.Where(input => !built.Inputs.Any(declared => string.Equals(declared.Name, input.InputName, StringComparison.Ordinal))))
         {
-            reasons.Add(ComputeStageLog.InputNotDeclared(_logger, built.Name, input.InputName).Message);
+            reasons.Add(ComputeStageLog<StageChainLookup>.InputNotDeclared(_logger, built.Name, input.InputName).Message);
         }
 
         return reasons;

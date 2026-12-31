@@ -19,7 +19,7 @@ public abstract class GetSubjectEvaluationsEndpointBase : Endpoint<SubjectEvalua
 {
     private readonly IEvaluationLinks _links;
     private readonly IEvaluationLastJudgments _judgments;
-    private readonly ILogger _logger;
+    private readonly ILogger<GetSubjectEvaluationsEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="GetSubjectEvaluationsEndpointBase"/> class.</summary>
     /// <param name="links">The evaluation links.</param>
@@ -53,16 +53,16 @@ public abstract class GetSubjectEvaluationsEndpointBase : Endpoint<SubjectEvalua
     /// <inheritdoc />
     public override async Task HandleAsync(SubjectEvaluationsRequest req, CancellationToken ct)
     {
-        EvaluationEndpointLog.ReadingSubject(_logger, req.Kind, req.SubjectId.ToString("D"));
+        EvaluationEndpointLog<GetSubjectEvaluationsEndpointBase>.ReadingSubject(_logger, req.Kind, req.SubjectId.ToString("D"));
         var result = await _links.EvaluationsOf(req.Kind, req.SubjectId, ct).ConfigureAwait(false);
-        if (result.IsFailure || result.Value is null)
+        if (!result.HasSucceeded(out var resultValue) || resultValue is null)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var judged = await _judgments.Of(req.Kind, req.SubjectId, ct).ConfigureAwait(false);
-        if (judged.IsFailure || judged.Value is not { } last)
+        if (!judged.HasSucceeded(out var judgedValue) || judgedValue is not { } last)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(judged, HttpContext)).ConfigureAwait(false);
             return;
@@ -70,7 +70,7 @@ public abstract class GetSubjectEvaluationsEndpointBase : Endpoint<SubjectEvalua
 
         var readable = await EvaluationAccess.TypesHeld(HttpContext, EvaluationTypes.All().Values, EvaluationPermissions.Read, _logger).ConfigureAwait(false);
         await Send.OkAsync(
-            [.. result.Value.Where(evaluation => readable.Contains(evaluation.Implementation)).Select(evaluation => EvaluationMapper.ToSubjectEvaluation(evaluation, last))],
+            [.. resultValue.Where(evaluation => readable.Contains(evaluation.Implementation)).Select(evaluation => EvaluationMapper.ToSubjectEvaluation(evaluation, last))],
             ct).ConfigureAwait(false);
     }
 }

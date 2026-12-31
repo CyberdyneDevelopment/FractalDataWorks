@@ -24,7 +24,7 @@ public sealed class PipelineDisabler : IPipelineDisabler
     private readonly IPipelineFailureConfigurations _pipelines;
     private readonly IPipelineDisableRecord _record;
     private readonly TimeProvider _time;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineDisabler> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineDisabler"/> class.</summary>
     public PipelineDisabler(IPipelineFailureConfigurations pipelines, IPipelineDisableRecord record, TimeProvider time, ILogger<PipelineDisabler>? logger = null)
@@ -36,41 +36,54 @@ public sealed class PipelineDisabler : IPipelineDisabler
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Disable(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Disable(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
     {
         var pipeline = firing.Subject.Name;
         if (firing.Subject.RunId is not { } runId)
         {
-            return GenericResult.Failure(PipelineFailureRuleLog.DisableWithoutRun(_logger, pipeline));
+            return Failure.From(PipelineFailureRuleLog<PipelineDisabler>.DisableWithoutRun(_logger, pipeline));
         }
 
         var failures = FailuresOf(firing);
         if (failures is null)
         {
-            return GenericResult.Failure(PipelineFailureRuleLog.FailuresNotCarried(_logger, pipeline));
+            return Failure.From(PipelineFailureRuleLog<PipelineDisabler>.FailuresNotCarried(_logger, pipeline));
         }
 
         var read = await _pipelines.Read(firing.Subject.SubjectId, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
-            return GenericResult.Failure(PipelineFailureRuleLog.NotRead(_logger, pipeline, read.FailureReason().Message));
+            // Only a failure is the read's failure; a cancelled read passes up as it is (FDW-6065).
+            if (read.IsFailure)
+            {
+                return read.Caused(PipelineFailureRuleLog<PipelineDisabler>.NotRead(_logger, pipeline, read.FailureReason().Message)).PassUp();
+            }
+
+            return read.PassUp();
         }
 
-        if (read.Value is not { IsEnabled: true } graph)
+        if (readValue is not { IsEnabled: true } graph)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var written = await _record.Write(runId, pipeline, failures.Count, firing.Reason, failures, cancellationToken).ConfigureAwait(false);
         graph.DisabledByFailureRuleAt = _time.GetUtcNow();
         graph.DisabledByFailureRuleRunId = runId;
         var disabled = await _pipelines.Disable(graph, cancellationToken).ConfigureAwait(false);
-        if (disabled.IsFailure)
+        if (disabled.IsCancelled)
         {
-            return GenericResult.Failure(PipelineFailureRuleLog.DisableFailed(_logger, pipeline, disabled.FailureReason().Message));
+            return disabled;
         }
 
-        _ = PipelineFailureRuleLog.Disabled(_logger, pipeline, failures.Count, firing.RuleNumber);
+        if (disabled.IsFailure)
+        {
+            return disabled.Caused(PipelineFailureRuleLog<PipelineDisabler>.DisableFailed(_logger, pipeline, disabled.FailureReason().Message));
+        }
+
+        _ = PipelineFailureRuleLog<PipelineDisabler>.Disabled(_logger, pipeline, failures.Count, firing.RuleNumber);
         return written;
     }
 

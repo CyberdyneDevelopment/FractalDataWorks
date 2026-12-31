@@ -70,15 +70,15 @@ public sealed class GraphDecisionTests
         return graph;
     }
 
-    private static async Task<(FlowVariables Variables, IGenericResult Ran)> Run(GraphPipelineConfiguration graph)
+    private static async Task<(FlowVariables Variables, Result Ran)> Run(GraphPipelineConfiguration graph)
     {
         var gateway = new PagedSourceGateway(PagedSourceGateway.Rows(1), []);
         var built = GraphFlowBuilder.Build(graph, Context(graph, gateway));
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        var variables = GraphVariables.Declare(graph, null, NullLogger.Instance);
-        variables.IsSuccess.ShouldBeTrue(variables.CurrentMessage);
-        var ran = await built.Value!.Run(StepContext(variables.Value!, new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
-        return (variables.Value!, ran);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        var variables = GraphVariables.Declare(graph, null, NullLogger<GraphDecisionTests>.Instance);
+        variables.HasSucceeded(out var variablesValue).ShouldBeTrue(variables.CurrentMessage);
+        var ran = await builtValue!.Run(StepContext(variablesValue!, new FlowRunTally(new FlowExecutor())), TestContext.Current.CancellationToken);
+        return (variablesValue!, ran);
     }
 
     private static int Read(FlowVariables variables, string name)
@@ -341,11 +341,11 @@ public sealed class GraphDecisionTests
         graph.Links.Add(Signal("big", "true", "whenTrue", "after1"));
         graph.Links.Add(Signal("big", "false", "whenFalse", "after1"));
 
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).ShouldBeEmpty();
+        GraphShapeValidator.Problems(graph, NullLogger<GraphDecisionTests>.Instance).ShouldBeEmpty();
     }
 
     private static IReadOnlyList<string> Reasons(GraphPipelineConfiguration graph) =>
-        [.. DecisionProblems.Of(graph, NullLogger.Instance).Select(problem => problem.Reason)];
+        [.. DecisionProblems.Of(graph, NullLogger<GraphDecisionTests>.Instance).Select(problem => problem.Reason)];
 
     [Fact]
     [Trait("Priority", "P0")]

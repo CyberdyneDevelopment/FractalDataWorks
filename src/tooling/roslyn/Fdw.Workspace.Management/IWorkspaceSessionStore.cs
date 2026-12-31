@@ -22,7 +22,9 @@ public interface IWorkspaceSessionStore
     /// <param name="session">The session to save.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult<bool>> Save(WorkspaceSession session, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(70000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Task<Result<bool>> Save(WorkspaceSession session, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Loads a workspace session from the store.
@@ -30,7 +32,10 @@ public interface IWorkspaceSessionStore
     /// <param name="sessionId">The session identifier.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>A result containing the session on success.</returns>
-    Task<IGenericResult<WorkspaceSession>> Load(Guid sessionId, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(30000, 39999)]
+    [ReturnsResultCodeRange(70000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Task<Result<WorkspaceSession>> Load(Guid sessionId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Deletes a session from the store.
@@ -38,7 +43,9 @@ public interface IWorkspaceSessionStore
     /// <param name="sessionId">The session identifier.</param>
     /// <param name="cancellationToken">Token to cancel the operation.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult<bool>> Delete(Guid sessionId, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(70000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Task<Result<bool>> Delete(Guid sessionId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Lists all sessions in the store.

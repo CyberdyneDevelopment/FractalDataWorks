@@ -44,14 +44,16 @@ public sealed class NullChangeLedger : IChangeLedger
     public void Clear() { }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<MigrationGuideResult>> WriteMarkdown(
+    [ReturnsResultCodes]
+    public Task<Result<MigrationGuideResult>> WriteMarkdown(
         string outputPath,
         string? solutionName,
         CancellationToken cancellationToken = default) =>
-        Task.FromResult(GenericResult<MigrationGuideResult>.Success(new MigrationGuideResult(outputPath, 0)));
+        Task.FromResult(Result<MigrationGuideResult>.Succeeded(new MigrationGuideResult(outputPath, 0)));
 
     /// <inheritdoc/>
-    public Task<IGenericResult<MigrationGuideResult>> WriteMarkdown(
+    [ReturnsResultCodes]
+    public Task<Result<MigrationGuideResult>> WriteMarkdown(
         string outputPath,
         string? solutionName,
         bool overwrite,

@@ -59,14 +59,14 @@ public abstract class ODataCommandTranslatorBase : DataCommandTranslatorBase<Htt
     /// <param name="joins">The command's joins.</param>
     /// <param name="containerName">The resource the command is of.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
-    /// <returns>The refusal, or <see langword="null"/> when the command reads its own resource only.</returns>
-    private protected static IGenericResult<HttpRequestMessage>? RefusedOtherResource(
+    /// <returns>The refusal, or a success when the command reads its own resource only.</returns>
+    [ReturnsResultCodes(21005)]
+    private protected static Result RefusedOtherResource(
         IFilterExpression? filter, IReadOnlyList<IJoinExpression> joins, string containerName,
         ILogger logger) =>
         OtherContainerReads.First(filter, joins) is { } other
-            ? GenericResult<HttpRequestMessage>.Failure(
-                ODataResultCodes.ByName("UnsupportedRelatedRead"), logger, ResultDetails.Create("ContainerName", containerName, "RelatedContainer", other))
-            : null;
+            ? Failure.From(ODataResultCodes.ByName("UnsupportedRelatedRead"), logger, ResultDetails.Create("ContainerName", containerName, "RelatedContainer", other))
+            : Result.Succeeded();
 
     // The filters a write states, in its metadata and on the command itself. A filter with no root states no condition.
     private protected static List<object> WriteFilters(IDataCommand command)
@@ -137,7 +137,7 @@ public abstract class ODataCommandTranslatorBase : DataCommandTranslatorBase<Htt
             : ODataFilterNodeHandlers.ByName(kind.Name);
         if (ReferenceEquals(handler, ODataFilterNodeHandlers.NotFound))
         {
-            ODataCommandTranslatorBaseLog.UnknownFilterNodeType(
+            ODataCommandTranslatorBaseLog<ODataCommandTranslatorBase>.UnknownFilterNodeType(
                 NullLogger<ODataCommandTranslatorBase>.Instance, node.GetType().Name);
             throw new InvalidOperationException($"Unknown filter node type: {node.GetType().Name}");
         }

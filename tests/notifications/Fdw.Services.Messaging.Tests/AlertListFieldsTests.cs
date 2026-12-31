@@ -44,7 +44,7 @@ public sealed class AlertListFieldsTests
         alerts.SetupGet(a => a.Limits).Returns(new AlertLimits(Chunk));
         alerts
             .Setup(a => a.List(It.IsAny<IReadOnlyList<AlertKey>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<AlertKey> keys, CancellationToken _) => GenericResult<AlertList>.Success(new AlertList
+            .ReturnsAsync((IReadOnlyList<AlertKey> keys, CancellationToken _) => Result<AlertList>.Succeeded(new AlertList
             {
                 Items = [.. keys.Where(key => knownAlerts.Contains(key.Id)).Select(key => Summary(key.Id))],
                 Missing = [.. keys.Where(key => !knownAlerts.Contains(key.Id))],
@@ -59,10 +59,10 @@ public sealed class AlertListFieldsTests
         var running = Guid.NewGuid();
         var alerts = Alerts(failed);
 
-        var answer = await AlertListFields.Attach(alerts.Object, Kind, List((failed, "Failed"), (running, "Running")), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var answer = await AlertListFields.Attach(alerts.Object, Kind, List((failed, "Failed"), (running, "Running")), NullLogger<AlertListFieldsTests>.Instance, TestContext.Current.CancellationToken);
 
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        var items = JsonNode.Parse(answer.Value!)!["items"]!.AsArray();
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
+        var items = JsonNode.Parse(answerValue!)!["items"]!.AsArray();
         var first = items[0]!.AsObject();
         first["state"]!.GetValue<string>().ShouldBe("Failed");
         var alert = first["alert"]!.AsObject();
@@ -78,9 +78,9 @@ public sealed class AlertListFieldsTests
     {
         var failed = Guid.NewGuid();
 
-        var answer = await AlertListFields.Attach(Alerts(failed).Object, Kind, List((failed, "Failed")), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var answer = await AlertListFields.Attach(Alerts(failed).Object, Kind, List((failed, "Failed")), NullLogger<AlertListFieldsTests>.Instance, TestContext.Current.CancellationToken);
 
-        var list = JsonNode.Parse(answer.Value!)!.AsObject();
+        var list = JsonNode.Parse(answer.ShouldHaveSucceeded()!)!.AsObject();
         list["page"]!.GetValue<int>().ShouldBe(1);
         list["totalCount"]!.GetValue<int>().ShouldBe(1);
         list["items"]![0]!["name"]!.GetValue<string>().ShouldBe("run");
@@ -92,7 +92,7 @@ public sealed class AlertListFieldsTests
         var failed = Guid.NewGuid();
         var alerts = Alerts(failed);
 
-        await AlertListFields.Attach(alerts.Object, Kind, List((failed, "Failed")), NullLogger.Instance, TestContext.Current.CancellationToken);
+        await AlertListFields.Attach(alerts.Object, Kind, List((failed, "Failed")), NullLogger<AlertListFieldsTests>.Instance, TestContext.Current.CancellationToken);
 
         alerts.Verify(a => a.List(It.Is<IReadOnlyList<AlertKey>>(keys => keys.Count == 1 && keys[0].Kind == Kind && keys[0].Id == failed), It.IsAny<CancellationToken>()), Times.Once());
     }
@@ -103,12 +103,12 @@ public sealed class AlertListFieldsTests
         var rows = Enumerable.Range(0, (Chunk * 2) + 3).Select(_ => (Guid.NewGuid(), "Failed")).ToArray();
         var alerts = Alerts(rows.Select(row => row.Item1).ToArray());
 
-        var answer = await AlertListFields.Attach(alerts.Object, Kind, List(rows), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var answer = await AlertListFields.Attach(alerts.Object, Kind, List(rows), NullLogger<AlertListFieldsTests>.Instance, TestContext.Current.CancellationToken);
 
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
         alerts.Verify(a => a.List(It.Is<IReadOnlyList<AlertKey>>(keys => keys.Count == Chunk), It.IsAny<CancellationToken>()), Times.Exactly(2));
         alerts.Verify(a => a.List(It.Is<IReadOnlyList<AlertKey>>(keys => keys.Count == 3), It.IsAny<CancellationToken>()), Times.Once());
-        JsonNode.Parse(answer.Value!)!["items"]!.AsArray().Count(row => row!.AsObject().ContainsKey("alert")).ShouldBe(rows.Length);
+        JsonNode.Parse(answerValue!)!["items"]!.AsArray().Count(row => row!.AsObject().ContainsKey("alert")).ShouldBe(rows.Length);
     }
 
     [Fact]
@@ -116,10 +116,10 @@ public sealed class AlertListFieldsTests
     {
         var alerts = new Mock<IAlertActionService>(MockBehavior.Strict);
 
-        var answer = await AlertListFields.Attach(alerts.Object, Kind, List(), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var answer = await AlertListFields.Attach(alerts.Object, Kind, List(), NullLogger<AlertListFieldsTests>.Instance, TestContext.Current.CancellationToken);
 
-        answer.IsSuccess.ShouldBeTrue(answer.CurrentMessage);
-        JsonNode.Parse(answer.Value!)!["items"]!.AsArray().Count.ShouldBe(0);
+        answer.HasSucceeded(out var answerValue).ShouldBeTrue(answer.CurrentMessage);
+        JsonNode.Parse(answerValue!)!["items"]!.AsArray().Count.ShouldBe(0);
         alerts.VerifyNoOtherCalls();
     }
 
@@ -130,9 +130,9 @@ public sealed class AlertListFieldsTests
         alerts.SetupGet(a => a.Limits).Returns(new AlertLimits(Chunk));
         alerts
             .Setup(a => a.List(It.IsAny<IReadOnlyList<AlertKey>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<AlertList>.Failure(new GenericMessage("no such kind")));
+            .ReturnsAsync(Failure.From(new GenericMessage("no such kind")));
 
-        var answer = await AlertListFields.Attach(alerts.Object, "Nope", List((Guid.NewGuid(), "Failed")), NullLogger.Instance, TestContext.Current.CancellationToken);
+        var answer = await AlertListFields.Attach(alerts.Object, "Nope", List((Guid.NewGuid(), "Failed")), NullLogger<AlertListFieldsTests>.Instance, TestContext.Current.CancellationToken);
 
         answer.IsFailure.ShouldBeTrue();
     }
@@ -146,7 +146,7 @@ public sealed class AlertListFieldsTests
     {
         var alerts = new Mock<IAlertActionService>(MockBehavior.Strict);
 
-        var answer = await AlertListFields.Attach(alerts.Object, Kind, body, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var answer = await AlertListFields.Attach(alerts.Object, Kind, body, NullLogger<AlertListFieldsTests>.Instance, TestContext.Current.CancellationToken);
 
         answer.IsFailure.ShouldBeTrue();
         alerts.VerifyNoOtherCalls();
@@ -158,7 +158,7 @@ public sealed class AlertListFieldsTests
         var alerts = new Mock<IAlertActionService>(MockBehavior.Strict);
         var body = new JsonObject { ["items"] = new JsonArray(new JsonObject { ["id"] = "not-a-guid" }) }.ToJsonString();
 
-        var answer = await AlertListFields.Attach(alerts.Object, Kind, body, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var answer = await AlertListFields.Attach(alerts.Object, Kind, body, NullLogger<AlertListFieldsTests>.Instance, TestContext.Current.CancellationToken);
 
         answer.IsFailure.ShouldBeTrue();
         alerts.VerifyNoOtherCalls();

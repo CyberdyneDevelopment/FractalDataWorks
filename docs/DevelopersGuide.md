@@ -10,7 +10,7 @@ A comprehensive guide for building enterprise applications with FractalDataWorks
 |---------|-------------|
 | **Universal Data Commands** | Same command interface for SQL, REST, files, and federated sources |
 | **Fluent Builders** | Type-safe, IntelliSense-enabled query builders with chainable API |
-| **Railway-Oriented Results** | `IGenericResult<T>` replaces exceptions for predictable error handling |
+| **Railway-Oriented Results** | `Result<T>` replaces exceptions for predictable error handling |
 | **Source-Generated Types** | Zero-reflection TypeCollections discovered at compile-time |
 | **Plugin Architecture** | Any data command runs through any connection type |
 | **Structured Logging** | MessageLogging logs AND returns errors in one call |
@@ -46,7 +46,7 @@ A comprehensive guide for building enterprise applications with FractalDataWorks
 
 ### Prerequisites
 
-- .NET 10.0 SDK
+- .NET 11 SDK
 - PowerShell 7 (`pwsh`)
 - Visual Studio 2022 / Rider / VS Code
 
@@ -62,7 +62,7 @@ dotnet test                # Run all tests
 
 | Package | Purpose |
 |---------|---------|
-| `Fdw.Results` | Railway-oriented `IGenericResult<T>` |
+| `Fdw.Results` | Railway-oriented `Result<T>` |
 | `Fdw.Collections` | TypeCollections with source generators |
 | `Fdw.Services.Connections` | Database and API connections |
 | `Fdw.Commands.Data` | Universal data commands |
@@ -94,7 +94,7 @@ FractalDataWorks provides a layered architecture for enterprise applications:
 
 1. **No Reflection** - Use source-generated TypeCollections instead of runtime type discovery
 2. **No Service Locator** - Inject dependencies via constructor, never store `IServiceProvider`
-3. **No Exceptions for Flow Control** - Use `IGenericResult<T>` for expected failures
+3. **No Exceptions for Flow Control** - Use `Result<T>` for expected failures
 4. **Catch, Log, Return** - Never rethrow exceptions; use MessageLogging to log AND return
 
 ---
@@ -189,19 +189,19 @@ and are registered via the `[ModuleInitializer]` emitted by
 
 ### Result Pattern
 
-FractalDataWorks uses railway-oriented programming with `IGenericResult<T>` instead of exceptions.
+FractalDataWorks uses railway-oriented programming with `Result<T>` instead of exceptions.
 
 ```csharp
-public IGenericResult<User> GetUser(int id)
+public Result<User> GetUser(int id)
 {
     if (id <= 0)
-        return GenericResult<User>.Failure(UserCodes.ByName("InvalidId"));
+        return Failure.From(UserCodes.ByName("InvalidId"));
 
     var user = _repository.Get(id);
     if (user == null)
-        return GenericResult<User>.Failure(UserLog.UserNotFound(_logger, id));
+        return Failure.From(UserLog<UserService>.UserNotFound(_logger, id));
 
-    return GenericResult<User>.Success(user);
+    return Result<User>.Succeeded(user);
 }
 ```
 
@@ -214,42 +214,42 @@ public IGenericResult<User> GetUser(int id)
 
 ```csharp
 // MessageLogging - logs AND returns
-return GenericResult.Failure(DomainLog.OperationFailed(_logger, ex, context));
+return Failure.From(DomainLog<UserService>.OperationFailed(_logger, ex, context));
 
 // ResultCodes - returns only, no logging
-return GenericResult.Failure(ValidationCodes.ByName("InvalidInput"));
+return Failure.From(ValidationCodes.ByName("InvalidInput"));
 ```
 
 ---
 
 ### MessageLogging
 
-MessageLogging generates structured logging methods that log AND return messages in one call. The source generator produces a `Code` value in the format `"{TypeCode}-{EventId}"` (e.g., `"FDW-5001"`). TypeCode is stated on the method or once on its class; a method with neither does not build (FDW081).
+MessageLogging generates structured logging methods that log AND return messages in one call. The source generator produces a `Code` value in the format `"{TypeCode}-{EventId}"` (e.g., `"FDW-5001"`). TypeCode is stated on the method or once on its class; a method with neither does not build (FDW081). A Log class is generic over the class that logs, and a call writes that class: `ConnectionLog<ConnectionProvider>.ConnectionFailed(_logger, name, error)`.
 
 ```csharp
 /// <summary>
 /// MessageLogging for Connection operations.
 /// EventId range: 5000-5999
 /// </summary>
-public static partial class ConnectionLog
+public static partial class ConnectionLog<T>
 {
     [MessageLogging(EventId = 5001, Level = LogLevel.Error,
         Message = "Connection '{name}' failed: {error}")]
     public static partial IGenericMessage ConnectionFailed(
-        ILogger logger, string name, string error);
+        ILogger<T> logger, string name, string error);
     // Generated Code: "FDW-5001"
 
     // Exception parameter comes AFTER ILogger
     [MessageLogging(EventId = 5002, Level = LogLevel.Error,
         Message = "Connection failed")]
     public static partial IGenericMessage ConnectionException(
-        ILogger logger, Exception ex, string context);
+        ILogger<T> logger, Exception ex, string context);
 
     // Custom TypeCode (char[] property, 2-6 uppercase alphanumeric)
     [MessageLogging(EventId = 5003, Level = LogLevel.Error,
         Message = "Custom domain error",
         TypeCode = new[] { 'C', 'N', 'X' })]
-    public static partial IGenericMessage CustomDomainError(ILogger logger);
+    public static partial IGenericMessage CustomDomainError(ILogger<T> logger);
     // Generated Code: "CNX-5003"
 }
 ```
@@ -427,7 +427,7 @@ public class CustomerService
 {
     private readonly IDataGateway _gateway;
 
-    public async Task<IGenericResult<IEnumerable<Customer>>> GetActive()
+    public async Task<Result<IEnumerable<Customer>>> GetActive()
     {
         var command = new QueryCommand<Customer>("Customers")
         {
@@ -689,13 +689,13 @@ GO
 | `.Abstractions` | Interfaces, base classes | netstandard2.0 |
 | `.SourceGenerators` | Roslyn generators | netstandard2.0 |
 | `.Analyzers` | Code analysis | netstandard2.0 |
-| (none) | Implementations | net10.0 |
+| (none) | Implementations | net11.0 |
 
 ### Anti-Patterns
 
 | Don't | Do Instead |
 |-------|------------|
-| `GenericResult.Failure("string")` | Use MessageLogging or ResultCode |
+| `Failure.From(new GenericMessage("string"))` | Use MessageLogging or ResultCode |
 | `_logger.LogError(...)` | Use MessageLogging methods |
 | `private readonly IServiceProvider` | Inject specific dependencies |
 | `Type.GetType(typeName)` | Use TypeCollection lookup |

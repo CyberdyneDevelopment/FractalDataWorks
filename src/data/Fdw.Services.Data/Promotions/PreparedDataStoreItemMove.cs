@@ -18,7 +18,7 @@ internal sealed class PreparedDataStoreItemMove : IPreparedMove
     private readonly DataStoreItemLocation _location;
     private readonly PromotionMoveRequest _request;
     private readonly DataStoreWritePermit? _permit;
-    private readonly ILogger _logger;
+    private readonly ILogger<DataStoreItemPromotionMover> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PreparedDataStoreItemMove"/> class.</summary>
     /// <param name="kindName">The kind of the item.</param>
@@ -32,7 +32,7 @@ internal sealed class PreparedDataStoreItemMove : IPreparedMove
     /// <param name="logger">The logger.</param>
     internal PreparedDataStoreItemMove(
         string kindName, IConfigurationPlacement placement, IDataStoreItemOwnership ownership, DataStoreItemLocation location,
-        PromotionMoveRequest request, DataStoreWritePermit? permit, IReadOnlyList<PromotionDependency> reaches, IReadOnlyList<IGenericResult> refusals, ILogger logger)
+        PromotionMoveRequest request, DataStoreWritePermit? permit, IReadOnlyList<PromotionDependency> reaches, IReadOnlyList<Result> refusals, ILogger<DataStoreItemPromotionMover> logger)
     {
         _kindName = kindName;
         _placement = placement;
@@ -52,17 +52,19 @@ internal sealed class PreparedDataStoreItemMove : IPreparedMove
     public IReadOnlyList<PromotionDependency> Reaches { get; }
 
     /// <inheritdoc />
-    public IReadOnlyList<IGenericResult> Refusals { get; }
+    public IReadOnlyList<Result> Refusals { get; }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Move(ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Move(ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
-        WorkspacePromotionMoverLog.MovingDataStoreItem(_logger, _kindName, Label, _request.Target.Name);
+        WorkspacePromotionMoverLog<DataStoreItemPromotionMover>.MovingDataStoreItem(_logger, _kindName, Label, _request.Target.Name);
         if (_permit is { Recorded: not null } permit)
         {
             var recorded = await _ownership.RecordLend(_location.Store.Id, _location.Address, _location.Path, _location.Container, _request.Target, permit, cancellationToken)
                 .ConfigureAwait(false);
-            if (recorded.IsFailure) return recorded;
+            if (!recorded.IsSuccess) return recorded;
         }
 
         var id = _location.Container is { } container ? container.Id : _location.Path.Id;

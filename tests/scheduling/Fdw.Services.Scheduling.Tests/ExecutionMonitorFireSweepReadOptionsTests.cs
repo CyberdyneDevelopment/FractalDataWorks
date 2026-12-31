@@ -34,7 +34,7 @@ public sealed class ExecutionMonitorFireSweepReadOptionsTests
         var subjects = new Mock<IExecutionMonitorSubjects>();
         subjects
             .Setup(s => s.Of(It.IsAny<IEvaluationSubjectKind>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<WatchedSubject>>.Success([subject]));
+            .ReturnsAsync(Result<IReadOnlyList<WatchedSubject>>.Succeeded([subject]));
 
         var schedules = new Mock<IScheduleConfigurationProvider>();
         // The read's answer does not matter to this test; a failure makes the sweep judge the schedule no further, so no
@@ -42,10 +42,10 @@ public sealed class ExecutionMonitorFireSweepReadOptionsTests
         // the Verify tells the record-only read (the new 4-argument overload) from a filling one (the 2-argument).
         schedules
             .Setup(s => s.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IScheduleImplementationConfiguration>.Failure(new GenericMessage("the schedule row could not be read")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the schedule row could not be read")));
         schedules
             .Setup(s => s.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IScheduleImplementationConfiguration>.Failure(new GenericMessage("the schedule row could not be read")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the schedule row could not be read")));
 
         var services = new ServiceCollection();
         services.AddSingleton<IAuthenticationContextAccessor>(new AuthenticationContextAccessor());
@@ -63,7 +63,7 @@ public sealed class ExecutionMonitorFireSweepReadOptionsTests
 
         // Evaluate is the one pass the background loop runs; it is protected, so one pass is driven directly here.
         var evaluate = typeof(ExecutionMonitorFireSweep).GetMethod("Evaluate", BindingFlags.Instance | BindingFlags.NonPublic).ShouldNotBeNull();
-        var pass = (Task<IGenericResult>)evaluate.Invoke(sweep, [TestContext.Current.CancellationToken]).ShouldNotBeNull();
+        var pass = (Task<Result>)evaluate.Invoke(sweep, [TestContext.Current.CancellationToken]).ShouldNotBeNull();
         var result = await pass;
 
         result.IsSuccess.ShouldBeTrue();

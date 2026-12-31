@@ -32,8 +32,10 @@ public abstract class ListAppTypesEndpointBase : CrudListEndpointBase<AppTypeRes
         "Returns each type of app the platform has, with the services an app of that type can be made of.";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<List<AppTypeResponse>>> LoadItems(CancellationToken ct)
-        => Task.FromResult(GenericResult<List<AppTypeResponse>>.Success(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<AppTypeResponse>>> LoadItems(CancellationToken ct)
+        => Task.FromResult(Result<List<AppTypeResponse>>.Succeeded(
             [.. AppTypes.All().Select(pair => new AppTypeResponse
             {
                 Name = pair.Value.Name, DisplayName = pair.Value.DisplayName, Description = pair.Value.Description, Services = pair.Value.OfferedServices,

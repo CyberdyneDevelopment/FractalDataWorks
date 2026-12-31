@@ -95,10 +95,10 @@ internal sealed class DomainMemberPageSteps
     private async Task Read(DomainQuery query, ConfigurationReadOptions options)
         => await HandOut(await _scenario.Store.Provider.Get(query, ConfigurationLevels.RecordOnly, options, TestContext.Current.CancellationToken));
 
-    private async Task HandOut(IGenericResult<ConfigurationPage<IPagedMemberConfiguration>> page)
+    private async Task HandOut(Result<ConfigurationPage<IPagedMemberConfiguration>> page)
     {
         _scenario.Page = page;
-        if (page.IsFailure || page.Value is not { } read)
+        if (page.IsFailure || !page.HasSucceeded(out var read) || read is null)
             return;
 
         await foreach (var member in read.Items.WithCancellation(TestContext.Current.CancellationToken))
@@ -108,17 +108,17 @@ internal sealed class DomainMemberPageSteps
     private ConfigurationPage<IPagedMemberConfiguration> Succeeded()
     {
         var page = _scenario.Page ?? throw new InvalidOperationException("No page was read.");
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        var read = page.Value.ShouldNotBeNull();
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        var read = pageValue.ShouldNotBeNull();
         read.Outcome.IsSuccess.ShouldBeTrue(read.Outcome.CurrentMessage);
         return read;
     }
 
-    private IGenericResult Refusal()
+    private Result Refusal()
     {
         var page = _scenario.Page ?? throw new InvalidOperationException("No page was read.");
         page.IsFailure.ShouldBeTrue("The page was expected to be refused.");
-        return page;
+        return page.WithoutValue();
     }
 
     private IPagedMemberConfiguration Member(string name)

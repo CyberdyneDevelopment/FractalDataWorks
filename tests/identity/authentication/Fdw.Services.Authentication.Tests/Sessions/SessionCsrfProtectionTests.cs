@@ -134,8 +134,8 @@ public sealed class SessionCsrfProtectionTests
         var context = new DefaultHttpContext { RequestServices = AntiforgeryServices() };
         var issued = new AntiforgeryCsrfProtection().IssueToken(context, Guid.CreateVersion7(), NullLogger.Instance);
 
-        issued.IsSuccess.ShouldBeTrue();
-        issued.Value.ShouldNotBeNullOrEmpty();
+        issued.HasSucceeded(out var issuedValue).ShouldBeTrue();
+        issuedValue.ShouldNotBeNullOrEmpty();
     }
 
     private static ServiceProvider AntiforgeryServices()

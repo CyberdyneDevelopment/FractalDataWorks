@@ -21,7 +21,8 @@ public sealed class ExecuteSqlFlowStepBuilder : FlowStepBuilderBase
     public override bool HasOutsideEffect => true;
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
+    [ReturnsResultCodes(20954, 20962)]
+    public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
     {
         if (component.DataStoreName is not { } dataStore || component.ScriptText is not { } script)
         {
@@ -30,11 +31,10 @@ public sealed class ExecuteSqlFlowStepBuilder : FlowStepBuilderBase
 
         if (context.EtlGateway is not { } gateway)
         {
-            return GenericResult<IFlowStep>.Failure(GraphLog.RunDependencyMissing(context.Logger, context.PipelineName, "the ETL gateway"));
+            return Failure.From(GraphLog<FlowBuildContext>.RunDependencyMissing(context.Logger, context.PipelineName, "the ETL gateway"));
         }
 
         var parameters = component.Parameters.Select(parameter => new FlowSqlParameter(parameter.ParameterName, VariableText.Typed(parameter.ValueText))).ToList();
-        return GenericResult<IFlowStep>.Success(
-            new FlowExecuteSql(component.Name, gateway, dataStore, script, parameters, component.ResultVariable, context.Logger));
+        return Result<IFlowStep>.Succeeded(new FlowExecuteSql(component.Name, gateway, dataStore, script, parameters, component.ResultVariable, context.Logger));
     }
 }

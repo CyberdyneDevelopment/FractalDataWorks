@@ -10,8 +10,8 @@ using Fdw.Operations.Abstractions.Policies;
 using Fdw.Operations.Abstractions.TypeCollections.Execution;
 using Fdw.Operations.Configuration;
 using Fdw.Operations.Evaluations;
-using Fdw.Operations.Evaluations.ExecutionMonitor;
 using Fdw.Operations.Policies;
+using Fdw.Operations.Evaluations.ExecutionMonitor;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -47,11 +47,11 @@ internal sealed class ExecutionMonitorRunSweepScenario
     {
         // The rule's policy is read before it acts (SubjectEvaluations.Fire reads its type to know when it acts): a policy that acts when it fires, whichever Id the rule gives.
         _policies.Setup(policies => policies.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, CancellationToken _) => GenericResult<Policy>.Success(new Policy(id, "turn-it-off", PolicyTypes.ByName("DisablePipeline"), PolicyTypes.ByName("DisablePipeline").NewConfiguration())));
+            .ReturnsAsync((Guid id, CancellationToken _) => Result<Policy>.Succeeded(new Policy(id, "turn-it-off", PolicyTypes.ByName("DisablePipeline"), PolicyTypes.ByName("DisablePipeline").NewConfiguration())));
         _policies.Setup(policies => policies.Act(It.IsAny<Guid>(), It.IsAny<PolicyFiring<IEvaluationSubject>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         _subjects.Setup(subjects => subjects.Of(It.IsAny<IEvaluationSubjectKind>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IReadOnlyList<WatchedSubject>>.Success([new WatchedSubject(_pipelineId, _tenantId)]));
+            .ReturnsAsync(() => Result<IReadOnlyList<WatchedSubject>>.Succeeded([new WatchedSubject(_pipelineId, _tenantId)]));
     }
 
     public int Measured => Volatile.Read(ref _measured);
@@ -65,28 +65,28 @@ internal sealed class ExecutionMonitorRunSweepScenario
     {
         private readonly HashSet<EvaluationEntryKey> _open = [];
 
-        public Task<IGenericResult<bool>> Enter(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default)
+        public Task<Result<bool>> Enter(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default)
         {
             lock (_open)
             {
-                return Task.FromResult(GenericResult<bool>.Success(_open.Add(key)));
+                return Task.FromResult(Result<bool>.Succeeded(_open.Add(key)));
             }
         }
 
-        public Task<IGenericResult> Leave(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default)
+        public Task<Result> Leave(EvaluationEntryKey key, DateTimeOffset at, CancellationToken cancellationToken = default)
         {
             lock (_open)
             {
                 _open.Remove(key);
             }
 
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
     }
 
     private sealed class Judgments : IEvaluationJudgments
     {
-        public Task<IGenericResult> Keep(EvaluationJudgment judgment, CancellationToken cancellationToken = default) => Task.FromResult(GenericResult.Success());
+        public Task<Result> Keep(EvaluationJudgment judgment, CancellationToken cancellationToken = default) => Task.FromResult(Result.Succeeded());
     }
 
     // The real evaluator, counting each measure.
@@ -98,15 +98,15 @@ internal sealed class ExecutionMonitorRunSweepScenario
 
         public bool IsAvailable => evaluator.IsAvailable;
 
-        public async Task<IGenericResult<Measurement>> Measure(PipelineWatch subject, CancellationToken cancellationToken = default)
+        public async Task<Result<Measurement>> Measure(PipelineWatch subject, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref scenario._measured);
             return await evaluator.Measure(subject, cancellationToken);
         }
 
-        public Task<IGenericResult<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken = default) => evaluator.Execute<T>(command, cancellationToken);
+        public Task<Result<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken = default) => evaluator.Execute<T>(command, cancellationToken);
 
-        public Task<IGenericResult> Execute(IGenericCommand command, CancellationToken cancellationToken = default) => evaluator.Execute(command, cancellationToken);
+        public Task<Result> Execute(IGenericCommand command, CancellationToken cancellationToken = default) => evaluator.Execute(command, cancellationToken);
     }
 
     public void Watched(int runWithinSeconds) => _evaluation = new ExecutionMonitorEvaluationConfiguration
@@ -173,12 +173,12 @@ internal sealed class ExecutionMonitorRunSweepScenario
         pipeline.Setup(found => found.Name).Returns("Nightly load");
         var pipelines = new Mock<IPipelineConfigurationProvider>();
         pipelines.Setup(provider => provider.Get(_pipelineId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(pipeline.Object));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(pipeline.Object));
         var executions = new Mock<IExecutionTracker>();
         executions.Setup(tracker => tracker.Running(It.IsAny<IExecutionItemType>(), _pipelineId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IReadOnlyList<IExecutionItem>>.Success([.. _running]));
+            .ReturnsAsync(() => Result<IReadOnlyList<IExecutionItem>>.Succeeded([.. _running]));
         executions.Setup(tracker => tracker.Last(It.IsAny<IExecutionItemType>(), _pipelineId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<ExecutionItemFound>.Success(new ExecutionItemFound([.. _running.Take(1)])));
+            .ReturnsAsync(() => Result<ExecutionItemFound>.Succeeded(new ExecutionItemFound([.. _running.Take(1)])));
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupProperty(context => context.Current);
         return new ServiceCollection()
@@ -198,10 +198,10 @@ internal sealed class ExecutionMonitorRunSweepScenario
         gateway.Setup(g => g.Execute<IEnumerable<EvaluationLinkConfiguration>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns((IDataCommand command, DataStoreTarget target, CancellationToken _) => Task.FromResult(Links(command, target, link)));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(p => p.Get(DataStore)).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(p => p.Get(DataStore)).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var stored = new Mock<IEvaluationConfigurationProvider>();
         stored.Setup(p => p.Get(evaluation.Id, It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEvaluationImplementationConfiguration>.Success(evaluation));
+            .ReturnsAsync(Result<IEvaluationImplementationConfiguration>.Succeeded(evaluation));
         var factory = new ExecutionMonitorEvaluatorFactory(executions, stored.Object, NullLogger<ExecutionMonitorEvaluatorFactory>.Instance);
         var evaluators = new Mock<IEvaluationServiceProvider>();
         evaluators.Setup(p => p.Get(It.IsAny<IGenericConfiguration>(), It.IsAny<CancellationToken>()))
@@ -209,18 +209,18 @@ internal sealed class ExecutionMonitorRunSweepScenario
         return new SubjectEvaluations<PipelineWatch>(new AttachedEvaluations(gateways.Object, stored.Object, DataStore), evaluators.Object, _policies.Object, _entries, new Judgments());
     }
 
-    private IGenericResult<IEvaluatorService> Built(IGenericResult<ExecutionMonitorEvaluator> created) =>
-        created.IsSuccess && created.Value is { } evaluator
-            ? GenericResult<IEvaluatorService>.Success(new Measuring(evaluator, this))
-            : created.ToNewResult<IEvaluatorService>();
+    private Result<IEvaluatorService> Built(Result<ExecutionMonitorEvaluator> created) =>
+        created.HasSucceeded(out var createdValue) && createdValue is { } evaluator
+            ? Result<IEvaluatorService>.Succeeded(new Measuring(evaluator, this))
+            : created.PassUp<IEvaluatorService>();
 
     // Answers a query of the pipeline's link table with the one link, filtered by the query's own criteria (SubjectId, IsCurrent, IsDeleted).
-    private static IGenericResult<IEnumerable<EvaluationLinkConfiguration>> Links(IDataCommand command, DataStoreTarget target, EvaluationLinkConfiguration link)
+    private static Result<IEnumerable<EvaluationLinkConfiguration>> Links(IDataCommand command, DataStoreTarget target, EvaluationLinkConfiguration link)
     {
         Assert.Equal(EvaluationSubjectKinds.ByName("Pipeline").ContainerName, target.Container);
         var filter = Assert.IsType<QueryCommand<EvaluationLinkConfiguration>>(command).Filter?.Root;
         Assert.NotNull(filter);
-        return GenericResult<IEnumerable<EvaluationLinkConfiguration>>.Success(
+        return Result<IEnumerable<EvaluationLinkConfiguration>>.Succeeded(
         [
             .. new[] { link }.Where(candidate => InMemoryQuery.Matches(
                 new Dictionary<string, object?>(StringComparer.Ordinal)
@@ -228,7 +228,7 @@ internal sealed class ExecutionMonitorRunSweepScenario
                     ["SubjectId"] = candidate.SubjectId, ["IsCurrent"] = candidate.IsCurrent, ["IsDeleted"] = candidate.IsDeleted,
                 },
                 filter,
-                NullLogger.Instance).Value),
+                NullLogger.Instance).ShouldHaveSucceeded()),
         ]);
     }
 }

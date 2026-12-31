@@ -20,10 +20,10 @@ public sealed class UpdateGraphReadTests
     private sealed class Probe(IPipelineConfigurationProvider provider) : UpdateGraphEndpointBase(
         NullLogger<UpdateGraphEndpointBase>.Instance, provider, new Mock<ITransformationConfigurationProvider>().Object, new Mock<IDataSetConfigurationProvider>().Object)
     {
-        public Task<IGenericResult<GraphPayload>> Run(GraphPayload request, CancellationToken cancellationToken) => Update(request, request, cancellationToken);
+        public Task<Result<GraphPayload>> Run(GraphPayload request, CancellationToken cancellationToken) => Update(request, request, cancellationToken);
     }
 
-    private static Probe Reading(IGenericResult<IPipelineImplementationConfiguration> read)
+    private static Probe Reading(Result<IPipelineImplementationConfiguration> read)
     {
         var provider = new Mock<IPipelineConfigurationProvider>();
         provider.Setup(p => p.Get("Nightly", It.IsAny<CancellationToken>())).ReturnsAsync(read);
@@ -35,7 +35,7 @@ public sealed class UpdateGraphReadTests
     [Trait("Category", "DataIntegrity")]
     public async Task APipelineThatIsNotThereAnswersConfigurationNotFound()
     {
-        var result = await Reading(GenericResult<IPipelineImplementationConfiguration>.Success(null!))
+        var result = await Reading(Result<IPipelineImplementationConfiguration>.NoValue())
             .Run(new GraphPayload { Name = "Nightly" }, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();
@@ -47,7 +47,7 @@ public sealed class UpdateGraphReadTests
     [Trait("Category", "DataIntegrity")]
     public async Task APipelineWhoseReadFailsPassesTheReadsOwnCodeUpAndIsNeverAnsweredAsNotFound()
     {
-        var result = await Reading(GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")))
+        var result = await Reading(Failure.From(new GenericMessage(MessageSeverity.Error, "the store refused the query", "FDW-90021")))
             .Run(new GraphPayload { Name = "Nightly" }, TestContext.Current.CancellationToken);
 
         result.IsFailure.ShouldBeTrue();

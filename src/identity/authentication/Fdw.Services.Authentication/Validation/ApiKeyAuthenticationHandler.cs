@@ -1,3 +1,4 @@
+using Fdw.Abstractions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -20,6 +21,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Fdw.Results;
+using ActingAs = (System.Collections.Generic.IReadOnlyList<System.Security.Claims.Claim> Claims, System.Collections.Generic.IReadOnlyCollection<string> Permissions);
 
 namespace Fdw.Services.Authentication.Validation;
 
@@ -46,7 +48,7 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
 
     private readonly IUserPermissions _permissions;
     private readonly IAuthenticationServiceConfigurationProvider _configuration;
-    private readonly ILogger _log;
+    private readonly ILogger<ApiKeyAuthenticationHandler> _log;
 
     private AuthenticationScheme? _scheme;
     private HttpContext? _context;
@@ -94,7 +96,7 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
         // cannot be left to open its connection with no context and write the deny-principal warning for a request that is being let in.
         if (_context.RequestServices.GetService<IAuthenticationContextAccessor>() is not { } accessor)
         {
-            AuthenticationValidationLog.CredentialServiceNotRegistered(_log, nameof(IAuthenticationContextAccessor), "API key");
+            AuthenticationValidationLog<ApiKeyAuthenticationHandler>.CredentialServiceNotRegistered(_log, nameof(IAuthenticationContextAccessor), "API key");
             return AuthenticateResult.Fail("API key validation failed.");
         }
 
@@ -103,27 +105,39 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
         // The key's kind is the one whose own format it is (FDW-8372): each kind owns its format, read from its service's configuration
         // (FDW-939), and is asked in turn. A key no kind recognises, or more than one does, is refused; one kind is never assumed because
         // another said no, so whoever reads the log can tell which credential failed.
-        var kind = await KindOf(raw).ConfigureAwait(false);
-        return kind is null
+        var kind = await KindOf(raw, _context!.RequestAborted).ConfigureAwait(false);
+        if (kind.IsCancelled) return AuthenticateResult.NoResult();
+
+        if (!kind.HasSucceeded(out var kindValue))
+            return AuthenticateResult.Fail(new UnsuccessfulResultException(kind.WithoutValue()));
+
+        return kindValue is not { } recognised
             ? AuthenticateResult.Fail("API key validation failed.")
-            : await Authenticate(kind, raw).ConfigureAwait(false);
+            : await Authenticate(recognised, raw, _context!.RequestAborted).ConfigureAwait(false);
     }
 
-    /// <summary>The one kind that recognises the key, or null to refuse it: none does, more than one does, or a kind could not read its format.</summary>
+    /// <summary>
+    /// The one kind that recognises the key. A failure refuses it: no kind does, more than one does, or a kind could not read its format.
+    /// A cancel passes up whole, so it is never logged or answered as a refused key.
+    /// </summary>
     /// <param name="raw">The key as presented.</param>
-    private async Task<IApiKeyKind?> KindOf(string raw)
+    /// <param name="cancellationToken">A token that cancels the work.</param>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IApiKeyKind>> KindOf(string raw, CancellationToken cancellationToken)
     {
         var recognising = new List<IApiKeyKind>();
         foreach (var kind in ApiKeyKinds.All())
         {
-            var recognises = await kind.Recognises(_context!.RequestServices, raw, _context.RequestAborted).ConfigureAwait(false);
-            if (recognises.IsFailure)
+            var recognises = await kind.Recognises(_context!.RequestServices, raw, cancellationToken).ConfigureAwait(false);
+            if (recognises.IsCancelled) return recognises.PassUp<IApiKeyKind>();
+
+            if (!recognises.HasSucceeded(out var recognisesValue))
             {
-                AuthenticationValidationLog.CredentialKindUnresolved(_log, kind.Credential);
-                return null;
+                return recognises.Caused(AuthenticationValidationLog<ApiKeyAuthenticationHandler>.CredentialKindUnresolved(_log, kind.Credential)).PassUp<IApiKeyKind>();
             }
 
-            if (recognises.Value)
+            if (recognisesValue)
             {
                 recognising.Add(kind);
             }
@@ -131,13 +145,12 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
 
         if (recognising is [var only])
         {
-            return only;
+            return Result<IApiKeyKind>.Succeeded(only);
         }
 
-        _ = recognising.Count == 0
-            ? AuthenticationValidationLog.ApiKeyKindNotRecognised(_log, string.Join(", ", ApiKeyKinds.All().Select(k => k.Name)))
-            : AuthenticationValidationLog.ApiKeyKindAmbiguous(_log, string.Join(", ", recognising.Select(k => k.Name)));
-        return null;
+        return Failure.From(recognising.Count == 0
+            ? AuthenticationValidationLog<ApiKeyAuthenticationHandler>.ApiKeyKindNotRecognised(_log, string.Join(", ", ApiKeyKinds.All().Select(k => k.Name)))
+            : AuthenticationValidationLog<ApiKeyAuthenticationHandler>.ApiKeyKindAmbiguous(_log, string.Join(", ", recognising.Select(k => k.Name))));
     }
 
     /// <summary>
@@ -146,52 +159,60 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
     /// </summary>
     /// <param name="kind">The kind that recognised the key.</param>
     /// <param name="raw">The key as presented.</param>
-    private async Task<AuthenticateResult> Authenticate(IApiKeyKind kind, string raw)
+    /// <param name="cancellationToken">A token that cancels the work.</param>
+    private async Task<AuthenticateResult> Authenticate(IApiKeyKind kind, string raw, CancellationToken cancellationToken)
     {
-        var result = await kind.Validate(_context!.RequestServices, raw, _context.RequestAborted).ConfigureAwait(false);
+        var result = await kind.Validate(_context!.RequestServices, raw, cancellationToken).ConfigureAwait(false);
+        if (result.IsCancelled) return AuthenticateResult.NoResult();
+
         if (result.IsFailure)
         {
-            AuthenticationValidationLog.OpaqueCredentialRejected(_log, kind.Credential, result.FailureReason().Message);
-            return AuthenticateResult.Fail("API key validation failed.");
+            AuthenticationValidationLog<ApiKeyAuthenticationHandler>.OpaqueCredentialRejected(_log, kind.Credential, result.FailureReason().Message);
+            return AuthenticateResult.Fail(new UnsuccessfulResultException(result.WithoutValue()));
         }
 
-        if (result.Value is not { IsValid: true } validation)
+        if (!result.HasSucceeded(out var resultValue) || resultValue is not { IsValid: true } validation)
         {
-            AuthenticationValidationLog.OpaqueCredentialRejected(_log, kind.Credential, "not recognised, revoked or expired");
+            AuthenticationValidationLog<ApiKeyAuthenticationHandler>.OpaqueCredentialRejected(_log, kind.Credential, "not recognised, revoked or expired");
             return AuthenticateResult.Fail("API key is not valid.");
         }
 
-        var acting = await ResolveActingAs(validation.UserId).ConfigureAwait(false);
-        if (acting is null)
-        {
-            return AuthenticateResult.Fail("Permissions could not be resolved.");
-        }
+        var acting = await ResolveActingAs(validation.UserId, cancellationToken).ConfigureAwait(false);
+        if (acting.IsCancelled) return AuthenticateResult.NoResult();
 
-        if (await Refusal(kind.Credential, kind.RequiredPermission, validation.UserId, acting.Value.Permissions).ConfigureAwait(false) is { } refused)
+        if (!acting.HasSucceeded(out var actingValue))
+            return AuthenticateResult.Fail(new UnsuccessfulResultException(acting.WithoutValue()));
+
+        if (await Refusal(kind.Credential, kind.RequiredPermission, validation.UserId, actingValue.Permissions, cancellationToken).ConfigureAwait(false) is { } refused)
         {
             return refused;
         }
 
-        var granted = await Granted(validation.UserId).ConfigureAwait(false);
-        if (granted is null)
+        var granted = await Granted(validation.UserId, cancellationToken).ConfigureAwait(false);
+        if (granted.IsCancelled) return AuthenticateResult.NoResult();
+
+        if (!granted.HasSucceeded(out var grantedValue))
+            return AuthenticateResult.Fail(new UnsuccessfulResultException(granted.WithoutValue()));
+
+        if (grantedValue is null)
         {
-            return AuthenticateResult.Fail("The key's owner is not active, or their grants could not be read.");
+            return AuthenticateResult.Fail("The key's owner's grants could not be read.");
         }
 
-        var details = DetailClaims(kind.Credential, validation, granted);
-        if (details is null)
-        {
-            return AuthenticateResult.Fail("The key states more than its owner is granted.");
-        }
+        var details = DetailClaims(kind.Credential, validation, grantedValue);
+        if (details.IsCancelled) return AuthenticateResult.NoResult();
+
+        if (!details.HasSucceeded(out var detailClaims) || detailClaims is null)
+            return AuthenticateResult.Fail(new UnsuccessfulResultException(details.WithoutValue()));
 
         // A kind's own claims sit BESIDE sub and never replace it: an agent acts on behalf of its owner, so its sub IS that person's, and
         // every permission check and RLS predicate downstream must keep seeing the person. They say who is driving, not who is acting.
         var claims = new List<Claim> { new(ClaimDefinitions.sub.Name, validation.UserId.ToString()) };
         claims.AddRange(validation.Claims);
-        claims.AddRange(acting.Value.Claims);
-        claims.AddRange(details);
+        claims.AddRange(actingValue.Claims);
+        claims.AddRange(detailClaims);
 
-        AuthenticationValidationLog.ApiKeyAccepted(_log, kind.Credential, validation.Description, validation.UserId.ToString(), acting.Value.Permissions.Count);
+        AuthenticationValidationLog<ApiKeyAuthenticationHandler>.ApiKeyAccepted(_log, kind.Credential, validation.Description, validation.UserId.ToString(), actingValue.Permissions.Count);
 
         await RecordSignIn(validation.UserId, kind.Credential).ConfigureAwait(false);
         return Success(claims);
@@ -202,6 +223,7 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
     /// token would carry, or null to deny.
     /// </summary>
     /// <param name="userId">The owner the credential is bound to.</param>
+    /// <param name="cancellationToken">A token that cancels the work.</param>
     /// <remarks>
     /// <para>
     /// An opaque credential is a password for scripts: it acts as its owner in the tenant their login
@@ -215,51 +237,58 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
     /// legitimately unprivileged user.
     /// </para>
     /// </remarks>
-    private async Task<(IReadOnlyList<Claim> Claims, IReadOnlyCollection<string> Permissions)?> ResolveActingAs(Guid userId)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ActingAs>> ResolveActingAs(Guid userId, CancellationToken cancellationToken)
     {
         var tenantResolver = _context!.RequestServices.GetService<ITenantResolver>();
         var tenantProvider = _context.RequestServices.GetService<ITenantProvider>();
         if (tenantResolver is null || tenantProvider is null)
         {
-            AuthenticationValidationLog.CredentialServiceNotRegistered(
-                _log, tenantResolver is null ? nameof(ITenantResolver) : nameof(ITenantProvider), "opaque credential tenant");
-            return null;
+            return Failure.From(AuthenticationValidationLog<ApiKeyAuthenticationHandler>.CredentialServiceNotRegistered(
+                _log, tenantResolver is null ? nameof(ITenantResolver) : nameof(ITenantProvider), "opaque credential tenant"));
         }
 
-        var tenantId = await tenantResolver.TenantFor(userId, _context.RequestAborted).ConfigureAwait(false);
-        if (tenantId.IsFailure)
+        var tenantId = await tenantResolver.TenantFor(userId, cancellationToken).ConfigureAwait(false);
+        if (tenantId.IsCancelled) return tenantId.PassUp<ActingAs>();
+
+        if (!tenantId.HasSucceeded(out var tenantIdValue))
         {
-            AuthenticationValidationLog.PermissionResolutionFailed(
-                _log, userId.ToString(), tenantId.FailureReason().Message);
-            return null;
+            return tenantId.Caused(AuthenticationValidationLog<ApiKeyAuthenticationHandler>.PermissionResolutionFailed(
+                _log, userId.ToString(), tenantId.FailureReason().Message)).PassUp<ActingAs>();
         }
 
-        var tenant = await tenantProvider.Get(tenantId.Value, _context.RequestAborted).ConfigureAwait(false);
-        if (tenant.IsFailure || tenant.Value is null)
+        var tenant = await tenantProvider.Get(tenantIdValue, cancellationToken).ConfigureAwait(false);
+        if (tenant.IsCancelled) return tenant.PassUp<ActingAs>();
+
+        if (!tenant.HasSucceeded(out var tenantValue) || tenantValue is null)
         {
-            AuthenticationValidationLog.PermissionResolutionFailed(
-                _log, userId.ToString(), tenant.NoValueReason().Message);
-            return null;
+            return tenant.Caused(AuthenticationValidationLog<ApiKeyAuthenticationHandler>.PermissionResolutionFailed(
+                _log, userId.ToString(), tenant.NoValueReason().Message)).PassUp<ActingAs>();
         }
 
-        if (!tenant.Value.IsActive)
-        {
-            AuthenticationValidationLog.KeyTenantNotActive(_log, userId.ToString(), tenantId.Value);
-            return null;
-        }
+        if (!tenantValue.IsActive)
+            return Failure.From(AuthenticationValidationLog<ApiKeyAuthenticationHandler>.KeyTenantNotActive(_log, userId.ToString(), tenantIdValue));
 
         var resolved = await _permissions
-            .Get(userId.ToString(), tenantId.Value, orgId: null, _context.RequestAborted)
+            .Get(userId.ToString(), tenantIdValue, orgId: null, cancellationToken)
             .ConfigureAwait(false);
-        if (!resolved.IsSuccess || resolved.Value is not { } authorization)
+        if (resolved.IsCancelled) return resolved.PassUp<ActingAs>();
+
+        if (!resolved.HasSucceeded(out var resolvedValue) || resolvedValue is not { } authorization)
         {
-            AuthenticationValidationLog.PermissionResolutionFailed(
-                _log, userId.ToString(), resolved.NoValueReason().Message);
-            return null;
+            return resolved.Caused(AuthenticationValidationLog<ApiKeyAuthenticationHandler>.PermissionResolutionFailed(
+                _log, userId.ToString(), resolved.NoValueReason().Message)).PassUp<ActingAs>();
         }
 
-        var claims = new List<Claim> { new(ClaimDefinitions.tenantId.Name, tenantId.Value.ToString()) };
-        if (tenant.Value.IsGlobal)
+        return Result<ActingAs>.Succeeded(ActingClaims(tenantIdValue, tenantValue, authorization));
+    }
+
+    // The claims an opaque credential acts with in its owner's tenant, and the permissions they carry.
+    private static ActingAs ActingClaims(Guid tenantId, ITenant tenant, EffectiveAuthorization authorization)
+    {
+        var claims = new List<Claim> { new(ClaimDefinitions.tenantId.Name, tenantId.ToString()) };
+        if (tenant.IsGlobal)
         {
             claims.Add(new Claim(ClaimDefinitions.globalTenant.Name, "true"));
         }
@@ -277,78 +306,75 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
 
     /// <summary>
     /// The RFC 9396 details the credential's owner is granted: the tenant it serves, apart from the one it acts in (FDW-8366), as a
-    /// <c>tenant</c> detail (FDW-9652), plus what every registered <see cref="IAuthorizationDetailSource"/> grants (FDW-9715). None when the owner states none, and null to refuse when the owner cannot be read: the key would
-    /// otherwise act without saying whom it serves.
+    /// <c>tenant</c> detail (FDW-9652), plus what every registered <see cref="IAuthorizationDetailSource"/> grants (FDW-9715). None when the owner states none,
+    /// and a failure to refuse when the owner or a source cannot be read: the key would otherwise act without saying whom it serves. A cancelled read passes
+    /// up as it is, so the scheme gives no answer rather than refusing the key (FDW-7475).
     /// </summary>
     /// <param name="userId">The owner the credential is bound to.</param>
+    /// <param name="cancellationToken">A token that cancels the work.</param>
     /// <remarks>
     /// A platform lookup made before the request has a caller, so it runs in the system context <see cref="AuthenticateAsync"/> holds over the
     /// whole authentication, as the tenant lookup does. The service it takes is registered by its own domain.
     /// </remarks>
-    private async Task<IReadOnlyList<AuthorizationDetail>?> Granted(Guid userId)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<AuthorizationDetail>>> Granted(Guid userId, CancellationToken cancellationToken)
     {
         var users = _context!.RequestServices.GetService<IUserConfigurationProvider>();
         if (users is null)
         {
-            AuthenticationValidationLog.CredentialServiceNotRegistered(_log, nameof(IUserConfigurationProvider), "API key");
-            return null;
+            return Failure.From(AuthenticationValidationLog<ApiKeyAuthenticationHandler>.CredentialServiceNotRegistered(_log, nameof(IUserConfigurationProvider), "API key"));
         }
 
-        var owner = await users.Get(userId, _context.RequestAborted).ConfigureAwait(false);
-        if (owner.IsFailure || owner.Value is null)
-        {
-            AuthenticationValidationLog.AudienceUnreadable(_log, userId.ToString(), owner.NoValueReason().Message);
-            return null;
-        }
+        var owner = await users.Get(userId, cancellationToken).ConfigureAwait(false);
+        if (owner.IsCancelled) return owner.PassUp<IReadOnlyList<AuthorizationDetail>>();
+
+        if (!owner.HasSucceeded(out var ownerValue) || ownerValue is null)
+            return owner.Caused(AuthenticationValidationLog<ApiKeyAuthenticationHandler>.AudienceUnreadable(_log, userId.ToString(), owner.NoValueReason().Message)).PassUp<IReadOnlyList<AuthorizationDetail>>();
 
         // The read is the cached one, which a change to the user invalidates, so a disabled owner's keys stop working (FDW-8406).
-        if (!owner.Value.IsActive)
-        {
-            AuthenticationValidationLog.KeyOwnerNotActive(_log, userId.ToString());
-            return null;
-        }
+        if (!ownerValue.IsActive)
+            return Failure.From(AuthenticationValidationLog<ApiKeyAuthenticationHandler>.KeyOwnerNotActive(_log, userId.ToString()));
 
         var granted = new List<AuthorizationDetail>();
-        if (owner.Value.AudienceTenantId is { } served)
+        if (ownerValue.AudienceTenantId is { } served)
         {
             granted.Add(ServedTenant.Detail(served));
         }
 
         // What the host's own sources grant (FDW-9715): every registered source is asked, and one that fails refuses the key, since
-        // checking the key against less than the owner is granted would let a key through on a partial answer.
+        // checking the key against less than the owner is granted would let a key through on a partial answer. A cancelled read passes up as it is.
         foreach (var source in _context.RequestServices.GetServices<IAuthorizationDetailSource>())
         {
-            var answered = await source.Granted(userId, _context.RequestAborted).ConfigureAwait(false);
-            if (answered.IsFailure || answered.Value is null)
-            {
-                AuthenticationValidationLog.DetailSourceFailed(_log, source.GetType().Name, userId.ToString(), answered.NoValueReason().Message);
-                return null;
-            }
+            var answered = await source.Granted(userId, cancellationToken).ConfigureAwait(false);
+            if (answered.IsCancelled) return answered;
+            if (answered.IsFailure)
+                return answered.Caused(AuthenticationValidationLog<ApiKeyAuthenticationHandler>.DetailSourceFailed(_log, source.GetType().Name, userId.ToString(), answered.NoValueReason().Message));
+            if (!answered.HasSucceeded(out var answeredValue) || answeredValue is null)
+                return Failure.From(AuthenticationValidationLog<ApiKeyAuthenticationHandler>.DetailSourceFailed(_log, source.GetType().Name, userId.ToString(), answered.NoValueReason().Message));
 
-            granted.AddRange(answered.Value);
+            granted.AddRange(answeredValue);
         }
 
-        return granted;
+        return Result<IReadOnlyList<AuthorizationDetail>>.Succeeded(granted);
     }
 
     /// <summary>
     /// The <c>authorization_details</c> claims the key carries (FDW-9648): the details it was created with, each covered by what its owner is
-    /// granted now, or everything granted when it states none. Null to refuse a key that states more than the owner is granted now.
+    /// granted now, or everything granted when it states none.
     /// </summary>
     /// <param name="credential">The key's kind, for the log.</param>
     /// <param name="validation">What validating the key found, with its stored details.</param>
     /// <param name="granted">The details the owner is granted.</param>
-    private IReadOnlyList<Claim>? DetailClaims(string credential, ApiKeyValidation validation, IReadOnlyList<AuthorizationDetail> granted)
+    /// <returns>The claims, or the refusal of a key that states more than the owner is granted now.</returns>
+    [ReturnsResultCodes(21305, 51133, 91010)]
+    private Result<IReadOnlyList<Claim>> DetailClaims(string credential, ApiKeyValidation validation, IReadOnlyList<AuthorizationDetail> granted)
     {
         var carried = AuthorizationDetailsGrant.Narrow(granted, validation.AuthorizationDetails, _log);
-        if (carried.IsFailure)
-        {
-            AuthenticationValidationLog.ApiKeyDetailsBeyondGrant(
-                _log, credential, validation.Description, validation.UserId.ToString(), carried.FailureReason().Message);
-            return null;
-        }
-
-        return AuthorizationDetailClaims.Claims(carried.Value!);
+        return carried.HasSucceeded(out var narrowed) && narrowed is not null
+            ? Result<IReadOnlyList<Claim>>.Succeeded(AuthorizationDetailClaims.Claims(narrowed))
+            : carried.Caused(AuthenticationValidationLog<ApiKeyAuthenticationHandler>.ApiKeyDetailsBeyondGrant(
+                _log, credential, validation.Description, validation.UserId.ToString(), carried.CurrentMessage ?? string.Empty)).PassUp<IReadOnlyList<Claim>>();
     }
 
     /// <summary>
@@ -359,6 +385,7 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
     /// <param name="required">Which of the row's requirements applies to this kind.</param>
     /// <param name="userId">The owner.</param>
     /// <param name="held">What the owner holds there, already resolved.</param>
+    /// <param name="cancellationToken">A token that cancels the work.</param>
     /// <remarks>
     /// The same gate a sign-in flow applies, so an operator deciding who may use API keys decides it
     /// once per kind, and a key sees exactly what its owner would see signed in. A row that cannot be
@@ -366,14 +393,21 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
     /// answer that could be wrong in the unsafe direction.
     /// </remarks>
     private async Task<AuthenticateResult?> Refusal(
-        string kind, Func<IApiKeyAuthenticationConfiguration, string?> required, Guid userId, IReadOnlyCollection<string> held)
+        string kind, Func<IApiKeyAuthenticationConfiguration, string?> required, Guid userId, IReadOnlyCollection<string> held, CancellationToken cancellationToken)
     {
         var serviceName = _scheme!.Name[ApiKeyAuthenticationType.SchemePrefix.Length..];
-        var entry = await _configuration.Get(serviceName, _context!.RequestAborted).ConfigureAwait(false);
-        if (entry.IsFailure || entry.Value is not IApiKeyAuthenticationConfiguration service)
+        var entry = await _configuration.Get(serviceName, cancellationToken).ConfigureAwait(false);
+        if (entry.IsCancelled) return AuthenticateResult.NoResult();
+
+        if (!entry.HasSucceeded(out var entryValue))
         {
-            AuthenticationValidationLog.ApiKeyServiceUnreadable(
-                _log, serviceName, entry.IsFailure ? entry.FailureReason().Message : "its row is not an ApiKey implementation");
+            AuthenticationValidationLog<ApiKeyAuthenticationHandler>.ApiKeyServiceUnreadable(_log, serviceName, entry.FailureReason().Message);
+            return AuthenticateResult.Fail(new UnsuccessfulResultException(entry.WithoutValue()));
+        }
+
+        if (entryValue is not IApiKeyAuthenticationConfiguration service)
+        {
+            AuthenticationValidationLog<ApiKeyAuthenticationHandler>.ApiKeyServiceUnreadable(_log, serviceName, "its row is not an ApiKey implementation");
             return AuthenticateResult.Fail("The API key service could not be read.");
         }
 
@@ -383,7 +417,7 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
             return null;
         }
 
-        AuthenticationValidationLog.ApiKeyNotPermitted(_log, kind, userId.ToString(), permission);
+        AuthenticationValidationLog<ApiKeyAuthenticationHandler>.ApiKeyNotPermitted(_log, kind, userId.ToString(), permission);
         return AuthenticateResult.Fail("The owner of this credential may not use it.");
     }
 
@@ -392,6 +426,7 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
     // permissions are resolved and the service's requirement is met, so a refused key records nothing. Once per request: the scheme can
     // be asked to authenticate more than once for one request, and that is one sign-in. A request already authenticated is not undone by
     // a failure to record it, as for a login (FDW-2729); the log of sign-ins reports the failure.
+    [RunsToCompletion("The record of an accepted sign-in is kept when the request is cut off")]
     private async Task RecordSignIn(Guid userId, string credential)
     {
         if (!_context!.Items.TryAdd(SignInRecordedKey, true))
@@ -402,14 +437,14 @@ internal sealed class ApiKeyAuthenticationHandler : IAuthenticationHandler
         var signIns = _context.RequestServices.GetService<ISignInLog>();
         if (signIns is null)
         {
-            AuthenticationValidationLog.CredentialServiceNotRegistered(_log, nameof(ISignInLog), credential);
+            AuthenticationValidationLog<ApiKeyAuthenticationHandler>.CredentialServiceNotRegistered(_log, nameof(ISignInLog), credential);
             return;
         }
 
         // The sign-in is queued with who was calling, read now from the request in hand, and written after the request has gone on (FDW-9639); a row that cannot be
         // written is logged by the log of sign-ins.
         var serviceName = _scheme!.Name[ApiKeyAuthenticationType.SchemePrefix.Length..];
-        await signIns.Record(new SignInEntry(userId, serviceName, credential, DateTimeOffset.UtcNow, signIns.Caller()), _context.RequestAborted).ConfigureAwait(false);
+        await signIns.Record(new SignInEntry(userId, serviceName, credential, DateTimeOffset.UtcNow, signIns.Caller()), CancellationToken.None).ConfigureAwait(false);
     }
 
     private AuthenticateResult Success(IEnumerable<Claim> claims)

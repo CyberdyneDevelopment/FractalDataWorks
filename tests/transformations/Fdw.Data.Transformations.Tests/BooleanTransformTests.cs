@@ -17,8 +17,8 @@ public sealed class BooleanTransformTests
             TransformTestContext.With(("trueLabel", "Yes"), ("falseLabel", "No")),
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(expected);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(expected);
     }
 
     [Theory]
@@ -30,7 +30,7 @@ public sealed class BooleanTransformTests
         var result = await new StringToBoolFieldTransformer().Transform(
             input, TransformTestContext.With(("trueValue", trueValue)), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(expected);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(expected);
     }
 }

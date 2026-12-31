@@ -16,35 +16,46 @@ internal static class TenantSignIns
 {
     // The tenant's members, and the users whose sign-ins are served this tenant's resources. A host without the users domain has no such
     // users. A member of the global tenant who may switch into every tenant is not one of them.
-    internal static async Task<IGenericResult<IReadOnlyList<Guid>>> OfTenant(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<IReadOnlyList<Guid>>> OfTenant(
         ITenantMembers members, IUserConfigurationProvider? users, Guid tenantId, CancellationToken cancellationToken)
     {
         var held = await members.OfTenant(tenantId, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure || held.Value is null || users is null)
+        if (!held.HasSucceeded(out var heldValue) || heldValue is null || users is null)
             return held;
 
         var served = await users
             .Find<IUserImplementationConfiguration>(user => user.AudienceTenantId == tenantId, cancellationToken)
             .ConfigureAwait(false);
-        if (served.IsFailure || served.Value is null)
-            return served.ToNewResult<IReadOnlyList<Guid>>();
+        if (!served.HasSucceeded(out var servedValue) || servedValue is null)
+            return served.PassUp<IReadOnlyList<Guid>>();
 
-        return GenericResult<IReadOnlyList<Guid>>.Success([.. held.Value.Concat(served.Value.Select(user => user.Id)).Distinct()]);
+        return Result<IReadOnlyList<Guid>>.Succeeded([.. heldValue.Concat(servedValue.Select(user => user.Id)).Distinct()]);
     }
 
-    // Every person is attempted, whatever happened to the one before. The failure is the first one's.
-    internal static async Task<IGenericResult> End(
+    // Every person is attempted, whatever happened to the one before. The failure holds each one's.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> End(
         ITokenRevocationStore revocations, IReadOnlyList<Guid> people, CancellationToken cancellationToken)
     {
         var endedAt = DateTimeOffset.UtcNow;
-        IGenericResult? firstFailure = null;
+        List<Result> notEnded = [];
         foreach (var userId in people)
         {
             var ended = await revocations.RevokeAll(userId, endedAt, cancellationToken).ConfigureAwait(false);
-            if (ended.IsFailure)
-                firstFailure ??= ended;
+            // A cancel passes up whole, never as the failure below.
+            if (ended.IsCancelled)
+                return ended;
+
+            if (!ended.IsSuccess)
+                notEnded.Add(ended);
         }
 
-        return firstFailure ?? GenericResult.Success();
+        if (notEnded.Count > 0)
+            return notEnded.Count == 1 ? notEnded[0] : Failure.Combine(notEnded);
+
+        return Result.Succeeded();
     }
 }

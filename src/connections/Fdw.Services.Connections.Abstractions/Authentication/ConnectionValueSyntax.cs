@@ -29,10 +29,12 @@ public static class ConnectionValueSyntax
     /// <param name="code">The result code of the kind's authentication validation failure.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or a failure under <paramref name="code"/> that names <paramref name="property"/> and not its value.</returns>
-    public static IGenericResult RefuseUnlessPlainName(IReadOnlyDictionary<string, string?> values, string property, IResultCode code, ILogger logger)
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(code))]
+    public static Result RefuseUnlessPlainName(IReadOnlyDictionary<string, string?> values, string property, IResultCode code, ILogger logger)
         => values.TryGetValue(property, out var value) && !IsPlainName(value)
-            ? GenericResult.Failure(
+            ? Failure.From(
                 code, logger,
                 ResultDetails.Create("ValidationErrors", $"{property} must be plain text: it may not carry a separator, an equals sign, a quote or a control character"))
-            : GenericResult.Success();
+            : Result.Succeeded();
 }

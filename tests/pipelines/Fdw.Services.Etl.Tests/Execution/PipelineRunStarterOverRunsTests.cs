@@ -35,7 +35,7 @@ public sealed class PipelineRunStarterOverRunsTests
     {
         _pipelines
             .Setup(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(new GraphPipelineConfiguration { Id = PipelineId, Name = "Consolidate" }));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(new GraphPipelineConfiguration { Id = PipelineId, Name = "Consolidate" }));
     }
 
     private PipelineRunStarter Sut() => new(_runs.Object, _pipelines.Object, NullLogger<PipelineRunStarter>.Instance, judgment: _judgment);
@@ -56,11 +56,11 @@ public sealed class PipelineRunStarterOverRunsTests
     [Trait("Category", "Security")]
     public async Task AStartIsJudgedForWhatItReachesWithThePipelineReadBeforeItIsHandedOn()
     {
-        _runs.Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<Guid>.Success(Child));
+        _runs.Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<Guid>.Succeeded(Child));
 
         var result = await Sut().Start(Start(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         var judged = _judgment.Judged.ShouldHaveSingleItem();
         judged.Start.RunRoles.ShouldBe(["etl-runner"]);
         judged.Pipeline.Id.ShouldBe(PipelineId);
@@ -72,11 +72,11 @@ public sealed class PipelineRunStarterOverRunsTests
     [Trait("Category", "Security")]
     public async Task AStartTheJudgmentRefusesIsNotHandedOnAndTheRefusalIsPassedUp()
     {
-        _judgment.Answer = GenericResult.Failure(new GenericMessage("the roles do not carry datasets:read"));
+        _judgment.Answer = Failure.From(new GenericMessage("the roles do not carry datasets:read"));
 
         var result = await Sut().Start(Start(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("the roles do not carry datasets:read");
         _runs.Verify(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -90,7 +90,7 @@ public sealed class PipelineRunStarterOverRunsTests
 
         var result = await starter.Start(Start(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("registers no judgment");
         _runs.Verify(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -103,7 +103,7 @@ public sealed class PipelineRunStarterOverRunsTests
         PipelineStart? handed = null;
         _runs.Setup(r => r.Start(It.IsAny<PipelineStart>(), It.IsAny<CancellationToken>()))
             .Callback<PipelineStart, CancellationToken>((start, _) => handed = start)
-            .ReturnsAsync(GenericResult<Guid>.Success(Child));
+            .ReturnsAsync(Result<Guid>.Succeeded(Child));
 
         var result = await Sut().Start(
             new PipelineRunStart
@@ -118,8 +118,8 @@ public sealed class PipelineRunStarterOverRunsTests
             },
             TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBe(Child);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldBe(Child);
         handed.ShouldNotBeNull();
         handed.ParentExecutionId.ShouldBe(Parent);
         handed.PipelineName.ShouldBe("Consolidate");
@@ -139,9 +139,23 @@ public sealed class PipelineRunStarterOverRunsTests
     public async Task AwaitAnswersWhatTheRunContractAnswersAndARefusedWaitIsNotASuccess(bool awaitable, bool expected)
     {
         _runs.Setup(r => r.Await(Child, It.IsAny<CancellationToken>())).ReturnsAsync(awaitable
-            ? GenericResult<bool>.Success(true)
-            : GenericResult<bool>.Failure(new GenericMessage("not started here")));
+            ? Result.Succeeded()
+            : Failure.From(new GenericMessage("not started here")));
 
-        (await Sut().Await(Child, TestContext.Current.CancellationToken)).ShouldBe(expected);
+        (await Sut().Await(Child, TestContext.Current.CancellationToken)).IsSuccess.ShouldBe(expected);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task ARunThatWasCancelledIsAwaitedAsCancelledNotAsAFailure()
+    {
+        // FDW-6065: Await answered a bool, so a cancelled child read as false, the same as a failed one.
+        _runs.Setup(r => r.Await(Child, It.IsAny<CancellationToken>())).ReturnsAsync(Cancelled.From(new GenericMessage("the run was cancelled")));
+
+        var ended = await Sut().Await(Child, TestContext.Current.CancellationToken);
+
+        ended.IsCancelled.ShouldBeTrue();
+        ended.IsFailure.ShouldBeFalse();
     }
 }

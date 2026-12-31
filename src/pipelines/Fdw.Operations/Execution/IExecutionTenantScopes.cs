@@ -21,28 +21,30 @@ namespace Fdw.Operations.Execution;
 /// asks, so a change takes effect without a restart. A read that fails is a failure and never the declared value.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IExecutionTenantScopes
 {
     /// <summary>The tenants whose execution items the caller may read.</summary>
     /// <param name="caller">The current authentication context, or <see langword="null"/> when there is none.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The scope; a failure when a setting or a membership it depends on cannot be read.</returns>
-    Task<IGenericResult<ExecutionTenantScope>> ToReadItems(IAuthenticationContext? caller, CancellationToken cancellationToken = default);
+    Task<Result<ExecutionTenantScope>> ToReadItems(IAuthenticationContext? caller, CancellationToken cancellationToken = default);
 
     /// <summary>The tenants whose execution items the caller may change: transition, record an event on, complete, record an item in.</summary>
     /// <param name="caller">The current authentication context, or <see langword="null"/> when there is none.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The scope; a failure when a setting or a membership it depends on cannot be read.</returns>
-    Task<IGenericResult<ExecutionTenantScope>> ToChangeItems(IAuthenticationContext? caller, CancellationToken cancellationToken = default);
+    Task<Result<ExecutionTenantScope>> ToChangeItems(IAuthenticationContext? caller, CancellationToken cancellationToken = default);
 
     /// <summary>The tenants whose other operational rows the caller reaches: the administrative audit, escalation alerts, UI feedback.</summary>
     /// <param name="caller">The current authentication context, or <see langword="null"/> when there is none.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The scope; a failure when a setting it depends on cannot be read.</returns>
-    Task<IGenericResult<ExecutionTenantScope>> ToReachRows(IAuthenticationContext? caller, CancellationToken cancellationToken = default);
+    Task<Result<ExecutionTenantScope>> ToReachRows(IAuthenticationContext? caller, CancellationToken cancellationToken = default);
 
     /// <summary>Writes to the log each widening setting that is on, as the host starts.</summary>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>Success; a failure when a setting cannot be read, or one is on that the host cannot honor.</returns>
-    Task<IGenericResult> ReportWidenedReach(CancellationToken cancellationToken = default);
+    Task<Result> ReportWidenedReach(CancellationToken cancellationToken = default);
 }

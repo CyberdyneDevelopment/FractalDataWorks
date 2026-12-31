@@ -16,17 +16,19 @@ internal static class DataStoreEntries
     /// <param name="kinds">The kinds the search was asked for.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The entries, or the failure of the read.</returns>
-    internal static async Task<IGenericResult<List<CatalogEntryDto>>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<List<CatalogEntryDto>>> Read(
         IDataStoreProvider provider, CatalogKindSet kinds, CancellationToken cancellationToken)
     {
         var read = await provider.Get(cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
-            return read.ToNewResult<List<CatalogEntryDto>>();
+            return read.PassUp<List<CatalogEntryDto>>();
         }
 
         var entries = new List<CatalogEntryDto>();
-        foreach (var store in read.Value!)
+        foreach (var store in readValue!)
         {
             Add(entries, kinds, CatalogKinds.DataStore, store, []);
             foreach (var path in store.Paths)
@@ -39,7 +41,7 @@ internal static class DataStoreEntries
             }
         }
 
-        return GenericResult<List<CatalogEntryDto>>.Success(entries);
+        return Result<List<CatalogEntryDto>>.Succeeded(entries);
     }
 
     // Why both: the parents are for a screen that opens the entity, the location is the same names as one line for a person to read.

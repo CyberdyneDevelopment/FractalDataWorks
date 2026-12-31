@@ -46,7 +46,7 @@ public abstract class DeleteDataSetAnnotationByDataSetEndpointBase : Endpoint<Da
     {
         var result = await _provider.Delete(req.DataSetName, ct).ConfigureAwait(false);
 
-        if (result.IsFailure)
+        if (!result.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;

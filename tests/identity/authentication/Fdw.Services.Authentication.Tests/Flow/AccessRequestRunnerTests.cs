@@ -123,7 +123,7 @@ public sealed class AccessRequestRunnerTests
         var (runner, issuer) = Build(redirects);
 
         var started = await runner.Run(Flow(), Asking([], Cyberdyne), TestContext.Current.CancellationToken);
-        var resumed = await runner.Resume(((FlowResult.Suspended)started.Value!).ResumeToken, TestContext.Current.CancellationToken);
+        var resumed = await runner.Resume(((FlowResult.Suspended)started.ShouldHaveSucceeded()).ResumeToken, TestContext.Current.CancellationToken);
 
         resumed.IsFailure.ShouldBeTrue();
         resumed.CurrentMessage.ShouldNotBeNull().ShouldContain("invalid_authorization_details");
@@ -139,8 +139,8 @@ public sealed class AccessRequestRunnerTests
         var read = AuthenticationContextData.FromContext(context).ToContext();
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.Requested.Resources.ShouldBe([Audience]);
-        read.Value.Requested.AuthorizationDetails.ShouldHaveSingleItem().Identifiers.ShouldBe([Cyberdyne]);
+        read.ShouldHaveSucceeded().Requested.Resources.ShouldBe([Audience]);
+        read.ShouldHaveSucceeded().Requested.AuthorizationDetails.ShouldHaveSingleItem().Identifiers.ShouldBe([Cyberdyne]);
     }
 
     [Fact]
@@ -149,8 +149,8 @@ public sealed class AccessRequestRunnerTests
     {
         var read = new AuthenticationContextData().ToContext();
 
-        read.Value!.Requested.Resources.ShouldBeEmpty();
-        read.Value.Requested.AuthorizationDetails.ShouldBeEmpty();
+        read.ShouldHaveSucceeded().Requested.Resources.ShouldBeEmpty();
+        read.ShouldHaveSucceeded().Requested.AuthorizationDetails.ShouldBeEmpty();
     }
 
     private static (AuthenticationRunner Runner, RecordingIssuer Issuer) Build(HostileStep signsIn)

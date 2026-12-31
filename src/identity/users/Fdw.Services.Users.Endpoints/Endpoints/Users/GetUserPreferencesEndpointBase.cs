@@ -15,7 +15,7 @@ namespace Fdw.Services.Users.Endpoints;
 public abstract class GetUserPreferencesEndpointBase : EndpointWithoutRequest<UserPreferencesResponse>
 {
     private readonly IUserPreferenceConfigurationProvider _preferenceProvider;
-    private readonly ILogger _logger;
+    private readonly ILogger<GetUserPreferencesEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GetUserPreferencesEndpointBase"/> class.
@@ -24,7 +24,7 @@ public abstract class GetUserPreferencesEndpointBase : EndpointWithoutRequest<Us
     /// <param name="logger">The logger.</param>
     protected GetUserPreferencesEndpointBase(
         IUserPreferenceConfigurationProvider preferenceProvider,
-        ILogger logger)
+        ILogger<GetUserPreferencesEndpointBase> logger)
     {
         _preferenceProvider = preferenceProvider;
         _logger = logger;
@@ -64,7 +64,7 @@ public abstract class GetUserPreferencesEndpointBase : EndpointWithoutRequest<Us
     {
         if (!PreferenceEndpointIdentity.TryGetUserId(User, out var userId))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.GetUserPreferencesNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<GetUserPreferencesEndpointBase>.GetUserPreferencesNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -72,13 +72,13 @@ public abstract class GetUserPreferencesEndpointBase : EndpointWithoutRequest<Us
         {
             var result = await _preferenceProvider.Get(PreferenceEndpointIdentity.RowName(userId), ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            var prefs = result.Value;
+            var prefs = resultValue;
             var response = prefs is not null
                 ? new UserPreferencesResponse
                 {
@@ -97,8 +97,8 @@ public abstract class GetUserPreferencesEndpointBase : EndpointWithoutRequest<Us
         }
         catch (Exception ex)
         {
-            UserEndpointLog.GetPreferencesFailed(_logger, ex, userId.ToString());
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.GetUserPreferencesFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            UserEndpointLog<GetUserPreferencesEndpointBase>.GetPreferencesFailed(_logger, ex, userId.ToString());
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<GetUserPreferencesEndpointBase>.GetUserPreferencesFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

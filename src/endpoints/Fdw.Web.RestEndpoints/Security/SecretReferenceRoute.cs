@@ -26,7 +26,9 @@ public static class SecretReferenceRoute
     /// <param name="roles">The platform's definition of a platform administrator.</param>
     /// <param name="logger">The endpoint's logger.</param>
     /// <returns>The administrator id to store with the reference, or the refusal.</returns>
-    public static IGenericResult<Guid?> Admit(
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(20002, 20003)]
+    public static Result<Guid?> Admit(
         string owner,
         SecretReference? before,
         Guid? beforeStatedBy,

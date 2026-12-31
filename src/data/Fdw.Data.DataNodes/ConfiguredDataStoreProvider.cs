@@ -59,49 +59,61 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
     /// The store's own row, read at the record level (no paths, containers or fields) and without its description, so a store of any size costs one statement. This core
     /// provider merges in no host-declared store, so what it answers is never declared by the host.
     /// </remarks>
-    public async Task<IGenericResult<DataStoreReference>> GetReference(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataStoreReference>> GetReference(string name, CancellationToken cancellationToken = default)
     {
-        ConfiguredDataStoreProviderLog.TraceGetByNameEntry(_logger, name);
+        ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.TraceGetByNameEntry(_logger, name);
         if (string.IsNullOrWhiteSpace(name))
-            return GenericResult<DataStoreReference>.Failure(ConfiguredDataStoreProviderLog.StoreNameRequired(_logger));
+            return Failure.From(ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.StoreNameRequired(_logger));
 
         var cfgResult = await _configurationProvider.Get(name, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
 
         // As Get(name) does (FDW-4281): a read that failed for a reason other than the row being absent is not "no such store", and a caller
         // that asks whether a store is the host's (the ETL gateway's guard) must not read a broken lookup as a negative answer.
-        if (cfgResult.IsFailure && !FailureCategory.IsMissing(cfgResult))
-            return cfgResult.ToNewResult<DataStoreReference>();
+        // Why IsFailure || IsCancelled, not !IsSuccess (FDW-8212): a None is a read that found nothing, not one that broke; !IsSuccess is true for it.
+        if ((cfgResult.IsFailure || cfgResult.IsCancelled) && !FailureCategory.IsMissing(cfgResult))
+            return cfgResult.PassUp<DataStoreReference>();
 
-        if (!cfgResult.IsSuccess || cfgResult.Value is null)
-            return GenericResult<DataStoreReference>.Failure(ConfiguredDataStoreProviderLog.StoreNotFound(_logger, name));
+        if (!cfgResult.HasSucceeded(out var cfg))
+            return cfgResult.Caused(ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.StoreNotFound(_logger, name)).WithoutValue().PassUp<DataStoreReference>();
 
-        return GenericResult<DataStoreReference>.Success(new DataStoreReference(cfgResult.Value.Name, cfgResult.Value.ConnectionId, false));
+        if (cfg is null)
+            return Failure.From(ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.StoreNotFound(_logger, name));
+
+        return Result<DataStoreReference>.Succeeded(new DataStoreReference(cfg.Name, cfg.ConnectionId, false));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IDataStore>> Get(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataStore>> Get(string name, CancellationToken cancellationToken = default)
     {
-        ConfiguredDataStoreProviderLog.TraceGetByNameEntry(_logger, name);
+        ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.TraceGetByNameEntry(_logger, name);
         if (string.IsNullOrWhiteSpace(name))
-            return GenericResult<IDataStore>.Failure(ConfiguredDataStoreProviderLog.StoreNameRequired(_logger));
+            return Failure.From(ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.StoreNameRequired(_logger));
 
         var cfgResult = await _configurationProvider.Get(name, cancellationToken).ConfigureAwait(false);
 
         // A read that failed for a reason other than the row being absent is not "no such store": answering StoreNotFound would let a
         // caller that asks whether a store is the host's (the ETL gateway's guard) read a broken lookup as a negative answer (FDW-4281).
-        if (cfgResult.IsFailure && !FailureCategory.IsMissing(cfgResult))
-            return cfgResult.ToNewResult<IDataStore>();
+        // Why IsFailure || IsCancelled, not !IsSuccess (FDW-8212): a None is a read that found nothing, not one that broke; !IsSuccess is true for it.
+        if ((cfgResult.IsFailure || cfgResult.IsCancelled) && !FailureCategory.IsMissing(cfgResult))
+            return cfgResult.PassUp<IDataStore>();
 
-        if (!cfgResult.IsSuccess || cfgResult.Value is null)
-            return GenericResult<IDataStore>.Failure(ConfiguredDataStoreProviderLog.StoreNotFound(_logger, name));
+        if (!cfgResult.HasSucceeded(out var cfg))
+            return cfgResult.Caused(ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.StoreNotFound(_logger, name)).WithoutValue().PassUp<IDataStore>();
 
-        var siblings = await SiblingConfigurations(cfgResult.Value, null, cancellationToken).ConfigureAwait(false);
-        if (siblings.IsFailure)
-            return siblings.ToNewResult<IDataStore>();
+        if (cfg is null)
+            return Failure.From(ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.StoreNotFound(_logger, name));
 
-        var buildResult = await BuildStore(cfgResult.Value, siblings.Value!, cancellationToken).ConfigureAwait(false);
-        if (buildResult.IsSuccess)
-            ConfiguredDataStoreProviderLog.StoreBuilt(_logger, name, cfgResult.Value.GetType().Name);
+        var siblings = await SiblingConfigurations(cfg, null, cancellationToken).ConfigureAwait(false);
+        if (!siblings.HasSucceeded(out var siblingsValue) || siblingsValue is null)
+            return siblings.PassUp<IDataStore>();
+
+        var buildResult = await BuildStore(cfg, siblingsValue, cancellationToken).ConfigureAwait(false);
+        if (buildResult.HasSucceeded(out _))
+            ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.StoreBuilt(_logger, name, cfg.GetType().Name);
         return buildResult;
     }
 
@@ -113,53 +125,64 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
     /// not "no such store". Only a row that is not there is StoreByIdNotFound, and a row that is there with no name is its own configuration
     /// fault, StoreRowHasNoName.
     /// </remarks>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="configurationProvider">The provider the store's row is read through.</param>
     /// <param name="id">The store's durable Id.</param>
     /// <param name="logger">The logger the failures are written to.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The store's name, or the failure of the read, the missing row or the unusable row.</returns>
-    public static async Task<IGenericResult<string>> NameOf(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<string>> NameOf<TOwner>(
         IDomainConfigurationProvider<IDataStoreImplementationConfiguration> configurationProvider,
         Guid id,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
-        ConfiguredDataStoreProviderLog.TraceGetByIdEntry(logger, id);
+        ConfiguredDataStoreProviderLog<TOwner>.TraceGetByIdEntry(logger, id);
         var cfgResult = await configurationProvider
             .Get(id, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken)
             .ConfigureAwait(false);
 
-        if (cfgResult.IsFailure && !FailureCategory.IsMissing(cfgResult))
-            return cfgResult.ToNewResult<string>();
+        // Why IsFailure || IsCancelled, not !IsSuccess (FDW-8212): a None is a read that found nothing, not one that broke; !IsSuccess is true for it.
+        if ((cfgResult.IsFailure || cfgResult.IsCancelled) && !FailureCategory.IsMissing(cfgResult))
+            return cfgResult.PassUp<string>();
 
-        if (!cfgResult.IsSuccess || cfgResult.Value is null)
-            return GenericResult<string>.Failure(ConfiguredDataStoreProviderLog.StoreByIdNotFound(logger, id));
+        if (!cfgResult.HasSucceeded(out var cfg))
+            return cfgResult.Caused(ConfiguredDataStoreProviderLog<TOwner>.StoreByIdNotFound(logger, id)).WithoutValue().PassUp<string>();
 
-        if (string.IsNullOrWhiteSpace(cfgResult.Value.Name))
-            return GenericResult<string>.Failure(ConfiguredDataStoreProviderLog.StoreRowHasNoName(logger, id));
+        if (cfg is null)
+            return Failure.From(ConfiguredDataStoreProviderLog<TOwner>.StoreByIdNotFound(logger, id));
 
-        return GenericResult<string>.Success(cfgResult.Value.Name);
+        if (string.IsNullOrWhiteSpace(cfg.Name))
+            return Failure.From(ConfiguredDataStoreProviderLog<TOwner>.StoreRowHasNoName(logger, id));
+
+        return Result<string>.Succeeded(cfg.Name);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IDataStore>> Get(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataStore>> Get(Guid id, CancellationToken cancellationToken = default)
     {
         var name = await NameOf(_configurationProvider, id, _logger, cancellationToken).ConfigureAwait(false);
-        if (name.IsFailure || name.Value is not { } storeName)
-            return name.ToNewResult<IDataStore>();
+        if (!name.HasSucceeded(out var nameValue) || nameValue is not { } storeName)
+            return name.PassUp<IDataStore>();
 
         return await Get(storeName, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<IDataStore>>> Get(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<IDataStore>>> Get(CancellationToken cancellationToken = default)
     {
-        ConfiguredDataStoreProviderLog.TraceGetAllEntry(_logger);
+        ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.TraceGetAllEntry(_logger);
         var configResult = await _configurationProvider.Get(cancellationToken).ConfigureAwait(false);
-        if (!configResult.IsSuccess)
-            return GenericResult<IReadOnlyList<IDataStore>>.Failure(ConfiguredDataStoreProviderLog.LoadAllFailed(_logger));
+        if (!configResult.HasSucceeded(out var config) || config is null)
+            return configResult.Caused(ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.LoadAllFailed(_logger)).WithoutValue().PassUp<IReadOnlyList<IDataStore>>();
 
-        var shallowConfigs = configResult.Value ?? [];
+        var shallowConfigs = config;
         var stores = new List<IDataStore>(shallowConfigs.Count);
 
         // Every store is composed before any is built: a store is built with the others of its connection (FDW-9967), and they are these.
@@ -171,56 +194,65 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
 
             // A store that cannot be read fails the load: listed without its containers it would be a wrong model, and the load is kept (FDW-10477).
             // One deleted since the list was read is no longer a store (FDW-10105). By Id: a caller can see two stores of one name (FDW-10875).
-            var composed = await _configurationProvider.Get(shallowCfg.Id, cancellationToken).ConfigureAwait(false);
-            if (composed.IsFailure && !FailureCategory.IsMissing(composed))
-            {
-                return GenericResult
-                    .Caused(composed, ConfiguredDataStoreProviderLog.StoreUnreadableInLoad(_logger, shallowCfg.Name, composed.FailureReason().Message))
-                    .ToNewResult<IReadOnlyList<IDataStore>>();
-            }
+            var composed = (await _configurationProvider.Get(shallowCfg.Id, cancellationToken).ConfigureAwait(false)).NoValueWhenMissing();
 
-            if (!composed.IsSuccess || composed.Value is null)
+            // A cancel is no store to skip, and the list is not answered short.
+            if (composed.IsCancelled)
+                return composed.PassUp<IReadOnlyList<IDataStore>>();
+
+            if (!composed.HasSucceeded(out var composedValue))
+                return composed.Caused(ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.StoreUnreadableInLoad(_logger, shallowCfg.Name, composed.FailureReason().Message)).WithoutValue().PassUp<IReadOnlyList<IDataStore>>();
+
+            if (composedValue is null)
             {
-                ConfiguredDataStoreProviderLog.StoreSkippedInLoad(_logger, shallowCfg.Name);
+                ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.StoreSkippedInLoad(_logger, shallowCfg.Name);
                 continue;
             }
 
-            composedConfigs.Add(composed.Value);
+            composedConfigs.Add(composedValue);
         }
 
         foreach (var shallowCfg in composedConfigs)
         {
             var buildResult = await BuildStore(shallowCfg, composedConfigs, cancellationToken).ConfigureAwait(false);
-            if (buildResult.IsSuccess && buildResult.Value is not null)
+            if (buildResult.HasSucceeded(out var build) && build is not null)
             {
-                stores.Add(buildResult.Value);
+                stores.Add(build);
+            }
+            else if (buildResult.IsCancelled)
+            {
+                return buildResult.PassUp<IReadOnlyList<IDataStore>>();
             }
             else
             {
-                ConfiguredDataStoreProviderLog.StoreSkippedInLoad(_logger, shallowCfg.Name);
+                ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.StoreSkippedInLoad(_logger, shallowCfg.Name);
             }
         }
 
         // A load its caller cancelled part way has stores left out, and must not be answered or kept.
         cancellationToken.ThrowIfCancellationRequested();
 
-        ConfiguredDataStoreProviderLog.AllStoresRetrieved(_logger, stores.Count);
-        return GenericResult<IReadOnlyList<IDataStore>>.Success(stores);
+        ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.AllStoresRetrieved(_logger, stores.Count);
+        return Result<IReadOnlyList<IDataStore>>.Succeeded(stores);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IDataNodePath>> Get(string dataStoreName, string pathName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataNodePath>> Get(string dataStoreName, string pathName, CancellationToken cancellationToken = default)
     {
-        ConfiguredDataStoreProviderLog.TraceGetPathEntry(_logger, dataStoreName, pathName);
+        ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.TraceGetPathEntry(_logger, dataStoreName, pathName);
         var storeResult = await Get(dataStoreName, cancellationToken).ConfigureAwait(false);
-        if (!storeResult.IsSuccess || storeResult.Value is null)
-            return storeResult.ToNewResult<IDataNodePath>();
+        if (!storeResult.HasSucceeded(out var store) || store is null)
+            return storeResult.PassUp<IDataNodePath>();
 
-        return storeResult.Value.Path(pathName);
+        return store.Path(pathName);
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IDataContainer>> Get(string dataStoreName, string pathName, string containerName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IDataContainer>> Get(string dataStoreName, string pathName, string containerName, CancellationToken cancellationToken = default)
         => Get(dataStoreName, pathName, containerName, [], cancellationToken);
 
     /// <inheritdoc/>
@@ -228,41 +260,43 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
     /// Reads the named containers, then the containers their keys refer to, each with its fields, keys and key fields in a statement per table (FDW-4254), and builds
     /// those only. The reads are a command's, so no node of the built container carries a description. A container name is unique within its path, not within the store (FDW-8880): the containers of the name are read from every path and built each under its own path, and the container returned is the one of the path stated.
     /// </remarks>
-    public async Task<IGenericResult<IDataContainer>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataContainer>> Get(
         string dataStoreName, string pathName, string containerName, IReadOnlyCollection<string> joinedContainers, CancellationToken cancellationToken = default)
     {
-        ConfiguredDataStoreProviderLog.TraceGetContainerEntry(_logger, dataStoreName, pathName, containerName);
+        ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.TraceGetContainerEntry(_logger, dataStoreName, pathName, containerName);
         if (string.IsNullOrWhiteSpace(dataStoreName))
-            return GenericResult<IDataContainer>.Failure(ConfiguredDataStoreProviderLog.StoreNameRequired(_logger));
+            return Failure.From(ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.StoreNameRequired(_logger));
 
         var named = new[] { containerName }.Concat(joinedContainers).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.Ordinal).ToList();
         var slice = await ReadSlice(dataStoreName, named, cancellationToken).ConfigureAwait(false);
-        if (slice.IsFailure)
-            return slice.ToNewResult<IDataContainer>();
+        if (!slice.HasSucceeded(out var sliceValue))
+            return slice.PassUp<IDataContainer>();
 
         // The other stores of the connection are read for what this store's slice cannot answer: the containers the command also reads, which may be theirs, and the
         // containers its keys reference that it does not hold (FDW-9967).
         var beyond = joinedContainers.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.Ordinal).ToList();
-        var unheldKeys = UnheldReferences(slice.Value!, named);
+        var unheldKeys = UnheldReferences(sliceValue!, named);
         IReadOnlyList<IDataStoreImplementationConfiguration> siblings = [];
         if (beyond.Count > 0 || unheldKeys.Count > 0)
         {
-            var read = await SiblingConfigurations(slice.Value!, new SliceNarrowing(beyond, unheldKeys), cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure)
-                return read.ToNewResult<IDataContainer>();
+            var read = await SiblingConfigurations(sliceValue!, new SliceNarrowing(beyond, unheldKeys), cancellationToken).ConfigureAwait(false);
+            if (!read.HasSucceeded(out var readValue) || readValue is null)
+                return read.PassUp<IDataContainer>();
 
-            siblings = read.Value!;
+            siblings = readValue;
         }
 
-        var built = await BuildSlice(slice.Value!, named, siblings, cancellationToken).ConfigureAwait(false);
-        if (built.IsFailure || built.Value is null)
-            return built.ToNewResult<IDataContainer>();
+        var built = await BuildSlice(sliceValue!, named, siblings, cancellationToken).ConfigureAwait(false);
+        if (!built.HasSucceeded(out var builtValue) || builtValue is null)
+            return built.PassUp<IDataContainer>();
 
-        var path = built.Value.Path(pathName);
-        if (path.IsFailure || path.Value is null)
-            return path.ToNewResult<IDataContainer>();
+        var path = builtValue.Path(pathName);
+        if (!path.HasSucceeded(out var pathValue) || pathValue is null)
+            return path.PassUp<IDataContainer>();
 
-        return path.Value.Container(containerName);
+        return pathValue.Container(containerName);
     }
 
     // The ids of the keys the named containers' foreign keys reference and no container of the slice holds (FDW-9984): the key says the container, so nothing else is stated.
@@ -288,41 +322,43 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
     // The other configured stores of a store's connection, read as the caller, so one the caller cannot see is not among them (FDW-9967): whole when no names are given,
     // else each with the containers of those names, and only the stores that hold one. A store that states no connection has none. They are read for their keys, without
     // descriptions, so a description of one store that cannot be read does not fail the others of its connection (FDW-10803).
-    private async Task<IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>> SiblingConfigurations(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<IDataStoreImplementationConfiguration>>> SiblingConfigurations(
         IDataStoreImplementationConfiguration store, SliceNarrowing? narrowing, CancellationToken cancellationToken)
     {
         if (store.ConnectionId is not { } connectionId)
-            return GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([]);
+            return Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded([]);
 
         // The rows filter on the connection alone, so they are read as records and without descriptions.
         var rows = await _configurationProvider
             .Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken)
             .ConfigureAwait(false);
-        if (rows.IsFailure)
-            return rows.ToNewResult<IReadOnlyList<IDataStoreImplementationConfiguration>>();
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
+            return rows.PassUp<IReadOnlyList<IDataStoreImplementationConfiguration>>();
 
         var siblings = new List<IDataStoreImplementationConfiguration>();
-        foreach (var row in rows.Value!.Where(row => row.ConnectionId == connectionId && !string.Equals(row.Name, store.Name, StringComparison.OrdinalIgnoreCase)))
+        foreach (var row in rowsValue.Where(row => row.ConnectionId == connectionId && !string.Equals(row.Name, store.Name, StringComparison.OrdinalIgnoreCase)))
         {
-            var read = narrowing is null
+            var read = (narrowing is null
                 ? await _configurationProvider.Get(row.Id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false)
-                : await ReadNarrowed(row, narrowing, cancellationToken).ConfigureAwait(false);
-            // A store deleted since the list was read is no longer one of the connection's (FDW-10105). Any other failure is not "gone" and stops the read (FDW-4281).
-            if (read.IsFailure && !FailureCategory.IsMissing(read))
-                return read.ToNewResult<IReadOnlyList<IDataStoreImplementationConfiguration>>();
+                : await ReadNarrowed(row, narrowing, cancellationToken).ConfigureAwait(false)).NoValueWhenMissing();
+            // A store deleted since the list was read is no longer one of the connection's (FDW-10105). Any other failure, or a cancel, is not "gone" and stops the read (FDW-4281).
+            if (!read.HasSucceeded(out var readValue))
+                return read.PassUp<IReadOnlyList<IDataStoreImplementationConfiguration>>();
 
-            if (!read.IsSuccess || read.Value is null)
+            if (readValue is null)
             {
-                ConfiguredDataStoreProviderLog.ConnectionStoreGone(_logger, row.Name, connectionId, store.Name);
+                ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.ConnectionStoreGone(_logger, row.Name, connectionId, store.Name);
                 continue;
             }
 
-            if (narrowing is null || read.Value.Paths.Any(path => path.Containers.Count > 0))
-                siblings.Add(read.Value);
+            if (narrowing is null || readValue.Paths.Any(path => path.Containers.Count > 0))
+                siblings.Add(readValue);
         }
 
-        ConfiguredDataStoreProviderLog.ConnectionStoresRead(_logger, store.Name, connectionId, siblings.Count);
-        return GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success(siblings);
+        ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.ConnectionStoresRead(_logger, store.Name, connectionId, siblings.Count);
+        return Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded(siblings);
     }
 
     /// <summary>
@@ -334,55 +370,62 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
     /// <param name="containerName">The container.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The container, or the builder's failure.</returns>
-    public async Task<IGenericResult<IDataContainer>> BuildContainer(
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public async Task<Result<IDataContainer>> BuildContainer(
         IDataStoreImplementationConfiguration slice, string pathName, string containerName, CancellationToken cancellationToken = default)
     {
         var built = await BuildSlice(slice, [containerName], [], cancellationToken).ConfigureAwait(false);
-        if (built.IsFailure || built.Value is null)
-            return built.ToNewResult<IDataContainer>();
+        if (!built.HasSucceeded(out var builtValue) || builtValue is null)
+            return built.PassUp<IDataContainer>();
 
-        var path = built.Value.Path(pathName);
-        if (path.IsFailure || path.Value is null)
-            return path.ToNewResult<IDataContainer>();
+        var path = builtValue.Path(pathName);
+        if (!path.HasSucceeded(out var pathValue) || pathValue is null)
+            return path.PassUp<IDataContainer>();
 
-        return path.Value.Container(containerName);
+        return pathValue.Container(containerName);
     }
 
     // The store as configuration, holding the named containers and the containers their keys refer to, and no other (FDW-4328).
-    private async Task<IGenericResult<IDataStoreImplementationConfiguration>> ReadSlice(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IDataStoreImplementationConfiguration>> ReadSlice(
         string dataStoreName, IReadOnlyList<string> named, CancellationToken cancellationToken)
     {
         var first = await Read(dataStoreName, Named(named), cancellationToken).ConfigureAwait(false);
-        if (first.IsFailure)
+        if (!first.HasSucceeded(out var firstValue))
             return first;
 
-        var referenced = UnheldReferences(first.Value!, named);
+        var referenced = UnheldReferences(firstValue!, named);
         if (referenced.Count == 0)
             return first;
 
         var second = await Read(dataStoreName, Holding(referenced), cancellationToken).ConfigureAwait(false);
-        if (second.IsFailure)
+        if (!second.HasSucceeded(out var secondValue))
             return second;
 
-        Merge(first.Value!, second.Value!);
+        Merge(firstValue!, secondValue!);
         return first;
     }
 
     // The listed store with the containers of the names and the containers that hold the keys of the ids, composed under it: two reads, put together.
-    private async Task<IGenericResult<IDataStoreImplementationConfiguration>> ReadNarrowed(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IDataStoreImplementationConfiguration>> ReadNarrowed(
         IDataStoreImplementationConfiguration row, SliceNarrowing narrowing, CancellationToken cancellationToken)
     {
         var read = narrowing.Names.Count > 0
             ? await Read(row, Named(narrowing.Names), cancellationToken).ConfigureAwait(false)
             : await Read(row, Holding(narrowing.KeyIds), cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || narrowing.Names.Count == 0 || narrowing.KeyIds.Count == 0)
+        if (!read.HasSucceeded(out var readValue) || narrowing.Names.Count == 0 || narrowing.KeyIds.Count == 0)
             return read;
 
         var holding = await Read(row, Holding(narrowing.KeyIds), cancellationToken).ConfigureAwait(false);
-        if (holding.IsFailure)
+        if (!holding.HasSucceeded(out var holdingValue))
             return holding;
 
-        Merge(read.Value!, holding.Value!);
+        Merge(readValue!, holdingValue!);
         return read;
     }
 
@@ -409,7 +452,9 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
     private static ChildNarrowing Holding(IReadOnlyList<string> keyIds)
         => new(typeof(DataContainerConfiguration), "Id", keyIds, typeof(DataContainerKeyConfiguration));
 
-    private async Task<IGenericResult<IDataStoreImplementationConfiguration>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IDataStoreImplementationConfiguration>> Read(
         string dataStoreName, ChildNarrowing narrowing, CancellationToken cancellationToken)
         => Found(
             await _configurationProvider
@@ -418,7 +463,9 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
             dataStoreName);
 
     // A listed store, read by its Id: a caller can see two stores of one name (FDW-10875).
-    private async Task<IGenericResult<IDataStoreImplementationConfiguration>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IDataStoreImplementationConfiguration>> Read(
         IDataStoreImplementationConfiguration row, ChildNarrowing narrowing, CancellationToken cancellationToken)
         => Found(
             await _configurationProvider
@@ -427,32 +474,41 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
             row.Name);
 
     // The store a read answered, or why there is none.
-    private IGenericResult<IDataStoreImplementationConfiguration> Found(IGenericResult<IDataStoreImplementationConfiguration> cfgResult, string dataStoreName)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<IDataStoreImplementationConfiguration> Found(Result<IDataStoreImplementationConfiguration> cfgResult, string dataStoreName)
     {
         // As Get(name) does (FDW-4281): a read that failed for a reason other than the row being absent is not "no such store".
-        if (cfgResult.IsFailure && !FailureCategory.IsMissing(cfgResult))
+        // Why IsFailure || IsCancelled, not !IsSuccess (FDW-8212): a None is a read that found nothing, not one that broke; !IsSuccess is true for it.
+        if ((cfgResult.IsFailure || cfgResult.IsCancelled) && !FailureCategory.IsMissing(cfgResult))
             return cfgResult;
 
-        if (!cfgResult.IsSuccess || cfgResult.Value is null)
-            return GenericResult<IDataStoreImplementationConfiguration>.Failure(ConfiguredDataStoreProviderLog.StoreNotFound(_logger, dataStoreName));
+        if (!cfgResult.HasSucceeded(out var cfg))
+            return cfgResult.Caused(ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.StoreNotFound(_logger, dataStoreName)).WithoutValue().PassUp<IDataStoreImplementationConfiguration>();
+
+        if (cfg is null)
+            return Failure.From(ConfiguredDataStoreProviderLog<ConfiguredDataStoreProvider>.StoreNotFound(_logger, dataStoreName));
 
         return cfgResult;
     }
 
-    private async Task<IGenericResult<IDataStore>> BuildSlice(
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private async Task<Result<IDataStore>> BuildSlice(
         IDataStoreImplementationConfiguration slice, IReadOnlyCollection<string> named, IReadOnlyList<IDataStoreImplementationConfiguration> siblings, CancellationToken cancellationToken)
     {
         var selectResult = _builderSelector.Select(slice, _logger);
-        if (!selectResult.IsSuccess || selectResult.Value is null)
-            return selectResult.ToNewResult<IDataStore>();
+        if (!selectResult.HasSucceeded(out var selectResultValue) || selectResultValue is null)
+            return selectResult.PassUp<IDataStore>();
 
-        var configureResult = selectResult.Value.Configure(slice);
+        var configureResult = selectResultValue.Configure(slice);
         if (!configureResult.IsSuccess)
-            return configureResult.ToNewResult<IDataStore>();
+            return configureResult.PassUp<IDataStore>();
 
-        selectResult.Value.DeclareSlice(named);
-        DeclareSiblings(selectResult.Value, siblings);
-        return await selectResult.Value.Build(cancellationToken).ConfigureAwait(false);
+        selectResultValue.DeclareSlice(named);
+        DeclareSiblings(selectResultValue, siblings);
+        return await selectResultValue.Build(cancellationToken).ConfigureAwait(false);
     }
 
     // A builder that does not assemble a store tree from the shared base (the abstract store's, which refuses) resolves nothing, so it is given no other stores.
@@ -462,18 +518,21 @@ public sealed class ConfiguredDataStoreProvider : IDataStoreProvider
             shared.DeclareSiblings(siblings);
     }
 
-    private async Task<IGenericResult<IDataStore>> BuildStore(
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private async Task<Result<IDataStore>> BuildStore(
         IDataStoreImplementationConfiguration storeCfg, IReadOnlyList<IDataStoreImplementationConfiguration> siblings, CancellationToken cancellationToken)
     {
         var selectResult = _builderSelector.Select(storeCfg, _logger);
-        if (!selectResult.IsSuccess || selectResult.Value is null)
-            return selectResult.ToNewResult<IDataStore>();
+        if (!selectResult.HasSucceeded(out var selectResultValue) || selectResultValue is null)
+            return selectResult.PassUp<IDataStore>();
 
-        var configureResult = selectResult.Value.Configure(storeCfg);
+        var configureResult = selectResultValue.Configure(storeCfg);
         if (!configureResult.IsSuccess)
-            return configureResult.ToNewResult<IDataStore>();
+            return configureResult.PassUp<IDataStore>();
 
-        DeclareSiblings(selectResult.Value, siblings);
-        return await selectResult.Value.Build(cancellationToken).ConfigureAwait(false);
+        DeclareSiblings(selectResultValue, siblings);
+        return await selectResultValue.Build(cancellationToken).ConfigureAwait(false);
     }
 }

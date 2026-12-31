@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using System;
 using System.Linq;
+using Fdw.Results;
 using Fdw.Services.Etl.Projects.Abstractions;
 using Fdw.Services.Etl.Projects.Abstractions.Configuration;
 using Fdw.Services.Etl.Projects.Abstractions.TypeCollections;
@@ -47,6 +48,23 @@ public sealed class OrchestrationNodeConfigurationValidatorPrerequisiteTests
 
         // Assert
         result.IsValid.ShouldBeTrue(string.Join("; ", result.Errors.Select(e => e.ErrorMessage)));
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Etl")]
+    public async Task AFailedReadOfTheServerDefaultsTravelsWithTheValidationFailure()
+    {
+        // Arrange
+        var sut = new OrchestrationNodeConfigurationValidator(Fdw.Services.Etl.Projects.Tests.Policy.ServerPolicyDefaultsStub.Failing().Object);
+
+        // Act
+        var result = await sut.ValidateAsync(Step([A, B, C], [(C, A), (C, B)]), TestContext.Current.CancellationToken);
+
+        // Assert
+        var refused = result.Errors.ShouldHaveSingleItem();
+        refused.ErrorMessage.ShouldBe("the ServerPolicyDefault domain holds 0 current rows");
+        refused.CustomState.ShouldBeOfType<Result>().IsFailure.ShouldBeTrue();
     }
 
     [Fact]

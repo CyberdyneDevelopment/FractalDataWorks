@@ -29,6 +29,6 @@ public abstract class PipelineServiceTypeBase : ServiceTypeBase<IGenericService,
         : base(name, sectionName, displayName, description, category ?? DefaultCategory)
     {
         // Why required of every option (FDW-7323): the script, webhook trigger and orchestration node providers each write their description in the unit of the save, which needs the descriptions writer.
-        Requires<IDescriptionWriter>(PipelineTypesLog.ServiceDescriptionWriterNotRegistered);
+        Requires<IDescriptionWriter>(PipelineTypesLog<ServiceRequirement>.ServiceDescriptionWriterNotRegistered);
     }
 }

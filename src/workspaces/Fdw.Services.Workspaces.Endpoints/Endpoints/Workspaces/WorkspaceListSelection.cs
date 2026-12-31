@@ -40,8 +40,8 @@ public sealed class WorkspaceListSelection
 
     private readonly IWorkspaceConfigurationProvider _provider;
     private readonly IWorkspaceAccessPolicy _access;
-    private readonly Func<IWorkspaceImplementationConfiguration, CancellationToken, ValueTask<IGenericResult<bool>>> _admits;
-    private readonly ILogger _logger;
+    private readonly Func<IWorkspaceImplementationConfiguration, CancellationToken, ValueTask<Result<bool>>> _admits;
+    private readonly ILogger<WorkspaceListSelection> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="WorkspaceListSelection"/> class.</summary>
     /// <param name="provider">Reads the workspaces' ids, their access data and the page.</param>
@@ -51,13 +51,13 @@ public sealed class WorkspaceListSelection
     public WorkspaceListSelection(
         IWorkspaceConfigurationProvider provider,
         IWorkspaceAccessPolicy access,
-        Func<IWorkspaceImplementationConfiguration, CancellationToken, ValueTask<IGenericResult<bool>>> admits,
-        ILogger? logger = null)
+        Func<IWorkspaceImplementationConfiguration, CancellationToken, ValueTask<Result<bool>>> admits,
+        ILogger<WorkspaceListSelection>? logger = null)
     {
         _provider = provider;
         _access = access;
         _admits = admits;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<WorkspaceListSelection>.Instance;
     }
 
     /// <summary>Reads one page of the workspaces the filter and search select that the caller may view.</summary>
@@ -69,31 +69,35 @@ public sealed class WorkspaceListSelection
     /// <param name="levels">How many levels of children the page's workspaces are read with.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The page, or the failure of a read, of an access decision or of the page's composition.</returns>
-    public async Task<IGenericResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>> Page(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<ConfigurationPage<IWorkspaceImplementationConfiguration>>> Page(
         IFilterExpression? filter, DomainSearch? search, int skip, int take, bool includeTotal, int levels, CancellationToken ct = default)
     {
         var viewable = await Viewable(filter, search, ct).ConfigureAwait(false);
-        if (viewable.IsFailure || viewable.Value is not { } ids) return viewable.ToNewResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>();
+        if (!viewable.HasSucceeded(out var viewableValue) || viewableValue is not { } ids) return viewable.PassUp<ConfigurationPage<IWorkspaceImplementationConfiguration>>();
 
         var window = ids.Skip(skip).Take(take).ToList();
         var shown = await Composed(window, levels, ct).ConfigureAwait(false);
-        if (shown.IsFailure || shown.Value is not { } read) return shown.ToNewResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>();
+        if (!shown.HasSucceeded(out var shownValue) || shownValue is not { } read) return shown.PassUp<ConfigurationPage<IWorkspaceImplementationConfiguration>>();
 
         // A workspace deleted since it was selected is not in the page's read, and is not counted.
         int? total = includeTotal ? ids.Count - (window.Count - read.Count) : null;
-        return GenericResult<ConfigurationPage<IWorkspaceImplementationConfiguration>>.Success(new ConfigurationPage<IWorkspaceImplementationConfiguration>(
+        return Result<ConfigurationPage<IWorkspaceImplementationConfiguration>>.Succeeded(new ConfigurationPage<IWorkspaceImplementationConfiguration>(
             skip, take, skip + window.Count < ids.Count, _ => read.ToAsyncEnumerable(), total));
     }
 
     // The ids of the selected workspaces the caller may view, in the list's order (name).
-    private async Task<IGenericResult<List<Guid>>> Viewable(IFilterExpression? filter, DomainSearch? search, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<List<Guid>>> Viewable(IFilterExpression? filter, DomainSearch? search, CancellationToken ct)
     {
         var selected = await Selected(filter, search, ct).ConfigureAwait(false);
-        if (selected.IsFailure || selected.Value is not { } rows) return selected.ToNewResult<List<Guid>>();
+        if (!selected.HasSucceeded(out var selectedValue) || selectedValue is not { } rows) return selected.PassUp<List<Guid>>();
 
         var access = await _provider.Get([.. rows.Select(row => row.Id)], ConfigurationLevels.Children, ConfigurationReadOptions.WithoutFilledMembers, ct)
             .ConfigureAwait(false);
-        if (access.IsFailure || access.Value is not { } read) return access.ToNewResult<List<Guid>>();
+        if (!access.HasSucceeded(out var accessValue) || accessValue is not { } read) return access.PassUp<List<Guid>>();
 
         var byId = read.ToDictionary(workspace => workspace.Id);
         var viewable = new List<Guid>();
@@ -102,41 +106,48 @@ public sealed class WorkspaceListSelection
             var admitted = byId.TryGetValue(row.Id, out var workspace)
                 ? await _admits(workspace, ct).ConfigureAwait(false)
                 : await ViewedWithoutImplementation(row, ct).ConfigureAwait(false);
-            if (admitted.IsFailure) return admitted.ToNewResult<List<Guid>>();
-            if (admitted.Value) viewable.Add(row.Id);
+            if (!admitted.HasSucceeded(out var admittedValue)) return admitted.PassUp<List<Guid>>();
+            if (admittedValue) viewable.Add(row.Id);
         }
 
-        WorkspacesAnswerLog.WorkspaceListSelected(_logger, rows.Count, rows.Count - byId.Count, viewable.Count);
-        return GenericResult<List<Guid>>.Success(viewable);
+        WorkspacesAnswerLog<WorkspaceListSelection>.WorkspaceListSelected(_logger, rows.Count, rows.Count - byId.Count, viewable.Count);
+        return Result<List<Guid>>.Succeeded(viewable);
     }
 
     // The selected domain rows, every one in the list's order: one query on the workspace domain table, which composes nothing.
-    private async Task<IGenericResult<List<DomainConfiguration>>> Selected(IFilterExpression? filter, DomainSearch? search, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<List<DomainConfiguration>>> Selected(IFilterExpression? filter, DomainSearch? search, CancellationToken ct)
     {
         var page = await _provider.Get(new DomainQuery(filter, null, 0, EveryMatch, false, search), ct).ConfigureAwait(false);
-        if (page.IsFailure || page.Value is not { } rows) return page.ToNewResult<List<DomainConfiguration>>();
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } rows) return page.PassUp<List<DomainConfiguration>>();
 
         var selected = new List<DomainConfiguration>();
         await foreach (var row in rows.Items.WithCancellation(ct).ConfigureAwait(false))
             selected.Add(row);
 
-        return rows.Outcome.IsFailure ? rows.Outcome.ToNewResult<List<DomainConfiguration>>() : GenericResult<List<DomainConfiguration>>.Success(selected);
+        return !rows.Outcome.IsSuccess ? rows.Outcome.PassUp<List<DomainConfiguration>>() : Result<List<DomainConfiguration>>.Succeeded(selected);
     }
 
     // A workspace with no implementation row has no owner, members or visibility, so the policy decides from its id and name alone, which only a permission
     // can grant. A decision that could not be made ends the request; it is never answered as a shorter list.
-    private async Task<IGenericResult<bool>> ViewedWithoutImplementation(DomainConfiguration row, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<bool>> ViewedWithoutImplementation(DomainConfiguration row, CancellationToken ct)
     {
         var views = await _access.MayView(new WorkspaceConfiguration { Id = row.Id, Name = row.Name }, ct).ConfigureAwait(false);
-        return WorkspaceAccessRefusals.IsUndetermined(views)
-            ? views.ToNewResult<bool>()
-            : GenericResult<bool>.Success(views.IsSuccess);
+        if (views.IsCancelled) return views.PassUp<bool>();
+        if (views.IsSuccess) return Result<bool>.Succeeded(true);
+
+        return WorkspaceAccessRefusals.IsRefusal(views) ? Result<bool>.Succeeded(false) : views.PassUp<bool>();
     }
 
     // The page's workspaces, composed whole in the list's order: one with no implementation row fails the page (91006), one deleted meanwhile is left out.
-    private async Task<IGenericResult<List<IWorkspaceImplementationConfiguration>>> Composed(List<Guid> window, int levels, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<List<IWorkspaceImplementationConfiguration>>> Composed(List<Guid> window, int levels, CancellationToken ct)
     {
-        if (window.Count == 0) return GenericResult<List<IWorkspaceImplementationConfiguration>>.Success([]);
+        if (window.Count == 0) return Result<List<IWorkspaceImplementationConfiguration>>.Succeeded([]);
 
         var inWindow = new FilterExpression
         {
@@ -149,14 +160,14 @@ public sealed class WorkspaceListSelection
         };
         var page = await _provider.Get(new DomainQuery(inWindow, null, 0, window.Count, false, null), levels, ConfigurationReadOptions.Whole, ct)
             .ConfigureAwait(false);
-        if (page.IsFailure || page.Value is not { } shown) return page.ToNewResult<List<IWorkspaceImplementationConfiguration>>();
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } shown) return page.PassUp<List<IWorkspaceImplementationConfiguration>>();
 
         var read = new List<IWorkspaceImplementationConfiguration>();
         await foreach (var workspace in shown.Items.WithCancellation(ct).ConfigureAwait(false))
             read.Add(workspace);
 
-        return shown.Outcome.IsFailure
-            ? shown.Outcome.ToNewResult<List<IWorkspaceImplementationConfiguration>>()
-            : GenericResult<List<IWorkspaceImplementationConfiguration>>.Success(read);
+        return !shown.Outcome.IsSuccess
+            ? shown.Outcome.PassUp<List<IWorkspaceImplementationConfiguration>>()
+            : Result<List<IWorkspaceImplementationConfiguration>>.Succeeded(read);
     }
 }

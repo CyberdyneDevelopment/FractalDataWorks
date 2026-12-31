@@ -15,5 +15,7 @@ public interface IPipelineRunStopCheck
     /// <param name="request">The run that arrives.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Whether the run is stopped and by which evaluation; a failure naming the configuration that cannot be read or is stated wrongly.</returns>
-    Task<IGenericResult<PipelineRunStopCheck>> Check(PipelineExecutionRequest request, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<PipelineRunStopCheck>> Check(PipelineExecutionRequest request, CancellationToken cancellationToken = default);
 }

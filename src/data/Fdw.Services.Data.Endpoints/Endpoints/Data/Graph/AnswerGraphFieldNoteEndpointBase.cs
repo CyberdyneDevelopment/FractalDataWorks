@@ -43,13 +43,17 @@ public abstract class AnswerGraphFieldNoteEndpointBase : CrudCreateEndpointBase<
     protected override string GetResourceName(GraphFieldNoteRouteRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<bool>> CheckExists(GraphFieldNoteRouteRequest request, CancellationToken ct)
-        => Task.FromResult<IGenericResult<bool>>(GenericResult<bool>.Success(false)); // Answering is not creating: there is no duplicate to find.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<bool>> CheckExists(GraphFieldNoteRouteRequest request, CancellationToken ct)
+        => Task.FromResult<Result<bool>>(Result<bool>.Succeeded(false)); // Answering is not creating: there is no duplicate to find.
 
     /// <inheritdoc />
     protected override Task SendCreatedResponse(GraphFieldNoteRequest detail, CancellationToken ct) => Send.ResponseAsync(detail, 200, ct);
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<GraphFieldNoteRequest>> Create(GraphFieldNoteRouteRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<GraphFieldNoteRequest>> Create(GraphFieldNoteRouteRequest request, CancellationToken ct)
         => GraphDataSetEdits.AnswerNote(_dataSetProvider, request, GraphDataSetStamp.Saving(User), Logger, ct);
 }

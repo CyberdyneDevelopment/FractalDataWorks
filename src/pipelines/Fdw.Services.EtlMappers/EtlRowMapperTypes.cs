@@ -73,7 +73,7 @@ public partial class EtlRowMapperTypes : TypeCollectionBase<
 
         if (loggerFactory != null)
         {
-            EtlRowMapperLog.ProviderInitialized(loggerFactory.CreateLogger<EtlRowMapperTypes>(), All().Count);
+            EtlRowMapperLog<EtlRowMapperTypes>.ProviderInitialized(loggerFactory.CreateLogger<EtlRowMapperTypes>(), All().Count);
         }
 
         return host;

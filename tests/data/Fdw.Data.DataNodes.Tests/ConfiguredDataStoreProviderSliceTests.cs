@@ -26,7 +26,7 @@ public sealed class ConfiguredDataStoreProviderSliceTests
     {
         _selector
             .Setup(s => s.Select(It.IsAny<IDataStoreImplementationConfiguration>(), It.IsAny<ILogger>()))
-            .Returns(() => GenericResult<IDataStoreBuilder>.Success(new GenericDataStoreBuilder(FormatTypes.NotFound)));
+            .Returns(() => Result<IDataStoreBuilder>.Succeeded(new GenericDataStoreBuilder(FormatTypes.NotFound)));
         return new ConfiguredDataStoreProvider(new Mock<ILogger<ConfiguredDataStoreProvider>>().Object, _configurations.Object, _selector.Object);
     }
 
@@ -63,6 +63,7 @@ public sealed class ConfiguredDataStoreProviderSliceTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "dsperf",
+                    PathValue = "dsperf",
                     Containers =
                     [
                         new DataContainerConfiguration
@@ -78,7 +79,7 @@ public sealed class ConfiguredDataStoreProviderSliceTests
     private void Answers(string names, DataStoreImplementationConfiguration store)
         => _configurations
             .Setup(p => p.Get("Rig", ConfigurationLevels.WholeAggregate, It.Is<ChildNarrowing>(n => string.Join(",", n.Values) == names), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(store));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.Succeeded(store));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -90,9 +91,9 @@ public sealed class ConfiguredDataStoreProviderSliceTests
 
         var result = await CreateSut().Get("Rig", "dsperf", "A", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Name.ShouldBe("A");
-        result.Value.Keys.Single(key => key.KeyName == "FK_A").ReferencedContainer!.Name.ShouldBe("B");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Name.ShouldBe("A");
+        resultValue.Keys.Single(key => key.KeyName == "FK_A").ReferencedContainer!.Name.ShouldBe("B");
         _configurations.Verify(p => p.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _configurations.Verify(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
         _configurations.Verify(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -110,8 +111,8 @@ public sealed class ConfiguredDataStoreProviderSliceTests
 
         var result = await CreateSut().Get("Rig", "dsperf", "A", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Keys.Single(key => key.KeyName == "FK_A").ReferencedContainer!.Name.ShouldBe("B");
+        result.HasSucceeded(out var container).ShouldBeTrue(result.CurrentMessage);
+        container!.Keys.Single(key => key.KeyName == "FK_A").ReferencedContainer!.Name.ShouldBe("B");
         _configurations.Verify(p => p.Get(It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()), Times.Never);
         _configurations.Verify(
             p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()), Times.Exactly(2));
@@ -126,7 +127,7 @@ public sealed class ConfiguredDataStoreProviderSliceTests
 
         var result = await CreateSut().Get("Rig", "dsperf", "A", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _configurations.Verify(
             p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -140,11 +141,11 @@ public sealed class ConfiguredDataStoreProviderSliceTests
         // The store holds no C, so the other data stores of its connection are read for it (FDW-9967); here there are none.
         _configurations
             .Setup(p => p.Get(ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded([]));
 
         var result = await CreateSut().Get("Rig", "dsperf", "A", ["C"], TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         _configurations.Verify(
             p => p.Get("Rig", ConfigurationLevels.WholeAggregate, It.Is<ChildNarrowing>(n => n.Values.SequenceEqual(new[] { "A", "C" })), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()),
             Times.Once);
@@ -159,7 +160,7 @@ public sealed class ConfiguredDataStoreProviderSliceTests
 
         var result = await CreateSut().Get("Rig", "dsperf", "Missing", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -169,11 +170,11 @@ public sealed class ConfiguredDataStoreProviderSliceTests
     {
         _configurations
             .Setup(p => p.Get("Rig", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Failure(new Fdw.Messages.GenericMessage("the configuration read broke")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("the configuration read broke")));
 
         var result = await CreateSut().Get("Rig", "dsperf", "A", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         FailureCategory.IsMissing(result).ShouldBeFalse();
         _selector.Verify(s => s.Select(It.IsAny<IDataStoreImplementationConfiguration>(), It.IsAny<ILogger>()), Times.Never);
     }

@@ -54,12 +54,12 @@ public sealed class PipelineHttpClientTests
 
         var result = await sut.List(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(2);
-        result.Value[0].Name.ShouldBe("demo-pipeline");
-        result.Value[0].PipelineType.ShouldBe("Graph");
-        result.Value[1].Name.ShouldBe("nfl-pipeline");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(2);
+        resultValue[0].Name.ShouldBe("demo-pipeline");
+        resultValue[0].PipelineType.ShouldBe("Graph");
+        resultValue[1].Name.ShouldBe("nfl-pipeline");
     }
 
     [Fact]
@@ -140,11 +140,11 @@ public sealed class PipelineHttpClientTests
 
         var result = await sut.Get("demo-pipeline", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("demo-pipeline");
-        result.Value.PipelineType.ShouldBe("Graph");
-        result.Value.IsEnabled.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("demo-pipeline");
+        resultValue.PipelineType.ShouldBe("Graph");
+        resultValue.IsEnabled.ShouldBeTrue();
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed class PipelineHttpClientTests
 
     // --- A refused request shows the upstream's reason, and only that (FDW-1046) ---
 
-    private static async Task<Fdw.Results.IGenericResult<PipelineDetailResponse>> GetAnswering(HttpResponseMessage answer)
+    private static async Task<Fdw.Results.Result<PipelineDetailResponse>> GetAnswering(HttpResponseMessage answer)
         => await CreateClient(new MockHttpMessageHandler(answer)).Get("test", TestContext.Current.CancellationToken);
 
     [Fact]

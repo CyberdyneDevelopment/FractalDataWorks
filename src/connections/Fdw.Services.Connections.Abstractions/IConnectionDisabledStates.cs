@@ -24,13 +24,17 @@ public interface IConnectionDisabledStates
     /// <param name="connectionId">The Id of the connection's domain row.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The record when the connection is disabled, or a successful result carrying nothing when it is not.</returns>
-    Task<IGenericResult<ConnectionDisabledRecord?>> Read(Guid connectionId, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<ConnectionDisabledRecord?>> Read(Guid connectionId, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the states of many connections with one read of the store, from the store and not from a cache (FDW-4290).</summary>
     /// <param name="connectionIds">The Ids of the connections' domain rows.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The records of the connections that are disabled, by connection Id; a connection that is not disabled has no entry. An empty set of Ids reads nothing and answers an empty result.</returns>
-    Task<IGenericResult<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>> ReadMany(IReadOnlyCollection<Guid> connectionIds, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IReadOnlyDictionary<Guid, ConnectionDisabledRecord>>> ReadMany(IReadOnlyCollection<Guid> connectionIds, CancellationToken cancellationToken = default);
 
     /// <summary>Disables a connection and records why. The state is stamped with the connection's own tenant, read from its row, so that tenant's reads see it.</summary>
     /// <param name="connectionId">The Id of the connection's domain row.</param>
@@ -43,7 +47,9 @@ public interface IConnectionDisabledStates
     /// The record of the disabled connection. A connection that is already disabled is left as it is and its record is
     /// returned: the first reason stands. A connection with no row the reader can see is a failure, and so is one another tenant owns: that is refused with a Forbidden failure and nothing is written.
     /// </returns>
-    Task<IGenericResult<ConnectionDisabledRecord>> Disable(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<ConnectionDisabledRecord>> Disable(
         Guid connectionId, Guid requestingTenantId, bool requesterMayDisableOtherTenants, string reason, string disabledBy, CancellationToken cancellationToken = default);
 
     /// <summary>Enables a connection again and records why.</summary>
@@ -51,5 +57,7 @@ public interface IConnectionDisabledStates
     /// <param name="reason">Why it is enabled again. Required.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success; also when the connection was not disabled, which leaves it as it is.</returns>
-    Task<IGenericResult> Enable(Guid connectionId, string reason, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> Enable(Guid connectionId, string reason, CancellationToken cancellationToken = default);
 }

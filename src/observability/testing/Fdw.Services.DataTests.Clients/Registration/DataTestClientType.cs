@@ -26,7 +26,7 @@ public sealed class DataTestClientType : ApiClientTypeBase<DataTestApiClient>
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -36,7 +36,7 @@ public sealed class DataTestClientType : ApiClientTypeBase<DataTestApiClient>
                 var logger = sp.GetService<ILogger<DataTestApiClient>>() ?? NullLogger<DataTestApiClient>.Instance;
                 return new DataTestApiClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

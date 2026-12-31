@@ -56,30 +56,31 @@ public abstract class GetConnectionHealthEndpointBase : Endpoint<ConnectionNameR
     {
         var configResult = await _configProvider.Get(req.Name, ct).ConfigureAwait(false);
 
-        if (configResult.IsFailure)
+        if (!configResult.HasSucceeded(out var configResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(configResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (configResult.Value is null)
+        if (configResultValue is null)
         {
-            ConnectionEndpointLog.HealthHistoryConnectionNotFound(_logger, req.Name);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(ConnectionEndpointLog.GetConnectionHealthConnectionhealthNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            ConnectionEndpointLog<GetConnectionHealthEndpointBase>.HealthHistoryConnectionNotFound(_logger, req.Name);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(ConnectionEndpointLog<GetConnectionHealthEndpointBase>.GetConnectionHealthConnectionhealthNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var config = configResult.Value;
+        var config = configResultValue;
         var result = await _healthService.GetHistory(config.Id, count: 20, ct).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
         {
-            ConnectionEndpointLog.HealthHistoryLoadFailed(_logger, req.Name, result.FailureReason().Message);
+            if (result.IsFailure)
+                ConnectionEndpointLog<GetConnectionHealthEndpointBase>.HealthHistoryLoadFailed(_logger, req.Name, result.FailureReason().Message);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var dtos = result.Value!
+        var dtos = resultValue!
             .Select(r => new ConnectionHealthCheckDto
             {
                 IsHealthy = r.IsHealthy,

@@ -59,12 +59,10 @@ internal sealed class PipelineRunReplacedOnceSteps(IUnitTestRuntimeProvider runt
         var host = await NewHost();
         var fireTime = DateTimeOffset.UtcNow.AddMinutes(-1);
         var accepted = await host.Accept(new PipelineFireKey(_tenant, $"{Guid.NewGuid():D}:{fireTime:O}", fireTime));
-        accepted.IsSuccess.ShouldBeTrue(accepted.CurrentMessage);
-        _old = accepted.Value.Run;
+        _old = accepted.ShouldHaveSucceeded().Run;
         (await host.AskToRun(_old, _tenant)).Starts.ShouldBeTrue();
         var child = await host.AcceptUnder(_old, _tenant);
-        child.IsSuccess.ShouldBeTrue(child.CurrentMessage);
-        _child = child.Value;
+        _child = child.ShouldHaveSucceeded();
     }
 
     [When("the next host stops at step {int} of replacing the run")]

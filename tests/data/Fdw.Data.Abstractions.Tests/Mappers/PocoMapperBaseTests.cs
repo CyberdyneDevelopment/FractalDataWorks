@@ -100,24 +100,24 @@ public sealed class PocoMapperBaseTests
         {
         }
 
-        public override IGenericResult<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger)
+        public override Result<object> MapFromReader(DbDataReader reader, IStorageContainer container, ILogger logger)
         {
             var poco = new TestPoco
             {
                 Id = reader.GetInt32(0),
                 Name = reader.GetString(1)
             };
-            return GenericResult<object>.Success(poco);
+            return Result<object>.Succeeded(poco);
         }
 
-        public override IGenericResult<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger)
+        public override Result<object> MapFromDictionary(IDictionary<string, object?> data, ILogger logger)
         {
             var poco = new TestPoco
             {
                 Id = data.ContainsKey("Id") ? Convert.ToInt32(data["Id"]) : 0,
                 Name = data.ContainsKey("Name") ? data["Name"]?.ToString() ?? string.Empty : string.Empty
             };
-            return GenericResult<object>.Success(poco);
+            return Result<object>.Succeeded(poco);
         }
 
         public override IReadOnlyList<string> GetPropertyNames() => ["Id", "Name"];
@@ -134,7 +134,7 @@ public sealed class PocoMapperBaseTests
 
         public override IReadOnlyList<string> InitOnlyPropertyNames => [];
 
-        public override IGenericResult SetValue(object instance, string columnName, object? value)
+        public override Result SetValue(object instance, string columnName, object? value)
         {
             var typed = (TestPoco)instance;
             switch (columnName)
@@ -144,7 +144,7 @@ public sealed class PocoMapperBaseTests
                 default: break;
             }
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         public override IList CreateList() => new List<TestPoco>();

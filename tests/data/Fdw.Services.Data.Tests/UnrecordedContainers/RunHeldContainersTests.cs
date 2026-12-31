@@ -27,14 +27,14 @@ public sealed class RunHeldContainersTests
     public RunHeldContainersTests()
     {
         NotRecorded();
-        _lookup.Answer = _ => Task.FromResult(GenericResult<IDataContainer>.Success(_found));
+        _lookup.Answer = _ => Task.FromResult(Result<IDataContainer>.Succeeded(_found));
     }
 
     // The recorded read: no store answers the narrowed read, which the core provider says in the Missing category.
     private void NotRecorded()
         => _configuration
             .Setup(p => p.Get("Feeds", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Success(default!));
+            .ReturnsAsync(Result<IDataStoreImplementationConfiguration>.NoValue());
 
     private ConfigurationGatewayDataStoreProvider Build() => new(
         NullLogger<ConfigurationGatewayDataStoreProvider>.Instance,
@@ -43,7 +43,7 @@ public sealed class RunHeldContainersTests
         null,
         new Lazy<IUnrecordedContainerLookup?>(() => _lookup));
 
-    private static Task<IGenericResult<IDataContainer>> Ask(ConfigurationGatewayDataStoreProvider provider)
+    private static Task<Result<IDataContainer>> Ask(ConfigurationGatewayDataStoreProvider provider)
         => provider.Get("Feeds", "tmp", "orders", TestContext.Current.CancellationToken);
 
     [Fact]
@@ -66,8 +66,8 @@ public sealed class RunHeldContainersTests
         var run = Guid.NewGuid();
         using (RunContainers.Open(run))
         {
-            (await Ask(provider)).Value.ShouldBeSameAs(_found);
-            (await Ask(provider)).Value.ShouldBeSameAs(_found);
+            (await Ask(provider)).ShouldHaveSucceeded().ShouldBeSameAs(_found);
+            (await Ask(provider)).ShouldHaveSucceeded().ShouldBeSameAs(_found);
         }
 
         _lookup.Calls.ShouldBe(1);
@@ -79,16 +79,16 @@ public sealed class RunHeldContainersTests
     [Trait("Category", "DataIntegrity")]
     public async Task StepsThatAskAtOnceShareOneLookup()
     {
-        var gate = new TaskCompletionSource<IGenericResult<IDataContainer>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource<Result<IDataContainer>>(TaskCreationOptions.RunContinuationsAsynchronously);
         _lookup.Answer = _ => gate.Task;
         var provider = Build();
         using (RunContainers.Open(Guid.NewGuid()))
         {
             var first = Ask(provider);
             var second = Ask(provider);
-            gate.SetResult(GenericResult<IDataContainer>.Success(_found));
-            (await first).Value.ShouldBeSameAs(_found);
-            (await second).Value.ShouldBeSameAs(_found);
+            gate.SetResult(Result<IDataContainer>.Succeeded(_found));
+            (await first).ShouldHaveSucceeded().ShouldBeSameAs(_found);
+            (await second).ShouldHaveSucceeded().ShouldBeSameAs(_found);
         }
 
         _lookup.Calls.ShouldBe(1);
@@ -99,7 +99,7 @@ public sealed class RunHeldContainersTests
     [Trait("Category", "CoreFramework")]
     public async Task AStepIsNotCancelledByAnotherStepsTokenAndLooksForItselfWhenTheFirstLookupWasCancelled()
     {
-        var gate = new TaskCompletionSource<IGenericResult<IDataContainer>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource<Result<IDataContainer>>(TaskCreationOptions.RunContinuationsAsynchronously);
         _lookup.Answer = token =>
         {
             token.Register(() => gate.TrySetCanceled(token));
@@ -111,11 +111,11 @@ public sealed class RunHeldContainersTests
         {
             var cancelled = provider.Get("Feeds", "tmp", "orders", first.Token);
             var second = Ask(provider);
-            _lookup.Answer = _ => Task.FromResult(GenericResult<IDataContainer>.Success(_found));
+            _lookup.Answer = _ => Task.FromResult(Result<IDataContainer>.Succeeded(_found));
             await first.CancelAsync();
 
             await Should.ThrowAsync<OperationCanceledException>(() => cancelled);
-            (await second).Value.ShouldBeSameAs(_found);
+            (await second).ShouldHaveSucceeded().ShouldBeSameAs(_found);
         }
 
         _lookup.Calls.ShouldBe(2);
@@ -155,13 +155,13 @@ public sealed class RunHeldContainersTests
     [Trait("Category", "DataIntegrity")]
     public async Task ALookupThatFoundNothingIsNotHeldSoTheNextStepLooksAgain()
     {
-        _lookup.Answer = _ => Task.FromResult(GenericResult<IDataContainer>.Failure(new GenericMessage(MessageSeverity.Error, "not there", "UNRECORDED-31003")));
+        _lookup.Answer = _ => Task.FromResult<Result<IDataContainer>>(Failure.From(new GenericMessage(MessageSeverity.Error, "not there", "UNRECORDED-31003")));
         var provider = Build();
         using (RunContainers.Open(Guid.NewGuid()))
         {
             (await Ask(provider)).IsFailure.ShouldBeTrue();
-            _lookup.Answer = _ => Task.FromResult(GenericResult<IDataContainer>.Success(_found));
-            (await Ask(provider)).Value.ShouldBeSameAs(_found);
+            _lookup.Answer = _ => Task.FromResult(Result<IDataContainer>.Succeeded(_found));
+            (await Ask(provider)).ShouldHaveSucceeded().ShouldBeSameAs(_found);
         }
 
         _lookup.Calls.ShouldBe(2);
@@ -172,13 +172,13 @@ public sealed class RunHeldContainersTests
     [Trait("Category", "CoreFramework")]
     public async Task ACancelledLookupIsPassedUpAndNotHeld()
     {
-        _lookup.Answer = token => Task.FromCanceled<IGenericResult<IDataContainer>>(new CancellationToken(canceled: true));
+        _lookup.Answer = token => Task.FromCanceled<Result<IDataContainer>>(new CancellationToken(canceled: true));
         var provider = Build();
         using (RunContainers.Open(Guid.NewGuid()))
         {
             await Should.ThrowAsync<OperationCanceledException>(() => Ask(provider));
-            _lookup.Answer = _ => Task.FromResult(GenericResult<IDataContainer>.Success(_found));
-            (await Ask(provider)).Value.ShouldBeSameAs(_found);
+            _lookup.Answer = _ => Task.FromResult(Result<IDataContainer>.Succeeded(_found));
+            (await Ask(provider)).ShouldHaveSucceeded().ShouldBeSameAs(_found);
         }
     }
 
@@ -189,7 +189,7 @@ public sealed class RunHeldContainersTests
     {
         _configuration
             .Setup(p => p.Get("Feeds", ConfigurationLevels.WholeAggregate, It.IsAny<ChildNarrowing>(), ConfigurationReadOptions.WithoutFilledMembers, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataStoreImplementationConfiguration>.Failure(new GenericMessage("the configuration read broke")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the configuration read broke")));
         using (RunContainers.Open(Guid.NewGuid()))
         {
             var answer = await Ask(Build());

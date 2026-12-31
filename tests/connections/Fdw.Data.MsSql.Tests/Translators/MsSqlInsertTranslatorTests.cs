@@ -38,7 +38,7 @@ public sealed class MsSqlInsertTranslatorTests
         var dbPath = new DatabasePath("", "dbo", name);
         var containerSchema = new Mock<IContainerSchema>();
         containerSchema.Setup(s => s.Fields).Returns(fields ?? []);
-        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields ?? []);
+        containerSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields ?? []);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Name).Returns(name);
@@ -68,11 +68,11 @@ public sealed class MsSqlInsertTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("INSERT INTO [dbo].[Customers]");
-        result.Value.CommandText.ShouldContain("([Name], [Email])");
-        result.Value.CommandText.ShouldContain("VALUES (@p0, @p1)");
-        result.Value.CommandText.ShouldContain("SELECT @@ROWCOUNT");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("INSERT INTO [dbo].[Customers]");
+        resultValue.CommandText.ShouldContain("([Name], [Email])");
+        resultValue.CommandText.ShouldContain("VALUES (@p0, @p1)");
+        resultValue.CommandText.ShouldContain("SELECT @@ROWCOUNT");
     }
 
     [Fact]
@@ -94,9 +94,9 @@ public sealed class MsSqlInsertTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldNotContain("[Id]");
-        result.Value.CommandText.ShouldContain("[Name]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldNotContain("[Id]");
+        resultValue.CommandText.ShouldContain("[Name]");
     }
 
     [Fact]
@@ -118,8 +118,8 @@ public sealed class MsSqlInsertTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldNotContain("[FullName]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldNotContain("[FullName]");
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class MsSqlInsertTranslatorTests
         var mockPath = new Mock<IPath>();
         var mockSchema = new Mock<IContainerSchema>();
         mockSchema.Setup(s => s.Fields).Returns([]);
-        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns([]);
+        mockSchema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns([]);
 
         var container = new Mock<IStorageContainer>();
         container.Setup(c => c.Path).Returns(mockPath.Object);
@@ -193,9 +193,9 @@ public sealed class MsSqlInsertTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("([Name])");
-        result.Value.CommandText.ShouldNotContain("[CreatedAt]");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("([Name])");
+        resultValue.CommandText.ShouldNotContain("[CreatedAt]");
     }
 
     [Fact]
@@ -221,9 +221,9 @@ public sealed class MsSqlInsertTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("VALUES (@p0, @p1), (@p2, @p3), (@p4, @p5)");
-        result.Value.Parameters.Count.ShouldBe(6);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("VALUES (@p0, @p1), (@p2, @p3), (@p4, @p5)");
+        resultValue.Parameters.Count.ShouldBe(6);
     }
 
     [Fact]
@@ -248,10 +248,10 @@ public sealed class MsSqlInsertTranslatorTests
 
         var result = await _sut.Translate(command.Object, container.Object, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.CommandText.ShouldContain("([Name], [Email])");
-        result.Value.Parameters.Count.ShouldBe(4);
-        result.Value.Parameters[3].Value.ShouldBe(DBNull.Value);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.CommandText.ShouldContain("([Name], [Email])");
+        resultValue.Parameters.Count.ShouldBe(4);
+        resultValue.Parameters[3].Value.ShouldBe(DBNull.Value);
     }
 
     [Fact]

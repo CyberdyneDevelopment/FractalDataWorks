@@ -24,5 +24,7 @@ public interface INotificationServiceProvider
     /// <param name="tenantId">The tenant.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The tenant's own channel, or the one the platform shares when the tenant has none; a failure when there is neither or it cannot be built.</returns>
-    Task<IGenericResult<IPlatformNotification>> GetInTenant(string name, Guid tenantId, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IPlatformNotification>> GetInTenant(string name, Guid tenantId, CancellationToken cancellationToken = default);
 }

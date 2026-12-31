@@ -16,11 +16,12 @@ public sealed class MoveToSchemaTranslator : SqlCommandTranslatorBase<MoveToSche
 {
     public MoveToSchemaTranslator() : base("MoveToSchema", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(MoveToSchemaCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(MoveToSchemaCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<MoveToSchemaTranslator>.Instance;
-        MoveToSchemaTranslatorLog.Translating(logger, nameof(MoveToSchemaCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(MoveToSchemaTranslatorLog.NotYetImplemented(logger, nameof(MoveToSchemaCommand))));
+        MoveToSchemaTranslatorLog<MoveToSchemaTranslator>.Translating(logger, nameof(MoveToSchemaCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(MoveToSchemaTranslatorLog<MoveToSchemaTranslator>.NotYetImplemented(logger, nameof(MoveToSchemaCommand))));
     }
 }

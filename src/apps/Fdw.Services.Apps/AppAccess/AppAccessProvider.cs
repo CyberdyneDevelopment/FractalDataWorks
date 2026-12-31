@@ -55,183 +55,203 @@ public sealed class AppAccessProvider : IAppAccessProvider
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<AppState>>> ForTenant(Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<AppState>>> ForTenant(Guid tenantId, CancellationToken cancellationToken = default)
     {
         var may = await _authority.May(AppAccessRights.TenantRead, new ThingScope(tenantId, null), cancellationToken).ConfigureAwait(false);
-        if (may.IsFailure)
-            return may.ToNewResult<IReadOnlyList<AppState>>();
+        if (!may.IsSuccess)
+            return may.PassUp<IReadOnlyList<AppState>>();
 
         var held = await HeldBy(tenantId, cancellationToken).ConfigureAwait(false);
-        return held.IsFailure
-            ? held.ToNewResult<IReadOnlyList<AppState>>()
-            : await States(_ => true, held.Value!.Contains, cancellationToken).ConfigureAwait(false);
+        return !held.HasSucceeded(out var heldValue)
+            ? held.PassUp<IReadOnlyList<AppState>>()
+            : await States(_ => true, heldValue!.Contains, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AppState>> SetForTenant(Guid tenantId, string app, bool enabled, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AppState>> SetForTenant(Guid tenantId, string app, bool enabled, CancellationToken cancellationToken = default)
     {
         var may = await _authority.May(AppAccessRights.TenantWrite, new ThingScope(tenantId, null), cancellationToken).ConfigureAwait(false);
-        if (may.IsFailure)
-            return may.ToNewResult<AppState>();
+        if (!may.IsSuccess)
+            return may.PassUp<AppState>();
 
         var found = await Find(app, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found.ToNewResult<AppState>();
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<AppState>();
 
         var held = await HeldBy(tenantId, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure)
-            return held.ToNewResult<AppState>();
+        if (!held.HasSucceeded(out var heldValue))
+            return held.PassUp<AppState>();
 
-        if (held.Value!.Contains(found.Value!.Id) != enabled)
+        if (heldValue!.Contains(foundValue!.Id) != enabled)
         {
             var written = await _gateways.Execute<int>(
                 _tables.DataStoreName,
                 enabled
                     ? Insert.Into<TenantAppRow>(_tables.TenantTable).DataStore(_tables.DataStoreName).Path(_tables.PathName)
-                        .Value(new TenantAppRow { Id = Guid.CreateVersion7(), TenantId = tenantId, AppId = found.Value.Id })
+                        .Value(new TenantAppRow { Id = Guid.CreateVersion7(), TenantId = tenantId, AppId = foundValue.Id })
                     : Delete.From(_tables.TenantTable).DataStore(_tables.DataStoreName).Path(_tables.PathName)
-                        .Where("TenantId", tenantId).Where("AppId", found.Value.Id).Build(),
+                        .Where("TenantId", tenantId).Where("AppId", foundValue.Id).Build(),
                 cancellationToken).ConfigureAwait(false);
-            if (written.IsFailure)
-                return written.ToNewResult<AppState>();
+            if (!written.IsSuccess)
+                return written.PassUp<AppState>();
 
             if (enabled)
-                AppAccessLog.TenantGivenApp(_logger, found.Value.Name, tenantId);
+                AppAccessLog<AppAccessProvider>.TenantGivenApp(_logger, foundValue.Name, tenantId);
             else
-                AppAccessLog.TenantLostApp(_logger, found.Value.Name, tenantId);
+                AppAccessLog<AppAccessProvider>.TenantLostApp(_logger, foundValue.Name, tenantId);
         }
 
-        return GenericResult<AppState>.Success(StateOf(found.Value, enabled));
+        return Result<AppState>.Succeeded(StateOf(foundValue, enabled));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<AppState>>> ForOrganization(Guid organizationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<AppState>>> ForOrganization(Guid organizationId, CancellationToken cancellationToken = default)
     {
         var tenant = await _organizations.TenantOf(OrganizationRights.Read, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
-            return tenant.ToNewResult<IReadOnlyList<AppState>>();
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp<IReadOnlyList<AppState>>();
 
-        var held = await HeldBy(tenant.Value, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure)
-            return held.ToNewResult<IReadOnlyList<AppState>>();
+        var held = await HeldBy(tenantValue, cancellationToken).ConfigureAwait(false);
+        if (!held.HasSucceeded(out var heldValue))
+            return held.PassUp<IReadOnlyList<AppState>>();
 
-        var removed = await RemovedBy(tenant.Value, organizationId, cancellationToken).ConfigureAwait(false);
-        return removed.IsFailure
-            ? removed.ToNewResult<IReadOnlyList<AppState>>()
-            : await States(held.Value!.Contains, app => !removed.Value!.Contains(app), cancellationToken).ConfigureAwait(false);
+        var removed = await RemovedBy(tenantValue, organizationId, cancellationToken).ConfigureAwait(false);
+        return !removed.HasSucceeded(out var removedValue)
+            ? removed.PassUp<IReadOnlyList<AppState>>()
+            : await States(heldValue!.Contains, app => !removedValue!.Contains(app), cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<AppState>> SetForOrganization(Guid organizationId, string app, bool enabled, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<AppState>> SetForOrganization(Guid organizationId, string app, bool enabled, CancellationToken cancellationToken = default)
     {
         var tenant = await _organizations.TenantOf(OrganizationRights.Write, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
-            return tenant.ToNewResult<AppState>();
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp<AppState>();
 
         var found = await Find(app, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure)
-            return found.ToNewResult<AppState>();
+        if (!found.HasSucceeded(out var foundValue))
+            return found.PassUp<AppState>();
 
-        var held = await HeldBy(tenant.Value, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure)
-            return held.ToNewResult<AppState>();
+        var held = await HeldBy(tenantValue, cancellationToken).ConfigureAwait(false);
+        if (!held.HasSucceeded(out var heldValue))
+            return held.PassUp<AppState>();
 
-        if (!held.Value!.Contains(found.Value!.Id))
-            return GenericResult<AppState>.Failure(AppAccessLog.TenantLacksApp(_logger, found.Value.Name, organizationId, tenant.Value));
+        if (!heldValue!.Contains(foundValue!.Id))
+            return Failure.From(AppAccessLog<AppAccessProvider>.TenantLacksApp(_logger, foundValue.Name, organizationId, tenantValue));
 
-        var removed = await RemovedBy(tenant.Value, organizationId, cancellationToken).ConfigureAwait(false);
-        if (removed.IsFailure)
-            return removed.ToNewResult<AppState>();
+        var removed = await RemovedBy(tenantValue, organizationId, cancellationToken).ConfigureAwait(false);
+        if (!removed.HasSucceeded(out var removedValue))
+            return removed.PassUp<AppState>();
 
-        if (removed.Value!.Contains(found.Value.Id) == enabled)
+        if (removedValue!.Contains(foundValue.Id) == enabled)
         {
             var written = await _gateways.Execute<int>(
                 _tables.DataStoreName,
                 enabled
                     ? Delete.From(_tables.RemovalTable).DataStore(_tables.DataStoreName).Path(_tables.PathName)
-                        .Where("OrganizationId", organizationId).Where("AppId", found.Value.Id).Build()
+                        .Where("OrganizationId", organizationId).Where("AppId", foundValue.Id).Build()
                     : Insert.Into<OrganizationAppRemovalRow>(_tables.RemovalTable).DataStore(_tables.DataStoreName).Path(_tables.PathName)
-                        .Value(new OrganizationAppRemovalRow { Id = Guid.CreateVersion7(), TenantId = tenant.Value, OrganizationId = organizationId, AppId = found.Value.Id }),
+                        .Value(new OrganizationAppRemovalRow { Id = Guid.CreateVersion7(), TenantId = tenantValue, OrganizationId = organizationId, AppId = foundValue.Id }),
                 cancellationToken).ConfigureAwait(false);
-            if (written.IsFailure)
-                return written.ToNewResult<AppState>();
+            if (!written.IsSuccess)
+                return written.PassUp<AppState>();
 
             if (enabled)
-                AppAccessLog.OrganizationGivenApp(_logger, found.Value.Name, organizationId);
+                AppAccessLog<AppAccessProvider>.OrganizationGivenApp(_logger, foundValue.Name, organizationId);
             else
-                AppAccessLog.OrganizationLostApp(_logger, found.Value.Name, organizationId);
+                AppAccessLog<AppAccessProvider>.OrganizationLostApp(_logger, foundValue.Name, organizationId);
         }
 
-        return GenericResult<AppState>.Success(StateOf(found.Value, enabled));
+        return Result<AppState>.Succeeded(StateOf(foundValue, enabled));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<IAppImplementationConfiguration>>> ForCaller(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<IAppImplementationConfiguration>>> ForCaller(CancellationToken cancellationToken = default)
     {
         if (_caller.Current is not { IsAuthenticated: true, ActiveTenantId: { } tenantId } caller)
-            return GenericResult<IReadOnlyList<IAppImplementationConfiguration>>.Failure(AppAccessLog.CallerRequired(_logger));
+            return Failure.From(AppAccessLog<AppAccessProvider>.CallerRequired(_logger));
 
         var held = await HeldBy(tenantId, cancellationToken).ConfigureAwait(false);
-        if (held.IsFailure)
-            return held.ToNewResult<IReadOnlyList<IAppImplementationConfiguration>>();
+        if (!held.HasSucceeded(out var heldValue))
+            return held.PassUp<IReadOnlyList<IAppImplementationConfiguration>>();
 
         if (caller.ActiveOrgId is not { } organizationId)
-            return await Listed(held.Value!.Contains, cancellationToken).ConfigureAwait(false);
+            return await Listed(heldValue!.Contains, cancellationToken).ConfigureAwait(false);
 
         var removed = await RemovedBy(tenantId, organizationId, cancellationToken).ConfigureAwait(false);
-        return removed.IsFailure
-            ? removed.ToNewResult<IReadOnlyList<IAppImplementationConfiguration>>()
-            : await Listed(app => held.Value!.Contains(app) && !removed.Value!.Contains(app), cancellationToken).ConfigureAwait(false);
+        return !removed.HasSucceeded(out var removedValue)
+            ? removed.PassUp<IReadOnlyList<IAppImplementationConfiguration>>()
+            : await Listed(app => heldValue!.Contains(app) && !removedValue!.Contains(app), cancellationToken).ConfigureAwait(false);
     }
 
     private static AppState StateOf(IAppImplementationConfiguration app, bool enabled) => new(app.Id, app.Name, app.Slug, app.DisplayName, enabled);
 
     // The apps that are listed, in name order, each on or off.
-    private async Task<IGenericResult<IReadOnlyList<AppState>>> States(Func<Guid, bool> listed, Func<Guid, bool> enabled, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<AppState>>> States(Func<Guid, bool> listed, Func<Guid, bool> enabled, CancellationToken cancellationToken)
     {
         var apps = await Listed(listed, cancellationToken).ConfigureAwait(false);
-        return apps.IsFailure
-            ? apps.ToNewResult<IReadOnlyList<AppState>>()
-            : GenericResult<IReadOnlyList<AppState>>.Success([.. apps.Value!.Select(app => StateOf(app, enabled(app.Id)))]);
+        return !apps.HasSucceeded(out var appsValue)
+            ? apps.PassUp<IReadOnlyList<AppState>>()
+            : Result<IReadOnlyList<AppState>>.Succeeded([.. appsValue!.Select(app => StateOf(app, enabled(app.Id)))]);
     }
 
     // The apps that are listed, in name order.
-    private async Task<IGenericResult<IReadOnlyList<IAppImplementationConfiguration>>> Listed(Func<Guid, bool> listed, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<IAppImplementationConfiguration>>> Listed(Func<Guid, bool> listed, CancellationToken cancellationToken)
     {
         var apps = await _apps.Get(cancellationToken).ConfigureAwait(false);
-        return apps.IsFailure
-            ? apps.ToNewResult<IReadOnlyList<IAppImplementationConfiguration>>()
-            : GenericResult<IReadOnlyList<IAppImplementationConfiguration>>.Success(
-                [.. apps.Value!.Where(app => listed(app.Id)).OrderBy(app => app.Name, StringComparer.OrdinalIgnoreCase)]);
+        return !apps.HasSucceeded(out var appsValue)
+            ? apps.PassUp<IReadOnlyList<IAppImplementationConfiguration>>()
+            : Result<IReadOnlyList<IAppImplementationConfiguration>>.Succeeded(
+                [.. appsValue!.Where(app => listed(app.Id)).OrderBy(app => app.Name, StringComparer.OrdinalIgnoreCase)]);
     }
 
-    private async Task<IGenericResult<IAppImplementationConfiguration>> Find(string app, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IAppImplementationConfiguration>> Find(string app, CancellationToken cancellationToken)
         => (await _apps.Get(app, cancellationToken).ConfigureAwait(false))
-            .WhenAbsent(() => GenericResult<IAppImplementationConfiguration>.Failure(AppAccessLog.AppNotFound(_logger, app)));
+            .WhenAbsent(() => Failure.From(AppAccessLog<AppAccessProvider>.AppNotFound(_logger, app)));
 
     // The ids of the apps a tenant has.
-    private async Task<IGenericResult<HashSet<Guid>>> HeldBy(Guid tenantId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<HashSet<Guid>>> HeldBy(Guid tenantId, CancellationToken cancellationToken)
     {
         var read = await _gateways.Execute<IEnumerable<TenantAppRow>>(
             _tables.DataStoreName,
             Query.From<TenantAppRow>(_tables.DataStoreName, _tables.PathName, _tables.TenantTable)
                 .Where("TenantId", tenantId).Where("IsCurrent", true).Where("IsDeleted", false).Build(),
             cancellationToken).ConfigureAwait(false);
-        return read.IsFailure
-            ? read.ToNewResult<HashSet<Guid>>()
-            : GenericResult<HashSet<Guid>>.Success([.. read.Value!.Select(row => row.AppId)]);
+        return !read.HasSucceeded(out var readValue)
+            ? read.PassUp<HashSet<Guid>>()
+            : Result<HashSet<Guid>>.Succeeded([.. readValue!.Select(row => row.AppId)]);
     }
 
     // The ids of the apps an organization took away.
-    private async Task<IGenericResult<HashSet<Guid>>> RemovedBy(Guid tenantId, Guid organizationId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<HashSet<Guid>>> RemovedBy(Guid tenantId, Guid organizationId, CancellationToken cancellationToken)
     {
         var read = await _gateways.Execute<IEnumerable<OrganizationAppRemovalRow>>(
             _tables.DataStoreName,
             Query.From<OrganizationAppRemovalRow>(_tables.DataStoreName, _tables.PathName, _tables.RemovalTable)
                 .Where("TenantId", tenantId).Where("OrganizationId", organizationId).Where("IsCurrent", true).Where("IsDeleted", false).Build(),
             cancellationToken).ConfigureAwait(false);
-        return read.IsFailure
-            ? read.ToNewResult<HashSet<Guid>>()
-            : GenericResult<HashSet<Guid>>.Success([.. read.Value!.Select(row => row.AppId)]);
+        return !read.HasSucceeded(out var readValue)
+            ? read.PassUp<HashSet<Guid>>()
+            : Result<HashSet<Guid>>.Succeeded([.. readValue!.Select(row => row.AppId)]);
     }
 }

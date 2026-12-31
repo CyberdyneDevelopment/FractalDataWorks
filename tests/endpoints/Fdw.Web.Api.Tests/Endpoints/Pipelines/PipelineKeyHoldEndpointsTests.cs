@@ -39,12 +39,12 @@ public sealed class PipelineKeyHoldEndpointsTests
     private void MayReadUsers(bool may) =>
         _authorization.Setup(a => a.AuthorizeAsync(It.IsAny<ClaimsPrincipal>(), It.IsAny<object?>(), "users:read")).ReturnsAsync(may ? AuthorizationResult.Success() : AuthorizationResult.Failed());
 
-    private void UsersRead(IGenericResult<IReadOnlyList<UserDomainConfiguration>> answered) =>
+    private void UsersRead(Result<IReadOnlyList<UserDomainConfiguration>> answered) =>
         _users.As<IDomainRecordProvider<UserDomainConfiguration>>()
             .Setup(u => u.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(answered);
 
-    private void UsersRead(params UserDomainConfiguration[] users) => UsersRead(GenericResult<IReadOnlyList<UserDomainConfiguration>>.Success(users));
+    private void UsersRead(params UserDomainConfiguration[] users) => UsersRead(Result<IReadOnlyList<UserDomainConfiguration>>.Succeeded(users));
 
     // The tenant is the one the caller's token states (ActiveTenantId), the way every host has it: the ETL host resolves no tenant per request, so there is no tenant context to stand in
     // for it here, and none is given to the endpoints (FDW-6977).
@@ -59,10 +59,10 @@ public sealed class PipelineKeyHoldEndpointsTests
     }
 
     private sealed class PlaceProbe(IPipelineKeyHolds holds, IAuthenticationContextAccessor authentication)
-        : PlacePipelineKeyHoldEndpointBase(NullLogger.Instance, holds, authentication);
+        : PlacePipelineKeyHoldEndpointBase(NullLogger<PlacePipelineKeyHoldEndpointBase>.Instance, holds, authentication);
 
     private sealed class ReleaseProbe(IPipelineKeyHolds holds, IAuthenticationContextAccessor authentication)
-        : ReleasePipelineKeyHoldEndpointBase(NullLogger.Instance, holds, authentication);
+        : ReleasePipelineKeyHoldEndpointBase(NullLogger<ReleasePipelineKeyHoldEndpointBase>.Instance, holds, authentication);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -72,7 +72,7 @@ public sealed class PipelineKeyHoldEndpointsTests
         Caller(Person.ToString("D"), tenant: Tenant);
         var at = DateTimeOffset.Parse("2026-11-19T12:00:00+00:00");
         _holds.Setup(h => h.Place(Tenant, "chat-9", Person, "waiting for the answer", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineKeyHold>.Success(new PipelineKeyHold(Person, at, "waiting for the answer")));
+            .ReturnsAsync(Result<PipelineKeyHold>.Succeeded(new PipelineKeyHold(Person, at, "waiting for the answer")));
         var endpoint = Factory.Create<PlaceProbe>(_holds.Object, _authentication.Object);
 
         await endpoint.HandleAsync(new PlacePipelineKeyHoldRequest { Key = "chat-9", Reason = "waiting for the answer" }, TestContext.Current.CancellationToken);
@@ -90,7 +90,7 @@ public sealed class PipelineKeyHoldEndpointsTests
         var platform = Guid.Parse("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF");
         Caller(Person.ToString("D"), tenant: platform);
         _holds.Setup(h => h.Place(platform, "chat-9", Person, "a reason", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineKeyHold>.Success(new PipelineKeyHold(Person, DateTimeOffset.Parse("2026-11-19T12:00:00+00:00"), "a reason")));
+            .ReturnsAsync(Result<PipelineKeyHold>.Succeeded(new PipelineKeyHold(Person, DateTimeOffset.Parse("2026-11-19T12:00:00+00:00"), "a reason")));
         var endpoint = Factory.Create<PlaceProbe>(_holds.Object, _authentication.Object);
 
         await endpoint.HandleAsync(new PlacePipelineKeyHoldRequest { Key = "chat-9", Reason = "a reason" }, TestContext.Current.CancellationToken);
@@ -136,7 +136,7 @@ public sealed class PipelineKeyHoldEndpointsTests
     {
         Caller(Person.ToString("D"), tenant: Tenant);
         _holds.Setup(h => h.Place(Tenant, "chat-9", Person, "a reason", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineKeyHold>.Failure(PipelineRunClaimLog.KeyAlreadyHeld(NullLogger.Instance, "chat-9", Guid.NewGuid(), "2026-11-19T12:00:00Z", "waiting")));
+            .ReturnsAsync(Failure.From(PipelineRunClaimLog<PipelineKeyHoldEndpointsTests>.KeyAlreadyHeld(NullLogger<PipelineKeyHoldEndpointsTests>.Instance, "chat-9", Guid.NewGuid(), "2026-11-19T12:00:00Z", "waiting")));
         var endpoint = Factory.Create<PlaceProbe>(_holds.Object, _authentication.Object);
 
         await endpoint.HandleAsync(new PlacePipelineKeyHoldRequest { Key = "chat-9", Reason = "a reason" }, TestContext.Current.CancellationToken);
@@ -151,7 +151,7 @@ public sealed class PipelineKeyHoldEndpointsTests
     {
         Caller(Person.ToString("D"), tenant: Tenant);
         _holds.Setup(h => h.Release(Tenant, "chat-9", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineKeyHoldReleased>.Success(new PipelineKeyHoldReleased(Guid.NewGuid(), [])));
+            .ReturnsAsync(Result<PipelineKeyHoldReleased>.Succeeded(new PipelineKeyHoldReleased(Guid.NewGuid(), [])));
         var endpoint = Factory.Create<ReleaseProbe>(_holds.Object, _authentication.Object);
 
         await endpoint.HandleAsync(new ReleasePipelineKeyHoldRequest { Key = "chat-9" }, TestContext.Current.CancellationToken);
@@ -167,7 +167,7 @@ public sealed class PipelineKeyHoldEndpointsTests
     {
         Caller(Person.ToString("D"), tenant: Tenant);
         _holds.Setup(h => h.Release(Tenant, "chat-9", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineKeyHoldReleased>.Failure(PipelineRunClaimLog.KeyNotHeld(NullLogger.Instance, "chat-9")));
+            .ReturnsAsync(Failure.From(PipelineRunClaimLog<PipelineKeyHoldEndpointsTests>.KeyNotHeld(NullLogger<PipelineKeyHoldEndpointsTests>.Instance, "chat-9")));
         var endpoint = Factory.Create<ReleaseProbe>(_holds.Object, _authentication.Object);
 
         await endpoint.HandleAsync(new ReleasePipelineKeyHoldRequest { Key = "chat-9" }, TestContext.Current.CancellationToken);
@@ -176,13 +176,13 @@ public sealed class PipelineKeyHoldEndpointsTests
     }
 
     private sealed class ListProbe(IPipelineKeyHolds holds, IAuthenticationContextAccessor authentication, IUserConfigurationProvider users, IAuthorizationService authorization)
-        : ListPipelineKeyHoldsEndpointBase(NullLogger.Instance, holds, authentication, users, authorization);
+        : ListPipelineKeyHoldsEndpointBase(NullLogger<ListPipelineKeyHoldsEndpointBase>.Instance, holds, authentication, users, authorization);
 
     private async Task<ListProbe> ListOneHold()
     {
         Caller(Person.ToString("D"), tenant: Tenant);
         _holds.Setup(h => h.List(Tenant, 0, 25, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineKeyHoldPage>.Success(new PipelineKeyHoldPage(
+            .ReturnsAsync(Result<PipelineKeyHoldPage>.Succeeded(new PipelineKeyHoldPage(
                 [new PipelineKeyStandingHold("chat-9", Person, DateTimeOffset.Parse("2026-11-26T12:00:00+00:00"), "waiting")], 1)));
         var endpoint = Factory.Create<ListProbe>(Paged(25, 100), _holds.Object, _authentication.Object, _users.Object, _authorization.Object);
         await endpoint.HandleAsync(new ListPipelineKeyHoldsRequest { Page = 1 }, TestContext.Current.CancellationToken);
@@ -226,7 +226,7 @@ public sealed class PipelineKeyHoldEndpointsTests
     public async Task UsersThatCannotBeReadRefuseTheList()
     {
         MayReadUsers(true);
-        UsersRead(GenericResult<IReadOnlyList<UserDomainConfiguration>>.Failure(PipelineRunClaimLog.HoldsNotRead(NullLogger.Instance, "the users are away")));
+        UsersRead(Failure.From(PipelineRunClaimLog<PipelineKeyHoldEndpointsTests>.HoldsNotRead(NullLogger<PipelineKeyHoldEndpointsTests>.Instance, "the users are away")));
 
         var endpoint = await ListOneHold();
 
@@ -237,8 +237,8 @@ public sealed class PipelineKeyHoldEndpointsTests
     private static Action<DefaultHttpContext> Paged(int defaultSize, int maxSize) => context =>
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.DefaultPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(defaultSize)));
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(maxSize)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.DefaultPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(defaultSize)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPaginationSize, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(maxSize)));
         context.AddTestServices(s => s.AddSingleton(settings.Object));
     };
 
@@ -252,7 +252,7 @@ public sealed class PipelineKeyHoldEndpointsTests
         MayReadUsers(true);
         UsersRead(new UserDomainConfiguration { Id = Person, Name = "pat" });
         _holds.Setup(h => h.List(Tenant, 25, 25, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineKeyHoldPage>.Success(new PipelineKeyHoldPage([new PipelineKeyStandingHold("chat-9", Person, at, "waiting")], 26)));
+            .ReturnsAsync(Result<PipelineKeyHoldPage>.Succeeded(new PipelineKeyHoldPage([new PipelineKeyStandingHold("chat-9", Person, at, "waiting")], 26)));
         var endpoint = Factory.Create<ListProbe>(Paged(25, 100), _holds.Object, _authentication.Object, _users.Object, _authorization.Object);
 
         await endpoint.HandleAsync(new ListPipelineKeyHoldsRequest { Page = 2 }, TestContext.Current.CancellationToken);

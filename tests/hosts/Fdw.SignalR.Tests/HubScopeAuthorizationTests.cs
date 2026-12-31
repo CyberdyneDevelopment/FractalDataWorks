@@ -160,14 +160,19 @@ public sealed class HubScopeAuthorizationTests
         NothingJoined(groups);
     }
 
-    [Fact]
-    public async Task AResourceScopeIsStillTheHubsToDecideAndIsAllowedByDefault()
+    [Theory]
+    [InlineData("execution:abc")]
+    [InlineData("all-things")]
+    [InlineData("pipeline-updates")]
+    [InlineData("User:8a1f0c1e-0000-0000-0000-000000000002")]
+    public async Task AScopeTheHubDoesNotNameIsRefused(string scope)
     {
-        var (hub, groups, _) = Hub(Principal(new Claim("sub", Me)));
+        var (hub, groups, logger) = Hub(Principal(new Claim("sub", Me), new Claim(ClaimDefinitions.orgId.Name, "org-1")));
 
-        await hub.Subscribe("execution:abc");
+        await hub.Subscribe(scope);
 
-        Joined(groups, "execution:abc");
+        NothingJoined(groups);
+        logger.Entries.ShouldContain(e => e.EventId == SubscriptionRejectedNotAuthorized);
     }
 
     [Fact]

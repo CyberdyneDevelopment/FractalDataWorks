@@ -5,7 +5,9 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Commands.Data.Extensions;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Operations.Abstractions.Execution;
 using Fdw.Operations.Abstractions.TypeCollections.Execution;
@@ -45,12 +47,14 @@ namespace Fdw.Services.Etl.Execution;
 /// </remarks>
 public sealed class QueuedPipelineRunner : IPipelineRunner
 {
+    private const string ModeName = "Queued";
+
     private readonly IPipelineExecutionQueue _queue;
     private readonly PipelineRunScheduler _scheduler;
     private readonly IPipelineStatusBroadcaster _broadcaster;
     private readonly IExecutionCompletionSignaler? _signaler;
     private readonly PipelineRunOpening _opening;
-    private readonly ILogger _logger;
+    private readonly ILogger<QueuedPipelineRunner> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="QueuedPipelineRunner"/> class.</summary>
     /// <param name="tracker">Creates and closes the execution item of the run.</param>
@@ -74,7 +78,10 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
         IHostPipelineRuns pipelineRuns,
         IExecutionCompletionSignaler? signaler = null,
         ILogger<QueuedPipelineRunner>? logger = null)
-        : this(tracker, dataGateways, queue, scheduler, broadcaster, origins, settings, pipelineRuns, null, signaler, (ILogger?)logger)
+        : this(
+            queue, scheduler, broadcaster, signaler, logger,
+            new PipelineRunOpening(
+                tracker, dataGateways, origins, settings, pipelineRuns, null, signaler, ModeName, logger?.ForOwner<PipelineRunOpening>() ?? NullLogger<PipelineRunOpening>.Instance))
     {
     }
 
@@ -102,44 +109,43 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
         IPipelineRunAcceptance acceptance,
         IExecutionCompletionSignaler? signaler = null,
         ILogger<QueuedPipelineRunner>? logger = null)
-        : this(tracker, dataGateways, queue, scheduler, broadcaster, origins, settings, pipelineRuns, acceptance, signaler, (ILogger?)logger)
+        : this(
+            queue, scheduler, broadcaster, signaler, logger,
+            new PipelineRunOpening(
+                tracker, dataGateways, origins, settings, pipelineRuns, acceptance, signaler, ModeName, logger?.ForOwner<PipelineRunOpening>() ?? NullLogger<PipelineRunOpening>.Instance))
     {
     }
 
-    // The run starter adapter builds its runner with its own logger, so what it logs keeps the category it always had.
-    internal QueuedPipelineRunner(
-        IExecutionTracker tracker,
-        IDataGatewayProvider dataGateways,
+    private QueuedPipelineRunner(
         IPipelineExecutionQueue queue,
         PipelineRunScheduler scheduler,
         IPipelineStatusBroadcaster broadcaster,
-        IPipelineRunOrigins origins,
-        IEffectiveSettingsProvider settings,
-        IHostPipelineRuns pipelineRuns,
-        IPipelineRunAcceptance? acceptance,
         IExecutionCompletionSignaler? signaler,
-        ILogger? logger)
+        ILogger<QueuedPipelineRunner>? logger,
+        PipelineRunOpening opening)
     {
         _queue = queue;
         _scheduler = scheduler;
         _broadcaster = broadcaster;
-        _opening = new PipelineRunOpening(tracker, dataGateways, origins, settings, pipelineRuns, acceptance, signaler, RunMode.Name, logger ?? NullLogger.Instance);
+        _opening = opening;
         _signaler = signaler;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<QueuedPipelineRunner>.Instance;
     }
 
     /// <inheritdoc />
-    public IPipelineRunMode RunMode { get; } = PipelineRunModes.ByName("Queued");
+    public IPipelineRunMode RunMode { get; } = PipelineRunModes.ByName(ModeName);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<Guid>> Start(PipelineStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Guid>> Start(PipelineStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken = default)
     {
         if (start.Opened is { } opened)
             return await QueueOpened(start, pipeline, opened, cancellationToken).ConfigureAwait(false);
 
         var planned = await _opening.Plan(start, pipeline, cancellationToken).ConfigureAwait(false);
-        if (planned.IsFailure || planned.Value is not { } plan)
-            return planned.ToNewResult<Guid>();
+        if (!planned.HasSucceeded(out var plannedValue) || plannedValue is not { } plan)
+            return planned.PassUp<Guid>();
 
         var heldUntil = _scheduler.HeldUntilDue(start.DueAt);
         var stored = await _opening.Open(
@@ -147,22 +153,24 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
             id => PipelineRunOpening.RequestOf(
                 start, pipeline, id, plan.Values, start.TimeoutSeconds, maxSteps: null, PipelineRunOpening.GivenParameters(start, plan), heldUntil: heldUntil),
             cancellationToken).ConfigureAwait(false);
-        if (stored.IsFailure || stored.Value is not { } run)
-            return stored.ToNewResult<Guid>();
+        if (!stored.HasSucceeded(out var storedValue) || storedValue is not { } run)
+            return stored.PassUp<Guid>();
 
         using (run)
         {
             return run.Request is { } request
                 ? await Queue(start, pipeline, request).ConfigureAwait(false)
-                : GenericResult<Guid>.Success(run.ExecutionId);
+                : Result<Guid>.Succeeded(run.ExecutionId);
         }
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<bool>> Await(Guid executionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Await(Guid executionId, CancellationToken cancellationToken = default)
     {
         if (_signaler is not { } signaler)
-            return GenericResult<bool>.Failure(PipelineRunStartLog.RunCompletionNotKept(_logger, executionId));
+            return Failure.From(PipelineRunStartLog<QueuedPipelineRunner>.RunCompletionNotKept(_logger, executionId));
 
         try
         {
@@ -170,7 +178,7 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
             var handedBack = _scheduler.Yield(cancellationToken);
             await using (handedBack.ConfigureAwait(false))
             {
-                return GenericResult<bool>.Success(await signaler.Await(executionId, cancellationToken).ConfigureAwait(false));
+                return await signaler.Await(executionId, cancellationToken).ConfigureAwait(false);
             }
         }
         finally
@@ -179,8 +187,14 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
         }
     }
 
-    // Without the caller's token: a caller that goes away must not stop a start half way.
-    private async Task<IGenericResult<Guid>> Queue(PipelineStart start, IPipelineImplementationConfiguration pipeline, PipelineExecutionRequest request)
+    [RunsToCompletion("A caller that goes away must not stop a start half way")]
+    [ReturnsResultCodes(20806, 20826, 91010)]
+    [ReturnsResultCodeRange(20000, 20805)]
+    [ReturnsResultCodeRange(20807, 20825)]
+    [ReturnsResultCodeRange(20827, 91009)]
+    [ReturnsResultCodeRange(91011, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Guid>> Queue(PipelineStart start, IPipelineImplementationConfiguration pipeline, PipelineExecutionRequest request)
     {
         var executionId = request.ExecutionId;
         var signaler = start.AwaitCompletion ? _signaler : null;
@@ -191,16 +205,17 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
             return await TakeBack(signaler, pipeline, executionId, enqueued.Code, enqueued.Reason).ConfigureAwait(false);
 
         if (request.HeldUntil is { } due)
-            PipelineRunStartLog.RunHeldUntilDue(_logger, pipeline.Name, executionId, start.TriggerSource, due);
+            PipelineRunStartLog<QueuedPipelineRunner>.RunHeldUntilDue(_logger, pipeline.Name, executionId, start.TriggerSource, due);
         else if (start.ParentExecutionId is { } parent)
-            PipelineRunStartLog.RunStarted(_logger, pipeline.Name, executionId, parent, start.TriggerSource);
+            PipelineRunStartLog<QueuedPipelineRunner>.RunStarted(_logger, pipeline.Name, executionId, parent, start.TriggerSource);
         else
-            PipelineRunStartLog.RunQueued(_logger, pipeline.Name, executionId, start.TriggerSource);
+            PipelineRunStartLog<QueuedPipelineRunner>.RunQueued(_logger, pipeline.Name, executionId, start.TriggerSource);
 
-        return GenericResult<Guid>.Success(executionId);
+        return Result<Guid>.Succeeded(executionId);
     }
 
     // An exception is a refusal: the run was not taken.
+    [RunsToCompletion("A run announced as triggered is put on the queue or refused, whatever the caller does")]
     private async Task<PipelineEnqueueResult> Enqueue(IPipelineImplementationConfiguration pipeline, PipelineExecutionRequest request)
     {
         try
@@ -215,25 +230,40 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
     }
 
     // A run that could not be taken back still starts, so its caller is told it started and may await it.
-    private async Task<IGenericResult<Guid>> TakeBack(
+    [RunsToCompletion("The run is not started; a stop would leave its stored record open.")]
+    [ReturnsResultCodes(20806, 20826, 91010)]
+    [ReturnsResultCodeRange(20000, 20805)]
+    [ReturnsResultCodeRange(20807, 20825)]
+    [ReturnsResultCodeRange(20827, 91009)]
+    [ReturnsResultCodeRange(91011, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Guid>> TakeBack(
         IExecutionCompletionSignaler? signaler, IPipelineImplementationConfiguration pipeline, Guid executionId, string code, string reason)
     {
         var refused = await _opening.Refuse(
-            executionId, code, GenericResult.Failure(PipelineRunStartLog.RunNotTaken(_logger, pipeline.Name, executionId, reason))).ConfigureAwait(false);
+            executionId,
+            code,
+            Failure.From(
+                // Only a full or stopped queue writes its reason for the caller; any other can hold the text of a fault.
+                string.Equals(code, PipelineEnqueueResult.QueueFullCode, StringComparison.Ordinal) || string.Equals(code, PipelineEnqueueResult.ServerBusyCode, StringComparison.Ordinal)
+                    ? PipelineRunStartLog<QueuedPipelineRunner>.RunNotTaken(_logger, pipeline.Name, executionId, reason)
+                    : PipelineRunStartLog<QueuedPipelineRunner>.RunNotTakenForAFault(_logger, pipeline.Name, executionId, reason))).ConfigureAwait(false);
         if (refused.IsSuccess)
-            return GenericResult<Guid>.Success(executionId);
+            return Result<Guid>.Succeeded(executionId);
 
         signaler?.Deregister(executionId);
-        return refused.ToNewResult<Guid>();
+        return refused.PassUp<Guid>();
     }
 
     // A run whose caller opened its execution, judged it and recorded what it was given: only the queue is left. A refusal is the caller's to answer
     // (a trigger tells a full queue from stopped runs, an approval keeps the request for the next decision), so the item is left as it is.
-    private async Task<IGenericResult<Guid>> QueueOpened(PipelineStart start, IPipelineImplementationConfiguration pipeline, PipelineStartOpened opened, CancellationToken ct)
+    [ReturnsResultCodes(20807, 90830)]
+    [ReturnsResultCodeRange(150830, 150831)]
+    private async Task<Result<Guid>> QueueOpened(PipelineStart start, IPipelineImplementationConfiguration pipeline, PipelineStartOpened opened, CancellationToken ct)
     {
         var executionId = opened.ExecutionId;
         if (start.AwaitCompletion && _signaler is null)
-            return GenericResult<Guid>.Failure(PipelineRunStartLog.CompletionNotAwaitable(_logger, pipeline.Name));
+            return Failure.From(PipelineRunStartLog<QueuedPipelineRunner>.CompletionNotAwaitable(_logger, pipeline.Name));
 
         var signaler = start.AwaitCompletion ? _signaler : null;
         signaler?.Register(executionId);
@@ -245,15 +275,15 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
         if (enqueued.IsAccepted)
         {
             if (heldUntil is { } due)
-                PipelineRunStartLog.RunHeldUntilDue(_logger, pipeline.Name, executionId, start.TriggerSource, due);
+                PipelineRunStartLog<QueuedPipelineRunner>.RunHeldUntilDue(_logger, pipeline.Name, executionId, start.TriggerSource, due);
             else
-                PipelineRunStartLog.OpenedRunQueued(_logger, pipeline.Name, executionId, start.TriggerSource);
-            return GenericResult<Guid>.Success(executionId);
+                PipelineRunStartLog<QueuedPipelineRunner>.OpenedRunQueued(_logger, pipeline.Name, executionId, start.TriggerSource);
+            return Result<Guid>.Succeeded(executionId);
         }
 
         signaler?.Deregister(executionId);
-        PipelineRunStartLog.OpenedRunNotQueued(_logger, pipeline.Name, executionId, enqueued.Code);
-        return GenericResult<Guid>.Failure(OpenedRefusal(enqueued));
+        PipelineRunStartLog<QueuedPipelineRunner>.OpenedRunNotQueued(_logger, pipeline.Name, executionId, enqueued.Code);
+        return Failure.From(OpenedRefusal(enqueued));
     }
 
     /// <summary>
@@ -263,19 +293,21 @@ public sealed class QueuedPipelineRunner : IPipelineRunner
     /// <param name="started">What <see cref="Start"/> answered.</param>
     /// <param name="refusal">The queue's refusal, with its code and reason; none when the start was not refused by the queue.</param>
     /// <returns><see langword="true"/> when the start was refused by the queue.</returns>
-    public static bool IsQueueRefusal(IGenericResult started, [NotNullWhen(true)] out PipelineEnqueueResult? refusal)
+    public static bool IsQueueRefusal(Result started, [NotNullWhen(true)] out PipelineEnqueueResult? refusal)
     {
         refusal = started.FirstFailureMessage() is { } failure ? RefusalOf(failure) : null;
         return refusal is not null;
     }
 
     // Each reason the queue gives is its own coded refusal, so a caller tells them apart by the number and never by the text; the text is the queue's reason.
+    [ReturnsResultCodes(90830)]
+    [ReturnsResultCodeRange(150830, 150831)]
     private IGenericMessage OpenedRefusal(PipelineEnqueueResult enqueued) =>
         string.Equals(enqueued.Code, PipelineEnqueueResult.QueueFullCode, StringComparison.Ordinal)
-            ? PipelineRunStartLog.OpenedRunQueueFull(_logger, enqueued.Reason)
+            ? PipelineRunStartLog<QueuedPipelineRunner>.OpenedRunQueueFull(_logger, enqueued.Reason)
             : string.Equals(enqueued.Code, PipelineEnqueueResult.ServerBusyCode, StringComparison.Ordinal)
-                ? PipelineRunStartLog.OpenedRunStopped(_logger, enqueued.Reason)
-                : PipelineRunStartLog.OpenedRunRefusalNotRecorded(_logger, enqueued.Reason);
+                ? PipelineRunStartLog<QueuedPipelineRunner>.OpenedRunStopped(_logger, enqueued.Reason)
+                : PipelineRunStartLog<QueuedPipelineRunner>.OpenedRunRefusalNotRecorded(_logger, enqueued.Reason);
 
     // The numbers are the EventIds of the three refusals above (PipelineRunStartLog); QueuedRuns.feature (Fdw.Services.Etl.Tests) reads each back through a real start.
     // A number no QueueRefusal holds is not a refusal of the queue.

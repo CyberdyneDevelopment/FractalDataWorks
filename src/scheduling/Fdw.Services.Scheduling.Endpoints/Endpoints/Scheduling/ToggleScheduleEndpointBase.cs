@@ -20,7 +20,7 @@ public abstract class ToggleScheduleEndpointBase<TConfig> : Endpoint<ToggleSched
         private readonly ScheduleConfigurationProvider _provider;
 
     /// <summary>Initializes a new instance of the <see cref="ToggleScheduleEndpointBase{TConfig}"/> class.</summary>
-    protected ToggleScheduleEndpointBase(ILogger logger, ScheduleConfigurationProvider provider)
+    protected ToggleScheduleEndpointBase(ILogger<ToggleScheduleEndpointBase<TConfig>> logger, ScheduleConfigurationProvider provider)
     {
         Logger = logger;
         _provider = provider;
@@ -34,7 +34,7 @@ public abstract class ToggleScheduleEndpointBase<TConfig> : Endpoint<ToggleSched
     protected virtual string WritePolicy => $"{ResourceName}:write";
 
     /// <summary>Gets the logger instance. Resolved during HandleAsync.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<ToggleScheduleEndpointBase<TConfig>> Logger { get; }
 
     /// <summary>Configures the endpoint route, policies, and OpenAPI metadata.</summary>
     public override void Configure()
@@ -58,24 +58,24 @@ public abstract class ToggleScheduleEndpointBase<TConfig> : Endpoint<ToggleSched
         
         var existingResult = await _provider.Get(req.Name, ct).ConfigureAwait(false);
 
-        if (existingResult.IsFailure)
+        if (!existingResult.HasSucceeded(out var existing))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(existingResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (existingResult.Value is null)
+        if (existing is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchedulingAnswerLog.ToggleScheduleTogglescheduleNotFound(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchedulingAnswerLog<ToggleScheduleEndpointBase<TConfig>>.ToggleScheduleTogglescheduleNotFound(Logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // Flips what is stored. The request used to carry the desired value, and the client posts an empty
         // body, so every "toggle" set it to false. Setting an explicit value is the update endpoint's job.
-        var updated = UpdateEnabledStatus((TConfig)existingResult.Value, !existingResult.Value.IsEnabled);
+        var updated = UpdateEnabledStatus((TConfig)existing, !existing.IsEnabled);
 
         var saveResult = await _provider.Update(updated, "Schedule", updated.Implementation, updated.Name, ct).ConfigureAwait(false);
-        if (saveResult.IsFailure)
+        if (!saveResult.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(saveResult, HttpContext)).ConfigureAwait(false);
             return;

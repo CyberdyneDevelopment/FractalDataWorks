@@ -90,7 +90,7 @@ public static class GeneratorRequirementScanner
     /// <returns>The simple name without namespace or "Attribute" suffix.</returns>
     private static string Simplify(string written)
     {
-        var lastDot = written.LastIndexOf('.');
+        var lastDot = written.AsSpan().LastIndexOf('.');
         var simple = lastDot >= 0 ? written[(lastDot + 1)..] : written;
 
         return simple.EndsWith("Attribute", StringComparison.Ordinal)

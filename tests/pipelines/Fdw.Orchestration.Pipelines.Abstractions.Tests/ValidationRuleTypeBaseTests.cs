@@ -20,7 +20,7 @@ public class ValidationRuleTypeBaseTests
         {
         }
 
-        public override Task<IGenericResult<TypedValidationResult>> Validate(
+        public override Task<Result<TypedValidationResult>> Validate(
             IReadOnlyDictionary<string, object?> record,
             IReadOnlyList<string> fields,
             IReadOnlyDictionary<string, object?> parameters,
@@ -28,7 +28,7 @@ public class ValidationRuleTypeBaseTests
             CancellationToken cancellationToken = default)
         {
             return Task.FromResult(
-                GenericResult<TypedValidationResult>.Success(TypedValidationResult.Success()));
+                Result<TypedValidationResult>.Succeeded(TypedValidationResult.Success()));
         }
     }
 
@@ -102,7 +102,7 @@ public class ValidationRuleTypeBaseTests
 
         var result = await sut.Validate(record, fields, parameters, NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.IsValid.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.IsValid.ShouldBeTrue();
     }
 }

@@ -23,22 +23,24 @@ public sealed class ContinuationTokenStyle : HttpPagingStyleBase
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<HttpPagingPlan> CreatePlan(HttpPagingSettings settings, HttpReadWindow window)
+    [ReturnsResultCodes(21013, 21015, 61014, 91010)]
+    protected override Result<HttpPagingPlan> CreatePlan(HttpPagingSettings settings, HttpReadWindow window)
     {
         var fromStart = FromTheStart(settings, window.Skip);
-        if (fromStart.IsFailure) return fromStart.ToNewResult<HttpPagingPlan>();
+        if (!fromStart.IsSuccess) return fromStart.PassUp<HttpPagingPlan>();
         var pageSize = SizeAskedFor(settings);
-        if (pageSize.IsFailure) return pageSize.ToNewResult<HttpPagingPlan>();
+        if (!pageSize.HasSucceeded(out var pageSizeValue)) return pageSize.PassUp<HttpPagingPlan>();
         var maxPages = WholeNumber(settings, HttpPagingProperties.MaxPages, 1);
-        if (maxPages.IsFailure) return maxPages.ToNewResult<HttpPagingPlan>();
+        if (!maxPages.HasSucceeded(out var maxPagesValue)) return maxPages.PassUp<HttpPagingPlan>();
 
-        return GenericResult<HttpPagingPlan>.Success(new Tokens(
-            Name, settings, pageSize.Value, maxPages.Value, window,
+        return Result<HttpPagingPlan>.Succeeded(new Tokens(
+            Name, settings, pageSizeValue, maxPagesValue, window,
             Stated(settings, HttpPagingProperties.TokenPath)!, Stated(settings, HttpPagingProperties.TokenParameter)!));
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<HttpPagingWindow> CreateWindow(HttpPagingSettings settings, int skip, int? take)
+    [ReturnsResultCodes(21015, 91010)]
+    protected override Result<HttpPagingWindow> CreateWindow(HttpPagingSettings settings, int skip, int? take)
         => SizedFromTheStart(settings, skip, take);
 
     private sealed class Tokens(string style, HttpPagingSettings settings, int pageSize, int maxPages, HttpReadWindow window, string path, string parameter)
@@ -46,13 +48,14 @@ public sealed class ContinuationTokenStyle : HttpPagingStyleBase
     {
         public override bool ReadsBody => true;
 
-        protected override IGenericResult<Uri?> NextPage(HttpPageOutcome outcome)
+        [ReturnsResultCodes(71012, 91010)]
+        protected override Result<Uri?> NextPage(HttpPageOutcome outcome)
         {
             var token = JsonBodyPath.Text(ConnectionName, Logger, outcome.Page, outcome.Body, path);
-            if (token.IsFailure) return token.ToNewResult<Uri?>();
-            return string.IsNullOrWhiteSpace(token.Value)
-                ? GenericResult<Uri?>.Success(null)
-                : GenericResult<Uri?>.Success(HttpQuery.With(outcome.Request, (parameter, token.Value)));
+            if (!token.HasSucceeded(out var tokenValue)) return token.PassUp<Uri?>();
+            return string.IsNullOrWhiteSpace(tokenValue)
+                ? Result<Uri?>.NoValue()
+                : Result<Uri?>.Succeeded(HttpQuery.With(outcome.Request, (parameter, tokenValue)));
         }
     }
 }

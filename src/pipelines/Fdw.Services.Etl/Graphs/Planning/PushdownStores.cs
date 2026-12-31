@@ -13,16 +13,24 @@ public static class PushdownStores
     /// <param name="read">The read's component name, for the trace.</param>
     /// <param name="target">The container it reads.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The store's key; empty, with the reason in the trace, when the container is not described.</returns>
-    public static async Task<string> Key(PushdownScope scope, string read, DataStoreTarget target, CancellationToken cancellationToken = default)
+    /// <returns>The store's key; empty, with the reason in the trace, when the container is not described; a cancel of the description is passed up whole.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<string>> Key(PushdownScope scope, string read, DataStoreTarget target, CancellationToken cancellationToken = default)
     {
         var described = await scope.Describe(target, cancellationToken).ConfigureAwait(false);
-        if (described.IsFailure)
+        if (described.IsCancelled)
         {
-            PushdownLog.FederatedReadStoreUnknown(scope.Logger, scope.Graph.Name, read, described.FailureReason().Message);
-            return string.Empty;
+            return described.PassUp<string>();
         }
 
-        return described.Value is { } container ? $"data store {container.DataStoreId:D}" : string.Empty;
+        if (!described.HasSucceeded(out var describedValue))
+        {
+            // The read stays in memory; its store is not counted.
+            described.LogAndEnd(reason => PushdownLog<PushdownScope>.FederatedReadStoreUnknown(scope.Logger, scope.Graph.Name, read, reason.Message));
+            return Result<string>.Succeeded(string.Empty);
+        }
+
+        return Result<string>.Succeeded(describedValue is { } container ? $"data store {container.DataStoreId:D}" : string.Empty);
     }
 }

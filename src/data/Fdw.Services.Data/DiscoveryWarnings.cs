@@ -19,8 +19,9 @@ internal static class DiscoveryWarnings
     /// <param name="value">What the work produced.</param>
     /// <param name="warnings">The messages the discovery returned with its success.</param>
     /// <returns>A plain success when there is no warning; otherwise a success with warnings carrying every one of them.</returns>
-    internal static IGenericResult<T> Carry<T>(T value, IReadOnlyList<IGenericMessage> warnings)
-        => warnings.Count == 0
-            ? GenericResult<T>.Success(value)
-            : GenericResult<T>.Success(value, ResultStatuses.ByName("SuccessWithWarnings"), warnings.ToArray());
+    [ReturnsResultCodes]
+    internal static Result<T> Carry<T>(T value, IReadOnlyList<IGenericMessage> warnings)
+        => value is null
+            ? warnings.Count == 0 ? Result<T>.NoValue() : Result<T>.NoValue(ResultStatuses.ByName("SuccessWithWarnings"), warnings.ToArray())
+            : warnings.Count == 0 ? Result<T>.Succeeded(value) : Result<T>.Succeeded(value, ResultStatuses.ByName("SuccessWithWarnings"), warnings.ToArray());
 }

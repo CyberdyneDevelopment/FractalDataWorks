@@ -53,7 +53,7 @@ public abstract class SaveDataTestSuiteEndpointBase : Endpoint<SaveDataTestSuite
                 Tags = [.. req.Tags.Select(tag => new DataTestSuiteTagConfiguration { Name = tag })],
             },
             ct).ConfigureAwait(false);
-        if (saved.IsFailure || saved.Value is not { } undefined)
+        if (!saved.HasSucceeded(out var savedValue) || savedValue is not { } undefined)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(saved, HttpContext)).ConfigureAwait(false);
             return;

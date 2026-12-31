@@ -45,12 +45,12 @@ public sealed class PermissionDescriptionsTests
                         if (texts.TryGetValue(idOf(thing), out var text)) fill(thing, text);
                     }
                 })
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
     private void TheReaderFails<T>()
         => _reader
             .Setup(r => r.Fill("Permission", "Text", It.IsAny<IReadOnlyList<T>>(), It.IsAny<Func<T, Guid>>(), It.IsAny<Action<T, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -79,7 +79,7 @@ public sealed class PermissionDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Permission", "Text", First, "first", text, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var written = await Provider().Written(new PermissionImplementationConfiguration { Id = First, Name = "first", Description = text }, null!, TestContext.Current.CancellationToken);
 
@@ -93,7 +93,7 @@ public sealed class PermissionDescriptionsTests
     {
         _writer
             .Setup(w => w.Describe("Permission", "Text", First, "first", "Text", It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Failure(new Fdw.Messages.GenericMessage("language not stated")));
+            .ReturnsAsync(Failure.From(new Fdw.Messages.GenericMessage("language not stated")));
 
         var written = await Provider().Written(new PermissionImplementationConfiguration { Id = First, Name = "first", Description = "Text" }, null!, TestContext.Current.CancellationToken);
 
@@ -139,9 +139,9 @@ public sealed class PermissionDescriptionsTests
         await cancelled.CancelAsync();
         _reader
             .Setup(r => r.Fill("Permission", "Text", It.IsAny<IReadOnlyList<IPermissionImplementationConfiguration>>(), It.IsAny<Func<IPermissionImplementationConfiguration, Guid>>(), It.IsAny<Action<IPermissionImplementationConfiguration, string>>(), cancelled.Token))
-            .ReturnsAsync(GenericResult.Success());
-        _writer.Setup(w => w.Describe("Permission", "Text", First, "first", "Text", It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult.Success());
-        _writer.Setup(w => w.DeleteAbout("Permission", First, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
+        _writer.Setup(w => w.Describe("Permission", "Text", First, "first", "Text", It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(Result.Succeeded());
+        _writer.Setup(w => w.DeleteAbout("Permission", First, It.IsAny<ConfigurationWriteScope>(), cancelled.Token)).ReturnsAsync(Result.Succeeded());
 
         await Provider().Read([new PermissionImplementationConfiguration { Id = First, Name = "first" }], null, cancelled.Token);
         await Provider().Written(new PermissionImplementationConfiguration { Id = First, Name = "first", Description = "Text" }, null!, cancelled.Token);
@@ -155,7 +155,7 @@ public sealed class PermissionDescriptionsTests
     [Trait("Priority", "P0")]
     public async Task DeletingPermissionRemovesItsDescriptionsInEveryLanguage()
     {
-        _writer.Setup(w => w.DeleteAbout("Permission", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _writer.Setup(w => w.DeleteAbout("Permission", First, It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         (await Provider().RemoveReferences(First, null!, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 

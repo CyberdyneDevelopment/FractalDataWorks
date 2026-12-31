@@ -63,7 +63,7 @@ var result = orderService.CreateOrder("customer-123", "product-456", 2);
 PrintResult(result);
 ```
 
-Where `PrintResult` walks `IGenericResult<T>.IsSuccess`, `.Value`, and `.Messages` (lines 80-89).
+Where `PrintResult` walks the result with `HasSucceeded(out var value)` and `.Messages` (lines 80-89).
 
 ### 3. Configuration Pattern
 

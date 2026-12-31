@@ -38,7 +38,9 @@ public static class GraphDataSetCheck
     /// <param name="logger">The logger each problem is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Every problem and every intended source not bound yet, or the failure of a read.</returns>
-    public static async Task<IGenericResult<GraphDataSetCheckResult>> Check(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<GraphDataSetCheckResult>> Check(
         IGraphDataSetConfiguration draft, IGraphDataSetSources sources, ILogger logger, CancellationToken cancellationToken = default)
     {
         var problems = new List<GraphDataSetProblem>();
@@ -52,19 +54,19 @@ public static class GraphDataSetCheck
 
         var facts = new Dictionary<string, GraphDataSetSourceFacts>(StringComparer.OrdinalIgnoreCase);
         var read = await ReadSources(draft, sources, facts, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            return read.ToNewResult<GraphDataSetCheckResult>();
+            return read.PassUp<GraphDataSetCheckResult>();
         }
 
-        problems.AddRange(MissingSources(draft, facts, read.Value, logger));
-        var containers = await ReadContainers(draft, sources, read.Value, cancellationToken).ConfigureAwait(false);
-        if (containers.IsFailure || containers.Value is null)
+        problems.AddRange(MissingSources(draft, facts, readValue, logger));
+        var containers = await ReadContainers(draft, sources, readValue, cancellationToken).ConfigureAwait(false);
+        if (!containers.HasSucceeded(out var containersValue) || containersValue is null)
         {
-            return containers.ToNewResult<GraphDataSetCheckResult>();
+            return containers.PassUp<GraphDataSetCheckResult>();
         }
 
-        problems.AddRange(ContainerProblems(draft, containers.Value, read.Value, logger));
+        problems.AddRange(ContainerProblems(draft, containersValue, readValue, logger));
         FillIntentIds(draft, facts);
         problems.AddRange(IntentProblems(draft, facts, logger));
         if (draft.IsBound())
@@ -73,13 +75,13 @@ public static class GraphDataSetCheck
         }
 
         var cycle = await Cycle(draft, sources, facts, logger, cancellationToken).ConfigureAwait(false);
-        if (cycle.IsFailure || cycle.Value is null)
+        if (!cycle.HasSucceeded(out var cycleValue) || cycleValue is null)
         {
-            return cycle.ToNewResult<GraphDataSetCheckResult>();
+            return cycle.PassUp<GraphDataSetCheckResult>();
         }
 
-        problems.AddRange(cycle.Value);
-        return GenericResult<GraphDataSetCheckResult>.Success(new GraphDataSetCheckResult(problems, NotBound(draft, facts, read.Value)));
+        problems.AddRange(cycleValue);
+        return Result<GraphDataSetCheckResult>.Succeeded(new GraphDataSetCheckResult(problems, NotBound(draft, facts, readValue)));
     }
 
     private static IEnumerable<GraphDataSetProblem> DuplicateFields(IGraphDataSetConfiguration draft, ILogger logger)
@@ -136,7 +138,9 @@ public static class GraphDataSetCheck
 
     // The data sets the draft reads or intends to read, and the data stores it names, each asked once for the whole draft. The draft's own name is not asked: the
     // draft replaces whatever is stored under it, and a component that reads it is for the cycle to name.
-    private static async Task<IGenericResult<IReadOnlySet<string>>> ReadSources(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlySet<string>>> ReadSources(
         IGraphDataSetConfiguration draft, IGraphDataSetSources sources, Dictionary<string, GraphDataSetSourceFacts> facts, CancellationToken cancellationToken)
     {
         var dataSets = draft.Components.Select(component => component.DataSetName)
@@ -146,12 +150,12 @@ public static class GraphDataSetCheck
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         var read = await sources.DataSets(dataSets, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            return read.ToNewResult<IReadOnlySet<string>>();
+            return read.PassUp<IReadOnlySet<string>>();
         }
 
-        foreach (var entry in read.Value)
+        foreach (var entry in readValue)
         {
             facts[entry.Key] = entry.Value;
         }
@@ -194,22 +198,24 @@ public static class GraphDataSetCheck
         draft.Components.Where(component => !string.IsNullOrEmpty(component.ContainerName) && !string.IsNullOrEmpty(component.DataStoreName) && stores.Contains(component.DataStoreName));
 
     // Where each data store holds the containers the draft names, one read of the store for all of them (FDW-5408).
-    private static async Task<IGenericResult<Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>>>> ReadContainers(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>>>> ReadContainers(
         IGraphDataSetConfiguration draft, IGraphDataSetSources sources, IReadOnlySet<string> stores, CancellationToken cancellationToken)
     {
         var found = new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>>(StringComparer.OrdinalIgnoreCase);
         foreach (var store in NamedContainers(draft, stores).GroupBy(component => component.DataStoreName!, StringComparer.OrdinalIgnoreCase))
         {
             var read = await sources.Containers(store.Key, [.. store.Select(component => component.ContainerName!)], cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is null)
+            if (!read.HasSucceeded(out var readValue) || readValue is null)
             {
-                return read.ToNewResult<Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>>>();
+                return read.PassUp<Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>>>();
             }
 
-            found[store.Key] = read.Value;
+            found[store.Key] = readValue;
         }
 
-        return GenericResult<Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>>>.Success(found);
+        return Result<Dictionary<string, IReadOnlyDictionary<string, IReadOnlyList<string>>>>.Succeeded(found);
     }
 
     // A container the data store does not hold, one it holds only in paths other than the component states, and one it holds in more than one path when the component states none: three reasons, three codes.
@@ -277,7 +283,9 @@ public static class GraphDataSetCheck
 
     // The data sets the draft reads, through each other, as the draft states its own reads now. A cycle is named at the component that reads the data
     // set the cycle goes through first.
-    private static async Task<IGenericResult<IReadOnlyList<GraphDataSetProblem>>> Cycle(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<IReadOnlyList<GraphDataSetProblem>>> Cycle(
         IGraphDataSetConfiguration draft, IGraphDataSetSources sources, Dictionary<string, GraphDataSetSourceFacts> facts, ILogger logger, CancellationToken cancellationToken)
     {
         var found = await GraphDataSetCycles.Find(
@@ -289,33 +297,31 @@ public static class GraphDataSetCheck
                 if (unread.Count > 0)
                 {
                     var read = await sources.DataSets(unread, token).ConfigureAwait(false);
-                    if (read.IsFailure || read.Value is null)
+                    if (!read.HasSucceeded(out var readValue) || readValue is null)
                     {
-                        return read.ToNewResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>();
+                        return read.PassUp<IReadOnlyDictionary<string, IReadOnlyList<string>>>();
                     }
 
-                    foreach (var entry in read.Value)
+                    foreach (var entry in readValue)
                     {
                         facts[entry.Key] = entry.Value;
                     }
                 }
 
-                return GenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>.Success(
-                    names.ToDictionary(name => name, name => facts[name].Reads, StringComparer.OrdinalIgnoreCase));
+                return Result<IReadOnlyDictionary<string, IReadOnlyList<string>>>.Succeeded(names.ToDictionary(name => name, name => facts[name].Reads, StringComparer.OrdinalIgnoreCase));
             },
             cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is null)
+        if (!found.HasSucceeded(out var foundValue) || foundValue is null)
         {
-            return found.ToNewResult<IReadOnlyList<GraphDataSetProblem>>();
+            return found.PassUp<IReadOnlyList<GraphDataSetProblem>>();
         }
 
         // Why First: the cycle starts at the draft and goes to a data set the draft reads, and the draft's reads are its components' data set names.
-        return GenericResult<IReadOnlyList<GraphDataSetProblem>>.Success(
-            found.Value.HasCycle
+        return Result<IReadOnlyList<GraphDataSetProblem>>.Succeeded(foundValue.HasCycle
                 ? [GraphDataSetProblems.Of(
                     "GraphDataSetCycle", logger,
-                    ResultDetails.Create("dataSet", draft.Name, "cycle", string.Join(" -> ", found.Value.Cycle)),
-                    Components, draft.Components.First(component => string.Equals(component.DataSetName, found.Value.Cycle[1], StringComparison.OrdinalIgnoreCase)).Name)]
+                    ResultDetails.Create("dataSet", draft.Name, "cycle", string.Join(" -> ", foundValue.Cycle)),
+                    Components, draft.Components.First(component => string.Equals(component.DataSetName, foundValue.Cycle[1], StringComparison.OrdinalIgnoreCase)).Name)]
                 : []);
     }
 

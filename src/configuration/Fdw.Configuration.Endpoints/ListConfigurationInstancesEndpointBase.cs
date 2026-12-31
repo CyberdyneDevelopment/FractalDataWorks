@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
-using Fdw.Commands.Data;
 using Fdw.Configuration.Endpoints.Logging;
 using Fdw.Data.Abstractions;
 using Fdw.Services.Data.Abstractions;
@@ -27,10 +26,18 @@ public abstract class ListConfigurationInstancesEndpointBase : Endpoint<ListConf
 
     // The platform's own rows are read through the configuration gateway onto that store, never the request-facing
     // Main gateway (FDW-1068): Main runs whatever data store a request names, and these rows are not a request's to name.
-    private IDataGateway Gateway => _configurationGateways.Get(PlatformConfigurationConnection) is { IsSuccess: true, Value: { } gateway }
-        ? gateway
-        : throw new InvalidOperationException(
-            $"No configuration gateway is available for connection '{PlatformConfigurationConnection}'. It must be declared in the host's configurationSchema.json.");
+    private IDataGateway Gateway
+    {
+        get
+        {
+            var found = _configurationGateways.Get(PlatformConfigurationConnection);
+            return found.HasSucceeded(out var foundValue) && foundValue is { } gateway
+                ? gateway
+                : throw new InvalidOperationException(
+                    $"No configuration gateway is available for connection '{PlatformConfigurationConnection}'. It must be declared in the host's configurationSchema.json. Reason: {found.NoValueReason().Message}",
+                    new UnsuccessfulResultException(found.PassUp()));
+        }
+    }
     private readonly IConfigurationContainerLookup _containerLookup;
     private readonly ILogger<ListConfigurationInstancesEndpointBase> _logger;
 
@@ -53,88 +60,98 @@ public abstract class ListConfigurationInstancesEndpointBase : Endpoint<ListConf
         Summary(s =>
         {
             s.Summary = "List configuration instances";
-            s.Description = "Returns all configuration instances, optionally filtered by category.";
+            s.Description = "Returns the configuration instances of the platform store, optionally filtered by category.";
         });
     }
 
     /// <inheritdoc/>
     public override async Task HandleAsync(ListConfigurationInstancesRequest req, CancellationToken ct)
     {
-        ConfigurationEndpointLog.ListingInstances(_logger, req.Category ?? LogPlaceholders.Null);
+        ConfigurationEndpointLog<ListConfigurationInstancesEndpointBase>.ListingInstances(_logger, req.Category ?? LogPlaceholders.Null);
 
-        // A container whose rows hang from another container's rows holds part of a configuration, never an instance (FDW-4644).
-        var containers = TopLevelConfigurationContainers.Of(
-            string.IsNullOrEmpty(req.Category) ? _containerLookup.All() : _containerLookup.ByCategory(req.Category),
-            _logger);
-
-        var tableGroups = containers
-            .GroupBy(c => $"{c.Parent.Name}.{c.Name}", StringComparer.Ordinal)
-            .ToList();
-
-        List<ConfigurationInstanceSummaryResponse> instances;
-        try
+        var declared = string.IsNullOrEmpty(req.Category) ? _containerLookup.All() : _containerLookup.ByCategory(req.Category);
+        if (!declared.HasSucceeded(out var declaredValue) || declaredValue is null)
         {
-            instances = await QueryInstances(tableGroups, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            ConfigurationEndpointLog.TableQueryFailed(_logger, ex, "configuration", "listing instances");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(ConfigurationEndpointLog.ListConfigurationInstancesFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(declared, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        ConfigurationEndpointLog.InstancesRetrieved(_logger, instances.Count);
+        var marked = ConfigurationInstanceContainers.Of(declaredValue, _logger);
+        if (!marked.HasSucceeded(out var containers) || containers is null)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(marked, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        Result<List<ConfigurationInstanceSummaryResponse>> queried;
+        try
+        {
+            queried = await QueryInstances(containers, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            ConfigurationEndpointLog<ListConfigurationInstancesEndpointBase>.TableQueryFailed(_logger, ex, "configuration", "listing instances");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(ConfigurationEndpointLog<ListConfigurationInstancesEndpointBase>.ListConfigurationInstancesFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (!queried.HasSucceeded(out var instances) || instances is null)
+        {
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(queried, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        ConfigurationEndpointLog<ListConfigurationInstancesEndpointBase>.InstancesRetrieved(_logger, instances.Count);
         await Send.OkAsync(
             instances.OrderBy(i => i.Category, StringComparer.Ordinal)
                 .ThenBy(i => i.Name, StringComparer.Ordinal).ToList(), ct).ConfigureAwait(false);
     }
 
-    private async Task<List<ConfigurationInstanceSummaryResponse>> QueryInstances(
-        List<IGrouping<string, IDataContainer>> tableGroups,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<List<ConfigurationInstanceSummaryResponse>>> QueryInstances(
+        List<IDataContainer> containers,
         CancellationToken ct)
     {
         var instances = new List<ConfigurationInstanceSummaryResponse>();
 
-        foreach (var group in tableGroups)
+        foreach (var container in containers)
         {
-            var container = group.First();
-
             try
             {
-                var command = DataQuery.From<ConfigurationRecord>(PlatformConfigurationConnection, container.Parent.Name, container.Name)
-                    .Build();
+                var result = await ConfigurationInstanceContainers.CurrentRows(Gateway, container, name: null, _logger, ct).ConfigureAwait(false);
+                if (!result.HasSucceeded(out var rows))
+                    return result.PassUp<List<ConfigurationInstanceSummaryResponse>>();
 
-                var result = await Gateway.Execute<IEnumerable<ConfigurationRecord>>(command, ct)
-                    .ConfigureAwait(false);
-
-                if (result.IsSuccess && result.Value != null)
+                foreach (var row in rows ?? [])
                 {
-                    foreach (var record in result.Value)
-                    {
-                        instances.Add(MapToSummary(record, container));
-                    }
+                    var read = ConfigurationInstanceRow.Read(row, container, _logger);
+                    if (!read.HasSucceeded(out var instance) || instance is null)
+                        return read.PassUp<List<ConfigurationInstanceSummaryResponse>>();
+
+                    instances.Add(MapToSummary(instance, container));
                 }
             }
             catch (Exception ex)
             {
-                ConfigurationEndpointLog.TableQueryFailed(_logger, ex, container.Name, "configuration instances");
+                ConfigurationEndpointLog<ListConfigurationInstancesEndpointBase>.TableQueryFailed(_logger, ex, container.Name, "configuration instances");
                 throw;
             }
         }
 
-        return instances;
+        return Result<List<ConfigurationInstanceSummaryResponse>>.Succeeded(instances);
     }
 
-    private static ConfigurationInstanceSummaryResponse MapToSummary(ConfigurationRecord record, IDataContainer container)
+    private static ConfigurationInstanceSummaryResponse MapToSummary(ConfigurationInstanceRow row, IDataContainer container)
     {
         return new ConfigurationInstanceSummaryResponse
         {
-            Id = record.Id,
-            Name = record.Name,
-            ServiceType = record.Type,
+            Id = row.Id,
+            Name = row.Name,
+            ServiceType = row.ServiceType,
             Category = container.Parent.Name,
-            CreatedAt = record.CreatedAt,
-            ModifiedAt = record.ModifiedAt
+            CreatedAt = row.CreatedAt,
+            ModifiedAt = row.ModifiedAt
         };
     }
 }

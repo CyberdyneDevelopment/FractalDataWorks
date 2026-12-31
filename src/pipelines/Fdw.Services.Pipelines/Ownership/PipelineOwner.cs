@@ -29,7 +29,7 @@ public sealed class PipelineOwner
     private readonly IAuthenticationContextAccessor _authentication;
     private readonly IOrganizationScope _scope;
     private readonly IOrganizationConfigurationProvider _organizations;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineOwner> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineOwner"/> class.</summary>
     /// <param name="authentication">The ambient authentication context: the caller's active tenant and organization.</param>
@@ -49,57 +49,61 @@ public sealed class PipelineOwner
     /// <param name="requestedOrganizationId">The organization the request names; null when it names none.</param>
     /// <param name="cancellationToken">Cancels the checks.</param>
     /// <returns>The organization's Id; a coded failure when there is none, or the caller may not make a pipeline there.</returns>
-    public async Task<IGenericResult<Guid>> OrganizationOfNew(Guid? requestedOrganizationId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Guid>> OrganizationOfNew(Guid? requestedOrganizationId, CancellationToken cancellationToken = default)
     {
         var caller = _authentication.Current;
         var chosen = Choose(requestedOrganizationId, caller?.ActiveOrgId);
         if (chosen.Organization is not { } organizationId)
         {
-            return GenericResult<Guid>.Failure(PipelineOwnerLog.NoOrganization(_logger));
+            return Failure.From(PipelineOwnerLog<PipelineOwner>.NoOrganization(_logger));
         }
 
         var tenant = await _scope.TenantOf(WriteRight, organizationId, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out var tenantValue))
         {
             return tenant;
         }
 
-        if (caller?.ActiveTenantId != tenant.Value)
+        if (caller?.ActiveTenantId != tenantValue)
         {
-            return GenericResult<Guid>.Failure(PipelineOwnerLog.OrganizationOfAnotherTenant(
-                _logger, organizationId, tenant.Value, caller?.ActiveTenantId));
+            return Failure.From(PipelineOwnerLog<PipelineOwner>.OrganizationOfAnotherTenant(
+                _logger, organizationId, tenantValue, caller?.ActiveTenantId));
         }
 
         var organization = (await _organizations.Get(organizationId, cancellationToken).ConfigureAwait(false)).WhenAbsent(
-            () => GenericResult<IOrganizationImplementationConfiguration>.Failure(PipelineOwnerLog.OrganizationNotFound(_logger, organizationId)));
-        if (organization.IsFailure)
+            () => Failure.From(PipelineOwnerLog<PipelineOwner>.OrganizationNotFound(_logger, organizationId)));
+        if (!organization.HasSucceeded(out var organizationValue))
         {
-            return organization.ToNewResult<Guid>();
+            return organization.PassUp<Guid>();
         }
 
-        if (!organization.Value!.IsActive)
+        if (!organizationValue!.IsActive)
         {
-            return GenericResult<Guid>.Failure(PipelineOwnerLog.OrganizationNotActive(_logger, organizationId));
+            return Failure.From(PipelineOwnerLog<PipelineOwner>.OrganizationNotActive(_logger, organizationId));
         }
 
-        PipelineOwnerLog.OrganizationChosen(_logger, organizationId, chosen.Source);
-        return GenericResult<Guid>.Success(organizationId);
+        PipelineOwnerLog<PipelineOwner>.OrganizationChosen(_logger, organizationId, chosen.Source);
+        return Result<Guid>.Succeeded(organizationId);
     }
 
     /// <summary>Refuses an update that names an organization other than the one the pipeline already belongs to.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="logger">The logger.</param>
     /// <param name="pipelineName">The pipeline.</param>
     /// <param name="storedOrganizationId">The organization the stored pipeline belongs to; null when it belongs to none.</param>
     /// <param name="requestedOrganizationId">The organization the update names; null when it names none, which keeps the stored one.</param>
     /// <returns>Success; a coded failure when the update names another organization.</returns>
-    public static IGenericResult OrganizationUnchanged(ILogger logger, string pipelineName, Guid? storedOrganizationId, Guid? requestedOrganizationId)
+    [ReturnsResultCodes(20009)]
+    public static Result OrganizationUnchanged<TOwner>(ILogger<TOwner> logger, string pipelineName, Guid? storedOrganizationId, Guid? requestedOrganizationId)
     {
         if (requestedOrganizationId is not { } requested || requested == storedOrganizationId)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
-        return GenericResult.Failure(PipelineOwnerLog.OrganizationCannotChange(
+        return Failure.From(PipelineOwnerLog<TOwner>.OrganizationCannotChange(
             logger, pipelineName, storedOrganizationId, requested));
     }
 

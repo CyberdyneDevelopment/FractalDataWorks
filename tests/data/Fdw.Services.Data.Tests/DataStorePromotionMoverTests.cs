@@ -42,16 +42,16 @@ public sealed class DataStorePromotionMoverTests
             new Mock<IAuthenticationContextAccessor>().Object, new Mock<ICrossTenantChangePolicy>().Object, DataStoreDescriptionDoubles.Writer(),
             DataStoreDescriptionDoubles.Reader(), DataStoreDescriptionDoubles.Queries(), DataStoreDescriptionDoubles.Cited(Fdw.Services.Abstractions.CitedStates.Current), DataStoreDescriptionDoubles.Purposes());
         var store = new DataStoreImplementationConfiguration { Id = StoreId, Name = "SalesStore" };
-        return new PreparedDataStoreMove(provider, store, Request(), NullLogger.Instance);
+        return new PreparedDataStoreMove(provider, store, Request(), NullLogger<DataStorePromotionMover>.Instance);
     }
 
     private static async Task<ConfigurationWriteScope> Unit()
     {
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.BeginTransaction("Platform", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataGatewayTransaction>.Success(new Mock<IDataGatewayTransaction>().Object));
-        var begun = await ConfigurationWriteScope.Begin(gateway.Object, "Platform", NullLogger.Instance, TestContext.Current.CancellationToken);
-        return begun.Value.ShouldNotBeNull();
+            .ReturnsAsync(Result<IDataGatewayTransaction>.Succeeded(new Mock<IDataGatewayTransaction>().Object));
+        var begun = await ConfigurationWriteScope.Begin(gateway.Object, "Platform", NullLogger<DataStorePromotionMoverTests>.Instance, TestContext.Current.CancellationToken);
+        return begun.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class DataStorePromotionMoverTests
     public async Task TheMoveIsTheOneOwningLinkWrittenUnderTheTargetInTheUnitOfThePromotion()
     {
         _placement.Setup(p => p.Reown(It.IsAny<PlacementRequest>(), It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var unit = await Unit();
 
         var moved = await Prepared().Move(unit, TestContext.Current.CancellationToken);
@@ -83,7 +83,7 @@ public sealed class DataStorePromotionMoverTests
     [Fact]
     public async Task ARefusalOfThePlacementFailsTheMoveWithTheRefusalUnchanged()
     {
-        var refusal = GenericResult.Failure(new Fdw.Messages.GenericMessage("the placement refused"));
+        var refusal = Failure.From(new Fdw.Messages.GenericMessage("the placement refused"));
         _placement.Setup(p => p.Reown(It.IsAny<PlacementRequest>(), It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(refusal);
 

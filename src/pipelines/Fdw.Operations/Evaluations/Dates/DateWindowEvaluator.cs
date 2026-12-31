@@ -44,7 +44,7 @@ public sealed class DateWindowEvaluator : EvaluatorBase<IEvaluationSubject, Date
     /// <param name="zone">The zone its factory found for it.</param>
     /// <param name="kind">The window's kind.</param>
     /// <param name="logger">The logger.</param>
-    public DateWindowEvaluator(DateWindowEvaluationConfiguration configuration, TimeZoneInfo zone, IDateWindowKind kind, ILogger logger)
+    public DateWindowEvaluator(DateWindowEvaluationConfiguration configuration, TimeZoneInfo zone, IDateWindowKind kind, ILogger<DateWindowEvaluator> logger)
         : base(configuration, logger)
     {
         _zone = zone;
@@ -52,17 +52,19 @@ public sealed class DateWindowEvaluator : EvaluatorBase<IEvaluationSubject, Date
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<Measurement>> Measure(IEvaluationSubject subject, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Task<Result<Measurement>> Measure(IEvaluationSubject subject, CancellationToken cancellationToken = default)
     {
         var located = _kind.Locate(Configuration, subject.At, _zone, Logger);
-        if (located.IsFailure || located.Value is not { } occurrence)
+        if (!located.HasSucceeded(out var locatedValue) || locatedValue is not { } occurrence)
         {
-            return Task.FromResult(located.ToNewResult<Measurement>());
+            return Task.FromResult(located.PassUp<Measurement>());
         }
 
         var inside = occurrence.Holds(subject.At);
-        EvaluationLog.DateWindowMeasured(Logger, Configuration.Name, subject.At, inside, occurrence.Start, occurrence.End, _zone.Id);
-        return Task.FromResult<IGenericResult<Measurement>>(GenericResult<Measurement>.Success(Measurement.Of(new Dictionary<string, object?>(StringComparer.Ordinal)
+        EvaluationLog<EvaluatorBase<IEvaluationSubject, DateWindowEvaluationConfiguration>>.DateWindowMeasured(Logger, Configuration.Name, subject.At, inside, occurrence.Start, occurrence.End, _zone.Id);
+        return Task.FromResult<Result<Measurement>>(Result<Measurement>.Succeeded(Measurement.Of(new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             [Inside] = inside,
             [WindowStart] = occurrence.Start,

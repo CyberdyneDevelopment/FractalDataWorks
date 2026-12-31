@@ -24,16 +24,12 @@ internal sealed class RunLimitSettings : IEffectiveSettingsProvider
     public int Reads => Volatile.Read(ref _reads);
 
     /// <inheritdoc />
-    public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+    public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
     {
         Interlocked.Increment(ref _reads);
         var stated = string.Equals(settingName, SettingDefinitions.MaxConcurrentPipelineRunsPerServer, StringComparison.Ordinal) ? ServerLimit
             : string.Equals(settingName, SettingDefinitions.MaxConcurrentPipelineRunsPerTenant, StringComparison.Ordinal) ? TenantLimit
             : null;
-        return GenericResult<StatedSetting<T>>.Success(stated is { } limit ? StatedSetting<T>.Of((T)(object)limit) : StatedSetting<T>.Nothing);
+        return Task.FromResult(Result<StatedSetting<T>>.Succeeded(stated is { } limit ? StatedSetting<T>.Of((T)(object)limit) : StatedSetting<T>.Nothing));
     }
-
-    /// <inheritdoc />
-    public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-        => Task.FromResult(Read<T>(settingName, tenantId, roleName));
 }

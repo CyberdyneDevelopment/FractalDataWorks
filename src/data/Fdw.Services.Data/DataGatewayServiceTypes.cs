@@ -57,6 +57,18 @@ public partial class DataGatewayServiceTypes : ServiceTypeCollectionBase<
     /// </remarks>
     public static int UnpagedDataSetRowCap { get; set; } = 100_000;
 
+    /// <summary>
+    /// How long one query of a database may stay open while its rows go to a caller who asked for all of them. The query is closed then, and the rest of the
+    /// rows come from a new one that begins at the row reached.
+    /// </summary>
+    /// <remarks>
+    /// This is where the default is declared, and a host changes it at registration. A query whose rows the caller has not taken can hold shared locks, and a
+    /// writer of the table waits for them, so the caller's pace must not decide how long. A query that took longer than this to answer its first rows may stay
+    /// open that much longer, so opening never costs more than reading. A shorter time makes a writer wait less and opens more queries. Zero or less closes the
+    /// query after each batch.
+    /// </remarks>
+    public static TimeSpan LongestOpenRead { get; set; } = TimeSpan.FromSeconds(10);
+
     static DataGatewayServiceTypes()
     {
         // The domain providers this collection builds, built at start so a refused attach stops the host (FDW-8314).
@@ -65,9 +77,9 @@ public partial class DataGatewayServiceTypes : ServiceTypeCollectionBase<
         var collectOptions = RegisterFunc;
 
         // The gateway factories are built on the policy that says whether a join in memory ignores case, which the Settings service type registers (FDW-8053); checked once at Initialize, after every registration.
-        Requires<Fdw.Data.Abstractions.IInMemoryJoinPolicy>(DataGatewayLogger.JoinPolicyNotRegistered);
+        Requires<Fdw.Data.Abstractions.IInMemoryJoinPolicy>(DataGatewayLogger<Services.Abstractions.ServiceRequirement>.JoinPolicyNotRegistered);
         // The gateway factories pass the federation settings to every gateway they build, which the data store domain registers (FDW-8481).
-        Requires<FederationSettings>(DataGatewayLogger.FederationSettingsNotRegistered);
+        Requires<FederationSettings>(DataGatewayLogger<Services.Abstractions.ServiceRequirement>.FederationSettingsNotRegistered);
 
         // Domain-level, in the collection: the connection name is a value and the rest comes from
         // DI, which is why it is a factory delegate. It has to exist before an option can register
@@ -77,12 +89,10 @@ public partial class DataGatewayServiceTypes : ServiceTypeCollectionBase<
             // A page of no rows reads nothing, and a cap of no rows refuses every read: refused here, where a host sets them.
             var log = loggerFactory?.CreateLogger<DataGatewayServiceTypes>() ?? NullLogger<DataGatewayServiceTypes>.Instance;
             if (StableReadPageSize < 1)
-                return GenericResult<IHostApplicationBuilder>.Failure(
-                    DataServiceResultCodes.ByName("StableReadPageSizeInvalid"), log, ResultDetails.Create("pageSize", StableReadPageSize));
+                return Failure.From(DataServiceResultCodes.ByName("StableReadPageSizeInvalid"), log, ResultDetails.Create("pageSize", StableReadPageSize));
 
             if (UnpagedDataSetRowCap < 1)
-                return GenericResult<IHostApplicationBuilder>.Failure(
-                    DataServiceResultCodes.ByName("UnpagedDataSetRowCapInvalid"), log, ResultDetails.Create("rowCap", UnpagedDataSetRowCap));
+                return Failure.From(DataServiceResultCodes.ByName("UnpagedDataSetRowCapInvalid"), log, ResultDetails.Create("rowCap", UnpagedDataSetRowCap));
 
             builder.Services.TryAddSingleton<DataGatewayDomainConfigurationProvider>(sp =>
                 new DataGatewayDomainConfigurationProvider(
@@ -93,10 +103,10 @@ public partial class DataGatewayServiceTypes : ServiceTypeCollectionBase<
                 sp => sp.GetRequiredService<DataGatewayDomainConfigurationProvider>());
 
             var registered = collectOptions(builder, loggerFactory);
-            if (registered.IsFailure)
+            if (!registered.HasSucceeded(out _))
                 return registered;
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

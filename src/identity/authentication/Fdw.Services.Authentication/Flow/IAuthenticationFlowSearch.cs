@@ -13,6 +13,8 @@ namespace Fdw.Services.Authentication.Flow;
 /// Declared here and not on <see cref="IAuthenticationFlowAdministration"/>: the search is a <see cref="DomainSearch"/>, and the data abstractions that declare it
 /// reference the authentication abstractions.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAuthenticationFlowSearch
 {
     /// <summary>Returns the configured flows the request selects, switched on or not, loaded or not, in name order.</summary>
@@ -20,6 +22,6 @@ public interface IAuthenticationFlowSearch
     /// <param name="search">The text looked for and how, as far as the <c>DescriptionSearchReach</c> setting reaches; null when the request searches nothing.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The flows with their descriptions; a failure when the flows, the search or a description of a flow found cannot be read.</returns>
-    Task<IGenericResult<IReadOnlyList<AuthenticationFlowState>>> Get(
+    Task<Result<IReadOnlyList<AuthenticationFlowState>>> Get(
         IReadOnlyCollection<Guid> ids, DomainSearch? search, CancellationToken cancellationToken = default);
 }

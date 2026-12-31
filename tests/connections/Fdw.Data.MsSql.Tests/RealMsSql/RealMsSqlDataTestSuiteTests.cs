@@ -42,11 +42,11 @@ public sealed class RealMsSqlDataTestSuiteTests(DataTestSuiteDatabaseFixture fix
     public void WritesBothChildListsOfASuite()
     {
         var lists = ConfigurationChildCommands.Check(
-            typeof(DataTestSuiteImplementationConfiguration), "DataTestSuite", "DataTestSuite", NullLogger.Instance);
+            typeof(DataTestSuiteImplementationConfiguration), "DataTestSuite", "DataTestSuite", NullLogger<RealMsSqlDataTestSuiteTests>.Instance);
 
         Succeeds(lists);
         // A list the mapper does not take as child records is not walked, and its rows would never be written.
-        lists.Value.ShouldNotBeNull().Count.ShouldBe(2);
+        lists.ShouldHaveSucceeded().ShouldNotBeNull().Count.ShouldBe(2);
     }
 
     [Fact]
@@ -61,13 +61,13 @@ public sealed class RealMsSqlDataTestSuiteTests(DataTestSuiteDatabaseFixture fix
 
         Succeeds(saved);
         // The step no keyword reads is listed once for each case the outline makes.
-        saved.Value.ShouldNotBeNull().Count.ShouldBe(2);
-        saved.Value.Select(step => (step.Scenario, step.Line, step.Text))
+        saved.ShouldHaveSucceeded().ShouldNotBeNull().Count.ShouldBe(2);
+        saved.ShouldHaveSucceeded().Select(step => (step.Scenario, step.Line, step.Text))
             .ShouldAllBe(step => step.Scenario == "A column holds one value" && step.Line == 8 && step.Text == "the moon is full");
 
         var read = await (await Provider()).Get(suite.Name, TestContext.Current.CancellationToken);
         Succeeds(read);
-        var copy = read.Value.ShouldNotBeNull();
+        var copy = read.ShouldHaveSucceeded().ShouldNotBeNull();
         copy.Owner.ShouldBe("dana");
         copy.FeatureText.ShouldBe(FirstText);
         copy.Language.ShouldBe("en");
@@ -79,11 +79,11 @@ public sealed class RealMsSqlDataTestSuiteTests(DataTestSuiteDatabaseFixture fix
         var again = await suites.SaveSuite(copy, TestContext.Current.CancellationToken);
 
         Succeeds(again);
-        again.Value.ShouldNotBeNull().ShouldBeEmpty();
+        again.ShouldHaveSucceeded().ShouldNotBeNull().ShouldBeEmpty();
         var changed = await (await Provider()).Get(suite.Name, TestContext.Current.CancellationToken);
         Succeeds(changed);
-        changed.Value.ShouldNotBeNull().FeatureText.ShouldBe(SecondText);
-        changed.Value.Cases.Select(c => c.Name).ShouldBe(["Nothing is priced below zero — Zürich"]);
+        changed.ShouldHaveSucceeded().ShouldNotBeNull().FeatureText.ShouldBe(SecondText);
+        changed.ShouldHaveSucceeded().Cases.Select(c => c.Name).ShouldBe(["Nothing is priced below zero — Zürich"]);
 
         var versions = await fixture.Rows(
             "SELECT c.IsCurrent FROM testing.DataTestSuiteConfiguration c JOIN testing.DataTestSuite s ON s.RowId = c.DataTestSuiteRowId WHERE s.[Name] = @name",
@@ -106,7 +106,7 @@ public sealed class RealMsSqlDataTestSuiteTests(DataTestSuiteDatabaseFixture fix
 
         var read = await (await Provider()).Get(first.Name, TestContext.Current.CancellationToken);
         Succeeds(read);
-        read.Value.ShouldNotBeNull().FeatureText.ShouldBe(SecondText);
+        read.ShouldHaveSucceeded().ShouldNotBeNull().FeatureText.ShouldBe(SecondText);
         (await fixture.Rows("SELECT RowId FROM testing.DataTestSuite WHERE [Name] = @name AND IsCurrent = 1", ("@name", first.Name))).Count.ShouldBe(1);
     }
 
@@ -156,18 +156,17 @@ public sealed class RealMsSqlDataTestSuiteTests(DataTestSuiteDatabaseFixture fix
         var listed = await (await Provider()).Get(TestContext.Current.CancellationToken);
 
         Succeeds(listed);
-        var names = listed.Value.ShouldNotBeNull().Select(s => s.Name).ToList();
+        var names = listed.ShouldHaveSucceeded().ShouldNotBeNull().Select(s => s.Name).ToList();
         names.ShouldContain(first.Name);
         names.ShouldContain(second.Name);
 
         var deleted = await suites.Delete(first.Name, TestContext.Current.CancellationToken);
 
         Succeeds(deleted);
-        // A read by a name with no current suite succeeds and answers nothing.
+        // A read by a name with no current suite answers a None: nothing found, and no failure.
         var gone = await (await Provider()).Get(first.Name, TestContext.Current.CancellationToken);
-        Succeeds(gone);
-        gone.Value.ShouldBeNull();
-        (await (await Provider()).Get(second.Name, TestContext.Current.CancellationToken)).Value.ShouldNotBeNull();
+        gone.IsNone.ShouldBeTrue(gone.CurrentMessage);
+        (await (await Provider()).Get(second.Name, TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     [Fact]
@@ -186,7 +185,7 @@ public sealed class RealMsSqlDataTestSuiteTests(DataTestSuiteDatabaseFixture fix
         var saved = await suites.SaveSuite(suite, TestContext.Current.CancellationToken);
 
         Succeeds(saved);
-        saved.Value.ShouldNotBeNull().ShouldHaveSingleItem().Reason.ShouldContain("no keyword reads 'Sample'");
+        saved.ShouldHaveSucceeded().ShouldNotBeNull().ShouldHaveSingleItem().Reason.ShouldContain("no keyword reads 'Sample'");
     }
 
     [Fact]
@@ -243,7 +242,10 @@ public sealed class RealMsSqlDataTestSuiteTests(DataTestSuiteDatabaseFixture fix
     }
 
     // A refusal says why in its messages, so a failed assertion prints all of them.
-    private static void Succeeds(IGenericResult result)
+    private static void Succeeds(Result result)
+        => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
+
+    private static void Succeeds<T>(Result<T> result)
         => result.IsSuccess.ShouldBeTrue(string.Join(" | ", result.Messages.Select(message => message.Message)));
 
     private static DataTestSuiteImplementationConfiguration Suite(string text) => new()

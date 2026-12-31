@@ -24,12 +24,16 @@ public static class CredentialRefusals
     /// <summary>A credential was presented and was not accepted.</summary>
     /// <param name="why">The step's message, naming the cause for the log: a wrong password and an unknown user are two messages and one answer. It is the message the step's MessageLogging method returned, so it is already written once; this call writes nothing.</param>
     /// <returns>A failure whose code is <c>CredentialRefused</c> (401).</returns>
-    public static IGenericResult Refused(IGenericMessage why)
-        => GenericResult.Chain(AuthenticationResultCodes.ByName("CredentialRefused"), GenericResult.Failure(why));
+    [ReturnsResultCodes(50003)]
+    [ReturnsCodesOfArgument(nameof(why))]
+    public static Result Refused(IGenericMessage why)
+        => Failure.From(why).Chain(AuthenticationResultCodes.ByName("CredentialRefused"));
 
     /// <summary>No credential was presented for the step to check.</summary>
     /// <param name="why">The step's message, naming what was missing for the log. It is the message the step's MessageLogging method returned, so it is already written once; this call writes nothing.</param>
     /// <returns>A failure whose code is <c>CredentialNotPresented</c> (400).</returns>
-    public static IGenericResult NotPresented(IGenericMessage why)
-        => GenericResult.Chain(AuthenticationResultCodes.ByName("CredentialNotPresented"), GenericResult.Failure(why));
+    [ReturnsResultCodes(20002)]
+    [ReturnsCodesOfArgument(nameof(why))]
+    public static Result NotPresented(IGenericMessage why)
+        => Failure.From(why).Chain(AuthenticationResultCodes.ByName("CredentialNotPresented"));
 }

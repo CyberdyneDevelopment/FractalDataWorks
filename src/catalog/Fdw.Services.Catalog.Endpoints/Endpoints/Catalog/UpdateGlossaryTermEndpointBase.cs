@@ -2,6 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Multitenancy.Abstractions;
 using Fdw.Services.Quality;
@@ -53,35 +54,35 @@ public abstract class UpdateGlossaryTermEndpointBase : Endpoint<UpdateGlossaryTe
         // LinkedDataSets (none of which this update DTO exposes) survive an update at all; the prior
         // code did not read the existing row and hardcoded Steward to empty on every call.
         var existingResult = await _provider.Get(req.Id, ct).ConfigureAwait(false);
-        if (!existingResult.IsSuccess)
+        if (!existingResult.HasSucceeded(out var existing))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(existingResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (existingResult.Value is null)
+        if (existing is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CatalogAnswerLog.UpdateGlossaryTermGlossarytermNotFound(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(CatalogAnswerLog<UpdateGlossaryTermEndpointBase>.UpdateGlossaryTermGlossarytermNotFound(Logger.ForOwner<UpdateGlossaryTermEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // A category left out leaves the stored one; an empty name takes the term out of its category; a name must be a category of the
         // Glossary type.
-        var category = await GlossaryCategoryLinks.Requested(_categories, req.Category, Logger, ct).ConfigureAwait(false);
-        if (category.IsFailure)
+        var category = await GlossaryCategoryLinks.Requested(_categories, req.Category, Logger.ForOwner<UpdateGlossaryTermEndpointBase>(), ct).ConfigureAwait(false);
+        if (!category.HasSucceeded(out var categoryValue))
         {
-            await Send.ResultAsync(GlossaryCategoryLinks.Failure(category, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(GlossaryCategoryLinks.Failure(category.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         // The category the term will sit under must be in the tree before anything is written: a term that keeps a category that has gone
         // would otherwise be saved and then answered as a fault.
-        var config = existingResult.Value;
+        var config = existing;
         var target = CategoryLinks.Label(
-            category.Value.Tree, GlossaryCategoryConfiguration.ImplementationName, req.Category is null ? config.CategoryId : category.Value.Id, Logger);
-        if (target.IsFailure)
+            categoryValue.Tree, GlossaryCategoryConfiguration.ImplementationName, req.Category is null ? config.CategoryId : categoryValue.Id, Logger.ForOwner<UpdateGlossaryTermEndpointBase>());
+        if (!target.HasSucceeded(out _))
         {
-            await Send.ResultAsync(GlossaryCategoryLinks.Failure(target, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(GlossaryCategoryLinks.Failure(target.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -89,8 +90,8 @@ public abstract class UpdateGlossaryTermEndpointBase : Endpoint<UpdateGlossaryTe
         // (FDW-9615).
         if (req.Category is not null)
         {
-            var scope = GlossaryCategoryLinks.Scoped(category.Value.Tree, category.Value.Id, _tenant, Logger);
-            if (scope.IsFailure)
+            var scope = GlossaryCategoryLinks.Scoped(categoryValue.Tree, categoryValue.Id, _tenant, Logger.ForOwner<UpdateGlossaryTermEndpointBase>());
+            if (!scope.IsSuccess)
             {
                 await Send.ResultAsync(GlossaryCategoryLinks.Failure(scope, HttpContext)).ConfigureAwait(false);
                 return;
@@ -98,13 +99,13 @@ public abstract class UpdateGlossaryTermEndpointBase : Endpoint<UpdateGlossaryTe
         }
 
         var merged = await CheckMerged(req, config, ct).ConfigureAwait(false);
-        if (merged.IsFailure)
+        if (!merged.IsSuccess)
         {
             await Send.ResultAsync(GlossaryCategoryLinks.Failure(merged, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        GlossaryTermMapper.ApplyDto(config, req, category.Value.Id);
+        GlossaryTermMapper.ApplyDto(config, req, categoryValue.Id);
 
         var result = await _provider.Update(config, "GlossaryTerm", "GlossaryTerm", config.Name, ct).ConfigureAwait(false);
 
@@ -114,24 +115,26 @@ public abstract class UpdateGlossaryTermEndpointBase : Endpoint<UpdateGlossaryTe
             return;
         }
 
-        var described = GlossaryCategoryLinks.Describe(config, category.Value.Tree, Logger);
-        if (described.IsFailure || described.Value is null)
+        var described = GlossaryCategoryLinks.Describe(config, categoryValue.Tree, Logger.ForOwner<UpdateGlossaryTermEndpointBase>());
+        if (!described.HasSucceeded(out var describedValue) || describedValue is null)
         {
-            await Send.ResultAsync(GlossaryCategoryLinks.Failure(described, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(GlossaryCategoryLinks.Failure(described.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(described.Value, ct).ConfigureAwait(false);
+        await Send.OkAsync(describedValue, ct).ConfigureAwait(false);
     }
 
     // The facts and the name the term will have once the request is merged onto it (FDW-1682): a field left out keeps what is stored.
-    private Task<IGenericResult> CheckMerged(UpdateGlossaryTermRequest req, IGlossaryTermImplementationConfiguration config, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result> CheckMerged(UpdateGlossaryTermRequest req, IGlossaryTermImplementationConfiguration config, CancellationToken ct) =>
         AcronymFacts.Check(
             _provider,
             req.Name is { } name ? name : config.Name,
             req.StandsFor is { } standsFor ? standsFor : config.StandsFor,
             req.IsApproved is { } approved ? approved : config.IsApproved,
             config.Id,
-            Logger,
+            Logger.ForOwner<UpdateGlossaryTermEndpointBase>(),
             ct);
 }

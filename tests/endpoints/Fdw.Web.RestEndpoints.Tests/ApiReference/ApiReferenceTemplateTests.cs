@@ -12,7 +12,7 @@ namespace Fdw.Web.RestEndpoints.Tests.ApiReference;
 [Collection(nameof(RestEndpointsTestCollection))]
 public sealed class ApiReferenceTemplateTests
 {
-    private static ApiReferenceDocument Parse(string json) => ApiReferenceDocument.Parse(json, NullLogger.Instance).Value!;
+    private static ApiReferenceDocument Parse(string json) => ApiReferenceDocument.Parse(json, NullLogger.Instance).ShouldHaveSucceeded()!;
 
     private static JsonNode Paths(ApiReferenceDocument document) => JsonNode.Parse(document.ToJson())!["paths"]!;
 
@@ -29,8 +29,8 @@ public sealed class ApiReferenceTemplateTests
 
         var result = document.UnifyPathTemplates(NullLogger.Instance);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(1);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(1);
         document.Paths.ShouldBe(new[] { "/api/v1/field-mappings/{fieldMappingId}/transformations" });
         var item = Paths(document)["/api/v1/field-mappings/{fieldMappingId}/transformations"]!;
         item["get"]!["parameters"]![0]!["name"]!.GetValue<string>().ShouldBe("fieldMappingId");
@@ -51,8 +51,8 @@ public sealed class ApiReferenceTemplateTests
 
         var result = document.UnifyPathTemplates(NullLogger.Instance);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(0);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(0);
         document.Paths.ShouldBe(new[] { "/a/{FieldMappingId}", "/b/{x}" });
         Paths(document)["/a/{FieldMappingId}"]!["get"]!["parameters"]![0]!["name"]!.GetValue<string>().ShouldBe("FieldMappingId");
     }
@@ -94,8 +94,8 @@ public sealed class ApiReferenceTemplateTests
 
         var result = document.UnifyPathTemplates(NullLogger.Instance);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(0);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(0);
         document.Paths.Count.ShouldBe(2);
     }
 

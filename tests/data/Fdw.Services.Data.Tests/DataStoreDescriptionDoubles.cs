@@ -25,7 +25,7 @@ internal static class DataStoreDescriptionDoubles
         var cited = new Mock<ICitedConfigurations>(MockBehavior.Strict);
         cited
             .Setup(c => c.StateOf(It.IsAny<Citation>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ICitedState>.Success(state));
+            .ReturnsAsync(Result<ICitedState>.Succeeded(state));
         return new Lazy<ICitedConfigurations>(() => cited.Object);
     }
 
@@ -33,8 +33,8 @@ internal static class DataStoreDescriptionDoubles
     public static Lazy<IConnectionPurposeGate> Purposes()
     {
         var purposes = new Mock<IConnectionPurposeGate>(MockBehavior.Strict);
-        purposes.Setup(gate => gate.Admit(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        purposes.Setup(gate => gate.AdmitOwnData(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        purposes.Setup(gate => gate.Admit(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        purposes.Setup(gate => gate.AdmitOwnData(It.IsAny<Guid>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         return new Lazy<IConnectionPurposeGate>(() => purposes.Object);
     }
 
@@ -44,17 +44,17 @@ internal static class DataStoreDescriptionDoubles
         var writer = new Mock<IDescriptionWriter>(MockBehavior.Strict);
         writer
             .Setup(w => w.Describe("DataStore", "Text", It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         writer
             .Setup(w => w.DeleteAbout("DataStore", It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         // The store's paths, containers, fields and keys, each kept in step with the store as owner (FDW-6589).
         writer
             .Setup(w => w.DescribeOwned(It.IsAny<string>(), "Text", It.IsAny<DescriptionOwner>(), It.IsAny<IReadOnlyList<OwnedDescription>>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         writer
             .Setup(w => w.DeleteOwnedBy(It.IsAny<string>(), It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         return writer.Object;
     }
 
@@ -68,10 +68,10 @@ internal static class DataStoreDescriptionDoubles
         reader
             .Setup(r => r.Fill("DataStore", "Text", It.IsAny<IReadOnlyList<IDataStoreImplementationConfiguration>>(),
                 It.IsAny<Func<IDataStoreImplementationConfiguration, Guid>>(), It.IsAny<Action<IDataStoreImplementationConfiguration, string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         reader
             .Setup(r => r.ReadOwnedBy(It.IsAny<string>(), "Text", It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyDictionary<Guid, DescriptionEntry>>.Success(new Dictionary<Guid, DescriptionEntry>()));
+            .ReturnsAsync(Result<IReadOnlyDictionary<Guid, DescriptionEntry>>.Succeeded(new Dictionary<Guid, DescriptionEntry>()));
         return reader.Object;
     }
 }

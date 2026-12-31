@@ -40,7 +40,7 @@ public abstract class DeleteGlossaryTermEndpointBase : Endpoint<GlossaryTermIdRe
     {
         var result = await _provider.Delete(req.Id, ct).ConfigureAwait(false);
 
-        if (result.IsFailure)
+        if (!result.IsSuccess)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;

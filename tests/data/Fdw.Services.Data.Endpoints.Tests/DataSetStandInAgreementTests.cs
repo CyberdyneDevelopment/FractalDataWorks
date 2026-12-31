@@ -26,13 +26,13 @@ public sealed class DataSetStandInAgreementTests
         var answered = await new TypesRoute().Items(TestContext.Current.CancellationToken);
 
         answered.IsSuccess.ShouldBeTrue(answered.CurrentMessage);
-        var kinds = answered.Value.ShouldNotBeNull();
+        var kinds = answered.ShouldHaveSucceeded().ShouldNotBeNull();
         foreach (var kind in kinds)
         {
             // The rule reads the kind of the data set and nothing else of it, so any stored shape carries it.
             var stored = new SimpleDataSetConfiguration { Name = "Stored", Implementation = kind.TypeName };
-            DataSetFieldAccess.AllowStandIns(stored, NullLogger.Instance).IsSuccess.ShouldBe(kind.FieldsTakeStandIns, $"the stand-ins of a whole data set of the kind {kind.TypeName}");
-            DataSetFieldAccess.AllowStandIns(stored, "Id", NullLogger.Instance).IsSuccess.ShouldBe(kind.FieldsTakeStandIns, $"the stand-in of one field of the kind {kind.TypeName}");
+            DataSetFieldAccess.AllowStandIns(stored, NullLogger<DataSetStandInAgreementTests>.Instance).IsSuccess.ShouldBe(kind.FieldsTakeStandIns, $"the stand-ins of a whole data set of the kind {kind.TypeName}");
+            DataSetFieldAccess.AllowStandIns(stored, "Id", NullLogger<DataSetStandInAgreementTests>.Instance).IsSuccess.ShouldBe(kind.FieldsTakeStandIns, $"the stand-in of one field of the kind {kind.TypeName}");
         }
 
         kinds.Single(kind => string.Equals(kind.TypeName, "Graph", StringComparison.Ordinal)).FieldsTakeStandIns.ShouldBeFalse();
@@ -46,6 +46,6 @@ public sealed class DataSetStandInAgreementTests
         {
         }
 
-        public Task<IGenericResult<List<DataSetTypeSummaryPayload>>> Items(CancellationToken cancellationToken) => LoadItems(cancellationToken);
+        public Task<Result<List<DataSetTypeSummaryPayload>>> Items(CancellationToken cancellationToken) => LoadItems(cancellationToken);
     }
 }

@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Abstractions;
 using Fdw.Results;
+using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization;
 using Fdw.Services.Configuration;
@@ -100,13 +101,16 @@ public sealed class ClaimMappedProvisioner : IExternalIdentityProvisioner
     /// <inheritdoc cref="IPlatformService.IsAvailable" />
     public bool IsAvailable => true;
 
-    Task<IGenericResult<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
-        => Task.FromResult(GenericResult<T>.Failure(
-            ExternalIdentityProvisionerLog.CommandNotDispatchable(_logger, command?.CommandType ?? LogPlaceholders.Null)));
+    [ReturnsResultCodes(91000)]
+    [ReturnsResultCodes(91000)]
+    Task<Result<T>> IGenericService.Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+        => Task.FromResult<Result<T>>(Failure.From(
+            ExternalIdentityProvisionerLog<ClaimMappedProvisioner>.CommandNotDispatchable(_logger, command?.CommandType ?? LogPlaceholders.Null)));
 
-    Task<IGenericResult> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
-        => Task.FromResult<IGenericResult>(GenericResult.Failure(
-            ExternalIdentityProvisionerLog.CommandNotDispatchable(_logger, command?.CommandType ?? LogPlaceholders.Null)));
+    [ReturnsResultCodes(91000)]
+    Task<Result> IGenericService.Execute(IGenericCommand command, CancellationToken cancellationToken)
+        => Task.FromResult<Result>(Failure.From(
+            ExternalIdentityProvisionerLog<ClaimMappedProvisioner>.CommandNotDispatchable(_logger, command?.CommandType ?? LogPlaceholders.Null)));
 
     // ── IExternalIdentityProvisioner ────────────────────────────────────────────────
 
@@ -122,7 +126,9 @@ public sealed class ClaimMappedProvisioner : IExternalIdentityProvisioner
     /// made to fail by elevating. A host with no accessor registered (see the constructor's remarks)
     /// keeps today's un-elevated behavior, unchanged.
     /// </remarks>
-    public async Task<IGenericResult<Guid>> Provision(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<Guid>> Provision(
         string issuer,
         string externalSubject,
         ClaimsPrincipal externalPrincipal,
@@ -135,7 +141,9 @@ public sealed class ClaimMappedProvisioner : IExternalIdentityProvisioner
         return await ProvisionCore(issuer, externalSubject, externalPrincipal, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<Guid>> ProvisionCore(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Guid>> ProvisionCore(
         string issuer,
         string externalSubject,
         ClaimsPrincipal externalPrincipal,
@@ -149,45 +157,49 @@ public sealed class ClaimMappedProvisioner : IExternalIdentityProvisioner
 
         if (rule is null)
         {
-            return GenericResult<Guid>.Failure(
+            return Failure.From(
                 ExternalIdentityProvisionerResultCodes.ByName("ProvisionerNotFound"),
                 _logger,
                 ResultDetails.Create("issuer", issuer));
         }
 
         if (externalPrincipal.FindFirst(rule.UsernameClaimType)?.Value is not { Length: > 0 } username)
-            return GenericResult<Guid>.Failure(
-                ExternalIdentityProvisionerLog.RuleMissingUsernameClaim(_logger, rule.Name, rule.UsernameClaimType));
+            return Failure.From(
+                ExternalIdentityProvisionerLog<ClaimMappedProvisioner>.RuleMissingUsernameClaim(_logger, rule.Name, rule.UsernameClaimType));
 
         var email = rule.EmailClaimType is { Length: > 0 } emailClaimType
             ? externalPrincipal.FindFirst(emailClaimType)?.Value
             : null;
 
         var userId = await CreateOrResumeUser(username, email, rule, cancellationToken).ConfigureAwait(false);
-        if (userId.IsFailure)
+        if (!userId.HasSucceeded(out var userIdValue))
             return userId;
 
-        var rolesGranted = await GrantRoles(rule, userId.Value, cancellationToken).ConfigureAwait(false);
-        if (rolesGranted.IsFailure)
-            return rolesGranted.ToNewResult<Guid>();
+        var account = userIdValue;
 
         if (rule.GrantTenantAccess)
         {
             // {userId}:{tenantId} mirrors the role grant's own Name convention just above.
-            var tenantGrantName = $"{userId.Value}:{rule.TenantId}";
+            var tenantGrantName = $"{account}:{rule.TenantId}";
             var tenantGrant = await _userTenants.Save(
                 new UserTenantImplementationConfiguration
                 {
                     Name = tenantGrantName,
-                    UserId = userId.Value,
+                    UserId = account,
                     TenantId = rule.TenantId,
                     IsDefault = true,
                 },
                 UserTenantsDomain, UserTenantsDomain, tenantGrantName, cancellationToken).ConfigureAwait(false);
 
-            if (tenantGrant.IsFailure)
-                return tenantGrant.ToNewResult<Guid>();
+            if (!tenantGrant.IsSuccess)
+                return tenantGrant.PassUp<Guid>();
         }
+
+        // After the membership, so that an attempt that stops there leaves no role behind. Before the binding, because a sign-in that finds a binding never comes
+        // here again, and an account bound without its roles would stay without them.
+        var rolesGranted = await GrantRoles(rule, account, cancellationToken).ConfigureAwait(false);
+        if (!rolesGranted.IsSuccess)
+            return rolesGranted.PassUp<Guid>();
 
         // Required by the interface contract: without this row, the NEXT login for the same subject
         // finds no binding either, and provisions a second account instead of resolving to this one.
@@ -202,43 +214,46 @@ public sealed class ClaimMappedProvisioner : IExternalIdentityProvisioner
             Name = bindingName,
             Issuer = issuer,
             ExternalSubject = externalSubject,
-            UserId = userId.Value,
+            UserId = account,
             IsActive = true,
         }, ExternalIdentityDomain, ExternalIdentityDomain, bindingName, cancellationToken).ConfigureAwait(false);
 
-        if (linked.IsFailure)
-            return linked.ToNewResult<Guid>();
+        if (!linked.IsSuccess)
+            return linked.PassUp<Guid>();
 
-        ExternalIdentityProvisionerLog.AccountProvisioned(_logger, issuer, rule.Name, userId.Value);
+        ExternalIdentityProvisionerLog<ClaimMappedProvisioner>.AccountProvisioned(_logger, issuer, rule.Name, account);
 
-        return GenericResult<Guid>.Success(userId.Value);
+        return Result<Guid>.Succeeded(account);
     }
 
     /// <summary>
     /// Grants the rule's roles to the account, one row each, and returns the failure of the first step that is refused.
     /// </summary>
-    private async Task<IGenericResult> GrantRoles(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> GrantRoles(
         ClaimMappedProvisioningRuleConfiguration rule, Guid userId, CancellationToken cancellationToken)
     {
         var roleNames = rule.Roles.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         foreach (var roleName in roleNames)
         {
-            var role = await _roles.Get(roleName, cancellationToken).ConfigureAwait(false);
-            if (!role.IsSuccess)
-                return role.ToNewResult<Guid>();
-            if (role.Value is null)
-                return GenericResult<Guid>.Failure(
-                    ExternalIdentityProvisionerLog.RuleReferencesUnknownRole(_logger, rule.Name, roleName));
+            var role = (await _roles.Get(roleName, cancellationToken).ConfigureAwait(false)).NoValueWhenMissing();
+            if (!role.HasSucceeded(out var roleValue))
+                return role.PassUp();
+
+            if (roleValue is null)
+                return Failure.From(
+                    ExternalIdentityProvisionerLog<ClaimMappedProvisioner>.RuleReferencesUnknownRole(_logger, rule.Name, roleName));
 
             // {userId}:{roleName} is what the seed writes into authz.UserRole.[Name]; keyed on the
             // role's Id instead, a row written here is invisible to the seed's own idempotence check.
-            var grantName = $"{userId}:{role.Value.Name}";
+            var grantName = $"{userId}:{roleValue.Name}";
             var grant = await _userRoles.Save(
                 new Fdw.Services.Authorization.Configuration.UserRoleImplementationConfiguration
                 {
                     Name = grantName,
                     UserId = userId.ToString(),
-                    RoleId = role.Value.Id,
+                    RoleId = roleValue.Id,
                     AssignedBy = Name,
                     AssignedAt = DateTimeOffset.UtcNow,
 
@@ -249,11 +264,11 @@ public sealed class ClaimMappedProvisioner : IExternalIdentityProvisioner
                 },
                 UserRoleDomain, UserRoleDomain, grantName, cancellationToken).ConfigureAwait(false);
 
-            if (grant.IsFailure)
-                return grant.ToNewResult<Guid>();
+            if (!grant.IsSuccess)
+                return grant;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>
@@ -266,25 +281,31 @@ public sealed class ClaimMappedProvisioner : IExternalIdentityProvisioner
     /// this external subject — every later login reaches this same unbound path again, and
     /// <c>CreateUser</c> would fail with UserAlreadyExists forever, locking the account out with no
     /// recovery. Reaching here at all already means the binding lookup upstream found nothing for
-    /// this exact (issuer, subject) pair, so a user existing under this rule's own username is
-    /// presumptively that orphan, not a genuine collision with someone else's account — completing
-    /// its provisioning is resuming it, not overwriting a stranger.
+    /// this exact (issuer, subject) pair, so a user homed in the rule's tenant under this rule's own username is
+    /// presumptively that orphan. Usernames are unique over all tenants, so the name may also be held by another
+    /// tenant's account. This provisioner never made that one: it is refused before anything is written.
     /// </remarks>
-    private async Task<IGenericResult<Guid>> CreateOrResumeUser(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Guid>> CreateOrResumeUser(
         string username, string? email, ClaimMappedProvisioningRuleConfiguration rule, CancellationToken cancellationToken)
     {
         // Read first: Save is an upsert by name, so an account that already exists is resumed here
         // rather than written over -- which is what the old "create, then handle UserAlreadyExists"
         // sequence was for.
         var existing = await _users.Get(username, cancellationToken).ConfigureAwait(false);
-        if (!existing.IsSuccess)
-            return existing.ToNewResult<Guid>();
-
-        if (existing.Value is { } user)
+        if (existing.HasSucceeded(out var user) && user is { })
         {
-            ExternalIdentityProvisionerLog.ResumingOrphanedUser(_logger, rule.Name, user.Id);
-            return GenericResult<Guid>.Success(user.Id);
+            if (user.TenantId != rule.TenantId)
+                return Failure.From(ExternalIdentityProvisionerLog<ClaimMappedProvisioner>.UsernameOfAnotherTenant(
+                    _logger, rule.Name, user.Id, user.TenantId?.ToString() ?? LogPlaceholders.None, rule.TenantId));
+
+            ExternalIdentityProvisionerLog<ClaimMappedProvisioner>.ResumingOrphanedUser(_logger, rule.Name, user.Id);
+            return Result<Guid>.Succeeded(user.Id);
         }
+
+        if (!existing.IsNone)
+            return existing.PassUp<Guid>();
 
         var written = await _users.Save(
             new Fdw.Services.Users.Configuration.UserImplementationConfiguration
@@ -298,17 +319,15 @@ public sealed class ClaimMappedProvisioner : IExternalIdentityProvisioner
             },
             UsersDomain, UsersDomain, username, cancellationToken).ConfigureAwait(false);
         if (!written.IsSuccess)
-            return written.ToNewResult<Guid>();
+            return written.PassUp<Guid>();
 
         // Save mints the domain row's id inside itself and hands back neither row, so the account
         // is read back by the name it was written under to learn what it was given.
-        var provisioned = await _users.Get(username, cancellationToken).ConfigureAwait(false);
-        if (!provisioned.IsSuccess)
-            return provisioned.ToNewResult<Guid>();
-        if (provisioned.Value is null)
-            return GenericResult<Guid>.Failure(
-                ExternalIdentityProvisionerLog.ProvisionedUserUnreadable(_logger, rule.Name, username));
+        var provisioned = (await _users.Get(username, cancellationToken).ConfigureAwait(false)).WhenAbsent(
+            () => Failure.From(ExternalIdentityProvisionerLog<ClaimMappedProvisioner>.ProvisionedUserUnreadable(_logger, rule.Name, username)));
+        if (!provisioned.HasSucceeded(out var provisionedUser))
+            return provisioned.PassUp<Guid>();
 
-        return GenericResult<Guid>.Success(provisioned.Value.Id);
+        return Result<Guid>.Succeeded(provisionedUser!.Id);
     }
 }

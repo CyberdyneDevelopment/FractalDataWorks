@@ -8,8 +8,9 @@ namespace Fdw.Services.Connections.MsSql.Logging;
 /// MessageLogging for the MsSql data-store builder (container/field construction diagnostics).
 /// EventId range: 8776-8779
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("MSSQL")]
-public static partial class MsSqlDataStoreBuilderLog
+public static partial class MsSqlDataStoreBuilderLog<T>
 {
     /// <summary>
     /// Logs which MsSql container subtype was chosen for a container at the transport boundary.
@@ -23,7 +24,7 @@ public static partial class MsSqlDataStoreBuilderLog
         Level = LogLevel.Debug,
         Message = "MsSql container subtype chosen for '{containerName}': {subtype}",
         TypeCode = new[] { 'M', 'S', 'S', 'Q', 'L', 'S', 'T', 'O', 'R', 'E', 'B', 'U', 'I', 'L', 'D' })]
-    public static partial IGenericMessage ContainerSubtypeChosen(ILogger logger, string containerName, string subtype);
+    public static partial IGenericMessage ContainerSubtypeChosen(ILogger<T> logger, string containerName, string subtype);
 
     /// <summary>
     /// Logs how many typed fields were resolved while building a container.
@@ -37,7 +38,7 @@ public static partial class MsSqlDataStoreBuilderLog
         Level = LogLevel.Debug,
         Message = "MsSql container '{containerName}': {fieldCount} fields resolved",
         TypeCode = new[] { 'M', 'S', 'S', 'Q', 'L', 'S', 'T', 'O', 'R', 'E', 'B', 'U', 'I', 'L', 'D' })]
-    public static partial IGenericMessage FieldsResolved(ILogger logger, string containerName, int fieldCount);
+    public static partial IGenericMessage FieldsResolved(ILogger<T> logger, string containerName, int fieldCount);
 
     /// <summary>
     /// Logs that the SQL native type for a field was resolved from its DataType.
@@ -51,5 +52,5 @@ public static partial class MsSqlDataStoreBuilderLog
         Level = LogLevel.Debug,
         Message = "MsSql field '{fieldName}': native type resolved to '{nativeType}'",
         TypeCode = new[] { 'M', 'S', 'S', 'Q', 'L', 'S', 'T', 'O', 'R', 'E', 'B', 'U', 'I', 'L', 'D' })]
-    public static partial IGenericMessage FieldNativeTypeResolved(ILogger logger, string fieldName, string nativeType);
+    public static partial IGenericMessage FieldNativeTypeResolved(ILogger<T> logger, string fieldName, string nativeType);
 }

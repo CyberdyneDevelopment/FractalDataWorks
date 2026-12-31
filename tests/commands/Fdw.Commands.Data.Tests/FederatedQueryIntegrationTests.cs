@@ -70,13 +70,13 @@ public sealed class FederatedQueryIntegrationTests
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Customers"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(customerData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(customerData));
 
         _mockDataGateway
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Orders"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(orderData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(orderData));
 
         // Arrange: Create federated query command
         var command = new FederatedQueryCommand<dynamic>("CustomerOrders")
@@ -116,9 +116,7 @@ public sealed class FederatedQueryIntegrationTests
 
         // Assert: Verify success
         result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-
-        var mergedRecords = result.Value.ToList();
+        var mergedRecords = result.ShouldHaveSucceeded().ShouldNotBeNull().ToList();
 
         // Assert: Should have 3 records (customer 1 has 2 orders, customer 2 has 1 order)
         mergedRecords.Count.ShouldBe(3);
@@ -163,19 +161,19 @@ public sealed class FederatedQueryIntegrationTests
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Customers"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(customerData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(customerData));
 
         _mockDataGateway
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Orders"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(orderData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(orderData));
 
         _mockDataGateway
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Products"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(productData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(productData));
 
         // Arrange: Create federated query with two joins
         var command = new FederatedQueryCommand<dynamic>("CustomerOrderProducts")
@@ -230,9 +228,7 @@ public sealed class FederatedQueryIntegrationTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-
-        var mergedRecords = result.Value.ToList();
+        var mergedRecords = result.ShouldHaveSucceeded().ShouldNotBeNull().ToList();
         mergedRecords.Count.ShouldBe(2); // 2 customers × 1 order each × 1 product each
 
         // Verify all three sources are merged
@@ -268,13 +264,13 @@ public sealed class FederatedQueryIntegrationTests
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Customers"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(customerData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(customerData));
 
         _mockDataGateway
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Orders"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(orderData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(orderData));
 
         // Arrange: Federated query with LEFT JOIN
         var command = new FederatedQueryCommand<dynamic>("CustomersWithOrders")
@@ -304,9 +300,7 @@ public sealed class FederatedQueryIntegrationTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-
-        var mergedRecords = result.Value.ToList();
+        var mergedRecords = result.ShouldHaveSucceeded().ShouldNotBeNull().ToList();
 
         // Left join should include all 3 customers (Charlie with null order fields)
         mergedRecords.Count.ShouldBe(3);
@@ -327,14 +321,14 @@ public sealed class FederatedQueryIntegrationTests
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Customers"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(customerData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(customerData));
 
         // Arrange: Second source fails
         _mockDataGateway
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Orders"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Failure(new GenericMessage("Database connection failed")));
+            .ReturnsAsync(Failure.From(new GenericMessage("Database connection failed")));
 
         // Arrange: Command
         var command = new FederatedQueryCommand<dynamic>("CustomerOrders")
@@ -382,7 +376,7 @@ public sealed class FederatedQueryIntegrationTests
             .Setup(gw => gw.Execute<IEnumerable<dynamic>>(
                 It.Is<IDataCommand>(cmd => cmd.ContainerName == "Customers"),
                 It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<dynamic>>.Success(customerData));
+            .ReturnsAsync(Result<IEnumerable<dynamic>>.Succeeded(customerData));
 
         // Arrange: Federated query with single source (no joins)
         var command = new FederatedQueryCommand<dynamic>("Customers")
@@ -399,9 +393,7 @@ public sealed class FederatedQueryIntegrationTests
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-
-        var records = result.Value.ToList();
+        var records = result.ShouldHaveSucceeded().ShouldNotBeNull().ToList();
         records.Count.ShouldBe(2);
     }
 
@@ -425,7 +417,7 @@ public sealed class FederatedQueryIntegrationTests
             .ReturnsAsync(() =>
             {
                 lock (executionLock) { executionOrder.Add("Source1"); }
-                return GenericResult<IEnumerable<dynamic>>.Success(source1Data);
+                return Result<IEnumerable<dynamic>>.Succeeded(source1Data);
             });
 
         _mockDataGateway
@@ -435,7 +427,7 @@ public sealed class FederatedQueryIntegrationTests
             .ReturnsAsync(() =>
             {
                 lock (executionLock) { executionOrder.Add("Source2"); }
-                return GenericResult<IEnumerable<dynamic>>.Success(source2Data);
+                return Result<IEnumerable<dynamic>>.Succeeded(source2Data);
             });
 
         _mockDataGateway
@@ -445,7 +437,7 @@ public sealed class FederatedQueryIntegrationTests
             .ReturnsAsync(() =>
             {
                 lock (executionLock) { executionOrder.Add("Source3"); }
-                return GenericResult<IEnumerable<dynamic>>.Success(source3Data);
+                return Result<IEnumerable<dynamic>>.Succeeded(source3Data);
             });
 
         // Arrange: Command with parallel strategy

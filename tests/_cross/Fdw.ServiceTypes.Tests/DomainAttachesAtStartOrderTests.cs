@@ -61,20 +61,20 @@ public class DomainAttachesAtStartOrderTests
 
         public IReadOnlyList<Type> AttachedAtStart { get; } = [typeof(IStartDomain)];
 
-        public IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
-            => GenericResult<IHostApplicationBuilder>.Success(builder);
+        public Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+            => Result<IHostApplicationBuilder>.Succeeded(builder);
 
-        public IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
-            => GenericResult<IHostApplicationBuilder>.Success(builder);
+        public Result<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+            => Result<IHostApplicationBuilder>.Succeeded(builder);
 
-        public IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
-            => GenericResult<IHost>.Success(host);
+        public Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+            => Result<IHost>.Succeeded(host);
     }
 
     private static IStartDomain Domain()
     {
         var domain = new Mock<IStartDomain>();
-        domain.Setup(provider => provider.AttachedImplementations()).Returns(GenericResult.Success());
+        domain.Setup(provider => provider.AttachedImplementations()).Returns(Result.Succeeded());
         return domain.Object;
     }
 
@@ -87,7 +87,7 @@ public class DomainAttachesAtStartOrderTests
         return host.Object;
     }
 
-    private static string[] Codes(IGenericResult<IHost> result) => result.Messages.Select(message => message.Code ?? string.Empty).ToArray();
+    private static string[] Codes(Result<IHost> result) => result.Messages.Select(message => message.Code ?? string.Empty).ToArray();
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -98,7 +98,7 @@ public class DomainAttachesAtStartOrderTests
 
         var result = ServiceTypeCollectionBase<OptionBase, IUnselected>.Initialize(Host());
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public class DomainAttachesAtStartOrderTests
         var result = ServiceTypeCollectionBase<OptionBase, ISelected>.Initialize(Host());
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("ABSTRACTIONS3-11066");
+        Codes(result).ShouldContain("ABSTRACTIONS3-62015");
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public class DomainAttachesAtStartOrderTests
         ServiceTypeCollectionBase<OptionBase, INeedsState>.Initialization((host, loggerFactory) =>
         {
             host.Services.GetRequiredService<Prepared>().Ready = true;
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
 
         var result = ServiceTypeCollectionBase<OptionBase, INeedsState>.Initialize(Host(services =>
@@ -132,7 +132,7 @@ public class DomainAttachesAtStartOrderTests
             services.AddSingleton(provider => provider.GetRequiredService<Prepared>().Ready ? Domain() : throw new InvalidOperationException("The state the Initialize func sets up is not there yet."));
         }));
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
     }
 
     [Fact]
@@ -149,6 +149,6 @@ public class DomainAttachesAtStartOrderTests
         }));
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("ABSTRACTIONS3-11067");
+        Codes(result).ShouldContain("ABSTRACTIONS3-62016");
     }
 }

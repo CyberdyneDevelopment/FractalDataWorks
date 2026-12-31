@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using FastEndpoints;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Data.Transformations.Configuration;
+using Fdw.MessageLogging;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Pipelines.Clients.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -23,7 +24,7 @@ namespace Fdw.Services.Pipelines.Endpoints;
 /// </remarks>
 public abstract class ValidateGraphEndpointBase : Endpoint<GraphPayload, GraphValidationPayload>
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<ValidateGraphEndpointBase> _logger;
     private readonly StageChainLookup _chains;
     private readonly IDataSetConfigurationProvider _dataSets;
 
@@ -36,7 +37,7 @@ public abstract class ValidateGraphEndpointBase : Endpoint<GraphPayload, GraphVa
     {
         _dataSets = dataSets;
         _logger = logger;
-        _chains = new StageChainLookup(transformations, logger);
+        _chains = new StageChainLookup(transformations, logger.ForOwner<StageChainLookup>());
     }
 
     /// <summary>Gets the authorization policy the check needs.</summary>
@@ -65,13 +66,13 @@ public abstract class ValidateGraphEndpointBase : Endpoint<GraphPayload, GraphVa
         var unread = new System.Collections.Generic.List<GraphProblem>();
         var notes = new System.Collections.Generic.List<Fdw.Messages.IGenericMessage>();
         var graph = GraphPayloadReader.ReadDraft(req, Guid.Empty, unread, notes, await GraphChainLookup.Resolve(_chains, req, ct).ConfigureAwait(false), _logger);
-        var answer = graph.IsFailure || graph.Value is null
+        var answer = !graph.HasSucceeded(out var graphValue) || graphValue is null
             ? new GraphValidationPayload
             {
                 IsValid = false,
-                Problems = [new GraphProblemPayload { Path = [], Reason = PipelineProblems.ReasonOf(graph.CurrentMessage, "reading the graph") }],
+                Problems = [PipelineProblems.OfUnreadGraph(graph)],
             }
-            : Answer(unread, notes, await GraphSave.Judge(graph.Value, _dataSets, Resolve<IDataStoreConfigurationProvider>(), _logger, ct).ConfigureAwait(false));
+            : Answer(unread, notes, await GraphSave.Judge(graphValue, _dataSets, Resolve<IDataStoreConfigurationProvider>(), _logger, ct).ConfigureAwait(false));
         await Send.OkAsync(answer, ct).ConfigureAwait(false);
     }
 

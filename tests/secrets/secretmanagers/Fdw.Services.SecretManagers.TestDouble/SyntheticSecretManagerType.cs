@@ -59,7 +59,7 @@ public sealed class SyntheticSecretManagerType
         {
             builder.Services.AddSingleton<ISyntheticSecretManagerFactory, SyntheticSecretManagerFactory>();
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         Initialization((host, loggerFactory) =>
@@ -69,7 +69,7 @@ public sealed class SyntheticSecretManagerType
                 .GetRequiredService<ISecretManagerProvider>()
                 .Register(Name, () => new SyntheticSecretManagerProvider(services.GetRequiredService<ISyntheticSecretManagerFactory>()));
 
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
     }
 }

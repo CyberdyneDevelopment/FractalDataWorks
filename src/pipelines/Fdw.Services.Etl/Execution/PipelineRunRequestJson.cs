@@ -1,3 +1,4 @@
+using Fdw.Services.Pipelines.Abstractions.Content;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -22,15 +23,18 @@ internal static class PipelineRunRequestJson
     internal sealed record RequestRecord(
         Guid ExecutionId, Guid PipelineId, string PipelineName, string TriggerSource, string? ScheduleName, Guid? ScheduleId, Guid? TenantId,
         IReadOnlyList<string> RunRoles, int? TestRowsPerSource, IReadOnlyList<ValueRecord>? Values, int? TimeoutSeconds, Guid? PersonId, Guid? ContinuesRun,
-        JsonElement? GivenParameters, string? RunMode, bool StartsOnLiveCopy);
+        JsonElement? GivenParameters, string? RunMode, bool StartsOnLiveCopy,
+        IReadOnlyList<RunContentEntry>? Content);
 
     internal sealed record ValueRecord(string Name, string? Type, bool IsList, JsonElement? Value);
 
     /// <summary>Writes the request as text.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="request">The request.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The text, or a failure naming the parameter whose value cannot be kept.</returns>
-    public static IGenericResult<string> Write(PipelineExecutionRequest request, ILogger logger)
+    [ReturnsResultCodes(22117, 91010)]
+    public static Result<string> Write<TOwner>(PipelineExecutionRequest request, ILogger<TOwner> logger)
     {
         List<ValueRecord>? values = null;
         if (request.Parameters is { } parameters)
@@ -39,28 +43,30 @@ internal static class PipelineRunRequestJson
             foreach (var (name, value) in parameters)
             {
                 var packed = Pack(name, value, logger);
-                if (packed.IsFailure || packed.Value is null)
+                if (!packed.HasSucceeded(out var packedValue) || packedValue is null)
                 {
-                    return packed.ToNewResult<string>();
+                    return packed.PassUp<string>();
                 }
 
-                values.Add(packed.Value);
+                values.Add(packedValue);
             }
         }
 
-        return GenericResult<string>.Success(JsonSerializer.Serialize(new RequestRecord(
+        return Result<string>.Succeeded(JsonSerializer.Serialize(new RequestRecord(
             request.ExecutionId, request.PipelineId, request.PipelineName, request.TriggerSource, request.ScheduleName, request.ScheduleId, request.TenantId,
             [.. request.RunRoles], request.TestRowsPerSource, values, request.TimeoutSeconds, request.PersonId, request.ContinuesRun,
-            request.GivenParameters is { } given ? JsonSerializer.SerializeToElement(given) : null, request.RunMode, request.StartsOnLiveCopy)));
+            request.GivenParameters is { } given ? JsonSerializer.SerializeToElement(given) : null, request.RunMode, request.StartsOnLiveCopy, request.Content)));
     }
 
     /// <summary>Reads a request written by <see cref="Write"/>.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="executionId">The run's id, for the message of a record that cannot be read.</param>
     /// <param name="text">The text.</param>
     /// <param name="heldUntil">When the run is held until, from its record; none for a run that is not held.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The request, or a failure naming what cannot be read.</returns>
-    public static IGenericResult<PipelineExecutionRequest> Read(Guid executionId, string text, DateTimeOffset? heldUntil, ILogger logger)
+    [ReturnsResultCodes(72118)]
+    public static Result<PipelineExecutionRequest> Read<TOwner>(Guid executionId, string text, DateTimeOffset? heldUntil, ILogger<TOwner> logger)
     {
         RequestRecord? record;
         try
@@ -69,12 +75,12 @@ internal static class PipelineRunRequestJson
         }
         catch (JsonException exception)
         {
-            return GenericResult<PipelineExecutionRequest>.Failure(PipelineRunRecoveryLog.RequestUnreadable(logger, executionId, exception.Message));
+            return Failure.From(PipelineRunRecoveryLog<TOwner>.RequestUnreadable(logger, executionId, exception.Message));
         }
 
         if (record is null)
         {
-            return GenericResult<PipelineExecutionRequest>.Failure(PipelineRunRecoveryLog.RequestUnreadable(logger, executionId, "the record is empty"));
+            return Failure.From(PipelineRunRecoveryLog<TOwner>.RequestUnreadable(logger, executionId, "the record is empty"));
         }
 
         Dictionary<string, object?>? values = null;
@@ -85,14 +91,14 @@ internal static class PipelineRunRequestJson
             {
                 if (!TryUnpack(one, out var value, out var reason))
                 {
-                    return GenericResult<PipelineExecutionRequest>.Failure(PipelineRunRecoveryLog.RequestUnreadable(logger, executionId, reason));
+                    return Failure.From(PipelineRunRecoveryLog<TOwner>.RequestUnreadable(logger, executionId, reason));
                 }
 
                 values[one.Name] = value;
             }
         }
 
-        return GenericResult<PipelineExecutionRequest>.Success(new PipelineExecutionRequest
+        return Result<PipelineExecutionRequest>.Succeeded(new PipelineExecutionRequest
         {
             ExecutionId = record.ExecutionId,
             PipelineId = record.PipelineId,
@@ -111,30 +117,32 @@ internal static class PipelineRunRequestJson
             GivenParameters = record.GivenParameters is { ValueKind: JsonValueKind.Object } given ? Given(given) : null,
             IsStored = true,
             RunMode = record.RunMode,
-            StartsOnLiveCopy = record.StartsOnLiveCopy
+            StartsOnLiveCopy = record.StartsOnLiveCopy,
+            Content = record.Content
         });
     }
 
     // A list value is the items in order, each of the same type (FDW-1745); it is kept as an array of items of that type.
-    private static IGenericResult<ValueRecord> Pack(string name, object? value, ILogger logger)
+    [ReturnsResultCodes(22117)]
+    private static Result<ValueRecord> Pack<TOwner>(string name, object? value, ILogger<TOwner> logger)
     {
         if (value is null)
         {
-            return GenericResult<ValueRecord>.Success(new ValueRecord(name, null, false, null));
+            return Result<ValueRecord>.Succeeded(new ValueRecord(name, null, false, null));
         }
 
         var items = value as IReadOnlyList<object>;
         var type = items is null ? value.GetType() : SingleItemType(items);
         if (type is null || !Kept.ContainsKey(type.FullName!))
         {
-            return GenericResult<ValueRecord>.Failure(PipelineRunRecoveryLog.ValueNotKept(
+            return Failure.From(PipelineRunRecoveryLog<TOwner>.ValueNotKept(
                 logger, name, value.GetType().FullName!, type is null ? "a list holds items of one type" : "it is not the type of a data type"));
         }
 
         var element = items is null
             ? JsonSerializer.SerializeToElement(value, type)
             : JsonSerializer.SerializeToElement(items.Select(item => JsonSerializer.SerializeToElement(item, type)).ToList());
-        return GenericResult<ValueRecord>.Success(new ValueRecord(name, type.FullName, items is not null, element));
+        return Result<ValueRecord>.Succeeded(new ValueRecord(name, type.FullName, items is not null, element));
     }
 
     private static Type? SingleItemType(IReadOnlyList<object> items)

@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Fdw.Abstractions;
 using Fdw.Protocols.Tds;
 using Fdw.Results;
 using Fdw.Tds.Endpoints.Logging;
@@ -18,7 +19,8 @@ public static class NumberFunctions
     /// <param name="exact">The operation on a decimal.</param>
     /// <param name="floating">The operation on a float.</param>
     /// <returns>The result, or error 245 for a value that is not a number and 8115 for an overflow.</returns>
-    public static IGenericResult<object?> Map(
+    [ReturnsResultCodes(20001)]
+    public static Result<object?> Map(
         SqlFunctionCall call, object value, Func<long, long> whole, Func<decimal, decimal> exact, Func<double, double> floating)
     {
         try
@@ -35,7 +37,7 @@ public static class NumberFunctions
         }
         catch (OverflowException ex)
         {
-            TdsEndpointLog.ArithmeticOverflowed(call.Context.Logger, ex, call.Line);
+            TdsEndpointLog<Hosting.TdsListener>.ArithmeticOverflowed(call.Context.Logger, ex, call.Line);
             return call.Refuse(new SqlServerMessage(8115, 2, 16, "Arithmetic overflow error.", call.Line));
         }
     }
@@ -46,9 +48,10 @@ public static class NumberFunctions
     /// <param name="digits">The digits to keep after the point; negative counts before it.</param>
     /// <param name="truncate">Whether to cut rather than round.</param>
     /// <returns>The result in the number's own type, or the refusal.</returns>
-    public static IGenericResult<object?> Round(SqlFunctionCall call, object value, int digits, bool truncate)
+    [ReturnsResultCodes(20001)]
+    public static Result<object?> Round(SqlFunctionCall call, object value, int digits, bool truncate)
     {
-        var step = (decimal)Math.Pow(10, Math.Min(Math.Abs(digits), 28));
+        var step = DecimalValues.FromDouble(Math.Pow(10, Math.Min(Math.Abs(digits), 28)));
         var mode = truncate ? MidpointRounding.ToZero : MidpointRounding.AwayFromZero;
         return Map(call, value,
             n => digits >= 0 ? n : (long)(Math.Round(n / step, 0, mode) * step),

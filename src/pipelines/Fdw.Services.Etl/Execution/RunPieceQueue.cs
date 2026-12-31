@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Abstractions.Flow;
@@ -24,7 +25,7 @@ internal sealed class RunPieceQueue : IAsyncDisposable
     private readonly IRunPieceFailures _failures;
     private readonly RunPieceQueueSettings _settings;
     private readonly Action<RunPieceQueue> _closed;
-    private readonly ILogger _logger;
+    private readonly ILogger<QueuedRunStream> _logger;
 
     // Neither is disposed: a write that was given up may still end after the queue is closed and uses both. Neither holds anything that needs it, as no wait handle and no timer is asked of them.
     [SuppressMessage("Reliability", "CA2213:Disposable fields should be disposed", Justification = "A write that was given up releases it after the queue is closed; without a wait handle it holds nothing.")]
@@ -38,7 +39,7 @@ internal sealed class RunPieceQueue : IAsyncDisposable
     // Guarded by _gate. The turn of the last piece taken: it is open once that piece is written or answered, and whoever waits for it opens it again.
     [SuppressMessage("Reliability", "CA2213:Disposable fields should be disposed", Justification = "A write that was given up opens it after the queue is closed; without a wait handle it holds nothing.")]
     private SemaphoreSlim _last = new(1);
-    private IGenericResult? _stopped;
+    private Result? _stopped;
     private bool _isClosed;
 
     /// <summary>Initializes a new instance of the <see cref="RunPieceQueue"/> class.</summary>
@@ -47,7 +48,7 @@ internal sealed class RunPieceQueue : IAsyncDisposable
     /// <param name="settings">What the queue holds and how long it is waited for.</param>
     /// <param name="closed">Told when the queue takes no more pieces.</param>
     /// <param name="logger">The logger.</param>
-    public RunPieceQueue(IRunStream stream, IRunPieceFailures failures, RunPieceQueueSettings settings, Action<RunPieceQueue> closed, ILogger logger)
+    public RunPieceQueue(IRunStream stream, IRunPieceFailures failures, RunPieceQueueSettings settings, Action<RunPieceQueue> closed, ILogger<QueuedRunStream> logger)
     {
         _stream = stream;
         _failures = failures;
@@ -61,7 +62,9 @@ internal sealed class RunPieceQueue : IAsyncDisposable
     /// <param name="piece">The piece.</param>
     /// <param name="cancellationToken">Ends the wait for room.</param>
     /// <returns>Success once it is taken, the failure that stopped the run, or <see langword="null"/> when the queue is closed.</returns>
-    public async Task<IGenericResult?> Take(RunPieceToWrite piece, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result?> Take(RunPieceToWrite piece, CancellationToken cancellationToken)
     {
         await _room.WaitAsync(cancellationToken).ConfigureAwait(false);
         lock (_gate)
@@ -77,7 +80,7 @@ internal sealed class RunPieceQueue : IAsyncDisposable
                 var turn = new SemaphoreSlim(0);
                 _last = turn;
                 _ = Task.Run(() => WriteAfter(before, turn, piece), CancellationToken.None);
-                return GenericResult.Success();
+                return Result.Succeeded();
             }
         }
 
@@ -88,7 +91,9 @@ internal sealed class RunPieceQueue : IAsyncDisposable
     /// <summary>Waits until every piece taken so far is written or answered.</summary>
     /// <param name="cancellationToken">Ends the wait, not the writes.</param>
     /// <returns>Success, or the failure that stops the run.</returns>
-    public async Task<IGenericResult> Settled(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Settled(CancellationToken cancellationToken = default)
     {
         SemaphoreSlim last;
         lock (_gate)
@@ -98,13 +103,13 @@ internal sealed class RunPieceQueue : IAsyncDisposable
 
         if (!await last.WaitAsync(_settings.SettleLimit, cancellationToken).ConfigureAwait(false))
         {
-            return GenericResult.Failure(RunStreamLog.NotSettled(_logger, _settings.SettleLimit.TotalSeconds));
+            return Failure.From(RunStreamLog<QueuedRunStream>.NotSettled(_logger, _settings.SettleLimit.TotalSeconds));
         }
 
         last.Release();
         lock (_gate)
         {
-            return _stopped is { } stopped ? stopped : GenericResult.Success();
+            return _stopped is { } stopped ? stopped : Result.Succeeded();
         }
     }
 
@@ -116,20 +121,31 @@ internal sealed class RunPieceQueue : IAsyncDisposable
         while (!TryClose())
         {
             var settled = await Settled(CancellationToken.None).ConfigureAwait(false);
-            if (settled.IsFailure || DateTimeOffset.UtcNow >= deadline)
+            if (!settled.IsSuccess)
             {
-                lock (_gate)
-                {
-                    _stopped ??= settled.IsFailure ? settled : GenericResult.Failure(RunStreamLog.NotSettled(_logger, _settings.SettleLimit.TotalSeconds));
-                    _isClosed = true;
-                }
+                await Abandon(settled, CancellationToken.None).ConfigureAwait(false);
+                break;
+            }
 
-                await _abandon.CancelAsync().ConfigureAwait(false);
+            if (DateTimeOffset.UtcNow >= deadline)
+            {
+                await Abandon(Failure.From(RunStreamLog<QueuedRunStream>.NotSettled(_logger, _settings.SettleLimit.TotalSeconds)), CancellationToken.None).ConfigureAwait(false);
                 break;
             }
         }
 
         _closed(this);
+    }
+
+    private Task Abandon(Result reason, CancellationToken cancellationToken)
+    {
+        lock (_gate)
+        {
+            _stopped ??= reason;
+            _isClosed = true;
+        }
+
+        return _abandon.CancelAsync().WaitAsync(cancellationToken);
     }
 
     private bool TryClose()
@@ -141,6 +157,7 @@ internal sealed class RunPieceQueue : IAsyncDisposable
         }
     }
 
+    [RunsToCompletion("The piece is of a run already made; a stop would lose it and hold back the ones after it.")]
     private async Task WriteAfter(SemaphoreSlim before, SemaphoreSlim turn, RunPieceToWrite piece)
     {
         try
@@ -150,7 +167,18 @@ internal sealed class RunPieceQueue : IAsyncDisposable
             for (var attempt = 1; !HasStopped(); attempt++)
             {
                 var written = await piece.To(_stream, _abandon.Token).ConfigureAwait(false);
-                if (written.IsSuccess || !await WritesAgain(piece, attempt, written).ConfigureAwait(false))
+                if (written.IsCancelled)
+                {
+                    Stop(written);
+                    return;
+                }
+
+                if (written.IsSuccess)
+                {
+                    return;
+                }
+
+                if (!await WritesAgain(piece, attempt, written, _abandon.Token).ConfigureAwait(false))
                 {
                     return;
                 }
@@ -159,7 +187,7 @@ internal sealed class RunPieceQueue : IAsyncDisposable
         catch (Exception ex)
         {
             // Why caught: nobody awaits this write. What it threw is no failure the host can answer, so it stops the run.
-            Stop(GenericResult.Failure(RunStreamLog.WriteThrew(_logger, ex, piece.Kind, piece.Identity.ExecutionId)));
+            Stop(Failure.From(RunStreamLog<QueuedRunStream>.WriteThrew(_logger, ex, piece.Kind, piece.Identity.ExecutionId)));
         }
         finally
         {
@@ -168,7 +196,7 @@ internal sealed class RunPieceQueue : IAsyncDisposable
         }
     }
 
-    private async Task<bool> WritesAgain(RunPieceToWrite piece, int attempt, IGenericResult written)
+    private async Task<bool> WritesAgain(RunPieceToWrite piece, int attempt, Result written, CancellationToken cancellationToken)
     {
         var executionId = piece.Identity.ExecutionId;
         var answered = await _failures.Answer(
@@ -176,21 +204,25 @@ internal sealed class RunPieceQueue : IAsyncDisposable
             {
                 ExecutionId = executionId, TenantId = piece.Identity.TenantId, Kind = piece.Kind, StepName = piece.Step, Text = piece.Text, Attempt = attempt, Failure = written,
             },
-            _abandon.Token).ConfigureAwait(false);
-        if (answered.IsSuccess && answered.Value is { StopsTheRun: false } answer)
+            cancellationToken).ConfigureAwait(false);
+        if (answered.HasSucceeded(out var answer) && answer is { StopsTheRun: false })
         {
-            _ = RunStreamLog.FailureAnswered(_logger, piece.Kind, executionId, attempt, answer.Name);
+            _ = RunStreamLog<QueuedRunStream>.FailureAnswered(_logger, piece.Kind, executionId, attempt, answer.Name);
             return answer.WritesAgain;
         }
 
-        _ = answered.IsSuccess
-            ? RunStreamLog.FailureStopsRun(_logger, piece.Kind, executionId)
-            : RunStreamLog.FailureNotAnswered(_logger, piece.Kind, executionId, answered.CurrentMessage);
+        if (answered.IsSuccess)
+        {
+            RunStreamLog<QueuedRunStream>.FailureStopsRun(_logger, piece.Kind, executionId);
+        }
+
+        // The run stops with the failure of the write, whatever kept the host from answering.
+        answered.LogAndEnd(reason => RunStreamLog<QueuedRunStream>.FailureNotAnswered(_logger, piece.Kind, executionId, reason.Message));
         Stop(written);
         return false;
     }
 
-    private void Stop(IGenericResult reason)
+    private void Stop(Result reason)
     {
         lock (_gate)
         {

@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.DevSession.Abstractions;
+using Fdw.Results;
 using ModelContextProtocol.Server;
 
 namespace Fdw.DevSession.Mcp;
@@ -66,8 +67,7 @@ public sealed class DevSessionToolService
             new IsolationRequest(repoPath, baseRef, branchName) { WorktreePath = worktreePath },
             isolationLevel);
 
-        var result = await _sessions.Open(request, cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess ? Describe(result.Value!) : Failed(result.CurrentMessage);
+        return Answer(await _sessions.Open(request, cancellationToken).ConfigureAwait(false), Describe);
     }
 
     /// <summary>Open a nested session under a parent, for a side issue handled while the parent is held.</summary>
@@ -88,8 +88,7 @@ public sealed class DevSessionToolService
             new IsolationRequest(repoPath, baseRef, branchName) { WorktreePath = worktreePath },
             isolationLevel);
 
-        var result = await _sessions.OpenNested(parentSessionId, request, cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess ? Describe(result.Value!) : Failed(result.CurrentMessage);
+        return Answer(await _sessions.OpenNested(parentSessionId, request, cancellationToken).ConfigureAwait(false), Describe);
     }
 
     /// <summary>List every known development session and its current state.</summary>
@@ -106,8 +105,7 @@ public sealed class DevSessionToolService
     public string GetSession(
         [Description("Id of the session.")] Guid sessionId)
     {
-        var result = _sessions.Get(sessionId);
-        return result.IsSuccess ? Describe(result.Value!) : Failed(result.CurrentMessage);
+        return Answer(_sessions.Get(sessionId), Describe);
     }
 
     /// <summary>Put a session to sleep. A sleeping session is reclaimable but keeps its branch and worktree.</summary>
@@ -117,8 +115,7 @@ public sealed class DevSessionToolService
         [Description("Id of the session.")] Guid sessionId,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sessions.Sleep(sessionId, cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess ? Describe(result.Value!) : Failed(result.CurrentMessage);
+        return Answer(await _sessions.Sleep(sessionId, cancellationToken).ConfigureAwait(false), Describe);
     }
 
     /// <summary>Wake a sleeping session. Fails if the session was never asleep.</summary>
@@ -128,8 +125,7 @@ public sealed class DevSessionToolService
         [Description("Id of the session.")] Guid sessionId,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sessions.Wake(sessionId, cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess ? Describe(result.Value!) : Failed(result.CurrentMessage);
+        return Answer(await _sessions.Wake(sessionId, cancellationToken).ConfigureAwait(false), Describe);
     }
 
     /// <summary>Close a session. Terminal: the session cannot be transitioned again, and its key becomes reusable.</summary>
@@ -139,8 +135,7 @@ public sealed class DevSessionToolService
         [Description("Id of the session.")] Guid sessionId,
         CancellationToken cancellationToken = default)
     {
-        var result = await _sessions.Close(sessionId, cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess ? Describe(result.Value!) : Failed(result.CurrentMessage);
+        return Answer(await _sessions.Close(sessionId, cancellationToken).ConfigureAwait(false), Describe);
     }
 
     /// <summary>Stage everything and commit inside the session's isolated copy. Fails loudly when there is nothing to commit.</summary>
@@ -152,12 +147,11 @@ public sealed class DevSessionToolService
         CancellationToken cancellationToken = default)
     {
         var session = _sessions.Get(sessionId);
-        if (session.IsFailure) return Failed(session.CurrentMessage);
-
-        var result = await _engine.Commit(session.Value!.Copy, message, cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess
-            ? JsonSerializer.Serialize(new { ok = true, commit = result.Value }, JsonOptions)
-            : Failed(result.CurrentMessage);
+        return Answer(
+            session.HasSucceeded(out var sessionValue)
+                ? await _engine.Commit(sessionValue!.Copy, message, cancellationToken).ConfigureAwait(false)
+                : session.PassUp<string>(),
+            static commit => JsonSerializer.Serialize(new { ok = true, commit }, JsonOptions));
     }
 
     /// <summary>Claim a non-overlapping set of paths for a strand inside a session. Refused if the paths overlap a live strand's claim.</summary>
@@ -169,15 +163,11 @@ public sealed class DevSessionToolService
         [Description("Repo-relative paths this strand intends to write.")] string[] paths,
         CancellationToken cancellationToken = default)
     {
-        var result = await _coordinator
-            .FenceStrand(sessionId, new ScopeRequest(strandId, paths), cancellationToken)
-            .ConfigureAwait(false);
-
-        return result.IsSuccess
-            ? JsonSerializer.Serialize(
-                new { ok = true, strandId = result.Value!.StrandId, paths = result.Value!.Paths, grantedAt = result.Value!.GrantedAt },
-                JsonOptions)
-            : Failed(result.CurrentMessage);
+        return Answer(
+            await _coordinator.FenceStrand(sessionId, new ScopeRequest(strandId, paths), cancellationToken).ConfigureAwait(false),
+            static claim => JsonSerializer.Serialize(
+                new { ok = true, strandId = claim.StrandId, paths = claim.Paths, grantedAt = claim.GrantedAt },
+                JsonOptions));
     }
 
     /// <summary>List the strands fenced inside a session and their states.</summary>
@@ -187,18 +177,17 @@ public sealed class DevSessionToolService
         [Description("Id of the session.")] Guid sessionId,
         CancellationToken cancellationToken = default)
     {
-        var result = await _coordinator.ListStrands(sessionId, cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess
-            ? JsonSerializer.Serialize(
+        return Answer(
+            await _coordinator.ListStrands(sessionId, cancellationToken).ConfigureAwait(false),
+            static strands => JsonSerializer.Serialize(
                 new
                 {
                     ok = true,
-                    strands = result.Value!
+                    strands = strands
                         .Select(s => new { strandId = s.StrandId, state = s.State.Name, paths = s.Claim.Paths })
                         .ToArray(),
                 },
-                JsonOptions)
-            : Failed(result.CurrentMessage);
+                JsonOptions));
     }
 
     /// <summary>Mark a strand reconciled, releasing its claim so those paths can be fenced again.</summary>
@@ -209,13 +198,15 @@ public sealed class DevSessionToolService
         [Description("Identifier of the strand.")] string strandId,
         CancellationToken cancellationToken = default)
     {
-        var result = await _coordinator.Reconcile(sessionId, strandId, cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess
-            ? JsonSerializer.Serialize(
-                new { ok = true, strandId = result.Value!.StrandId, state = result.Value!.State.Name },
-                JsonOptions)
-            : Failed(result.CurrentMessage);
+        return Answer(
+            await _coordinator.Reconcile(sessionId, strandId, cancellationToken).ConfigureAwait(false),
+            static strand => JsonSerializer.Serialize(new { ok = true, strandId = strand.StrandId, state = strand.State.Name }, JsonOptions));
     }
+
+    // A tool answers text, so the reason of a failure goes to the agent in that text.
+    private static string Answer<T>(Result<T> result, Func<T, string> describe)
+        where T : class
+        => result.HasSucceeded(out var value) && value is not null ? describe(value) : Failed(result.CurrentMessage);
 
     private static string Describe(IDevSession session)
         => JsonSerializer.Serialize(new { ok = true, session = Summarize(session) }, JsonOptions);

@@ -45,15 +45,17 @@ public sealed class FixedDateWindowKind : DateWindowKindBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<DateWindowOccurrence> Locate(DateWindowEvaluationConfiguration window, DateTimeOffset at, TimeZoneInfo zone, ILogger logger)
+    [ReturnsResultCodes(20026)]
+    public override Result<DateWindowOccurrence> Locate(DateWindowEvaluationConfiguration window, DateTimeOffset at, TimeZoneInfo zone, ILogger logger)
         => window is { StartsAt: { } starts, EndsAt: { } ends }
-            ? GenericResult<DateWindowOccurrence>.Success(new DateWindowOccurrence(starts, ends))
+            ? Result<DateWindowOccurrence>.Succeeded(new DateWindowOccurrence(starts, ends))
             : Invalid(window, "a Fixed window states StartsAt and EndsAt", logger);
 
     /// <inheritdoc/>
     /// <remarks>The one occurrence, once its EndsAt has passed.</remarks>
-    public override IGenericResult<IReadOnlyList<DateWindowOccurrence>> LastEnded(DateWindowEvaluationConfiguration window, DateTimeOffset at, TimeZoneInfo zone, ILogger logger)
+    [ReturnsResultCodes(20026, 91010)]
+    public override Result<IReadOnlyList<DateWindowOccurrence>> LastEnded(DateWindowEvaluationConfiguration window, DateTimeOffset at, TimeZoneInfo zone, ILogger logger)
         => window is { StartsAt: { } starts, EndsAt: { } ends }
-            ? GenericResult<IReadOnlyList<DateWindowOccurrence>>.Success(ends <= at ? [new DateWindowOccurrence(starts, ends)] : [])
-            : Invalid(window, "a Fixed window states StartsAt and EndsAt", logger).ToNewResult<IReadOnlyList<DateWindowOccurrence>>();
+            ? Result<IReadOnlyList<DateWindowOccurrence>>.Succeeded(ends <= at ? [new DateWindowOccurrence(starts, ends)] : [])
+            : Invalid(window, "a Fixed window states StartsAt and EndsAt", logger).PassUp<IReadOnlyList<DateWindowOccurrence>>();
 }

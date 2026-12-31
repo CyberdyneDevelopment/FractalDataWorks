@@ -27,7 +27,7 @@ public abstract class GetPipelineHistoryEndpointBase : Endpoint<GetPipelineStatu
     private readonly IDataGatewayProvider _dataGateways;
 
     /// <summary>Initializes a new instance of the <see cref="GetPipelineHistoryEndpointBase"/> class.</summary>
-    protected GetPipelineHistoryEndpointBase(ILogger logger, IDataGatewayProvider dataGateways)
+    protected GetPipelineHistoryEndpointBase(ILogger<GetPipelineHistoryEndpointBase> logger, IDataGatewayProvider dataGateways)
     {
         EndpointLogger = logger;
         _dataGateways = dataGateways;
@@ -40,7 +40,7 @@ public abstract class GetPipelineHistoryEndpointBase : Endpoint<GetPipelineStatu
     private IDataGateway DataGateway => _dataGateways.ByName(DataGatewayNames.HostServices);
 
     /// <summary>Gets the logger instance. Resolved during HandleAsync.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetPipelineHistoryEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -64,7 +64,7 @@ public abstract class GetPipelineHistoryEndpointBase : Endpoint<GetPipelineStatu
         OnFetchingExecutionHistory(req.Name);
 
         var reach = await PipelineExecutionHistory.ReachOf(HttpContext.RequestServices, EndpointLogger, ct).ConfigureAwait(false);
-        if (reach.IsFailure || reach.Value is not { } scope)
+        if (!reach.HasSucceeded(out var reachValue) || reachValue is not { } scope)
         {
             var (reachStatus, reachResponse) = ResultHttpStatusMapper.Map(reach, HttpContext);
             await Send.ResultAsync(TypedResults.Json(reachResponse, statusCode: reachStatus)).ConfigureAwait(false);
@@ -89,7 +89,7 @@ public abstract class GetPipelineHistoryEndpointBase : Endpoint<GetPipelineStatu
             LatestRunCount,
             ct).ConfigureAwait(false);
 
-        if (rows.IsFailure)
+        if (!rows.HasSucceeded(out var rowsValue))
         {
             OnExecutionHistoryFetchFailed(rows.CurrentMessage);
             var (statusCode, errorResponse) = ResultHttpStatusMapper.Map(rows, HttpContext);
@@ -97,7 +97,7 @@ public abstract class GetPipelineHistoryEndpointBase : Endpoint<GetPipelineStatu
             return;
         }
 
-        await Send.OkAsync(rows.Value!.Select(MapToExecutionRecord).ToList(), ct).ConfigureAwait(false);
+        await Send.OkAsync(rowsValue!.Select(MapToExecutionRecord).ToList(), ct).ConfigureAwait(false);
     }
 
     /// <summary>

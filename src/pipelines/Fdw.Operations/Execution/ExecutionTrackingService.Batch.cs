@@ -17,89 +17,99 @@ using Fdw.Services.Data.Abstractions;
 namespace Fdw.Operations.Execution;
 
 /// <summary>
-/// The write of several held items in one transaction: what their creates, event batches and closes write one at a time, in one insert of the new items,
-/// one update for each item the batch ends that it did not start, and one insert of every event.
+/// The write of several held items in one transaction: what their creates, event batches and closes write one at a time, as an insert of the new items,
+/// one update for each item the batch ends that it did not start, and an insert of every event.
 /// </summary>
 public sealed partial class ExecutionTrackingService
 {
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<HeldExecutionItem>>> Write(IReadOnlyList<ExecutionItemWrite> writes, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<HeldExecutionItem>>> Write(IReadOnlyList<ExecutionItemWrite> writes, CancellationToken cancellationToken = default)
         => WriteBatch(writes, null, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<HeldExecutionItem>> Write(
-        ExecutionItemWrite write, Func<IDataGatewayTransaction, CancellationToken, Task<IGenericResult>> ownRows, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<HeldExecutionItem>> Write(
+        ExecutionItemWrite write, Func<IDataGatewayTransaction, CancellationToken, Task<Result>> ownRows, CancellationToken cancellationToken = default)
     {
         var written = await WriteBatch([write], ownRows, cancellationToken).ConfigureAwait(false);
-        return written.IsSuccess && written.Value is [var held]
-            ? GenericResult<HeldExecutionItem>.Success(held)
-            : written.ToNewResult<HeldExecutionItem>();
+        return written.HasSucceeded(out var items) && items is [var held]
+            ? Result<HeldExecutionItem>.Succeeded(held)
+            : written.PassUp<HeldExecutionItem>();
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<HeldExecutionItem>>> Write(
-        IReadOnlyList<ExecutionItemWrite> writes, Func<IDataGatewayTransaction, CancellationToken, Task<IGenericResult>> ownRows, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<HeldExecutionItem>>> Write(
+        IReadOnlyList<ExecutionItemWrite> writes, Func<IDataGatewayTransaction, CancellationToken, Task<Result>> ownRows, CancellationToken cancellationToken = default)
         => WriteBatch(writes, ownRows, cancellationToken);
 
-    private async Task<IGenericResult<IReadOnlyList<HeldExecutionItem>>> WriteBatch(
-        IReadOnlyList<ExecutionItemWrite> writes, Func<IDataGatewayTransaction, CancellationToken, Task<IGenericResult>>? ownRows, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<HeldExecutionItem>>> WriteBatch(
+        IReadOnlyList<ExecutionItemWrite> writes, Func<IDataGatewayTransaction, CancellationToken, Task<Result>>? ownRows, CancellationToken cancellationToken)
     {
         if (!StoreIsNamed)
-            return GenericResult<IReadOnlyList<HeldExecutionItem>>.Failure(OperationsLog.OperationalConnectionNotSet(_logger));
+            return Failure.From(OperationsLog<ExecutionTrackingService>.OperationalConnectionNotSet(_logger));
 
         if (writes.Count == 0)
-            return GenericResult<IReadOnlyList<HeldExecutionItem>>.Success([]);
+            return Result<IReadOnlyList<HeldExecutionItem>>.Succeeded([]);
 
         var planned = new List<PlannedWrite>(writes.Count);
         var started = new Dictionary<Guid, PlannedWrite>();
         foreach (var write in writes)
         {
             var plan = await Plan(write, started, cancellationToken).ConfigureAwait(false);
-            if (plan.IsFailure)
-                return plan.ToNewResult<IReadOnlyList<HeldExecutionItem>>();
+            if (!plan.HasSucceeded(out var planValue))
+                return plan.PassUp<IReadOnlyList<HeldExecutionItem>>();
 
-            planned.Add(plan.Value!);
+            planned.Add(planValue!);
             if (write.Start is not null)
-                started[write.Id] = plan.Value!;
+                started[write.Id] = planValue!;
         }
 
         var numbered = await Number(planned, cancellationToken).ConfigureAwait(false);
-        if (numbered.IsFailure)
-            return numbered.ToNewResult<IReadOnlyList<HeldExecutionItem>>();
+        if (!numbered.IsSuccess)
+            return numbered.PassUp<IReadOnlyList<HeldExecutionItem>>();
 
         var first = writes[0].Id;
-        var unit = await WriteOnce(first, [.. planned.SelectMany(plan => plan.Events)], (transaction, token) => ChangeWithOwnRows(transaction, planned, ownRows, token), cancellationToken)
+        var unit = await WriteUnit(first, [.. planned.SelectMany(plan => plan.Events)], (transaction, token) => ChangeWithOwnRows(transaction, planned, ownRows, token), cancellationToken)
             .ConfigureAwait(false);
-        if (unit.Result.IsFailure)
+        if (!unit.Result.IsSuccess)
         {
             return unit.EventsRefused
-                ? GenericResult.Caused(unit.Result, OperationsLog.ExecutionRecordsNotWritten(_logger, first, "writing its events")).ToNewResult<IReadOnlyList<HeldExecutionItem>>()
-                : unit.Result.ToNewResult<IReadOnlyList<HeldExecutionItem>>();
+                ? unit.Result.Caused(OperationsLog<ExecutionTrackingService>.ExecutionRecordsNotWritten(_logger, first, "writing its events")).PassUp<IReadOnlyList<HeldExecutionItem>>()
+                : unit.Result.PassUp<IReadOnlyList<HeldExecutionItem>>();
         }
 
         await Announce(planned, cancellationToken).ConfigureAwait(false);
-        return GenericResult<IReadOnlyList<HeldExecutionItem>>.Success([.. planned.Select(plan => plan.Written())]);
+        return Result<IReadOnlyList<HeldExecutionItem>>.Succeeded([.. planned.Select(plan => plan.Written())]);
     }
 
     // What one write of the batch writes, refused as its own write would be: the start's checks, an end that its own close would refuse.
-    private async Task<IGenericResult<PlannedWrite>> Plan(ExecutionItemWrite write, Dictionary<Guid, PlannedWrite> started, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<PlannedWrite>> Plan(ExecutionItemWrite write, Dictionary<Guid, PlannedWrite> started, CancellationToken cancellationToken)
     {
         var planned = write.Start is { } start
             ? await PlanStart(write, start, started, cancellationToken).ConfigureAwait(false)
-            : GenericResult<PlannedWrite>.Success(new PlannedWrite(write, ExecutionItemRecord.PocoOf(write.Item!.Item, write.Item.TenantId), write.Item.TenantId, write.Item.Item.State, false));
-        if (planned.IsFailure || write.End is not { } end)
+            : Result<PlannedWrite>.Succeeded(new PlannedWrite(write, ExecutionItemRecord.PocoOf(write.Item!.Item, write.Item.TenantId), write.Item.TenantId, write.Item.Item.State, false));
+        if (!planned.HasSucceeded(out var plannedValue) || write.End is not { } end)
             return planned;
 
-        var plan = planned.Value!;
+        var plan = plannedValue!;
         if (!end.FinalState.IsTerminal)
-            return GenericResult<PlannedWrite>.Failure(OperationsLog.StateIsNotTerminal(_logger, write.Id, end.FinalState.Name));
+            return Failure.From(OperationsLog<ExecutionTrackingService>.StateIsNotTerminal(_logger, write.Id, end.FinalState.Name));
 
         if (end.CompletedAt == default)
-            return GenericResult<PlannedWrite>.Failure(OperationsLog.ExecutionEndTimeNotStated(_logger, write.Id, end.FinalState.Name));
+            return Failure.From(OperationsLog<ExecutionTrackingService>.ExecutionEndTimeNotStated(_logger, write.Id, end.FinalState.Name));
 
         var valid = ValidateStateTransition(write.Id, ExecutionStateTypes.ByName(plan.Poco.State), end.FinalState);
-        if (valid.IsFailure)
-            return valid.ToNewResult<PlannedWrite>();
+        if (!valid.IsSuccess)
+            return valid.PassUp<PlannedWrite>();
 
         plan.Before = ExecutionStateTypes.ByName(plan.Poco.State);
         plan.Poco.State = end.FinalState.Name;
@@ -110,45 +120,51 @@ public sealed partial class ExecutionTrackingService
     }
 
     // A start under a held parent, under a start earlier in the batch, or a root: the same checks and tenant as a held create.
-    private async Task<IGenericResult<PlannedWrite>> PlanStart(ExecutionItemWrite write, ExecutionItemStart start, Dictionary<Guid, PlannedWrite> started, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<PlannedWrite>> PlanStart(ExecutionItemWrite write, ExecutionItemStart start, Dictionary<Guid, PlannedWrite> started, CancellationToken cancellationToken)
     {
         var parent = ParentOf(write, start, started);
-        if (parent.IsFailure)
-            return parent.ToNewResult<PlannedWrite>();
+        if (!parent.HasSucceeded(out var under))
+            return parent.PassUp<PlannedWrite>();
 
-        var under = parent.Value;
         if (StartRefusal(start, under?.Type) is { } refused)
-            return GenericResult<PlannedWrite>.Failure(refused);
+            return Failure.From(refused);
 
         var tenant = under is { } held
             ? HeldParentTenant(start, held.Id, held.TenantId)
             : await ResolveTenant(start.Name, start.TenantId, null, null, cancellationToken).ConfigureAwait(false);
-        if (tenant.IsFailure)
-            return tenant.ToNewResult<PlannedWrite>();
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp<PlannedWrite>();
 
         // A root, or the child of an item that hands its work on (FDW-9505), is the root of its own tree.
         var root = under is { } container && !container.Type.HandsWorkOn ? container.RootId : start.Id;
-        var poco = ExecutionItemRecord.StartPoco(start, under?.Id, root, tenant.Value);
+        var poco = ExecutionItemRecord.StartPoco(start, under?.Id, root, tenantValue);
         StartAt(poco, start);
-        return GenericResult<PlannedWrite>.Success(new PlannedWrite(write, poco, tenant.Value, start.StartingState, true));
+        return Result<PlannedWrite>.Succeeded(new PlannedWrite(write, poco, tenantValue, start.StartingState, true));
     }
 
     // The parent a start is under: a held one, or the start of an earlier write of the batch; none for a root. A parent named in the batch that the batch
     // does not start before it is not found.
-    private IGenericResult<StartParent?> ParentOf(ExecutionItemWrite write, ExecutionItemStart start, Dictionary<Guid, PlannedWrite> started)
+    [ReturnsResultCodes(31001)]
+    private Result<StartParent?> ParentOf(ExecutionItemWrite write, ExecutionItemStart start, Dictionary<Guid, PlannedWrite> started)
     {
         if (write.ParentInBatch is { } named)
         {
             return started.TryGetValue(named, out var planned)
-                ? GenericResult<StartParent?>.Success(new StartParent(named, planned.Write.Start!.ItemType, planned.TenantId, planned.Poco.RootExecutionItemId))
-                : GenericResult<StartParent?>.Failure(OperationsLog.ParentExecutionItemNotFound(_logger, named, start.Name));
+                ? Result<StartParent?>.Succeeded(new StartParent(named, planned.Write.Start!.ItemType, planned.TenantId, planned.Poco.RootExecutionItemId))
+                : Failure.From(OperationsLog<ExecutionTrackingService>.ParentExecutionItemNotFound(_logger, named, start.Name));
         }
 
-        return GenericResult<StartParent?>.Success(write.Parent is { } held ? new StartParent(held.Item.Id, held.Item.ItemType, held.TenantId, held.Item.RootId) : null);
+        return write.Parent is { } held
+            ? Result<StartParent?>.Succeeded(new StartParent(held.Item.Id, held.Item.ItemType, held.TenantId, held.Item.RootId))
+            : Result<StartParent?>.NoValue();
     }
 
     // The numbers of each write's events: from 1 for an item the batch starts, from the held next number, or from one read when the held item does not know it.
-    private async Task<IGenericResult> Number(List<PlannedWrite> planned, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Number(List<PlannedWrite> planned, CancellationToken cancellationToken)
     {
         foreach (var plan in planned)
         {
@@ -159,41 +175,48 @@ public sealed partial class ExecutionTrackingService
             }
 
             var read = await GetNextSequenceNumber(plan.Write.Id, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure)
-                return read;
+            if (!read.HasSucceeded(out var readValue))
+                return read.PassUp();
 
-            plan.Number(read.Value);
+            plan.Number(readValue);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The caller's rows first, so a second call for the same key waits on its row and not on the item.
-    private async Task<IGenericResult> ChangeWithOwnRows(
-        IDataGatewayTransaction unit, List<PlannedWrite> planned, Func<IDataGatewayTransaction, CancellationToken, Task<IGenericResult>>? ownRows, CancellationToken cancellationToken)
-        => ownRows is not null && await ownRows(unit, cancellationToken).ConfigureAwait(false) is { IsFailure: true } refused
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> ChangeWithOwnRows(
+        IDataGatewayTransaction unit, List<PlannedWrite> planned, Func<IDataGatewayTransaction, CancellationToken, Task<Result>>? ownRows, CancellationToken cancellationToken)
+        => ownRows is not null && await ownRows(unit, cancellationToken).ConfigureAwait(false) is { IsSuccess: false } refused
             ? refused
             : await ChangeAll(unit, planned, cancellationToken).ConfigureAwait(false);
 
-    // The new items in one insert, in the batch's order (a parent before its children), then the update of each item the batch ends that it did not start.
-    private async Task<IGenericResult> ChangeAll(IDataGatewayTransaction unit, List<PlannedWrite> planned, CancellationToken cancellationToken)
+    // The new items, in the batch's order (a parent before its children), then the update of each item the batch ends that it did not start.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> ChangeAll(IDataGatewayTransaction unit, List<PlannedWrite> planned, CancellationToken cancellationToken)
     {
         List<ExecutionItem> inserted = [.. planned.Where(plan => plan.Inserted).Select(plan => plan.Poco)];
         if (inserted.Count > 0)
         {
-            var items = await unit.Execute<int>(new InsertCommand<ExecutionItem>(inserted), TargetFor(ContainerNameExecutionItem), cancellationToken).ConfigureAwait(false);
-            if (items.IsFailure)
-                return GenericResult.Caused(items, OperationsLog.ExecutionRecordsNotWritten(_logger, inserted[0].Id, "writing the items"));
+            var items = await InsertRows(unit, inserted, ContainerNameExecutionItem, cancellationToken).ConfigureAwait(false);
+            if (items.IsCancelled)
+                return items;
+
+            if (!items.IsSuccess)
+                return items.Caused(OperationsLog<ExecutionTrackingService>.ExecutionRecordsNotWritten(_logger, inserted[0].Id, "writing the items"));
         }
 
         foreach (var plan in planned.Where(plan => !plan.Inserted && plan.Write.End is not null))
         {
             var changed = await ChangeState(unit, plan.Poco, plan.Before!, CloseSets, cancellationToken).ConfigureAwait(false);
-            if (changed.IsFailure)
+            if (!changed.IsSuccess)
                 return changed;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // What the writes of the batch log one at a time, and the notification rules told of each end.
@@ -202,18 +225,18 @@ public sealed partial class ExecutionTrackingService
         foreach (var plan in planned)
         {
             if (plan.Write.Start is { } start)
-                OperationsLog.ExecutionItemCreated(_logger, plan.Poco.Id, start.Name, start.ItemType.Name);
+                OperationsLog<ExecutionTrackingService>.ExecutionItemCreated(_logger, plan.Poco.Id, start.Name, start.ItemType.Name);
 
             if (plan.Write.Events.Count > 0)
-                OperationsLog.ExecutionEventsRecorded(_logger, plan.Poco.Id, plan.Write.Events.Count, plan.EventsFrom);
+                OperationsLog<ExecutionTrackingService>.ExecutionEventsRecorded(_logger, plan.Poco.Id, plan.Write.Events.Count, plan.EventsFrom);
 
             if (plan.Write.End is not { } end)
                 continue;
 
             if (end.FinalState.IsSuccess)
-                OperationsLog.ExecutionItemCompletedSuccess(_logger, plan.Poco.Id);
+                OperationsLog<ExecutionTrackingService>.ExecutionItemCompletedSuccess(_logger, plan.Poco.Id);
             else
-                OperationsLog.ExecutionItemCompletedFailure(_logger, plan.Poco.Id, end.ResultCode);
+                OperationsLog<ExecutionTrackingService>.ExecutionItemCompletedFailure(_logger, plan.Poco.Id, end.ResultCode);
 
             await EmitTerminalNotifications(plan.Poco, end.FinalState, end.FinalState.IsSuccess, cancellationToken).ConfigureAwait(false);
         }

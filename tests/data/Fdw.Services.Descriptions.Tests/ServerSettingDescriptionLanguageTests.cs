@@ -40,8 +40,8 @@ public sealed class ServerSettingDescriptionLanguageTests
 
     public ServerSettingDescriptionLanguageTests()
     {
-        _tenant.HoldsRows(() => GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([]));
-        _role.HoldsRows(() => GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Success([]));
+        _tenant.HoldsRows(() => Result<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Succeeded([]));
+        _role.HoldsRows(() => Result<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Succeeded([]));
     }
 
     // The server has no row for the language, or states the one given.
@@ -49,14 +49,12 @@ public sealed class ServerSettingDescriptionLanguageTests
     {
         // A setting with no value row is looked up as a record (FDW-8119): there is none.
         _server.Setup(s => s.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Success(
-                new ConfigurationPage<DomainConfiguration>(0, 1, false, _ => AsyncEnumerable.Empty<DomainConfiguration>())));
+            .ReturnsAsync(Result<ConfigurationPage<DomainConfiguration>>.Succeeded(new ConfigurationPage<DomainConfiguration>(0, 1, false, _ => AsyncEnumerable.Empty<DomainConfiguration>())));
         _server
             .Setup(p => p.Get(SettingDefinitions.DescriptionLanguage, It.IsAny<CancellationToken>()))
             .ReturnsAsync(language is null
-                ? GenericResult<IServerSettingImplementationConfiguration>.Success(null!)
-                : GenericResult<IServerSettingImplementationConfiguration>.Success(
-                    new ServerSettingImplementationConfiguration { Name = SettingDefinitions.DescriptionLanguage, SettingValue = language, DataType = "String", IsActive = true }));
+                ? Result<IServerSettingImplementationConfiguration>.NoValue()
+                : Result<IServerSettingImplementationConfiguration>.Succeeded(new ServerSettingImplementationConfiguration { Name = SettingDefinitions.DescriptionLanguage, SettingValue = language, DataType = "String", IsActive = true }));
     }
 
     // One container shaped like the registration: the provider, the effective settings over it and the description service over those, with the Lazy beside them. Nothing is read.

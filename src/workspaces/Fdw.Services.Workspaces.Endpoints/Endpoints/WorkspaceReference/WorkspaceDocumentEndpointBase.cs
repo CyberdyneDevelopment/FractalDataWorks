@@ -71,7 +71,9 @@ public abstract class WorkspaceDocumentEndpointBase<TRequest> : ApiReferenceDocu
     /// <param name="title">The reference's title.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success, or a failure when the document has no data route to copy.</returns>
-    protected async Task<IGenericResult> Describe(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected async Task<Result> Describe(
         ApiReferenceDocument document,
         IReadOnlyList<IWorkspaceImplementationConfiguration> workspaces,
         string title,
@@ -79,20 +81,16 @@ public abstract class WorkspaceDocumentEndpointBase<TRequest> : ApiReferenceDocu
     {
         if (document.Paths.FirstOrDefault(path => path.EndsWith(DataRouteSuffix, StringComparison.OrdinalIgnoreCase)) is not { } routePath)
         {
-            return GenericResult.Failure(
-                ApiReferenceResultCodes.ByName("DocumentUnreadable"), Logger,
-                ResultDetails.Create("reason", "it has no data route ending " + DataRouteSuffix + " to describe data sets from"));
+            return Failure.From(ApiReferenceResultCodes.ByName("DocumentUnreadable"), Logger, ResultDetails.Create("reason", "it has no data route ending " + DataRouteSuffix + " to describe data sets from"));
         }
 
         var route = document.Operation(routePath, "post", Logger);
-        if (route.IsFailure || route.Value is not { } routeOperation)
-            return route;
+        if (!route.HasSucceeded(out var routeValue) || routeValue is not { } routeOperation)
+            return route.PassUp();
 
         if (BodyContent(routeOperation) is not { Count: > 0 })
         {
-            return GenericResult.Failure(
-                ApiReferenceResultCodes.ByName("DocumentUnreadable"), Logger,
-                ResultDetails.Create("reason", "its data route " + routePath + " declares no request body to give each data set an example of"));
+            return Failure.From(ApiReferenceResultCodes.ByName("DocumentUnreadable"), Logger, ResultDetails.Create("reason", "its data route " + routePath + " declares no request body to give each data set an example of"));
         }
 
         // Copied before the paths go: the template outlives the route it was read from.
@@ -107,12 +105,12 @@ public abstract class WorkspaceDocumentEndpointBase<TRequest> : ApiReferenceDocu
         {
             tags.Add(new KeyValuePair<string, string?>(workspace.Name, workspace.Description));
             var described = await AddDataSets(document, routePath, template, workspace, cancellationToken).ConfigureAwait(false);
-            if (described.IsFailure)
+            if (!described.IsSuccess)
                 return described;
         }
 
         document.ReplaceTags(tags);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private static string PathFor(string routePath, string workspaceName, string dataSetName)
@@ -161,7 +159,9 @@ public abstract class WorkspaceDocumentEndpointBase<TRequest> : ApiReferenceDocu
             && location.TryGetValue(out string? kind)
             && string.Equals(kind, "path", StringComparison.Ordinal);
 
-    private async Task<IGenericResult> AddDataSets(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> AddDataSets(
         ApiReferenceDocument document,
         string routePath,
         JsonObject template,
@@ -169,13 +169,13 @@ public abstract class WorkspaceDocumentEndpointBase<TRequest> : ApiReferenceDocu
         CancellationToken cancellationToken)
     {
         var readable = await _readService.DataSets(workspace, cancellationToken).ConfigureAwait(false);
-        if (readable.IsFailure || readable.Value is not { } dataSets)
-            return readable;
+        if (!readable.HasSucceeded(out var readableValue) || readableValue is not { } dataSets)
+            return readable.PassUp();
 
         foreach (var dataSet in dataSets)
             document.AddOperation(PathFor(routePath, workspace.Name, dataSet.Name), "post", OperationFor(template, workspace.Name, dataSet));
 
-        ApiReferenceLog.WorkspaceDescribed(Logger, workspace.Name, dataSets.Count);
-        return GenericResult.Success();
+        ApiReferenceLog<ApiReferenceDocumentEndpointBase<TRequest>>.WorkspaceDescribed(Logger, workspace.Name, dataSets.Count);
+        return Result.Succeeded();
     }
 }

@@ -84,21 +84,21 @@ internal sealed class ExecutionReachStore
     public ManualTriggerTenants ManualTrigger(IAuthenticationContextAccessor accessor, ILogger<ManualTriggerTenants>? logger = null)
         => new(Scopes(accessor), logger);
 
-    private IGenericResult<IServerSettingImplementationConfiguration> Row(string name)
+    private Result<IServerSettingImplementationConfiguration> Row(string name)
     {
         SettingReads++;
         if (SettingFailure is { } failure)
-            return GenericResult<IServerSettingImplementationConfiguration>.Failure(failure);
+            return Failure.From(failure);
 
-        return GenericResult<IServerSettingImplementationConfiguration>.Success(Rows.TryGetValue(name, out var row) ? row : default!);
+        return (Rows.TryGetValue(name, out var row) ? Result<IServerSettingImplementationConfiguration>.Succeeded(row) : Result<IServerSettingImplementationConfiguration>.NoValue());
     }
 
-    private IGenericResult<IReadOnlyList<HeldTenant>> Held(Guid user)
+    private Result<IReadOnlyList<HeldTenant>> Held(Guid user)
     {
         if (MembershipFailure is { } failure)
-            return GenericResult<IReadOnlyList<HeldTenant>>.Failure(failure);
+            return Failure.From(failure);
 
-        return GenericResult<IReadOnlyList<HeldTenant>>.Success(
+        return Result<IReadOnlyList<HeldTenant>>.Succeeded(
             GlobalMembers.Contains(user) ? [new HeldTenant(AuthConstants.GlobalTenantId, true, null)] : []);
     }
 }

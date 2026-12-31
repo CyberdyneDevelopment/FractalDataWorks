@@ -39,20 +39,21 @@ public sealed class ParseIntFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         var text = input.ToString();
         if (text is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         if (context.Parameters.TryGetValue("trimChars", out var trimChars)
@@ -63,10 +64,10 @@ public sealed class ParseIntFieldTransformer : FieldTransformationBase
 
         if (int.TryParse(text, NumberStyles.Any, CultureInfo.InvariantCulture, out var result))
         {
-            return Task.FromResult(GenericResult<object?>.Success(result));
+            return Task.FromResult(Result<object?>.Succeeded(result));
         }
 
-        return Task.FromResult(GenericResult<object?>.Success(null));
+        return Task.FromResult(Result<object?>.NoValue());
     }
 
 

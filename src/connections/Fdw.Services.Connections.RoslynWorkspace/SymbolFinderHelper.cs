@@ -18,23 +18,24 @@ namespace Fdw.Services.Connections.RoslynWorkspace;
 /// </summary>
 internal static class SymbolFinderHelper
 {
-    internal static async Task<IGenericResult<RoslynSymbolMatch>> ResolveSymbol(
+    [ReturnsResultCodes(20001)]
+    [ReturnsResultCodeRange(31001, 31002)]
+    internal static async Task<Result<RoslynSymbolMatch>> ResolveSymbol(
         Solution solution,
         string name,
         string connectionName,
-        ILogger logger,
+        ILogger<RoslynWorkspaceConnection> logger,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(name))
-            return GenericResult<RoslynSymbolMatch>.Failure(
-                RoslynWorkspaceConnectionLog.InvalidSymbolId(logger, connectionName, name, "name is null or whitespace"));
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.InvalidSymbolId(logger, connectionName, name, "name is null or whitespace"));
 
-        RoslynWorkspaceConnectionLog.ResolvingSymbol(logger, connectionName, name);
+        RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.ResolvingSymbol(logger, connectionName, name);
 
         var query = name;
         string? memberPart = null;
 
-        var dotIndex = name.LastIndexOf('.');
+        var dotIndex = name.AsSpan().LastIndexOf('.');
         if (dotIndex > 0 && dotIndex < name.Length - 1)
         {
             query = name.Substring(0, dotIndex);
@@ -66,42 +67,38 @@ internal static class SymbolFinderHelper
         }
 
         if (best is null)
-            return GenericResult<RoslynSymbolMatch>.Failure(
-                RoslynWorkspaceConnectionLog.SymbolNameUnresolved(logger, connectionName, name));
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.SymbolNameUnresolved(logger, connectionName, name));
 
         if (!IsAddressable(best))
-            return GenericResult<RoslynSymbolMatch>.Failure(
-                RoslynWorkspaceConnectionLog.SymbolHasNoDeclarationId(logger, connectionName, name, best.ToDisplayString()));
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.SymbolHasNoDeclarationId(logger, connectionName, name, best.ToDisplayString()));
 
         var match = ToMatch(best);
-        RoslynWorkspaceConnectionLog.SymbolResolved(logger, connectionName, name, match.DocumentationCommentId);
-        return GenericResult<RoslynSymbolMatch>.Success(match);
+        RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.SymbolResolved(logger, connectionName, name, match.DocumentationCommentId);
+        return Result<RoslynSymbolMatch>.Succeeded(match);
     }
 
-    internal static async Task<IGenericResult<IReadOnlyList<RoslynSymbolMatch>>> FindCallers(
+    [ReturnsResultCodes(20001, 31000, 91000)]
+    internal static async Task<Result<IReadOnlyList<RoslynSymbolMatch>>> FindCallers(
         Solution solution,
         string symbolId,
         int max,
         string connectionName,
-        ILogger logger,
+        ILogger<RoslynWorkspaceConnection> logger,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(symbolId))
-            return GenericResult<IReadOnlyList<RoslynSymbolMatch>>.Failure(
-                RoslynWorkspaceConnectionLog.InvalidSymbolId(logger, connectionName, symbolId, "symbolId is null or whitespace"));
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.InvalidSymbolId(logger, connectionName, symbolId, "symbolId is null or whitespace"));
 
         if (max <= 0)
-            return GenericResult<IReadOnlyList<RoslynSymbolMatch>>.Failure(
-                RoslynWorkspaceConnectionLog.InvalidSymbolId(logger, connectionName, symbolId, "max must be > 0"));
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.InvalidSymbolId(logger, connectionName, symbolId, "max must be > 0"));
 
-        RoslynWorkspaceConnectionLog.FindingCallers(logger, connectionName, symbolId, max);
+        RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.FindingCallers(logger, connectionName, symbolId, max);
 
         try
         {
             var target = await FindSymbolById(solution, symbolId, cancellationToken).ConfigureAwait(false);
             if (target is null)
-                return GenericResult<IReadOnlyList<RoslynSymbolMatch>>.Failure(
-                    RoslynWorkspaceConnectionLog.SymbolNotFound(logger, connectionName, symbolId));
+                return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.SymbolNotFound(logger, connectionName, symbolId));
 
             var callerInfo = await SymbolFinder.FindCallersAsync(target, solution, cancellationToken).ConfigureAwait(false);
             var results = callerInfo
@@ -112,8 +109,8 @@ internal static class SymbolFinderHelper
                 .Select(ToMatch)
                 .ToList();
 
-            RoslynWorkspaceConnectionLog.CallersFound(logger, connectionName, symbolId, results.Count, max);
-            return GenericResult<IReadOnlyList<RoslynSymbolMatch>>.Success(results);
+            RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.CallersFound(logger, connectionName, symbolId, results.Count, max);
+            return Result<IReadOnlyList<RoslynSymbolMatch>>.Succeeded(results);
         }
         catch (OperationCanceledException)
         {
@@ -121,35 +118,32 @@ internal static class SymbolFinderHelper
         }
         catch (Exception ex)
         {
-            return GenericResult<IReadOnlyList<RoslynSymbolMatch>>.Failure(
-                RoslynWorkspaceConnectionLog.FindCallersFailed(logger, ex, connectionName, symbolId, ex.Message));
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.FindCallersFailed(logger, ex, connectionName, symbolId, ex.Message));
         }
     }
 
-    internal static async Task<IGenericResult<IReadOnlyList<RoslynSymbolMatch>>> FindCallees(
+    [ReturnsResultCodes(20001, 31000, 91001)]
+    internal static async Task<Result<IReadOnlyList<RoslynSymbolMatch>>> FindCallees(
         Solution solution,
         string symbolId,
         int max,
         string connectionName,
-        ILogger logger,
+        ILogger<RoslynWorkspaceConnection> logger,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(symbolId))
-            return GenericResult<IReadOnlyList<RoslynSymbolMatch>>.Failure(
-                RoslynWorkspaceConnectionLog.InvalidSymbolId(logger, connectionName, symbolId, "symbolId is null or whitespace"));
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.InvalidSymbolId(logger, connectionName, symbolId, "symbolId is null or whitespace"));
 
         if (max <= 0)
-            return GenericResult<IReadOnlyList<RoslynSymbolMatch>>.Failure(
-                RoslynWorkspaceConnectionLog.InvalidSymbolId(logger, connectionName, symbolId, "max must be > 0"));
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.InvalidSymbolId(logger, connectionName, symbolId, "max must be > 0"));
 
-        RoslynWorkspaceConnectionLog.FindingCallees(logger, connectionName, symbolId, max);
+        RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.FindingCallees(logger, connectionName, symbolId, max);
 
         try
         {
             var target = await FindSymbolById(solution, symbolId, cancellationToken).ConfigureAwait(false);
             if (target is null)
-                return GenericResult<IReadOnlyList<RoslynSymbolMatch>>.Failure(
-                    RoslynWorkspaceConnectionLog.SymbolNotFound(logger, connectionName, symbolId));
+                return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.SymbolNotFound(logger, connectionName, symbolId));
 
             var callees = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
             foreach (var declRef in target.DeclaringSyntaxReferences)
@@ -176,8 +170,8 @@ internal static class SymbolFinderHelper
             }
 
             var results = callees.Take(max).Select(ToMatch).ToList();
-            RoslynWorkspaceConnectionLog.CalleesFound(logger, connectionName, symbolId, results.Count, max);
-            return GenericResult<IReadOnlyList<RoslynSymbolMatch>>.Success(results);
+            RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.CalleesFound(logger, connectionName, symbolId, results.Count, max);
+            return Result<IReadOnlyList<RoslynSymbolMatch>>.Succeeded(results);
         }
         catch (OperationCanceledException)
         {
@@ -185,35 +179,32 @@ internal static class SymbolFinderHelper
         }
         catch (Exception ex)
         {
-            return GenericResult<IReadOnlyList<RoslynSymbolMatch>>.Failure(
-                RoslynWorkspaceConnectionLog.FindCalleesFailed(logger, ex, connectionName, symbolId, ex.Message));
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.FindCalleesFailed(logger, ex, connectionName, symbolId, ex.Message));
         }
     }
 
-    internal static async Task<IGenericResult<IReadOnlyList<RoslynSymbolMatch>>> FindImplementations(
+    [ReturnsResultCodes(20001, 31000, 91002)]
+    internal static async Task<Result<IReadOnlyList<RoslynSymbolMatch>>> FindImplementations(
         Solution solution,
         string symbolId,
         int max,
         string connectionName,
-        ILogger logger,
+        ILogger<RoslynWorkspaceConnection> logger,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(symbolId))
-            return GenericResult<IReadOnlyList<RoslynSymbolMatch>>.Failure(
-                RoslynWorkspaceConnectionLog.InvalidSymbolId(logger, connectionName, symbolId, "symbolId is null or whitespace"));
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.InvalidSymbolId(logger, connectionName, symbolId, "symbolId is null or whitespace"));
 
         if (max <= 0)
-            return GenericResult<IReadOnlyList<RoslynSymbolMatch>>.Failure(
-                RoslynWorkspaceConnectionLog.InvalidSymbolId(logger, connectionName, symbolId, "max must be > 0"));
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.InvalidSymbolId(logger, connectionName, symbolId, "max must be > 0"));
 
-        RoslynWorkspaceConnectionLog.FindingImplementations(logger, connectionName, symbolId, max);
+        RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.FindingImplementations(logger, connectionName, symbolId, max);
 
         try
         {
             var target = await FindSymbolById(solution, symbolId, cancellationToken).ConfigureAwait(false);
             if (target is null)
-                return GenericResult<IReadOnlyList<RoslynSymbolMatch>>.Failure(
-                    RoslynWorkspaceConnectionLog.SymbolNotFound(logger, connectionName, symbolId));
+                return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.SymbolNotFound(logger, connectionName, symbolId));
 
             var impls = await SymbolFinder.FindImplementationsAsync(target, solution, cancellationToken: cancellationToken).ConfigureAwait(false);
             var results = impls
@@ -223,8 +214,8 @@ internal static class SymbolFinderHelper
                 .Select(ToMatch)
                 .ToList();
 
-            RoslynWorkspaceConnectionLog.ImplementationsFound(logger, connectionName, symbolId, results.Count, max);
-            return GenericResult<IReadOnlyList<RoslynSymbolMatch>>.Success(results);
+            RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.ImplementationsFound(logger, connectionName, symbolId, results.Count, max);
+            return Result<IReadOnlyList<RoslynSymbolMatch>>.Succeeded(results);
         }
         catch (OperationCanceledException)
         {
@@ -232,8 +223,7 @@ internal static class SymbolFinderHelper
         }
         catch (Exception ex)
         {
-            return GenericResult<IReadOnlyList<RoslynSymbolMatch>>.Failure(
-                RoslynWorkspaceConnectionLog.FindImplementationsFailed(logger, ex, connectionName, symbolId, ex.Message));
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnection>.FindImplementationsFailed(logger, ex, connectionName, symbolId, ex.Message));
         }
     }
 

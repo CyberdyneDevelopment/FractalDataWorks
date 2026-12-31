@@ -8,7 +8,7 @@ The canonical reference implementation of an FDW API server lives in the **refer
 
 To build a new FDW API server:
 
-1. **Create an ASP.NET Core project** (Microsoft.NET.Sdk.Web, target net10.0).
+1. **Create an ASP.NET Core project** (Microsoft.NET.Sdk.Web, target net11.0).
 2. **Reference the FDW hosting packages:**
    - `Fdw.MessageLogging.Abstractions`
    - `Fdw.MessageLogging.SourceGenerators` (analyzer-only)

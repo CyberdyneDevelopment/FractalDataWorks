@@ -76,7 +76,7 @@ public partial class NotificationServiceTypes
 
         // The notification and rule providers write each description with the descriptions writer, in the unit of the write (FDW-7203): a host that registered this collection
         // without the Descriptions service type is refused here with a coded message, never given a provider that fails on its first save.
-        Requires<IDescriptionWriter>(NotificationDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
+        Requires<IDescriptionWriter>(NotificationDescriptionsRegistrationLog<ServiceRequirement>.DescriptionWriterNotRegistered);
 
         var providerService = typeof(INotificationServiceProvider).ToString();
         var initializeOptions = InitializationFunc;
@@ -86,7 +86,7 @@ public partial class NotificationServiceTypes
         Initialization((host, loggerFactory) =>
         {
             var initialized = initializeOptions(host, loggerFactory);
-            if (initialized.IsFailure)
+            if (!initialized.HasSucceeded(out _))
                 return initialized;
 
             // A notification type that declares a setting its configuration cannot take (an init-only property) is refused here, not at the first notification (FDW-8590).
@@ -94,8 +94,8 @@ public partial class NotificationServiceTypes
             foreach (var type in NotificationServiceTypes.All().Values)
             {
                 var checkedSettings = NotificationSettings.Check(type, log);
-                if (checkedSettings.IsFailure)
-                    return checkedSettings.ToNewResult<IHost>();
+                if (!checkedSettings.IsSuccess)
+                    return checkedSettings.PassUp<IHost>();
             }
 
             var queries = host.Services.GetRequiredService<IDescriptionQueries>();
@@ -105,7 +105,7 @@ public partial class NotificationServiceTypes
             if (declared.IsSuccess)
                 declared = queries.DeclaredBeside(ConfigurationConnection, "NotificationList");
 
-            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            return !declared.IsSuccess ? declared.PassUp<IHost>() : Result<IHost>.Succeeded(host);
         });
 
         Registration((builder, loggerFactory) =>
@@ -149,21 +149,23 @@ public partial class NotificationServiceTypes
 
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<NotificationServiceTypes>()
                     ?? NullLogger<NotificationServiceTypes>.Instance;
-                ServiceTypeLog.DomainProviderConstructing(stLogger, nameof(NotificationServiceTypes), provider.GetType().Name);
+                ServiceTypeLog<NotificationServiceTypes>.DomainProviderConstructing(stLogger, nameof(NotificationServiceTypes), provider.GetType().Name);
                 var cfgProvider = sp.GetService<INotificationConfigurationProvider>();
                 try
                 {
                     if (cfgProvider is not null)
                     {
                         var domainResult = provider.Register(cfgProvider);
-                        if (domainResult.IsSuccess)
-                            ServiceTypeLog.DomainConfigurationSourceAttached(stLogger, nameof(NotificationServiceTypes), provider.GetType().Name, cfgProvider.GetType().Name);
-                        else
-                            ServiceTypeLog.DomainConfigurationSourceRejected(stLogger, nameof(NotificationServiceTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                        if (!domainResult.IsSuccess)
+                        {
+                            throw new UnsuccessfulResultException(domainResult);
+                        }
+
+                        ServiceTypeLog<NotificationServiceTypes>.DomainConfigurationSourceAttached(stLogger, nameof(NotificationServiceTypes), provider.GetType().Name, cfgProvider.GetType().Name);
                     }
                     else
                     {
-                        ServiceTypeLog.DomainHasNoConfigurationSource(
+                        ServiceTypeLog<NotificationServiceTypes>.DomainHasNoConfigurationSource(
                             stLogger,
                             nameof(NotificationServiceTypes),
                             provider.GetType().Name,
@@ -172,7 +174,7 @@ public partial class NotificationServiceTypes
                 }
                 catch (Exception ex)
                 {
-                    ServiceTypeLog.FactoryRegistrationException(stLogger, ex, nameof(NotificationServiceTypes));
+                    ServiceTypeLog<NotificationServiceTypes>.FactoryRegistrationException(stLogger, ex, nameof(NotificationServiceTypes));
                     throw;
                 }
 
@@ -197,22 +199,22 @@ public partial class NotificationServiceTypes
             foreach (var option in Options)
             {
                 var optionRegistered = option.Register(builder, loggerFactory);
-                if (optionRegistered.IsFailure)
+                if (!optionRegistered.HasSucceeded(out _))
                     return optionRegistered;
             }
 
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
 
-            ServiceTypeLog.DomainOptionsCollected(log, nameof(NotificationServiceTypes), declaredOptions.Length, optionNames);
-            ServiceTypeLog.DomainProviderDeclared(log, nameof(NotificationServiceTypes), providerService);
+            ServiceTypeLog<NotificationServiceTypes>.DomainOptionsCollected(log, nameof(NotificationServiceTypes), declaredOptions.Length, optionNames);
+            ServiceTypeLog<NotificationServiceTypes>.DomainProviderDeclared(log, nameof(NotificationServiceTypes), providerService);
 
             if (declaredOptions.Length == 0)
-                ServiceTypeLog.DomainRegisteredWithNoOptions(log, nameof(NotificationServiceTypes), providerService);
+                ServiceTypeLog<NotificationServiceTypes>.DomainRegisteredWithNoOptions(log, nameof(NotificationServiceTypes), providerService);
             else
-                ServiceTypeLog.DomainRegistered(log, nameof(NotificationServiceTypes), declaredOptions.Length, optionNames, providerService);
+                ServiceTypeLog<NotificationServiceTypes>.DomainRegistered(log, nameof(NotificationServiceTypes), declaredOptions.Length, optionNames, providerService);
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 
@@ -222,8 +224,9 @@ public partial class NotificationServiceTypes
     private sealed partial class NotFoundNotificationServiceTypes
     {
         /// <inheritdoc />
-        protected override IGenericResult<IReadOnlyList<Uri>> DecideAddressesCalled(INotificationImplementationConfiguration configuration, ILogger logger)
-            => GenericResult<IReadOnlyList<Uri>>.Failure(
+        [ReturnsResultCodes(21005)]
+        protected override Result<IReadOnlyList<Uri>> DecideAddressesCalled(INotificationImplementationConfiguration configuration, ILogger logger)
+            => Failure.From(
                 NotificationResultCodes.ByName("NotificationAddressUndetermined"),
                 logger,
                 ResultDetails.Create("name", configuration.Name, "reason", "its notification type is not registered"));

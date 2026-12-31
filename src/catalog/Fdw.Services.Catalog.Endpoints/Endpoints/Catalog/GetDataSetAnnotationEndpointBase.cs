@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Services.Quality;
 using Fdw.Services.Quality.Configuration;
 using Microsoft.AspNetCore.Http;
@@ -53,27 +54,27 @@ public abstract class GetDataSetAnnotationEndpointBase : Endpoint<DataSetAnnotat
     {
         var result = await _provider.Get(req.DataSetName, ct).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (result.Value is null)
+        if (resultValue is null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CatalogAnswerLog.GetDataSetAnnotationDatasetannotationNotFound(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(CatalogAnswerLog<GetDataSetAnnotationEndpointBase>.GetDataSetAnnotationDatasetannotationNotFound(Logger.ForOwner<GetDataSetAnnotationEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var names = await DataSetAnnotationTags.Read(_tags, _dataSets, req.DataSetName, Logger, ct).ConfigureAwait(false);
-        if (names.IsFailure || names.Value is null)
+        var names = await DataSetAnnotationTags.Read(_tags, _dataSets, req.DataSetName, Logger.ForOwner<GetDataSetAnnotationEndpointBase>(), ct).ConfigureAwait(false);
+        if (!names.HasSucceeded(out var namesValue) || namesValue is null)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(names, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var dto = MapToDto(result.Value);
-        dto.Tags = names.Value;
+        var dto = MapToDto(resultValue);
+        dto.Tags = namesValue;
         await Send.OkAsync(dto, ct).ConfigureAwait(false);
     }
 

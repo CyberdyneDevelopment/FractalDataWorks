@@ -2,6 +2,7 @@ using System.Threading;
 using Fdw.Services.Buffering;
 using Fdw.Services.Abstractions;
 using Fdw.Operations.Abstractions.Execution;
+using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Operations.Abstractions.TypeCollections.ExecutionStateOptions;
 using Fdw.Services.Etl.Abstractions.Execution;
@@ -28,7 +29,12 @@ public sealed class OrchestrationNodeOrchestratorBroadcastTests
     private static readonly Guid Tenant = Guid.Parse("44444444-0000-0000-0000-000000000004");
     private static readonly Guid Started = Guid.Parse("55555555-0000-0000-0000-000000000005");
 
-    private static async Task<Mock<IPipelineStatusBroadcaster>> Execute(bool pipelineSucceeds, Guid? pipelineOrg)
+    private static async Task<Mock<IPipelineStatusBroadcaster>> Execute(bool pipelineSucceeds, Guid? pipelineOrg) =>
+        (await Execute(
+            pipelineSucceeds ? Result.Succeeded() : Failure.From(new GenericMessage("the pipeline failed")), pipelineOrg)).Broadcaster;
+
+    private static async Task<(Mock<IPipelineStatusBroadcaster> Broadcaster, Mock<IExecutionTracker> Tracker)> Execute(
+        Result pipelineEnded, Guid? pipelineOrg, Result<IOrchestrationNodeImplementationConfiguration>? nodeRead = null)
     {
         var root = new OrchestrationNodeImplementationConfiguration
         {
@@ -41,30 +47,30 @@ public sealed class OrchestrationNodeOrchestratorBroadcastTests
         var nodes = new Mock<IOrchestrationNodeConfigurationProvider>();
         nodes
             .Setup(n => n.Get(Node,ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrchestrationNodeImplementationConfiguration>.Success(root));
+            .ReturnsAsync(nodeRead ?? Result<IOrchestrationNodeImplementationConfiguration>.Succeeded(root));
         var policy = new ExecutionPolicySnapshot("ContinueStage", "ContinueProject", 1, false, false, false, null);
         var resolver = new Mock<IEffectivePolicyResolver>();
         resolver
             .Setup(r => r.ResolveForRootNode(It.IsAny<IOrchestrationNodeImplementationConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ExecutionPolicySnapshot>.Success(policy));
+            .ReturnsAsync(Result<ExecutionPolicySnapshot>.Succeeded(policy));
         var tracker = new Mock<IExecutionTracker>();
         tracker
             .Setup(t => t.TransitionState(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         tracker
-            .Setup(t => t.Complete(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .Setup(t => t.Close(It.IsAny<Guid>(), It.IsAny<IExecutionStateType>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result.Succeeded());
         var starter = new Mock<IPipelineRunStarter>();
         starter
             .Setup(s => s.Start(It.IsAny<PipelineRunStart>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<Guid>.Success(Started));
-        starter.Setup(s => s.Await(Started, It.IsAny<CancellationToken>())).ReturnsAsync(pipelineSucceeds);
+            .ReturnsAsync(Result<Guid>.Succeeded(Started));
+        starter.Setup(s => s.Await(Started, It.IsAny<CancellationToken>())).ReturnsAsync(pipelineEnded);
         var configuration = new Mock<IPipelineImplementationConfiguration>();
         configuration.SetupGet(c => c.OrganizationId).Returns(pipelineOrg);
         var pipelines = new Mock<IPipelineConfigurationProvider>();
         pipelines
             .Setup(p => p.Get(Pipeline,ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(configuration.Object));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(configuration.Object));
         var broadcaster = new Mock<IPipelineStatusBroadcaster>();
 
         var orchestrator = new OrchestrationNodeOrchestrator(
@@ -74,7 +80,7 @@ public sealed class OrchestrationNodeOrchestratorBroadcastTests
         await orchestrator.Execute(
             new OrchestrationNodeExecutionRequest { ExecutionId = Run, RootNodeId = Node, TriggerSource = "Api", TenantId = Tenant, RunRoles = ["etl-runner"] },
             TestContext.Current.CancellationToken);
-        return broadcaster;
+        return (broadcaster, tracker);
     }
 
     [Fact]
@@ -96,6 +102,40 @@ public sealed class OrchestrationNodeOrchestratorBroadcastTests
         var broadcaster = await Execute(pipelineSucceeds: false, pipelineOrg: Org);
 
         broadcaster.Verify(b => b.BroadcastStatusChange("Nightly", Run, "Failed", null, Org, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Etl")]
+    public async Task ARunWhosePipelineWasCancelledEndsCancelledNotFailed()
+    {
+        // FDW-6065: the starter's Await answered a bool, so a cancelled pipeline ended its orchestration run Failed.
+        var (broadcaster, tracker) = await Execute(Cancelled.From(new GenericMessage("the pipeline was cancelled")), Org);
+
+        tracker.Verify(
+            t => t.Close(Run, It.Is<IExecutionStateType>(s => string.Equals(s.Name, "Cancelled", StringComparison.Ordinal)), "Cancelled", It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        broadcaster.Verify(b => b.BroadcastStatusChange("Nightly", Run, "Cancelled", null, Org, It.IsAny<CancellationToken>()), Times.Once);
+        broadcaster.Verify(b => b.BroadcastStatusChange("Nightly", Run, "Failed", null, Org, It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Etl")]
+    public async Task ARunWhoseNodeCannotBeReadKeepsWhatFailedInItsRecordWithoutTheTextOfTheStore()
+    {
+        // FDW-10711: the record of the run held the state Failed and no reason; the reason was only in the log.
+        var (_, tracker) = await Execute(Result.Succeeded(), Org, Failure.From(new GenericMessage("the store is down")));
+
+        tracker.Verify(
+            t => t.Close(
+                Run,
+                It.Is<IExecutionStateType>(s => string.Equals(s.Name, "Failed", StringComparison.Ordinal)),
+                "Failed",
+                It.Is<string?>(message => message != null && message.Contains("could not be read", StringComparison.Ordinal)
+                    && message.EndsWith("(PROJECTS-91000)", StringComparison.Ordinal) && !message.Contains("the store is down", StringComparison.Ordinal)),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]

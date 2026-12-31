@@ -30,35 +30,37 @@ public sealed class PooledDictionaryMapperFactory
     }
 
     /// <inheritdoc />
-    public IGenericResult<PooledDictionaryMapper> Create(PooledDictionaryMapperConfiguration configuration)
+    [ReturnsResultCodes(91002, 91004, 91010)]
+    public Result<PooledDictionaryMapper> Create(PooledDictionaryMapperConfiguration configuration)
     {
         var resolved = Resolve(configuration);
-        if (resolved.IsFailure) return resolved.ToNewResult<PooledDictionaryMapper>();
+        if (!resolved.HasSucceeded(out var resolvedValue)) return resolved.PassUp<PooledDictionaryMapper>();
 
         try
         {
             var mapper = new PooledDictionaryMapper(
                 _loggerFactory.CreateLogger<PooledDictionaryMapper>(),
-                resolved.Value!);
+                resolvedValue!);
 
-            return GenericResult<PooledDictionaryMapper>.Success(mapper);
+            return Result<PooledDictionaryMapper>.Succeeded(mapper);
         }
         catch (System.Exception ex)
         {
-            return GenericResult<PooledDictionaryMapper>.Failure(
-                EtlRowMapperLog.MapperCreationFailed(_logger, "Pooled", ex.Message));
+            return Failure.From(EtlRowMapperLog<PooledDictionaryMapperFactory>.MapperCreationFailed(_logger, "Pooled", ex.Message));
         }
     }
 
     /// <inheritdoc />
-    IGenericResult<IEtlRowMapper> IEtlRowMapperFactory.Create(EtlRowMapperConfiguration configuration)
+    [ReturnsResultCodes(91002, 91004, 91010)]
+    Result<IEtlRowMapper> IEtlRowMapperFactory.Create(EtlRowMapperConfiguration configuration)
     {
         if (configuration is PooledDictionaryMapperConfiguration pooledConfig)
         {
             var result = Create(pooledConfig);
-            return result.IsSuccess
-                ? GenericResult<IEtlRowMapper>.Success(result.Value!)
-                : result.ToNewResult<IEtlRowMapper>();
+            // Why the null check (FDW-8212): a None of a type that can hold null answers HasSucceeded with null, and PassUp keeps it a None.
+            return result.HasSucceeded(out var resultValue) && resultValue is not null
+                ? Result<IEtlRowMapper>.Succeeded(resultValue)
+                : result.PassUp<IEtlRowMapper>();
         }
 
         // A configuration of another mapper type: its own name and pooling values are kept, and what it cannot state for this type is the
@@ -71,33 +73,35 @@ public sealed class PooledDictionaryMapperFactory
         };
 
         var defaultResult = Create(defaultConfig);
-        return defaultResult.IsSuccess
-            ? GenericResult<IEtlRowMapper>.Success(defaultResult.Value!)
-            : defaultResult.ToNewResult<IEtlRowMapper>();
+        // Why the null check (FDW-8212): a None of a type that can hold null answers HasSucceeded with null, and PassUp keeps it a None.
+        return defaultResult.HasSucceeded(out var defaultResultValue) && defaultResultValue is not null
+            ? Result<IEtlRowMapper>.Succeeded(defaultResultValue)
+            : defaultResult.PassUp<IEtlRowMapper>();
     }
 
     // Each value the configuration leaves out takes the Pooled type's declared value, or a host's override of it (FDW-3956).
-    private IGenericResult<PooledDictionaryMapperConfiguration> Resolve(PooledDictionaryMapperConfiguration configuration)
+    [ReturnsResultCodes(91004, 91010)]
+    private Result<PooledDictionaryMapperConfiguration> Resolve(PooledDictionaryMapperConfiguration configuration)
     {
         // Why the type itself and not EtlRowMapperTypes.ByName: the option restricts itself to its own compilation, so the collection may not
         // hold it; its declared values and a host's override (kept by its type name) are the same either way.
         var type = new PooledDictionaryMapperType();
         var pooling = EtlRowMapperDefaults.Resolve(configuration.EnablePooling, type, nameof(configuration.EnablePooling), _logger);
-        if (pooling.IsFailure) return pooling.ToNewResult<PooledDictionaryMapperConfiguration>();
+        if (!pooling.HasSucceeded(out var poolingValue)) return pooling.PassUp<PooledDictionaryMapperConfiguration>();
 
         var poolSize = EtlRowMapperDefaults.Resolve(configuration.MaxPoolSize, type, nameof(configuration.MaxPoolSize), _logger);
-        if (poolSize.IsFailure) return poolSize.ToNewResult<PooledDictionaryMapperConfiguration>();
+        if (!poolSize.HasSucceeded(out var poolSizeValue)) return poolSize.PassUp<PooledDictionaryMapperConfiguration>();
 
         var dictionarySize = EtlRowMapperDefaults.Resolve(configuration.MaxDictionarySize, type, nameof(configuration.MaxDictionarySize), _logger);
-        if (dictionarySize.IsFailure) return dictionarySize.ToNewResult<PooledDictionaryMapperConfiguration>();
+        if (!dictionarySize.HasSucceeded(out var dictionarySizeValue)) return dictionarySize.PassUp<PooledDictionaryMapperConfiguration>();
 
-        return GenericResult<PooledDictionaryMapperConfiguration>.Success(new PooledDictionaryMapperConfiguration
+        return Result<PooledDictionaryMapperConfiguration>.Succeeded(new PooledDictionaryMapperConfiguration
         {
             Id = configuration.Id,
             Name = configuration.Name,
-            EnablePooling = pooling.Value,
-            MaxPoolSize = poolSize.Value,
-            MaxDictionarySize = dictionarySize.Value,
+            EnablePooling = poolingValue,
+            MaxPoolSize = poolSizeValue,
+            MaxDictionarySize = dictionarySizeValue,
         });
     }
 }

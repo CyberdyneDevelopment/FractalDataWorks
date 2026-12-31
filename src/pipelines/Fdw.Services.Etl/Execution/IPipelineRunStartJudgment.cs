@@ -14,6 +14,8 @@ namespace Fdw.Services.Etl.Execution;
 /// The run acts as its starter does (its tenant, its run roles and the person it acts as), so a started pipeline never reaches more than the run that started it was allowed to.
 /// A host that starts runs by runs registers it with the ETL run services; a starter built without it refuses every start.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IPipelineRunStartJudgment
 {
     /// <summary>Judges the reach of a started pipeline.</summary>
@@ -21,5 +23,5 @@ public interface IPipelineRunStartJudgment
     /// <param name="pipeline">The pipeline to start, read whole.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>Success when the run's roles reach everything the pipeline uses; the refusal when not.</returns>
-    Task<IGenericResult> Judge(PipelineRunStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken = default);
+    Task<Result> Judge(PipelineRunStart start, IPipelineImplementationConfiguration pipeline, CancellationToken cancellationToken = default);
 }

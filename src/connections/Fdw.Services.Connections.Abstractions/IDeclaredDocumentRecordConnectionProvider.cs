@@ -11,6 +11,8 @@ namespace Fdw.Services.Connections.Abstractions;
 /// Only a connection the file lists under <c>ConnectionPurposes.DocumentRecords</c> is opened. Any other declared connection is refused, so a grant
 /// reaches no other database of the host.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDeclaredDocumentRecordConnectionProvider
 {
     /// <summary>Whether the host declares a connection of this name, for any purpose.</summary>
@@ -27,5 +29,5 @@ public interface IDeclaredDocumentRecordConnectionProvider
     /// <param name="connectionName">The connection's name in <c>configurationSchema.json</c>.</param>
     /// <param name="cancellationToken">Cancels the open.</param>
     /// <returns>The connection, or why it was refused or could not be opened.</returns>
-    Task<IGenericResult<IDocumentRecordConnection>> Get(string connectionName, CancellationToken cancellationToken = default);
+    Task<Result<IDocumentRecordConnection>> Get(string connectionName, CancellationToken cancellationToken = default);
 }

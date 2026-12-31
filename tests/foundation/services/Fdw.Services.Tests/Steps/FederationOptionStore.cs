@@ -34,11 +34,11 @@ internal sealed class FederationOptionStore
     {
         var store = FederationOptionTree.Build(typeof(FederatedDataSetConfiguration), typeof(GraphDataSetConfiguration));
         _gateway = new FederationOptionGateway(store);
-        _domain = store.Path(FederationOptionTree.PathName).Value!.Container(FederationOptionTree.DomainContainer).Value!;
+        _domain = store.Path(FederationOptionTree.PathName).ShouldHaveSucceeded()!.Container(FederationOptionTree.DomainContainer).ShouldHaveSucceeded()!;
 
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(provider => provider.KeyChunkSize).Returns(100);
-        gateways.Setup(provider => provider.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(_gateway));
+        gateways.Setup(provider => provider.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(_gateway));
 
         _federated = Attached(new FederatedDataSetConfigurationProvider(
             NullLogger<FederatedDataSetConfigurationProvider>.Instance, gateways.Object,
@@ -52,18 +52,18 @@ internal sealed class FederationOptionStore
     /// <param name="record">The Federated or Graph data set.</param>
     /// <param name="cancellationToken">A token to cancel the save.</param>
     /// <returns>The save's result.</returns>
-    internal async Task<IGenericResult> Save(IDataSetImplementationConfiguration record, CancellationToken cancellationToken)
+    internal async Task<Result> Save(IDataSetImplementationConfiguration record, CancellationToken cancellationToken)
     {
-        var begun = await ConfigurationWriteScope.Begin(_gateway, FederationOptionTree.StoreName, NullLogger.Instance, cancellationToken).ConfigureAwait(false);
-        if (begun.IsFailure)
-            return begun;
+        var begun = await ConfigurationWriteScope.Begin(_gateway, FederationOptionTree.StoreName, NullLogger<FederationOptionStore>.Instance, cancellationToken).ConfigureAwait(false);
+        if (!begun.HasSucceeded(out var begunUnit))
+            return begun.WithoutValue();
 
-        await using var unit = begun.Value!;
+        await using var unit = begunUnit!;
         var saved = await ProviderOf(record).Save(record, _domain, DomainRow(record), unit, cancellationToken).ConfigureAwait(false);
         if (saved.IsFailure)
         {
             await unit.Rollback(cancellationToken).ConfigureAwait(false);
-            return saved;
+            return saved.WithoutValue();
         }
 
         return await unit.Commit(cancellationToken).ConfigureAwait(false);
@@ -73,7 +73,7 @@ internal sealed class FederationOptionStore
     /// <param name="record">The data set saved before, which says which provider reads it and its Id.</param>
     /// <param name="cancellationToken">A token to cancel the read.</param>
     /// <returns>The read's result.</returns>
-    internal Task<IGenericResult<IDataSetImplementationConfiguration>> Read(IDataSetImplementationConfiguration record, CancellationToken cancellationToken)
+    internal Task<Result<IDataSetImplementationConfiguration>> Read(IDataSetImplementationConfiguration record, CancellationToken cancellationToken)
         => ProviderOf(record).Get(record.Id, ConfigurationLevels.WholeAggregate, cancellationToken);
 
     /// <summary>The current federation option rows, each with the option it states and the RowId of the data set row it hangs from.</summary>

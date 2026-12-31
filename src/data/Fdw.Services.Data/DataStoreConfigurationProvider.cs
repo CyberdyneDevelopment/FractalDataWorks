@@ -8,6 +8,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Configuration;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
@@ -70,7 +71,7 @@ public sealed class DataStoreConfigurationProvider
     private readonly Lazy<ICitedConfigurations> _cited;
     private readonly Lazy<IConnectionPurposeGate> _purposes;
     private readonly VisibilityGroups _visibilityGroups;
-    private readonly ILogger _logger;
+    private readonly ILogger<DataStoreConfigurationProvider> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DataStoreConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -114,7 +115,7 @@ public sealed class DataStoreConfigurationProvider
         _gateways = gatewayProvider;
         _target = new DataStoreTarget(dataStoreName, pathName, containerName);
         _logger = logger ?? NullLogger<DataStoreConfigurationProvider>.Instance;
-        _visibilityGroups = new VisibilityGroups(gatewayProvider, dataStoreName, _logger);
+        _visibilityGroups = new VisibilityGroups(gatewayProvider, dataStoreName, _logger.ForOwner<VisibilityGroups>());
     }
 
     /// <inheritdoc />
@@ -151,21 +152,23 @@ public sealed class DataStoreConfigurationProvider
     /// and its workspace links would stay current. They are retired here, in the write's unit, through the placement a member's delete uses, as the kind it is declared as. A child
     /// type no registered kind declares as held by a store, or one two declare, fails the write: no link is left in silence (FDW-8740).
     /// </remarks>
-    public async Task<IGenericResult> Removed(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Removed(
         Type childType, IReadOnlyCollection<Guid> childIds, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         var kinds = HeldByStore().Where(held => held.HeldType == childType).Select(held => held.Kind).ToList();
         if (kinds.Count != 1)
-            return GenericResult.Failure(DataStoreConfigurationProviderLog.HeldKindNotDeclared(_logger, childType.Name, kinds.Count));
+            return Failure.From(DataStoreConfigurationProviderLog<DataStoreConfigurationProvider>.HeldKindNotDeclared(_logger, childType.Name, kinds.Count));
 
-        DataStoreConfigurationProviderLog.HeldItemsUnplacing(_logger, kinds[0].Name, childIds.Count);
+        DataStoreConfigurationProviderLog<DataStoreConfigurationProvider>.HeldItemsUnplacing(_logger, kinds[0].Name, childIds.Count);
         foreach (var childId in childIds)
         {
             var unplaced = await Placement.Unplace(new PlacementRequest(kinds[0].Name, childId, childId.ToString("D")), unit, cancellationToken).ConfigureAwait(false);
-            if (unplaced.IsFailure) return unplaced;
+            if (!unplaced.IsSuccess) return unplaced;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private static IEnumerable<(IWorkspaceItemType Kind, Type HeldType)> HeldByStore()
@@ -182,22 +185,24 @@ public sealed class DataStoreConfigurationProvider
     // a store whose connection was retired still reads and still saves. An Id nothing holds, and the empty Id, are refused; a check that cannot be made fails the write.
     // A connection granted for a purpose is refused as well (FDW-10801), and the connection of the platform's own rows for any store but the platform's (FDW-10819).
     // An abstract store (FDW-8723) cites no connection, so there is nothing to check; a store of any other type that states none is refused.
-    private async Task<IGenericResult> RefuseUnfitConnection(IDataStoreImplementationConfiguration record, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> RefuseUnfitConnection(IDataStoreImplementationConfiguration record, CancellationToken cancellationToken)
     {
         var stated = DataStoreConnection.Stated(record.Name, record.ConnectionId, record.Implementation, _logger);
-        if (stated.IsFailure) return stated;
-        if (stated.Value is not { } connectionId) return GenericResult.Success();
+        if (stated.IsFailure || stated.IsCancelled) return stated.WithoutValue();
+        if (!stated.HasSucceeded(out var statedValue) || statedValue is not { } connectionId) return Result.Succeeded();
 
         var cited = await _cited.Value.StateOf(ConnectionCitation, connectionId, cancellationToken).ConfigureAwait(false);
-        if (cited.IsFailure) return cited;
+        if (!cited.HasSucceeded(out var citedValue)) return cited.PassUp();
 
-        if (cited.Value == CitedStates.Absent)
-            return GenericResult.Failure(DataStoreConfigurationProviderLog.ConnectionNotFound(_logger, record.Name, connectionId));
+        if (citedValue == CitedStates.Absent)
+            return Failure.From(DataStoreConfigurationProviderLog<DataStoreConfigurationProvider>.ConnectionNotFound(_logger, record.Name, connectionId));
 
         var purpose = await _purposes.Value.Admit(connectionId, cancellationToken).ConfigureAwait(false);
-        return purpose.IsFailure
-            ? purpose
-            : await _purposes.Value.AdmitOwnData(connectionId, record.Id, cancellationToken).ConfigureAwait(false);
+        return purpose.IsSuccess
+            ? await _purposes.Value.AdmitOwnData(connectionId, record.Id, cancellationToken).ConfigureAwait(false)
+            : purpose;
     }
 
     /// <inheritdoc />
@@ -209,13 +214,15 @@ public sealed class DataStoreConfigurationProvider
     /// <see cref="IDescriptionWriter.DescribeOwned"/> for each type (FDW-6589): one read of what the store holds of it, a write only for what the save changed, and a
     /// removal for a child the store no longer holds or whose text is now empty. Every child carries its Id here: the save gives a new one its Id before this is called.
     /// </remarks>
-    public async Task<IGenericResult> Written(IDataStoreImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Written(IDataStoreImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         var connection = await RefuseUnfitConnection(record, cancellationToken).ConfigureAwait(false);
-        if (connection.IsFailure) return connection;
+        if (!connection.IsSuccess) return connection;
 
         var own = await _writer.Describe(StoreType, DescriptionSubType, record.Id, record.Name, record.Description, unit, cancellationToken).ConfigureAwait(false);
-        if (own.IsFailure) return own;
+        if (!own.IsSuccess) return own;
 
         var owner = new DescriptionOwner(record.Id, record.Name);
         var containers = record.Paths.SelectMany(path => path.Containers).ToList();
@@ -228,10 +235,10 @@ public sealed class DataStoreConfigurationProvider
         })
         {
             var described = await _writer.DescribeOwned(type, DescriptionSubType, owner, things, unit, cancellationToken).ConfigureAwait(false);
-            if (described.IsFailure) return described;
+            if (!described.IsSuccess) return described;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <inheritdoc />
@@ -239,14 +246,16 @@ public sealed class DataStoreConfigurationProvider
     /// A store with no description row keeps an empty description; no other language's text and no column stands in for it. The children a read composed are filled
     /// with one read per child type for the whole set (FDW-6589); a read that composed no children (the record alone) costs none.
     /// </remarks>
-    public async Task<IGenericResult> Read(IReadOnlyList<IDataStoreImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Read(IReadOnlyList<IDataStoreImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
     {
         var own = await _reader.Fill(StoreType, DescriptionSubType, records, store => store.Id, (store, text) => store.Description = text, cancellationToken).ConfigureAwait(false);
-        if (own.IsFailure) return own;
+        if (!own.IsSuccess) return own;
 
         var paths = records.SelectMany(store => store.Paths).ToList();
         return paths.Count == 0
-            ? GenericResult.Success()
+            ? Result.Succeeded()
             : await FillChildren([.. records.Select(store => store.Id)], paths, [], [], [], cancellationToken).ConfigureAwait(false);
     }
 
@@ -256,7 +265,9 @@ public sealed class DataStoreConfigurationProvider
     /// (FDW-6777): what it read is filled here from the descriptions the store owns, a path or a container with everything under it. Children of any other type are
     /// left as read.
     /// </remarks>
-    public Task<IGenericResult> ReadChildren<TChild>(Guid memberId, IReadOnlyList<TChild> children, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> ReadChildren<TChild>(Guid memberId, IReadOnlyList<TChild> children, CancellationToken cancellationToken = default)
         => FillChildren(
             [memberId],
             [.. children.OfType<DataPathConfiguration>()],
@@ -267,23 +278,27 @@ public sealed class DataStoreConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>A store's descriptions, and those of its paths, containers, fields and keys, name it, so they go with it, in every language, before it is retired.</remarks>
-    public async Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
         var own = await _writer.DeleteAbout(StoreType, memberId, unit, cancellationToken).ConfigureAwait(false);
-        if (own.IsFailure) return own;
+        if (!own.IsSuccess) return own;
 
         foreach (var type in new[] { PathType, ContainerType, FieldType, KeyType })
         {
             var removed = await _writer.DeleteOwnedBy(type, memberId, unit, cancellationToken).ConfigureAwait(false);
-            if (removed.IsFailure) return removed;
+            if (!removed.IsSuccess) return removed;
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // Fills the paths, containers, fields and keys given, and everything under each path and container, from the descriptions the stores own: one read per child
     // type that has anything to fill, for the whole set.
-    private async Task<IGenericResult> FillChildren(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> FillChildren(
         List<Guid> storeIds,
         List<DataPathConfiguration> paths,
         List<DataContainerConfiguration> containers,
@@ -296,32 +311,34 @@ public sealed class DataStoreConfigurationProvider
         keys.AddRange(containers.SelectMany(container => container.Keys));
 
         var filled = await FillOwned(PathType, storeIds, paths, path => path.Id, (path, text) => path.Description = text, cancellationToken).ConfigureAwait(false);
-        if (filled.IsFailure) return filled;
+        if (!filled.IsSuccess) return filled;
 
         filled = await FillOwned(ContainerType, storeIds, containers, container => container.Id, (container, text) => container.Description = text, cancellationToken).ConfigureAwait(false);
-        if (filled.IsFailure) return filled;
+        if (!filled.IsSuccess) return filled;
 
         filled = await FillOwned(FieldType, storeIds, fields, field => field.Id, (field, text) => field.Description = text, cancellationToken).ConfigureAwait(false);
-        return filled.IsFailure
+        return !filled.IsSuccess
             ? filled
             : await FillOwned(KeyType, storeIds, keys, key => key.Id, (key, text) => key.Description = text, cancellationToken).ConfigureAwait(false);
     }
 
     // One read of the descriptions of one child type the stores own; a child with no row keeps an empty description, and nothing stands in for it.
-    private async Task<IGenericResult> FillOwned<T>(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> FillOwned<T>(
         string type, List<Guid> storeIds, List<T> things, Func<T, Guid> idOf, Action<T, string> fill, CancellationToken cancellationToken)
     {
-        if (things.Count == 0) return GenericResult.Success();
+        if (things.Count == 0) return Result.Succeeded();
 
         var texts = await _reader.ReadOwnedBy(type, DescriptionSubType, storeIds, cancellationToken).ConfigureAwait(false);
-        if (texts.IsFailure || texts.Value is not { } held) return texts;
+        if (!texts.HasSucceeded(out var textsValue) || textsValue is not { } held) return texts.PassUp();
 
         foreach (var thing in things)
         {
             if (held.TryGetValue(idOf(thing), out var text)) fill(thing, text.Text);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     /// <summary>
@@ -332,7 +349,9 @@ public sealed class DataStoreConfigurationProvider
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>Success; a Forbidden failure that names the setting when the caller's tenant may not change it; another failure when the store or its tenant cannot be read or the write fails.</returns>
     /// <remarks>Unchecked as to who owns the store's paths and containers: only <see cref="DataStoreWrites"/> calls it, once it has decided (FDW-6968).</remarks>
-    public Task<IGenericResult> UpdateStore<T>(T store, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> UpdateStore<T>(T store, CancellationToken cancellationToken = default)
         where T : IDataStoreImplementationConfiguration
         => WriteAsOwner(store.Id, () => Update(store, store.Domain, store.Implementation, store.Name, cancellationToken), cancellationToken);
 
@@ -343,7 +362,9 @@ public sealed class DataStoreConfigurationProvider
     /// <param name="cancellationToken">Cancels the write.</param>
     /// <returns>Success; a Forbidden failure that names the setting when the caller's tenant may not change it; another failure when the store or its tenant cannot be read or the delete fails.</returns>
     /// <remarks>Unchecked as to who owns the store's paths and containers: only <see cref="DataStoreWrites"/> calls it, once it has decided (FDW-6968).</remarks>
-    public Task<IGenericResult> DeleteStore(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> DeleteStore(Guid id, CancellationToken cancellationToken = default)
         => WriteAsOwner(id, () => Delete(id, cancellationToken), cancellationToken);
 
     /// <summary>
@@ -356,106 +377,130 @@ public sealed class DataStoreConfigurationProvider
     /// <param name="storeId">The data store's durable Id.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>Success; a Forbidden failure that names the setting when the caller's tenant may not change it; another failure when the store or its tenant cannot be read.</returns>
-    public async Task<IGenericResult> PermitWrite(Guid storeId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> PermitWrite(Guid storeId, CancellationToken cancellationToken = default)
     {
         var owner = await ReadOwner(storeId, cancellationToken).ConfigureAwait(false);
-        return owner.IsFailure
-            ? owner
-            : await _crossTenant.Permit(CrossTenantChangeOption.DataStoreWrite, owner.Value!.TenantId, _accessor.Current?.ActiveTenantId, cancellationToken).ConfigureAwait(false);
+        return !owner.HasSucceeded(out var ownerValue)
+            ? owner.PassUp()
+            : await _crossTenant.Permit(CrossTenantChangeOption.DataStoreWrite, ownerValue!.TenantId, _accessor.Current?.ActiveTenantId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    Task<IGenericResult<IDataStoreImplementationConfiguration>> IDataStoreUncheckedWrites.Stored(Guid storeId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IDataStoreImplementationConfiguration>> IDataStoreUncheckedWrites.Stored(Guid storeId, CancellationToken cancellationToken)
         => Get(storeId, cancellationToken);
 
     /// <inheritdoc />
-    Task<IGenericResult> IDataStoreUncheckedWrites.Update(IDataStoreImplementationConfiguration store, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> IDataStoreUncheckedWrites.Update(IDataStoreImplementationConfiguration store, CancellationToken cancellationToken)
         => UpdateStore(store, cancellationToken);
 
     /// <inheritdoc />
-    Task<IGenericResult> IDataStoreUncheckedWrites.Delete(Guid storeId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result> IDataStoreUncheckedWrites.Delete(Guid storeId, CancellationToken cancellationToken)
         => DeleteStore(storeId, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, Guid>>> TenantsOf(IReadOnlyCollection<Guid> storeIds, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, Guid>>> TenantsOf(IReadOnlyCollection<Guid> storeIds, CancellationToken cancellationToken = default)
     {
         var tenants = new Dictionary<Guid, Guid>();
-        if (storeIds.Count == 0) return GenericResult<IReadOnlyDictionary<Guid, Guid>>.Success(tenants);
+        if (storeIds.Count == 0) return Result<IReadOnlyDictionary<Guid, Guid>>.Succeeded(tenants);
 
         var gateway = _gateways.Get(DataStoreName);
-        if (gateway.IsFailure)
+        if (gateway.IsCancelled) return gateway.PassUp<IReadOnlyDictionary<Guid, Guid>>();
+        if (!gateway.HasSucceeded(out var gatewayValue))
         {
-            return GenericResult<IReadOnlyDictionary<Guid, Guid>>.Failure(
-                DataStoreCrossTenantLog.TenantsNotRead(_logger, storeIds.Count, gateway.FailureReason().Message));
+            return gateway.Caused(DataStoreCrossTenantLog<DataStoreConfigurationProvider>.TenantsNotRead(_logger, storeIds.Count, gateway.FailureReason().Message))
+                .PassUp<IReadOnlyDictionary<Guid, Guid>>();
         }
 
         var command = CurrentStores(new FilterCondition
         {
             PropertyName = "Id", Operator = FilterOperators.ByName("In"), Value = storeIds.Cast<object?>().ToList(),
         });
-        var rows = await gateway.Value!.Execute<IEnumerable<DataStoreTenantConfiguration>>(command, _target, useCache: false, cancellationToken).ConfigureAwait(false);
+        var rows = await gatewayValue!.Execute<IEnumerable<DataStoreTenantConfiguration>>(command, _target, useCache: false, cancellationToken).ConfigureAwait(false);
         if (rows.IsFailure)
         {
-            return GenericResult<IReadOnlyDictionary<Guid, Guid>>.Failure(
-                DataStoreCrossTenantLog.TenantsNotRead(_logger, storeIds.Count, rows.FailureReason().Message));
+            return rows.Caused(DataStoreCrossTenantLog<DataStoreConfigurationProvider>.TenantsNotRead(_logger, storeIds.Count, rows.FailureReason().Message))
+                .PassUp<IReadOnlyDictionary<Guid, Guid>>();
         }
 
-        foreach (var row in rows.Value ?? [])
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null) return rows.PassUp<IReadOnlyDictionary<Guid, Guid>>();
+
+        foreach (var row in rowsValue)
             tenants[row.Id] = row.TenantId;
 
         var missing = storeIds.Where(id => !tenants.ContainsKey(id)).ToList();
         return missing.Count == 0
-            ? GenericResult<IReadOnlyDictionary<Guid, Guid>>.Success(tenants)
-            : GenericResult<IReadOnlyDictionary<Guid, Guid>>.Failure(DataStoreCrossTenantLog.StoreNotFound(_logger, missing[0]));
+            ? Result<IReadOnlyDictionary<Guid, Guid>>.Succeeded(tenants)
+            : Failure.From(DataStoreCrossTenantLog<DataStoreConfigurationProvider>.StoreNotFound(_logger, missing[0]));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<Guid?>> VisibilityGroupOf(IReadOnlyCollection<Guid> organizationIds, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<Guid?>> VisibilityGroupOf(IReadOnlyCollection<Guid> organizationIds, CancellationToken cancellationToken = default) =>
         _visibilityGroups.Of(organizationIds, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<Guid>>> OrganizationsSeeing(Guid? visibilityGroupId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<Guid>>> OrganizationsSeeing(Guid? visibilityGroupId, CancellationToken cancellationToken = default) =>
         _visibilityGroups.OrganizationsOf(visibilityGroupId, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult> PermitWriteOf(Guid ownerTenantId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> PermitWriteOf(Guid ownerTenantId, CancellationToken cancellationToken = default) =>
         _crossTenant.Permit(CrossTenantChangeOption.DataStoreWrite, ownerTenantId, _accessor.Current?.ActiveTenantId, cancellationToken);
 
     /// <inheritdoc />
-    public override async Task<IGenericResult<Guid>> TenantOf(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<Guid>> TenantOf(Guid id, CancellationToken cancellationToken = default)
     {
         var owner = await ReadOwner(id, cancellationToken).ConfigureAwait(false);
-        return owner.IsFailure ? owner.ToNewResult<Guid>() : GenericResult<Guid>.Success(owner.Value!.TenantId);
+        return !owner.HasSucceeded(out var ownerValue) ? owner.PassUp<Guid>() : Result<Guid>.Succeeded(ownerValue!.TenantId);
     }
 
     // Why the policy is asked before the scope: the scope changes whose tenant is in force, and the question is about the caller's. The caller has been authorised by the
     // endpoint's policy and by reading the store (only one the caller can see); the scope decides only whose row the write belongs to, as when a platform administrator
     // changes a role of another tenant. A store that names no tenant cannot be read here, and no tenant is made up for it.
-    private async Task<IGenericResult> WriteAsOwner(Guid storeId, Func<Task<IGenericResult>> write, CancellationToken cancellationToken)
+    [ReturnsCodesOfArgument(nameof(write))]
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> WriteAsOwner(Guid storeId, Func<Task<Result>> write, CancellationToken cancellationToken)
     {
         var owner = await ReadOwner(storeId, cancellationToken).ConfigureAwait(false);
-        if (owner.IsFailure)
+        if (!owner.HasSucceeded(out var ownerValue))
         {
-            return owner;
+            return owner.PassUp();
         }
 
-        var ownerTenant = owner.Value!.TenantId;
-        DataStoreCrossTenantLog.AskingPolicy(_logger, storeId, ownerTenant);
+        var ownerTenant = ownerValue!.TenantId;
+        DataStoreCrossTenantLog<DataStoreConfigurationProvider>.AskingPolicy(_logger, storeId, ownerTenant);
         var actorTenant = _accessor.Current?.ActiveTenantId;
         var permitted = await _crossTenant.Permit(CrossTenantChangeOption.DataStoreWrite, ownerTenant, actorTenant, cancellationToken).ConfigureAwait(false);
-        if (permitted.IsFailure)
+        if (!permitted.IsSuccess)
         {
             return permitted;
         }
 
-        IGenericResult written;
+        Result written;
         if (actorTenant == ownerTenant)
         {
             written = await write().ConfigureAwait(false);
         }
         else
         {
-            DataStoreCrossTenantLog.WrittenAsOwner(_logger, storeId, ownerTenant, actorTenant!.Value);
+            DataStoreCrossTenantLog<DataStoreConfigurationProvider>.WrittenAsOwner(_logger, storeId, ownerTenant, actorTenant!.Value);
             using (new SystemAuthenticationContextScope(_accessor, ownerTenant))
             {
                 written = await write().ConfigureAwait(false);
@@ -465,30 +510,32 @@ public sealed class DataStoreConfigurationProvider
         // The policy has answered before the write, so a Forbidden failure here is the store's own row-level security: it answers our coded sentence and never the database's
         // text, as a connection's enable does (FDW-4193).
         return written.IsFailure && FailureCategory.IsForbidden(written)
-            ? GenericResult.Failure(DataStoreCrossTenantLog.WriteRefusedByStore(_logger, storeId, actorTenant))
+            ? Failure.From(DataStoreCrossTenantLog<DataStoreConfigurationProvider>.WriteRefusedByStore(_logger, storeId, actorTenant))
             : written;
     }
 
     // The part of the store's row that says whose it is: a store that is not there to this reader is a failure and never a stand-in tenant.
-    private async Task<IGenericResult<DataStoreTenantConfiguration>> ReadOwner(Guid storeId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<DataStoreTenantConfiguration>> ReadOwner(Guid storeId, CancellationToken cancellationToken)
     {
         var gateway = _gateways.Get(DataStoreName);
-        if (gateway.IsFailure)
+        if (!gateway.HasSucceeded(out var gatewayValue))
         {
-            return GenericResult<DataStoreTenantConfiguration>.Failure(DataStoreCrossTenantLog.OwnerNotRead(_logger, storeId, gateway.FailureReason().Message));
+            return gateway.Caused(DataStoreCrossTenantLog<DataStoreConfigurationProvider>.OwnerNotRead(_logger, storeId, (gateway.IsFailure ? gateway.FailureReason().Message : gateway.CurrentMessage ?? string.Empty))).WithoutValue().PassUp<DataStoreTenantConfiguration>();
         }
 
         var command = CurrentStores(new FilterCondition { PropertyName = "Id", Operator = FilterOperators.ByName("Equal"), Value = storeId });
 
-        var rows = await gateway.Value!.Execute<IEnumerable<DataStoreTenantConfiguration>>(command, _target, useCache: false, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure)
+        var rows = await gatewayValue!.Execute<IEnumerable<DataStoreTenantConfiguration>>(command, _target, useCache: false, cancellationToken).ConfigureAwait(false);
+        if (!rows.HasSucceeded(out var rowsValue) || rowsValue is null)
         {
-            return GenericResult<DataStoreTenantConfiguration>.Failure(DataStoreCrossTenantLog.OwnerNotRead(_logger, storeId, rows.FailureReason().Message));
+            return rows.Caused(DataStoreCrossTenantLog<DataStoreConfigurationProvider>.OwnerNotRead(_logger, storeId, (rows.IsFailure ? rows.FailureReason().Message : rows.CurrentMessage ?? string.Empty))).WithoutValue().PassUp<DataStoreTenantConfiguration>();
         }
 
-        return (rows.Value ?? []).FirstOrDefault() is { } store
-            ? GenericResult<DataStoreTenantConfiguration>.Success(store)
-            : GenericResult<DataStoreTenantConfiguration>.Failure(DataStoreCrossTenantLog.StoreNotFound(_logger, storeId));
+        return rowsValue.FirstOrDefault() is { } store
+            ? Result<DataStoreTenantConfiguration>.Succeeded(store)
+            : Failure.From(DataStoreCrossTenantLog<DataStoreConfigurationProvider>.StoreNotFound(_logger, storeId));
     }
 
     // The current, undeleted rows of the stores a condition selects.

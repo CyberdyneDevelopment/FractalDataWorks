@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Flow;
 
@@ -45,6 +46,7 @@ internal sealed class FlowStageEnds
     /// <summary>Notes that a component has finished, however it ended, and tells the observer that its stage has ended when it was the stage's last.</summary>
     /// <param name="component">What the component did.</param>
     /// <returns>A task that completes when the end is told; at once when the stage has components still running, or nothing observes the stages.</returns>
+    [RunsToCompletion("The stage has ended; a stop would leave it open.")]
     public Task Finished(FlowComponentReport component)
     {
         if (_observer is not { } observer)
@@ -67,7 +69,7 @@ internal sealed class FlowStageEnds
                 component.Stage,
                 components.Where(finished => finished.Stage == component.Stage).Max(finished => finished.EndedAt),
                 _run.ReportOf(_stopwatch.Elapsed, components, _caller.IsCancellationRequested),
-                _run.Failure is { } failure ? failure : GenericResult.Success()),
+                _run.Failure),
             CancellationToken.None);
     }
 }

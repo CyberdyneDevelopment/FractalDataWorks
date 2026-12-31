@@ -26,8 +26,8 @@ public sealed class MsSqlContainerTests
     private static IReadOnlyList<IMsSqlDataField> CreateFields()
         => [new MsSqlDataField("Id", null, 0, false, (DataTypeOptionBase)MsSqlNativeTypes.ByName("Int"), null, null, null, null, DatumTypes.NotYetTyped)];
 
-    private static IGenericResult<IReadOnlyList<ReferencingKeyBinding>> NoReferencingKeys()
-        => GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success([]);
+    private static Result<IReadOnlyList<ReferencingKeyBinding>> NoReferencingKeys()
+        => Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded([]);
 
     private static Dictionary<string, object> NoMetadata()
         => new Dictionary<string, object>(System.StringComparer.Ordinal);

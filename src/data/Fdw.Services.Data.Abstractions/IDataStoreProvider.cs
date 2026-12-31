@@ -14,6 +14,8 @@ namespace Fdw.Services.Data.Abstractions;
 /// is actually used. Path and container lookups are <c>Get</c> OVERLOADS that dot-walk the built tree
 /// (<c>store.Path(name).Container(name)</c>) — there is no separate <c>GetContainer</c> verb.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDataStoreProvider
 {
     /// <summary>
@@ -27,25 +29,25 @@ public interface IDataStoreProvider
     /// For a caller that only asks whether a store is there, or reads <c>ConnectionId</c> or <c>DeclaredByHost</c> of it. A caller that walks the
     /// tree uses <see cref="Get(string, CancellationToken)"/>.
     /// </remarks>
-    Task<IGenericResult<DataStoreReference>> GetReference(string name, CancellationToken cancellationToken = default);
+    Task<Result<DataStoreReference>> GetReference(string name, CancellationToken cancellationToken = default);
 
     /// <summary>Gets a DataStore by name as the navigable node tree (Paths + Containers).</summary>
-    Task<IGenericResult<IDataStore>> Get(string name, CancellationToken cancellationToken = default);
+    Task<Result<IDataStore>> Get(string name, CancellationToken cancellationToken = default);
 
     /// <summary>Gets a DataStore by its durable identifier as the navigable node tree.</summary>
-    Task<IGenericResult<IDataStore>> Get(Guid id, CancellationToken cancellationToken = default);
+    Task<Result<IDataStore>> Get(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>Gets all DataStores.</summary>
-    Task<IGenericResult<IReadOnlyList<IDataStore>>> Get(CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<IDataStore>>> Get(CancellationToken cancellationToken = default);
 
     /// <summary>Gets a path within a DataStore (dot-walk of <c>Get(store).Path(path)</c>).</summary>
-    Task<IGenericResult<IDataNodePath>> Get(string dataStoreName, string pathName, CancellationToken cancellationToken = default);
+    Task<Result<IDataNodePath>> Get(string dataStoreName, string pathName, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets a container within a path of a DataStore — the whole container with its fields
     /// (dot-walk of <c>Get(store).Path(path).Container(container)</c>).
     /// </summary>
-    Task<IGenericResult<IDataContainer>> Get(string dataStoreName, string pathName, string containerName, CancellationToken cancellationToken = default);
+    Task<Result<IDataContainer>> Get(string dataStoreName, string pathName, string containerName, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets one container for a command that also names others (the containers it joins), building those and the containers their keys refer to, and no
@@ -61,6 +63,6 @@ public interface IDataStoreProvider
     /// The container's parent path and store list the containers named here and no others, so they are not the store: a store is got by
     /// <see cref="Get(string, CancellationToken)"/>. The inbound keys of the container are not resolved (its <c>ReferencingKeys</c> is a failure that says so).
     /// </remarks>
-    Task<IGenericResult<IDataContainer>> Get(
+    Task<Result<IDataContainer>> Get(
         string dataStoreName, string pathName, string containerName, IReadOnlyCollection<string> joinedContainers, CancellationToken cancellationToken = default);
 }

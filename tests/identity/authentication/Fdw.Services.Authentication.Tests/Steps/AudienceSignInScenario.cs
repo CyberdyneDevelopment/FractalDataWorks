@@ -90,16 +90,16 @@ internal sealed class AudienceSignInScenario
     {
         var users = new Mock<IUserConfigurationProvider>();
         users.Setup(u => u.Get(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string username, CancellationToken _) => GenericResult<IUserImplementationConfiguration>.Success(_users[username]));
+            .ReturnsAsync((string username, CancellationToken _) => Result<IUserImplementationConfiguration>.Succeeded(_users[username]));
         users.Setup(u => u.Change(
-                It.IsAny<Guid>(), It.IsAny<Func<IUserImplementationConfiguration, IGenericResult>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, Func<IUserImplementationConfiguration, IGenericResult> change, CancellationToken _) =>
+                It.IsAny<Guid>(), It.IsAny<Func<IUserImplementationConfiguration, Result>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((Guid id, Func<IUserImplementationConfiguration, Result> change, CancellationToken _) =>
             {
                 var user = _users.Values.Single(held => held.Id == id);
                 var changed = change(user);
                 return changed.IsFailure
-                    ? changed.ToNewResult<IUserImplementationConfiguration>()
-                    : GenericResult<IUserImplementationConfiguration>.Success(user);
+                    ? changed.PassUp<IUserImplementationConfiguration>()
+                    : Result<IUserImplementationConfiguration>.Succeeded(user);
             });
         return users.Object;
     }
@@ -108,7 +108,7 @@ internal sealed class AudienceSignInScenario
     {
         var tenants = new Mock<ITenantProvider>();
         tenants.Setup(t => t.Get(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid id, CancellationToken _) => GenericResult<ITenant>.Success(Mock.Of<ITenant>(t => t.Id == id)));
+            .ReturnsAsync((Guid id, CancellationToken _) => Result<ITenant>.Succeeded(Mock.Of<ITenant>(t => t.Id == id)));
         return tenants.Object;
     }
 
@@ -119,7 +119,7 @@ internal sealed class AudienceSignInScenario
             var roles = new Mock<ISystemRoleConfiguration>();
             roles.Setup(r => r.IsPlatformAdmin(It.IsAny<ClaimsPrincipal>())).Returns(platformAdministrator);
             var audit = new Mock<IAdministrativeAudit>();
-            audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            audit.Setup(a => a.Record(It.IsAny<AdministrativeChangeEntry>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
             context.AddTestServices(services =>
             {
                 services.AddSingleton(roles.Object);
@@ -130,8 +130,8 @@ internal sealed class AudienceSignInScenario
         };
 
     private sealed class SetAudience(IUserConfigurationProvider users, ITenantProvider tenants)
-        : SetUserAudienceEndpointBase(users, tenants, NullLogger.Instance);
+        : SetUserAudienceEndpointBase(users, tenants, NullLogger<SetUserAudienceEndpointBase>.Instance);
 
     private sealed class ClearAudience(IUserConfigurationProvider users)
-        : ClearUserAudienceEndpointBase(users, NullLogger.Instance);
+        : ClearUserAudienceEndpointBase(users, NullLogger<ClearUserAudienceEndpointBase>.Instance);
 }

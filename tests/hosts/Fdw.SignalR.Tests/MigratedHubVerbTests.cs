@@ -120,6 +120,25 @@ public sealed class MigratedHubVerbTests
     }
 
     [Fact]
+    public async Task NoMigratedHubLetsAClientNameAGroupTheHubDoesNot()
+    {
+        var groups = HubFixtures.GroupManager();
+        var context = HubFixtures.Context("conn-1", HubFixtures.UserWithOrg("22222222-2222-2222-2222-222222222222")).Object;
+        var calculations = new CalculationHub(new RecordingLogger<CalculationHub>()) { Context = context, Groups = groups.Object };
+        var discoveries = new SchemaDiscoveryHub(new RecordingLogger<SchemaDiscoveryHub>()) { Context = context, Groups = groups.Object };
+        var messages = new MessageHub(new RecordingLogger<MessageHub>()) { Context = context, Groups = groups.Object };
+        var pipelines = new PipelineStatusHub(new RecordingLogger<PipelineStatusHub>()) { Context = context, Groups = groups.Object };
+
+        await calculations.Subscribe("all-calculations");
+        await discoveries.Subscribe("all-discoveries");
+        await messages.Subscribe("anything");
+        await pipelines.Subscribe("pipeline-updates");
+
+        // The groups of everything are joined through a method with a policy of its own, never by naming them.
+        groups.Verify(g => g.AddToGroupAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task MessageHubJoinAndLeaveUseTheCallersUserScope()
     {
         const string userId = "8a1f0c1e-0000-0000-0000-000000000001";

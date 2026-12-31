@@ -27,7 +27,7 @@ public sealed class ApplyWorkspaceChangesTranslatorTests
             new ApplyWorkspaceChangesCommand(), solution, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull().Data.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull().Data.ShouldBeEmpty();
     }
 }

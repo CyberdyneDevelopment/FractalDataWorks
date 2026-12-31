@@ -6,8 +6,9 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Authentication.Logging;
 
 /// <summary>Messages for <see cref="StandardAcrPolicy"/>.</summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("AUTHENTICATION")]
-internal static partial class AcrPolicyLog
+internal static partial class AcrPolicyLog<T>
 {
     /// <summary>
     /// A level was named -- by a flow's MinimumAcr, or reached and then looked up -- that no declared
@@ -19,5 +20,5 @@ internal static partial class AcrPolicyLog
     /// <returns>The structured message.</returns>
     [MessageLogging(EventId = 60004, Level = LogLevel.Error,
         Message = "Assurance level '{acrValue}' is not declared: no AssuranceLevels option answers to it")]
-    internal static partial IGenericMessage LevelNotDeclared(ILogger<StandardAcrPolicy> logger, string acrValue);
+    internal static partial IGenericMessage LevelNotDeclared(ILogger<T> logger, string acrValue);
 }

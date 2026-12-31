@@ -30,7 +30,7 @@ public abstract class ListOrganizationsEndpointBase : CrudPageEndpointBase<Organ
     /// <summary>Initializes a new instance of the <see cref="ListOrganizationsEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="organizations">Reads the page of organizations.</param>
-    protected ListOrganizationsEndpointBase(ILogger logger, IDomainRecordProvider<OrganizationDomainConfiguration> organizations) : base(logger)
+    protected ListOrganizationsEndpointBase(ILogger<ListOrganizationsEndpointBase> logger, IDomainRecordProvider<OrganizationDomainConfiguration> organizations) : base(logger)
     {
         _organizations = organizations;
     }
@@ -39,22 +39,26 @@ public abstract class ListOrganizationsEndpointBase : CrudPageEndpointBase<Organ
     protected override string ResourceName => "organizations";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<ConfigurationPage<OrganizationDomainConfiguration>>> LoadPage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<ConfigurationPage<OrganizationDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
     {
         var tenant = TenantOrganizations.CallerTenant(User, Logger, "list organizations");
-        if (!tenant.IsSuccess)
-            return tenant.ToNewResult<ConfigurationPage<OrganizationDomainConfiguration>>();
+        if (!tenant.HasSucceeded(out var tenantValue))
+            return tenant.PassUp<ConfigurationPage<OrganizationDomainConfiguration>>();
 
-        OrganizationEndpointLog.ListingOrganizations(Logger, tenant.Value.ToString());
+        OrganizationEndpointLog<CrudPageEndpointBase<OrganizationDomainConfiguration, OrganizationSummaryResponse>>.ListingOrganizations(Logger, tenantValue.ToString());
 
-        return await _organizations.Get(TenantOrganizations.Query(tenant.Value, paging.Skip, paging.Take), ct).ConfigureAwait(false);
+        return await _organizations.Get(TenantOrganizations.Query(tenantValue, paging.Skip, paging.Take), ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<OrganizationSummaryResponse>> ToSummary(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<OrganizationSummaryResponse>> ToSummary(
         OrganizationDomainConfiguration item, CancellationToken ct)
-        => Task.FromResult(GenericResult<OrganizationSummaryResponse>.Success(new OrganizationSummaryResponse
+        => Task.FromResult(Result<OrganizationSummaryResponse>.Succeeded(new OrganizationSummaryResponse
         {
             Id = item.Id,
             Name = item.Name,

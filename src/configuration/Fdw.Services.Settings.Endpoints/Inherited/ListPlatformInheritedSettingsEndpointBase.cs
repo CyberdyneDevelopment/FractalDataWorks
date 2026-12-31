@@ -18,10 +18,10 @@ public abstract class ListPlatformInheritedSettingsEndpointBase : EndpointWithou
     private readonly ISystemRoleConfiguration _systemRoles;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<ListPlatformInheritedSettingsEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="ListPlatformInheritedSettingsEndpointBase"/> class.</summary>
-    protected ListPlatformInheritedSettingsEndpointBase(ILogger logger, IInheritedSettings settings, ISystemRoleConfiguration systemRoles)
+    protected ListPlatformInheritedSettingsEndpointBase(ILogger<ListPlatformInheritedSettingsEndpointBase> logger, IInheritedSettings settings, ISystemRoleConfiguration systemRoles)
     {
         EndpointLogger = logger;
         _settings = settings;
@@ -43,18 +43,18 @@ public abstract class ListPlatformInheritedSettingsEndpointBase : EndpointWithou
     {
         if (!_systemRoles.IsPlatformAdmin(User))
         {
-            InheritedSettingsEndpointLog.PlatformAdministratorRequired(EndpointLogger, SettingScope.PlatformLevel);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(InheritedSettingsEndpointLog.ListPlatformInheritedSettingsForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            InheritedSettingsEndpointLog<ListPlatformInheritedSettingsEndpointBase>.PlatformAdministratorRequired(EndpointLogger, SettingScope.PlatformLevel);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(InheritedSettingsEndpointLog<ListPlatformInheritedSettingsEndpointBase>.ListPlatformInheritedSettingsForbidden(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var listed = await _settings.List(SettingScope.ForPlatform(), ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is null)
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is null)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(listed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(listed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(InheritedSettingMap.Of(listed.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(InheritedSettingMap.Of(listedValue), ct).ConfigureAwait(false);
     }
 }

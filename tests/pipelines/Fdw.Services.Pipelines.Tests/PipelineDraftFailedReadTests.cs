@@ -17,7 +17,7 @@ namespace Fdw.Services.Pipelines.Tests;
 /// </summary>
 public sealed class PipelineDraftFailedReadTests
 {
-    private static IPipelineConfigurationProvider Reading(IGenericResult<IPipelineImplementationConfiguration> answer)
+    private static IPipelineConfigurationProvider Reading(Result<IPipelineImplementationConfiguration> answer)
     {
         var provider = new Mock<IPipelineConfigurationProvider>(MockBehavior.Strict);
         provider.Setup(p => p.Get("Consolidate", ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>())).ReturnsAsync(answer);
@@ -28,7 +28,7 @@ public sealed class PipelineDraftFailedReadTests
     public async Task AFailedReadIsPassedUpAndTheNameIsNotReadAsFree()
     {
         var taken = await PipelineDraft.NameTaken(
-            Reading(GenericResult<IPipelineImplementationConfiguration>.Failure(new GenericMessage("the store is down"))), "Consolidate", TestContext.Current.CancellationToken);
+            Reading(Failure.From(new GenericMessage("the store is down"))), "Consolidate", TestContext.Current.CancellationToken);
 
         taken.IsFailure.ShouldBeTrue();
         taken.CurrentMessage.ShouldBe("the store is down");
@@ -37,19 +37,19 @@ public sealed class PipelineDraftFailedReadTests
     [Fact]
     public async Task ANameNothingHoldsIsFree()
     {
-        var taken = await PipelineDraft.NameTaken(Reading(GenericResult<IPipelineImplementationConfiguration>.Success(null!)), "Consolidate", TestContext.Current.CancellationToken);
+        var taken = await PipelineDraft.NameTaken(Reading(Result<IPipelineImplementationConfiguration>.NoValue()), "Consolidate", TestContext.Current.CancellationToken);
 
-        taken.IsSuccess.ShouldBeTrue();
-        taken.Value.ShouldBeFalse();
+        taken.HasSucceeded(out var takenValue).ShouldBeTrue();
+        takenValue.ShouldBeFalse();
     }
 
     [Fact]
     public async Task ANameAPipelineHoldsIsTaken()
     {
         var taken = await PipelineDraft.NameTaken(
-            Reading(GenericResult<IPipelineImplementationConfiguration>.Success(new Mock<IPipelineImplementationConfiguration>().Object)), "Consolidate", TestContext.Current.CancellationToken);
+            Reading(Result<IPipelineImplementationConfiguration>.Succeeded(new Mock<IPipelineImplementationConfiguration>().Object)), "Consolidate", TestContext.Current.CancellationToken);
 
-        taken.IsSuccess.ShouldBeTrue();
-        taken.Value.ShouldBeTrue();
+        taken.HasSucceeded(out var takenValue).ShouldBeTrue();
+        takenValue.ShouldBeTrue();
     }
 }

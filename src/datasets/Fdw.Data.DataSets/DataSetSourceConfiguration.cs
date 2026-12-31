@@ -227,7 +227,8 @@ public sealed partial class DataSetSourceConfiguration : IGenericConfiguration
     /// <param name="dataSetName">The data set the source belongs to, for the failure.</param>
     /// <param name="sourceName">The source, for the failure.</param>
     /// <param name="logger">The logger the failure is written to.</param>
-    public static IGenericResult<bool> ValidateMappingFields(
+    [ReturnsResultCodeRange(20011, 20012)]
+    public static Result<bool> ValidateMappingFields(
         IEnumerable<string?> logicalFieldNames, string dataSetName, string sourceName, ILogger logger)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -235,22 +236,18 @@ public sealed partial class DataSetSourceConfiguration : IGenericConfiguration
         {
             if (string.IsNullOrWhiteSpace(fieldName))
             {
-                return GenericResult<bool>.Failure(
-                    DataSetsResultCodes.FieldMappingFieldNameRequired, logger,
-                    ResultDetails.Create("name", dataSetName, "sourceName", sourceName));
+                return Failure.From(DataSetsResultCodes.FieldMappingFieldNameRequired, logger, ResultDetails.Create("name", dataSetName, "sourceName", sourceName));
             }
 
             // Two mappings for one field would be one identity with two meanings, and whichever kept
             // the Id would silently take the other's transformations.
             if (!seen.Add(fieldName))
             {
-                return GenericResult<bool>.Failure(
-                    DataSetsResultCodes.FieldMappingDuplicateField, logger,
-                    ResultDetails.Create("name", dataSetName, "sourceName", sourceName, "fieldName", fieldName));
+                return Failure.From(DataSetsResultCodes.FieldMappingDuplicateField, logger, ResultDetails.Create("name", dataSetName, "sourceName", sourceName, "fieldName", fieldName));
             }
         }
 
-        return GenericResult<bool>.Success(true);
+        return Result<bool>.Succeeded(true);
     }
 
     // ============================================================================

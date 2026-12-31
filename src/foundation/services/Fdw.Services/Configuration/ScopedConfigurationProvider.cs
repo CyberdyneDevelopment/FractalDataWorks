@@ -39,74 +39,94 @@ internal sealed class ScopedConfigurationProvider<TImplementationConfiguration, 
     public ConfigurationScopeBase Scope { get; }
 
     /// <inheritdoc />
-    public Task<IGenericResult<TImplementationConfiguration>> Get(string nameOrSlug, int levels, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<TImplementationConfiguration>> Get(string nameOrSlug, int levels, CancellationToken cancellationToken = default)
         => One(_domain.NamedOrSlugged(nameOrSlug), nameOrSlug, levels, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<TImplementationConfiguration>> Get(Guid id, int levels, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<TImplementationConfiguration>> Get(Guid id, int levels, CancellationToken cancellationToken = default)
         => One(_domain.Identified(id), id.ToString("D"), levels, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<ConfigurationPage<TImplementationConfiguration>>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<ConfigurationPage<TImplementationConfiguration>>> Get(
         DomainQuery query, int levels, ConfigurationReadOptions options, CancellationToken cancellationToken = default)
         => _domain.Get(
             new DomainQuery(query.Filter.Within(_readable), query.Ordering, query.Skip, query.Take, query.IncludeTotal, query.Search), levels, options, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult> Create(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Create(
         TImplementationConfiguration record, string domain, string implementationName, string name, CancellationToken cancellationToken = default)
         => Make(record, domain, implementationName, name, mayReplace: false, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult> Save(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Save(
         TImplementationConfiguration record, string domain, string implementationName, string name, CancellationToken cancellationToken = default)
         => Make(record, domain, implementationName, name, mayReplace: true, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Update(
         TImplementationConfiguration record, string domain, string implementationName, string name, CancellationToken cancellationToken = default)
         => _domain.WriteWithin(_bounds, record, domain, implementationName, name, mayCreate: false, mayReplace: true, cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult> Delete(Guid id, CancellationToken cancellationToken = default) => _domain.DeleteWithin(_bounds, id, cancellationToken);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Delete(Guid id, CancellationToken cancellationToken = default) => _domain.DeleteWithin(_bounds, id, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Delete(string nameOrSlug, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Delete(string nameOrSlug, CancellationToken cancellationToken = default)
     {
         var page = await _domain.Get(OnlyTwo(_domain.NamedOrSlugged(nameOrSlug), _bounds.Members), cancellationToken).ConfigureAwait(false);
         var read = await Read(page, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } rows) return read;
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } rows) return read.PassUp();
 
         return rows.Count switch
         {
-            0 => GenericResult.Failure(_domain.NothingToDelete(nameOrSlug)),
+            0 => Failure.From(_domain.NothingToDelete(nameOrSlug)),
             1 => await _domain.DeleteWithin(_bounds, rows[0].Id, cancellationToken).ConfigureAwait(false),
             _ => _domain.Ambiguous(nameOrSlug, [.. rows.Select(row => row.Id)]),
         };
     }
 
     // A member that may be new is given to the scope before the write; one that is there already is held to it by the unit.
-    private async Task<IGenericResult> Make(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Make(
         TImplementationConfiguration record, string domain, string implementationName, string name, bool mayReplace, CancellationToken cancellationToken)
     {
         var owned = Scope.Own(_domain, record);
-        if (owned.IsFailure) return owned;
+        if (!owned.IsSuccess) return owned;
 
         using var stated = Scope.State(_domain, record);
         return await _domain.WriteWithin(_bounds, record, domain, implementationName, name, mayCreate: true, mayReplace, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<TImplementationConfiguration>> One(IFilterNode key, string asked, int levels, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<TImplementationConfiguration>> One(IFilterNode key, string asked, int levels, CancellationToken cancellationToken)
     {
         var page = await _domain.Get(OnlyTwo(key, _readable), levels, ConfigurationReadOptions.Whole, cancellationToken).ConfigureAwait(false);
         var read = await Read(page, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } found) return read.ToNewResult<TImplementationConfiguration>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } found) return read.PassUp<TImplementationConfiguration>();
 
         return found.Count switch
         {
-            0 => GenericResult<TImplementationConfiguration>.Success(default!, page.Messages),
-            1 => GenericResult<TImplementationConfiguration>.Success(found[0]),
-            _ => _domain.Ambiguous(asked, [.. found.Select(member => member.Id)]).ToNewResult<TImplementationConfiguration>(),
+            0 => Result<TImplementationConfiguration>.NoValue([.. page.Messages]),
+            1 => Result<TImplementationConfiguration>.Succeeded(found[0]),
+            _ => _domain.Ambiguous(asked, [.. found.Select(member => member.Id)]).PassUp<TImplementationConfiguration>(),
         };
     }
 
@@ -114,11 +134,13 @@ internal sealed class ScopedConfigurationProvider<TImplementationConfiguration, 
     private static DomainQuery OnlyTwo(IFilterNode key, IFilterNode condition)
         => new(default(IFilterExpression).Within(key).Within(condition), null, 0, 2, includeTotal: false, null);
 
-    private static async Task<IGenericResult<List<TItem>>> Read<TItem>(IGenericResult<ConfigurationPage<TItem>> page, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<List<TItem>>> Read<TItem>(Result<ConfigurationPage<TItem>> page, CancellationToken cancellationToken)
     {
-        if (page.IsFailure || page.Value is not { } answered) return page.ToNewResult<List<TItem>>();
+        if (!page.HasSucceeded(out var pageValue) || pageValue is not { } answered) return page.PassUp<List<TItem>>();
 
         var items = await answered.Items.ToListAsync(cancellationToken).ConfigureAwait(false);
-        return answered.Outcome.IsFailure ? answered.Outcome.ToNewResult<List<TItem>>() : GenericResult<List<TItem>>.Success(items);
+        return !answered.Outcome.IsSuccess ? answered.Outcome.PassUp<List<TItem>>() : Result<List<TItem>>.Succeeded(items);
     }
 }

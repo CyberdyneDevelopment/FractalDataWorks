@@ -25,7 +25,7 @@ namespace Fdw.Services.Data.Caching;
 /// </remarks>
 public sealed class EmptyReadKeeping : IHostedService
 {
-    private readonly Func<CancellationToken, Task<IGenericResult<bool>>>? _read;
+    private readonly Func<CancellationToken, Task<Result<bool>>>? _read;
     private readonly ICacheInvalidator? _invalidator;
     private readonly ILogger<EmptyReadKeeping> _logger;
     private volatile bool _keeps;
@@ -37,7 +37,7 @@ public sealed class EmptyReadKeeping : IHostedService
     /// <param name="logger">Optional logger.</param>
     public EmptyReadKeeping(
         bool declared,
-        Func<CancellationToken, Task<IGenericResult<bool>>>? read,
+        Func<CancellationToken, Task<Result<bool>>>? read,
         ICacheInvalidator? invalidator,
         ILogger<EmptyReadKeeping>? logger = null)
     {
@@ -77,16 +77,18 @@ public sealed class EmptyReadKeeping : IHostedService
     /// <param name="declared">What the host declared at registration.</param>
     /// <param name="cancellationToken">Cancels the read of the setting.</param>
     /// <returns>The stated value, the declared one when nothing is stated, or the failure of the read.</returns>
-    public static async Task<IGenericResult<bool>> Read(IEffectiveSettingsProvider? settings, bool declared, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<bool>> Read(IEffectiveSettingsProvider? settings, bool declared, CancellationToken cancellationToken = default)
     {
         if (settings is null)
-            return GenericResult<bool>.Success(declared);
+            return Result<bool>.Succeeded(declared);
 
         var read = await settings.Read<bool>(SettingDefinitions.KeepEmptyConfigurationReads, null, null, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } stated)
-            return read.ToNewResult<bool>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } stated)
+            return read.PassUp<bool>();
 
-        return GenericResult<bool>.Success(stated.TryGetValue(out var keeps) ? keeps : declared);
+        return Result<bool>.Succeeded(stated.TryGetValue(out var keeps) ? keeps : declared);
     }
 
     /// <inheritdoc/>
@@ -95,16 +97,18 @@ public sealed class EmptyReadKeeping : IHostedService
     {
         if (_read is null)
         {
-            CacheChangeLog.EmptyReadKeepingNotRead(_logger);
+            CacheChangeLog<EmptyReadKeeping>.EmptyReadKeepingNotRead(_logger);
             return;
         }
 
         var read = await _read(cancellationToken).ConfigureAwait(false);
-        _keeps = read.IsSuccess ? read.Value : throw new InvalidOperationException(string.Concat(read.CurrentMessage));
+        _keeps = read.HasSucceeded(out var keeps)
+            ? keeps
+            : throw new InvalidOperationException(string.Concat(read.CurrentMessage), new UnsuccessfulResultException(read.PassUp()));
         if (!_keeps)
             _invalidator?.InvalidateAll();
 
-        CacheChangeLog.EmptyReadKeepingRead(_logger, _keeps);
+        CacheChangeLog<EmptyReadKeeping>.EmptyReadKeepingRead(_logger, _keeps);
     }
 
     /// <inheritdoc/>

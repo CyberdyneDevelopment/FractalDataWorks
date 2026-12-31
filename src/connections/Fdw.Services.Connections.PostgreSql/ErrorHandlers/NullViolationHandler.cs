@@ -1,9 +1,11 @@
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Services.Connections.PostgreSql.Logging;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using Fdw.Results;
 
 namespace Fdw.Services.Connections.PostgreSql.ErrorHandlers;
 
@@ -19,6 +21,7 @@ public sealed class NullViolationHandler : PostgreSqlErrorHandlerBase
     }
 
     /// <inheritdoc />
+    [ReturnsResultCodes(90000)]
     public override IGenericMessage CreateFailureMessage(ILogger logger, PostgresException exception, string commandText)
-        => PostgreSqlConnectionLog.NullViolation(logger, exception, commandText, exception.MessageText);
+        => PostgreSqlConnectionLog<NullViolationHandler>.NullViolation(logger.ForOwner<NullViolationHandler>(), exception, commandText, exception.MessageText);
 }

@@ -36,28 +36,27 @@ public static class SimpleToGraph
     /// that has no place in a Graph data set, or its kind: one whose kind does not convert (<see cref="IDataSetType.ConvertsToGraph"/>), and a
     /// joined data set, whose conversion is <see cref="JoinedToGraph"/>'s.
     /// </returns>
-    public static IGenericResult<GraphDataSetConfiguration> Convert(
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(20040, 20041)]
+    public static Result<GraphDataSetConfiguration> Convert(
         IDataSetImplementationConfiguration stored, int batchSize, IReadOnlyCollection<string> chainedFields, ILogger logger)
     {
         // Whether a data set converts is its kind's own statement (FDW-7986), the one GET /datasets/types answers.
         var converts = DataSetTypes.ByName(stored.Implementation).ConvertsToGraph;
         if (!converts && stored is IGraphDataSetConfiguration)
-            return GenericResult<GraphDataSetConfiguration>.Failure(
-                DataSetsResultCodes.ByName("DataSetAlreadyGraph"), logger, ResultDetails.Create("name", stored.Name));
+            return Failure.From(DataSetsResultCodes.ByName("DataSetAlreadyGraph"), logger, ResultDetails.Create("name", stored.Name));
 
         var refused = Refusals(stored, converts, batchSize, chainedFields);
         var source = stored.Sources.Count == 1 ? stored.Sources[0] : null;
         var stream = Stream(stored, source);
         var filter = GraphFilters.Component(stored.Filters, stream, [.. stored.Sources.Select(s => s.SourceName)], refused);
         if (refused.Count > 0 || source is null)
-            return GenericResult<GraphDataSetConfiguration>.Failure(
-                DataSetsResultCodes.ByName("DataSetConversionRefused"), logger,
-                ResultDetails.Create("name", stored.Name, "parts", string.Join("; ", refused)));
+            return Failure.From(DataSetsResultCodes.ByName("DataSetConversionRefused"), logger, ResultDetails.Create("name", stored.Name, "parts", string.Join("; ", refused)));
 
         var graph = new GraphDataSetConfiguration();
         var carried = DataSetKindMove.Carried(stored, graph, GraphDataSetConfiguration.ImplementationName);
-        if (carried.IsFailure)
-            return carried.ToNewResult<GraphDataSetConfiguration>();
+        if (!carried.HasSucceeded(out _))
+            return carried.PassUp<GraphDataSetConfiguration>();
 
         var component = Component(source, batchSize);
         graph.Components = filter is null ? [component] : [component, filter];
@@ -76,7 +75,7 @@ public static class SimpleToGraph
             field.FedByField = stream[field.Name];
         }
 
-        return GenericResult<GraphDataSetConfiguration>.Success(graph);
+        return Result<GraphDataSetConfiguration>.Succeeded(graph);
     }
 
     // Every part the data set carries that a Graph data set has no place for, each named; empty when it converts whole.

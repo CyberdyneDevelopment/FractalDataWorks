@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Fdw.Conventions;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Abstractions.Results;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Authorization;
 using Fdw.Services.Data.Abstractions;
@@ -54,18 +55,20 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
     protected override string GetResourceIdentifier(UpdateWorkspaceRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<WorkspaceDetailResponse?>> FindForUpdate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<WorkspaceDetailResponse?>> FindForUpdate(
         UpdateWorkspaceRequest request, CancellationToken ct)
     {
         var result = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        if (result.IsFailure) return result.ToNewResult<WorkspaceDetailResponse?>();
-        if (result.Value is null) return GenericResult<WorkspaceDetailResponse?>.Success(null);
+        if (result.IsNone) return Result<WorkspaceDetailResponse?>.NoValue();
+        if (!result.HasSucceeded(out var resultValue) || resultValue is null) return result.PassUp<WorkspaceDetailResponse?>();
 
-        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationConfigurationProvider>(), result.Value, Logger, ct).ConfigureAwait(false);
-        if (ownership.IsFailure) return ownership.ToNewResult<WorkspaceDetailResponse?>();
+        var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationConfigurationProvider>(), resultValue, Logger, ct).ConfigureAwait(false);
+        if (!ownership.HasSucceeded(out var ownershipValue)) return ownership.PassUp<WorkspaceDetailResponse?>();
 
         // Only what tells the caller the workspace is there; the update answers with the detail the caller may see.
-        return GenericResult<WorkspaceDetailResponse?>.Success(WorkspaceResponseMapper.ToDetail(result.Value, ownership.Value!, WorkspaceItemAccess.None));
+        return Result<WorkspaceDetailResponse?>.Succeeded(WorkspaceResponseMapper.ToDetail(resultValue, ownershipValue!, WorkspaceItemAccess.None));
     }
 
     /// <summary>
@@ -76,70 +79,91 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
     /// would reject every PATCH that does not restate all four.
     /// </remarks>
     /// <param name="request">The update request.</param>
-    protected virtual IGenericResult ValidateLifecycle(UpdateWorkspaceRequest request)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected virtual Result ValidateLifecycle(UpdateWorkspaceRequest request)
     {
         var status = WorkspaceLifecycleValidator.ValidateStatus(request.Name, request.Status, Logger);
-        if (status.IsFailure) return status;
+        if (!status.IsSuccess) return status;
 
         var visibility = WorkspaceLifecycleValidator.ValidateVisibility(request.Name, request.Visibility, Logger);
-        return visibility.IsFailure
-            ? visibility
-            : WorkspaceLifecycleValidator.ValidateJoinPolicy(request.Name, request.JoinPolicy, Logger);
+        return visibility.IsSuccess
+            ? WorkspaceLifecycleValidator.ValidateJoinPolicy(request.Name, request.JoinPolicy, Logger)
+            : visibility;
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<WorkspaceDetailResponse>> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<WorkspaceDetailResponse>> Update(
         UpdateWorkspaceRequest request, WorkspaceDetailResponse existing, CancellationToken ct)
     {
         var lifecycle = ValidateLifecycle(request);
-        if (lifecycle.IsFailure) return lifecycle.ToNewResult<WorkspaceDetailResponse>();
+        if (!lifecycle.IsSuccess) return lifecycle.PassUp<WorkspaceDetailResponse>();
 
         var current = await _provider.Get(request.Name, ct).ConfigureAwait(false);
-        if (current.IsFailure) return current.ToNewResult<WorkspaceDetailResponse>();
-
-        if (current.Value is null)
+        if (current.IsNone)
         {
-            return GenericResult<WorkspaceDetailResponse>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger,
                 ResultDetails.Create("name", request.Name));
         }
 
-        var config = current.Value;
+        if (!current.HasSucceeded(out var currentValue) || currentValue is null) return current.PassUp<WorkspaceDetailResponse>();
+
+        var config = currentValue;
 
         // After the load, because the decision is about THIS workspace: who owns it and who is in
         // it are on the row. workspaces:write got the caller this far and says nothing about which
         // workspace they may change.
         var permitted = await _access.MayWrite(config, ct).ConfigureAwait(false);
-        if (permitted.IsFailure) return permitted.ToNewResult<WorkspaceDetailResponse>();
+        if (!permitted.IsSuccess) return permitted.PassUp<WorkspaceDetailResponse>();
 
         var classification = DataClassificationValidator.Validate(request.ClassificationId, Logger);
-        if (classification.IsFailure) return classification.ToNewResult<WorkspaceDetailResponse>();
+        if (!classification.IsSuccess) return classification.PassUp<WorkspaceDetailResponse>();
 
         var inTenant = await CheckOrganization(request, config, ct).ConfigureAwait(false);
-        if (inTenant.IsFailure) return inTenant.ToNewResult<WorkspaceDetailResponse>();
+        if (!inTenant.IsSuccess) return inTenant.PassUp<WorkspaceDetailResponse>();
 
         ApplyFields(config, request);
 
+        // No standing opened is a None, which is the normal answer that the save goes ahead without a grant (joiningValue is null); a failure or cancel passes up.
         var joining = ApplyJoining(request, config);
-        if (!joining.IsSuccess) return joining.ToNewResult<WorkspaceDetailResponse>();
+        if (!joining.HasSucceeded(out var joiningValue) && !joining.IsNone) return joining.PassUp<WorkspaceDetailResponse>();
 
-        var changed = await SaveThroughGate(config, joining.Value, ct).ConfigureAwait(false);
-        if (!changed.IsSuccess || changed.Value is null) return changed.ToNewResult<WorkspaceDetailResponse>();
-
-        return await Detail(config, changed.Value, ct).ConfigureAwait(false);
+        var changed = await SaveThroughGate(config, joiningValue, ct).ConfigureAwait(false);
+        if (changed.IsNone) return Result<WorkspaceDetailResponse>.NoValue();
+        return !changed.HasSucceeded(out var changedValue) || changedValue is null
+            ? changed.PassUp<WorkspaceDetailResponse>()
+            : await Detail(config, changedValue, ct).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<WorkspaceDetailResponse>> Detail(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<WorkspaceDetailResponse>> Detail(
         IWorkspaceImplementationConfiguration config, IReadOnlyList<WorkspaceResourceConfiguration> released, CancellationToken ct)
     {
         var ownership = await WorkspaceOwnershipReader.Read(Resolve<IOrganizationConfigurationProvider>(), config, Logger, ct).ConfigureAwait(false);
-        if (ownership.IsFailure) return ownership.ToNewResult<WorkspaceDetailResponse>();
+        if (!ownership.HasSucceeded(out var ownershipValue)) return ownership.PassUp<WorkspaceDetailResponse>();
 
         // Someone who may change the workspace by a permission alone may not be shown what it holds: the answer then lists none of it.
         var access = await _access.ItemAccess(config, ct).ConfigureAwait(false);
-        if (WorkspaceAccessRefusals.IsUndetermined(access)) return access.ToNewResult<WorkspaceDetailResponse>();
+        if (access.IsCancelled) return access.PassUp<WorkspaceDetailResponse>();
+        if (!access.IsSuccess && !WorkspaceAccessRefusals.IsRefusal(access)) return access.PassUp<WorkspaceDetailResponse>();
 
-        var detail = WorkspaceResponseMapper.ToDetail(config, ownership.Value!, access.IsSuccess && access.Value is { } shown ? shown : WorkspaceItemAccess.None);
+        WorkspaceItemAccess shown;
+        if (access.HasSucceeded(out var accessValue) && accessValue is { } rights)
+        {
+            shown = rights;
+        }
+        else
+        {
+            // Ended here: the update is stored, and the answer lists none of the items.
+            access.PassUp().LogAndEnd(reason => WorkspacesAnswerLog<UpdateWorkspaceEndpointBase>.UpdatedWorkspaceItemsNotShown(Logger.ForOwner<UpdateWorkspaceEndpointBase>(), config.Name, reason.Message));
+            shown = WorkspaceItemAccess.None;
+        }
+
+        var detail = WorkspaceResponseMapper.ToDetail(config, ownershipValue!, shown);
         detail.Released = [.. released.Select(resource => new WorkspaceResourceDto
         {
             Id = resource.Id,
@@ -149,12 +173,13 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
         })];
         var named = await WorkspacePeople.Fill(
             detail, Resolve<IUserConfigurationProvider>(), Resolve<IRoleConfigurationProvider>(), Resolve<IConfigurationGatewayProvider>(), ct).ConfigureAwait(false);
-        return named.IsFailure ? named.ToNewResult<WorkspaceDetailResponse>() : GenericResult<WorkspaceDetailResponse>.Success(detail);
+        return !named.IsSuccess ? named.PassUp<WorkspaceDetailResponse>() : Result<WorkspaceDetailResponse>.Succeeded(detail);
     }
 
     // Applies the join policy, the role it gives and the stand-in seed; answers the standing the change opens, or null when it opens none.
     [ApprovedFallback("an update that omits a field keeps the stored value")]
-    private IGenericResult<WorkspaceStandingGrant?> ApplyJoining(UpdateWorkspaceRequest request, IWorkspaceImplementationConfiguration config)
+    [ReturnsResultCodes(20010, 91010)]
+    private Result<WorkspaceStandingGrant?> ApplyJoining(UpdateWorkspaceRequest request, IWorkspaceImplementationConfiguration config)
     {
         // The role travels with the policy it is stored under: kept while the policy still auto-approves,
         // cleared when it no longer does, and validated against the policy the row will have (FDW-1070).
@@ -162,37 +187,41 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
         var autoApproveRole = request.AutoApproveRole
             ?? (WorkspaceJoinPolicies.ByName(joinPolicy).AutoApproves ? config.AutoApproveRole : null);
         var autoApprove = WorkspaceLifecycleValidator.ValidateAutoApproveRole(config, joinPolicy, autoApproveRole, Logger);
-        if (autoApprove.IsFailure) return autoApprove.ToNewResult<WorkspaceStandingGrant?>();
+        if (!autoApprove.IsSuccess) return autoApprove.PassUp<WorkspaceStandingGrant?>();
 
         var opened = OpensAutoApproval(config, joinPolicy, autoApproveRole);
         config.JoinPolicy = joinPolicy;
         config.AutoApproveRole = autoApproveRole;
         config.StandInSeed = request.StandInSeed ?? config.StandInSeed;
-        return GenericResult<WorkspaceStandingGrant?>.Success(opened);
+        return opened is { } granted
+            ? Result<WorkspaceStandingGrant?>.Succeeded(granted)
+            : Result<WorkspaceStandingGrant?>.NoValue();
     }
 
     // Saves the change through the owned item gate (FDW-8121) and answers what a closed workspace gave back. A save that leaves the workspace closed
     // releases what it owns of the lent kinds, which passes the gate before anything is saved: a caller who may not release one of them closes
     // nothing. Opening joining without an approval gives standing to whoever joins, so it passes the gate as well.
-    private async Task<IGenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>> SaveThroughGate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<WorkspaceResourceConfiguration>>> SaveThroughGate(
         IWorkspaceImplementationConfiguration config, WorkspaceStandingGrant? opened, CancellationToken ct)
     {
         IReadOnlyList<WorkspaceResourceConfiguration> closing = WorkspaceStatuses.ByName(config.Status).IsClosed ? [.. config.Resources] : [];
         IReadOnlyList<WorkspaceResourceConfiguration> gaveBack = [];
         var gate = Resolve<IWorkspaceOwnedItemGate>();
-        Task<IGenericResult> Change(CancellationToken cancellationToken) => gate.Release(config, closing, async token =>
+        Task<Result> Change(CancellationToken cancellationToken) => gate.Release(config, closing, async token =>
         {
             var made = await SaveAndGiveBack(config, token).ConfigureAwait(false);
-            if (made.IsSuccess && made.Value is not null) gaveBack = made.Value;
-            return made;
+            if (made.HasSucceeded(out var madeValue) && madeValue is not null) gaveBack = madeValue;
+            return made.WithoutValue();
         }, cancellationToken);
 
         var changed = opened is null
             ? await Change(ct).ConfigureAwait(false)
             : await gate.Admit(config, opened, Change, ct).ConfigureAwait(false);
-        return changed.IsFailure
-            ? changed.ToNewResult<IReadOnlyList<WorkspaceResourceConfiguration>>()
-            : GenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>.Success(gaveBack);
+        return changed.IsSuccess
+            ? Result<IReadOnlyList<WorkspaceResourceConfiguration>>.Succeeded(gaveBack)
+            : changed.PassUp<IReadOnlyList<WorkspaceResourceConfiguration>>();
     }
 
     // The standing the change opens: joining without an approval where the workspace did not allow it, or for another role; null when it opens none.
@@ -206,7 +235,9 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
     }
 
     // Saves the fields, and for a workspace the save leaves closed releases what it gives back in the same write; answers the rows given back.
-    private async Task<IGenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>> SaveAndGiveBack(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<WorkspaceResourceConfiguration>>> SaveAndGiveBack(
         IWorkspaceImplementationConfiguration config, CancellationToken ct)
     {
         // This is a plain field-only PATCH -- Members/Resources/Relationships are never touched
@@ -234,28 +265,32 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
         config.Relationships = relationships;
         (config.ItemTypes, config.Roles, config.RoleRights) = (itemTypes, roles, roleRights);
 
-        if (!saved.IsSuccess || saved.Value is null) return saved;
+        if (!saved.HasSucceeded(out var savedValue) || savedValue is null) return saved;
 
-        foreach (var resource in saved.Value)
+        foreach (var resource in savedValue)
             config.Resources.Remove(resource);
 
         return saved;
     }
 
     // A save of the fields alone: it releases nothing.
-    private async Task<IGenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>> SaveFields(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<WorkspaceResourceConfiguration>>> SaveFields(
         IWorkspaceImplementationConfiguration config, CancellationToken ct)
     {
         var saved = await _provider.Update(config, "Workspace", config.Implementation, config.Name, ct).ConfigureAwait(false);
-        return saved.IsFailure
-            ? saved.ToNewResult<IReadOnlyList<WorkspaceResourceConfiguration>>()
-            : GenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>.Success([]);
+        return saved.IsSuccess
+            ? Result<IReadOnlyList<WorkspaceResourceConfiguration>>.Succeeded([])
+            : saved.PassUp<IReadOnlyList<WorkspaceResourceConfiguration>>();
     }
 
     // A closed workspace cannot be the scope writes are decided at, so a save that leaves it closed, not only the one that closes it, gives back what
     // it owns of a kind released on archive (FDW-6967). The status and the releases are one unit of work (FDW-8121): a close that fails leaves the
     // workspace as it was, owning what it owned. Answers the rows released.
-    private async Task<IGenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>> CloseInOneWrite(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<WorkspaceResourceConfiguration>>> CloseInOneWrite(
         IWorkspaceImplementationConfiguration config, IList<WorkspaceResourceConfiguration> held, CancellationToken ct)
     {
         var owners = Resolve<IWorkspaceResourceOwners>();
@@ -265,20 +300,22 @@ public abstract class UpdateWorkspaceEndpointBase : CrudUpdateEndpointBase<Updat
             // The workspace is written by now, without its children; what the close releases is read from the resources it holds.
             config.Resources = held;
             var given = await owners.ReleaseOnArchive(config, unit, token).ConfigureAwait(false);
-            if (given.IsSuccess && given.Value is not null) released = given.Value;
-            return given;
+            if (given.HasSucceeded(out var givenValue) && givenValue is not null) released = givenValue;
+            return given.WithoutValue();
         }, ct).ConfigureAwait(false);
-        return closed.IsFailure
-            ? closed.ToNewResult<IReadOnlyList<WorkspaceResourceConfiguration>>()
-            : GenericResult<IReadOnlyList<WorkspaceResourceConfiguration>>.Success(released);
+        return closed.IsSuccess
+            ? Result<IReadOnlyList<WorkspaceResourceConfiguration>>.Succeeded(released)
+            : closed.PassUp<IReadOnlyList<WorkspaceResourceConfiguration>>();
     }
 
     // The organization a workspace is moved to must be one of its own tenant; leaving it out, or naming the one it is in, asks nothing (FDW-2338).
-    private async Task<IGenericResult> CheckOrganization(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> CheckOrganization(
         UpdateWorkspaceRequest request, IWorkspaceImplementationConfiguration config, CancellationToken ct)
     {
         if (request.OrganizationId is not { } organizationId || organizationId == config.OrganizationId)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         return await WorkspaceOrganizationCheck.Check(
             Resolve<IOrganizationConfigurationProvider>(), request.Name, organizationId, config.TenantId, Logger, ct).ConfigureAwait(false);

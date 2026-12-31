@@ -11,6 +11,8 @@ namespace Fdw.Services.Data.Discovery;
 /// Each TypeOption represents a strategy for discovering containers within a data store
 /// (automatic discovery, file-based import, or manual definition).
 /// </summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IDiscoveryMethod : ITypeOption<int, DiscoveryMethodBase>
 {
     /// <summary>
@@ -59,7 +61,7 @@ public interface IDiscoveryMethod : ITypeOption<int, DiscoveryMethodBase>
     /// </summary>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the refusal that names what is missing.</returns>
-    IGenericResult Validate(ILogger logger);
+    Result Validate(ILogger logger);
 
     /// <summary>
     /// Whether this is the Empty/NotFound sentinel returned by failed lookups.

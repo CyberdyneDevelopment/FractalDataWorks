@@ -12,6 +12,6 @@ internal static class JoinChoices
     /// <summary>A policy that answers every read with this.</summary>
     /// <param name="answer">The answer, a success or a failed read.</param>
     /// <returns>The policy.</returns>
-    public static IInMemoryJoinPolicy Answering(IGenericResult<bool> answer) =>
+    public static IInMemoryJoinPolicy Answering(Result<bool> answer) =>
         Mock.Of<IInMemoryJoinPolicy>(policy => policy.IgnoresCase(It.IsAny<CancellationToken>()) == Task.FromResult(answer));
 }

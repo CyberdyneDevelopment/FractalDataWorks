@@ -168,33 +168,33 @@ internal sealed class ApiKeyRoutesScenario
     {
         var users = new Mock<IUserConfigurationProvider>();
         users.Setup(u => u.Get(Username, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IUserImplementationConfiguration>.Success(new UserImplementationConfiguration { Id = _userId, Username = Username }));
+            .ReturnsAsync(Result<IUserImplementationConfiguration>.Succeeded(new UserImplementationConfiguration { Id = _userId, Username = Username }));
         return users.Object;
     }
 
     private Action<DefaultHttpContext> Context()
     {
         AgentKeys.Setup(s => s.ListKeys(_userId, It.IsAny<CancellationToken>())).ReturnsAsync(() => AgentKeysUnreadable
-            ? GenericResult<IReadOnlyList<AgentKeySummary>>.Failure(new GenericMessage("the agent keys store did not answer"))
-            : GenericResult<IReadOnlyList<AgentKeySummary>>.Success([new AgentKeySummary { KeyId = _agentKeyId, Label = AgentKey }]));
+            ? Failure.From(new GenericMessage("the agent keys store did not answer"))
+            : Result<IReadOnlyList<AgentKeySummary>>.Succeeded([new AgentKeySummary { KeyId = _agentKeyId, Label = AgentKey }]));
         AgentKeys.Setup(s => s.CreateKey(_userId, It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<AgentKeyCreatedResult>.Success(new AgentKeyCreatedResult { KeyId = _mintedKeyId, Label = "new" }));
-        AgentKeys.Setup(s => s.DeleteKey(_userId, It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result<AgentKeyCreatedResult>.Succeeded(new AgentKeyCreatedResult { KeyId = _mintedKeyId, Label = "new" }));
+        AgentKeys.Setup(s => s.DeleteKey(_userId, It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         Tokens.Setup(s => s.ListTokens(_userId, It.IsAny<CancellationToken>())).ReturnsAsync(() => TokensUnreadable
-            ? GenericResult<IReadOnlyList<PersonalAccessTokenSummary>>.Failure(new GenericMessage("the tokens store did not answer"))
-            : GenericResult<IReadOnlyList<PersonalAccessTokenSummary>>.Success([new PersonalAccessTokenSummary { TokenId = _tokenId, Label = Token }]));
+            ? Failure.From(new GenericMessage("the tokens store did not answer"))
+            : Result<IReadOnlyList<PersonalAccessTokenSummary>>.Succeeded([new PersonalAccessTokenSummary { TokenId = _tokenId, Label = Token }]));
 
         Details.Setup(s => s.Read(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Guid keyId, CancellationToken _) => GenericResult<IReadOnlyList<AuthorizationDetail>>.Success(
+            .ReturnsAsync((Guid keyId, CancellationToken _) => Result<IReadOnlyList<AuthorizationDetail>>.Succeeded(
                 StoredDetails.TryGetValue(keyId, out var stored) ? stored : []));
         Details.Setup(s => s.Store(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<AuthorizationDetail>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid keyId, IReadOnlyList<AuthorizationDetail> details, CancellationToken _) =>
             {
                 if (DetailsUnwritable)
-                    return GenericResult.Failure(new GenericMessage("the details store did not answer"));
+                    return Failure.From(new GenericMessage("the details store did not answer"));
 
                 StoredDetails[keyId] = details;
-                return GenericResult.Success();
+                return Result.Succeeded();
             });
 
         // The account itself: it manages its own keys and needs no role. Its credential carries the tenant details the scenario gives it, one
@@ -215,9 +215,9 @@ internal sealed class ApiKeyRoutesScenario
         };
     }
 
-    private sealed class ListKeys(IUserConfigurationProvider users) : ListApiKeysEndpointBase(NullLogger.Instance, users);
+    private sealed class ListKeys(IUserConfigurationProvider users) : ListApiKeysEndpointBase(NullLogger<ListApiKeysEndpointBase>.Instance, users);
 
-    private sealed class CreateKey(IUserConfigurationProvider users) : CreateApiKeyEndpointBase(NullLogger.Instance, users);
+    private sealed class CreateKey(IUserConfigurationProvider users) : CreateApiKeyEndpointBase(NullLogger<CreateApiKeyEndpointBase>.Instance, users);
 
-    private sealed class RevokeKey(IUserConfigurationProvider users) : RevokeApiKeyEndpointBase(NullLogger.Instance, users);
+    private sealed class RevokeKey(IUserConfigurationProvider users) : RevokeApiKeyEndpointBase(NullLogger<RevokeApiKeyEndpointBase>.Instance, users);
 }

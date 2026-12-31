@@ -333,10 +333,6 @@ under a non-unique lookup is a two-element list nobody inspects and every caller
 
 | id | severity | meaning |
 |---|---|---|
-| `TC001` | Error | Id hash collision between two options |
-| `TC002` | Error | option does not implement the collection's interface |
-| `TC003` | Warning | collection declares no options |
-| `TC004` | Error | referenced collection not found |
 | `TC005` | Info | option declares no lookup properties |
 | `TC007` | Error | two options share a name |
 | `TC008` | Error | two options share a value for a **unique** lookup |
@@ -346,9 +342,10 @@ under a non-unique lookup is a two-element list nobody inspects and every caller
 | `TC012` | Error | option name collides with a generated member |
 | `TC013` | Info | an option's declared Id cannot be read at compile time, so `TC008` does not check it |
 | `TC016` | Error | option name is not a C# identifier; nothing is emitted for the option |
+| `TC017` | Error | Id hash collision between two options |
 | `ST001`–`ST007` | as above | the service-type equivalents (`ST007` is `TC016`'s) |
 
-Related analyzers: `FDW025` (static `Instance` property forbidden),
+Related analyzers: `TC001`–`TC004` (an option without `[TypeOption]`, and type arguments that do not match), `FDW025` (static `Instance` property forbidden),
 `FDW027` (missing parameterless constructor on a `[TypeOption]` or `[Implementation]`),
 `STC001`/`STC002` (phase-func ownership on service types).
 

@@ -12,7 +12,7 @@ namespace Fdw.Services.Etl.Tests.Execution;
 /// </summary>
 public sealed class RunFailureClassificationTests
 {
-    private static IGenericResult Failure(string text, string? code) => GenericResult.Failure(new GenericMessage(MessageSeverity.Error, text, code));
+    private static Result Failure(string text, string? code) => Fdw.Results.Failure.From(new GenericMessage(MessageSeverity.Error, text, code));
 
     [Theory]
     [InlineData("ETL-70001", "Dependency", true)]
@@ -54,7 +54,7 @@ public sealed class RunFailureClassificationTests
     {
         var connection = new Guid("cccccccc-0000-0000-0000-000000000001");
 
-        var data = RunFailureClassification.Of(ConnectionFailures.RaisedBy<int>(Failure("x", "ETL-90001"), connection)).ToEventData();
+        var data = RunFailureClassification.Of(ConnectionFailures.RaisedBy<int>(Failure("x", "ETL-90001"), connection).WithoutValue()).ToEventData();
 
         data["connectionId"].ShouldBe(connection.ToString());
     }
@@ -64,7 +64,7 @@ public sealed class RunFailureClassificationTests
     [Trait("Category", "Etl")]
     public void AFailureARaisedByConnectionKeepsItsCategoryAndCode()
     {
-        var kind = RunFailureClassification.Of(ConnectionFailures.RaisedBy<int>(Failure("x", "ETL-70001"), Guid.NewGuid()));
+        var kind = RunFailureClassification.Of(ConnectionFailures.RaisedBy<int>(Failure("x", "ETL-70001"), Guid.NewGuid()).WithoutValue());
 
         kind.Category.ShouldBe("Dependency");
         kind.Code.ShouldBe("ETL-70001");
@@ -90,7 +90,12 @@ public sealed class RunFailureClassificationTests
     [Trait("Category", "Etl")]
     public void AFailureWithNoCodedFailureMessageIsUnclassifiedAndNotTransient(string? code)
     {
-        var kind = RunFailureClassification.Of(Failure("it failed", code));
+        // Why Caused (FDW-6067, FDW-8212): Failure.From refuses a message numbered below 20000, so a failure without a failure number is one built
+        // from an unnumbered message and given the numbered one as its context, which Caused adds unchecked; the classification must still leave it
+        // unclassified.
+        Result failed = Fdw.Results.Failure.From(new GenericMessage(MessageSeverity.Error, "it failed")).Caused(new GenericMessage(MessageSeverity.Error, "it failed", code));
+
+        var kind = RunFailureClassification.Of(failed);
 
         kind.Classified.ShouldBeFalse();
         kind.Category.ShouldBeNull();
@@ -102,14 +107,43 @@ public sealed class RunFailureClassificationTests
     [Trait("Category", "Etl")]
     public void AProgressMessageBeforeTheCodedFailureIsSkipped()
     {
-        var result = GenericResult.Failure(
-            new GenericMessage(MessageSeverity.Information, "started", "ETL-10001"),
-            new GenericMessage(MessageSeverity.Error, "the source refused", "ETL-70002"));
+        var result = Fdw.Results.Failure.From([new GenericMessage(MessageSeverity.Information, "started", "ETL-10001"), new GenericMessage(MessageSeverity.Error, "the source refused", "ETL-70002")]);
 
         var kind = RunFailureClassification.Of(result);
 
         kind.Category.ShouldBe("Dependency");
         kind.Code.ShouldBe("ETL-70002");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public void ACancelIsNeitherFailedNorRefusedAndIsNotCounted()
+    {
+        // FDW-6065: a cancel was classified as an unclassified failure: counted, and told as a failure.
+        var kind = RunFailureClassification.Of(Cancelled.From(new GenericMessage("the run was cancelled")));
+
+        kind.Classified.ShouldBeFalse();
+        kind.Refused.ShouldBeFalse();
+        kind.Counted.ShouldBeFalse();
+        kind.ToEventData()["counted"].ShouldBe(false);
+        kind.Describe().ShouldContain("cancelled");
+        kind.Describe().ShouldNotContain("refused");
+        kind.Describe().ShouldNotContain("failed");
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "Etl")]
+    public void AThrottledFailureIsNotCountedAndIsNotToldAsARefusal()
+    {
+        // FDW-6065: Refused was "does not count toward a threshold", so a TooManyRequests failure was told as a refusal.
+        var kind = RunFailureClassification.Of(Failure("busy", "ETL-150001"));
+
+        kind.Category.ShouldBe("TooManyRequests");
+        kind.Refused.ShouldBeFalse();
+        kind.Counted.ShouldBeFalse();
+        kind.Describe().ShouldNotContain("refused");
     }
 
     [Fact]
@@ -125,9 +159,11 @@ public sealed class RunFailureClassificationTests
         refused.Refused.ShouldBeTrue();
         refused.Transient.ShouldBeFalse();
         refused.ToEventData()["refused"].ShouldBe(true);
+        refused.Counted.ShouldBeFalse();
         refused.Describe().ShouldContain("is not counted");
         conflict.Category.ShouldBe("Conflict");
         conflict.Refused.ShouldBeFalse();
+        conflict.Counted.ShouldBeTrue();
     }
 
     [Fact]

@@ -24,7 +24,7 @@ internal sealed class ScheduleEventSteps
     private ScheduleEventAnswer? _answer;
 
     public ScheduleEventSteps() =>
-        _engine.Setup(e => e.TriggerSchedule(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _engine.Setup(e => e.TriggerSchedule(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
     [Given("these schedules:")]
     public void TheseSchedules(Table table)
@@ -49,7 +49,7 @@ internal sealed class ScheduleEventSteps
         reason.SetupGet(m => m.Message).Returns($"{name} cannot be fired");
         // Work the key out before the Setup: a method call left inside the Setup argument is not matched against the call, so the refusal was ignored and every schedule fired (FDW-10876).
         var key = ScheduleKeys.Of(_schedules.Single(s => string.Equals(s.Name, name, StringComparison.Ordinal)));
-        _engine.Setup(e => e.TriggerSchedule(key, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Failure(reason.Object));
+        _engine.Setup(e => e.TriggerSchedule(key, It.IsAny<CancellationToken>())).ReturnsAsync(Failure.From(reason.Object));
     }
 
     [When("the event {string} is raised")]
@@ -58,8 +58,8 @@ internal sealed class ScheduleEventSteps
         var raised = await ScheduleEventRaise.Fire(
             eventName, ScheduleEventRaise.Waiting(_schedules, eventName), _engine.Object, TestContext.Current.CancellationToken);
 
-        raised.IsSuccess.ShouldBeTrue();
-        _answer = raised.Value.ShouldNotBeNull();
+        raised.HasSucceeded(out var raisedValue).ShouldBeTrue();
+        _answer = raisedValue.ShouldNotBeNull();
     }
 
     [Then("the schedules fired are {string}")]

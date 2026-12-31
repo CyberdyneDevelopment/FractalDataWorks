@@ -19,10 +19,10 @@ public sealed class PostgreSqlContainerTypeTests
     [Trait("Category", "DataIntegrity")]
     public void TheWordTableIsThePostgreSqlTableOption()
     {
-        var resolved = PostgreSqlSchemaConversion.GetContainerType(NullLogger.Instance, "Table");
+        var resolved = PostgreSqlSchemaConversion.GetContainerType(NullLogger<PostgreSqlContainerTypeTests>.Instance, "Table");
 
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value.ShouldBeOfType<PostgreSqlTableContainerType>();
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        resolvedValue.ShouldBeOfType<PostgreSqlTableContainerType>();
     }
 
     [Fact]
@@ -30,10 +30,10 @@ public sealed class PostgreSqlContainerTypeTests
     [Trait("Category", "DataIntegrity")]
     public void TheWordViewIsThePostgreSqlViewOption()
     {
-        var resolved = PostgreSqlSchemaConversion.GetContainerType(NullLogger.Instance, "View");
+        var resolved = PostgreSqlSchemaConversion.GetContainerType(NullLogger<PostgreSqlContainerTypeTests>.Instance, "View");
 
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        resolved.Value.ShouldBeOfType<PostgreSqlViewContainerType>();
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        resolvedValue.ShouldBeOfType<PostgreSqlViewContainerType>();
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public sealed class PostgreSqlContainerTypeTests
     [InlineData("MaterializedView")]
     public void AWordThePostgreSqlDiscovererDoesNotWriteIsRefusedNotLookedUpByName(string word)
     {
-        var resolved = PostgreSqlSchemaConversion.GetContainerType(NullLogger.Instance, word);
+        var resolved = PostgreSqlSchemaConversion.GetContainerType(NullLogger<PostgreSqlContainerTypeTests>.Instance, word);
 
         resolved.IsSuccess.ShouldBeFalse();
         resolved.CurrentMessage.ShouldNotBeNull().ShouldContain(word);
@@ -69,12 +69,12 @@ public sealed class PostgreSqlContainerTypeTests
             new Mock<IDataNodePath>().Object,
             [],
             [],
-            GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success([]),
+            Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded([]),
             new PostgreSqlDatabasePath(null, "public", "orders"),
             FormatTypes.ByName("Json"),
             new Dictionary<string, object>());
 
-        created.IsSuccess.ShouldBeTrue(created.CurrentMessage);
-        created.Value!.ContainerType.ShouldBeOfType<PostgreSqlTableContainerType>();
+        created.HasSucceeded(out var createdValue).ShouldBeTrue(created.CurrentMessage);
+        createdValue!.ContainerType.ShouldBeOfType<PostgreSqlTableContainerType>();
     }
 }

@@ -25,7 +25,8 @@ internal static class UiFeedbackPictures
     /// <param name="dataUrl">The data URL the tester sent.</param>
     /// <param name="maxBytes">The most the picture may weigh once decoded, as this host configured it (<see cref="UiFeedbackLimits.MaxPictureBytes"/>).</param>
     /// <returns>The picture, or the refusal naming what is wrong with it.</returns>
-    public static IGenericResult<UiFeedbackPicture> Decode(ILogger logger, string dataUrl, int maxBytes)
+    [ReturnsResultCodes(21001)]
+    public static Result<UiFeedbackPicture> Decode(ILogger<UiFeedbackService> logger, string dataUrl, int maxBytes)
     {
         if (!dataUrl.StartsWith(Prefix, StringComparison.Ordinal))
             return Refused(logger, "must be a PNG data URL that starts with data:image/png;base64,");
@@ -47,13 +48,15 @@ internal static class UiFeedbackPictures
         if (written < PngSignature.Length || !bytes.AsSpan(0, PngSignature.Length).SequenceEqual(PngSignature))
             return Refused(logger, "is not a PNG picture");
 
-        return GenericResult<UiFeedbackPicture>.Success(new UiFeedbackPicture { ContentType = PngContentType, Content = bytes.AsSpan(0, written).ToArray() });
+        return Result<UiFeedbackPicture>.Succeeded(new UiFeedbackPicture { ContentType = PngContentType, Content = bytes.AsSpan(0, written).ToArray() });
     }
 
     // The refusal names the configured limit in bytes, the unit it is configured in, so the number in the message is the one to change.
-    private static IGenericResult<UiFeedbackPicture> TooLarge(ILogger logger, int maxBytes)
+    [ReturnsResultCodes(21001)]
+    private static Result<UiFeedbackPicture> TooLarge(ILogger<UiFeedbackService> logger, int maxBytes)
         => Refused(logger, $"is larger than {maxBytes.ToString(CultureInfo.InvariantCulture)} bytes, the limit this host is configured with (Messaging:Default:UiFeedback:MaxPictureBytes)");
 
-    private static IGenericResult<UiFeedbackPicture> Refused(ILogger logger, string reason)
-        => GenericResult<UiFeedbackPicture>.Failure(MessagingLog.UiFeedbackFieldInvalid(logger, "screenshot", reason));
+    [ReturnsResultCodes(21001)]
+    private static Result<UiFeedbackPicture> Refused(ILogger<UiFeedbackService> logger, string reason)
+        => Failure.From(MessagingLog<UiFeedbackService>.UiFeedbackFieldInvalid(logger, "screenshot", reason));
 }

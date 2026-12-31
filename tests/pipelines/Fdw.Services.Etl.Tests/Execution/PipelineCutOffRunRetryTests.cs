@@ -36,26 +36,26 @@ public sealed class PipelineCutOffRunRetryTests
         ExecutionId = Guid.NewGuid(), PipelineId = Guid.NewGuid(), PipelineName = pipeline, TriggerSource = "Api", TenantId = Guid.NewGuid(), RunRoles = ["DataWriter"]
     };
 
-    private static IGenericResult<StatedSetting<int>> Unreadable() => GenericResult<StatedSetting<int>>.Failure(new GenericMessage("the settings store does not answer"));
+    private static Result<StatedSetting<int>> Unreadable() => Failure.From(new GenericMessage("the settings store does not answer"));
 
-    private static IGenericResult<StatedSetting<int>> Limit(int limit) => GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(limit));
+    private static Result<StatedSetting<int>> Limit(int limit) => Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(limit));
 
-    private (StoredRunsAtStart StoredRuns, PipelineCutOffRunRetry Retry) Sut(params IGenericResult<StatedSetting<int>>[] reads)
+    private (StoredRunsAtStart StoredRuns, PipelineCutOffRunRetry Retry) Sut(params Result<StatedSetting<int>>[] reads)
     {
-        var answers = new Queue<IGenericResult<StatedSetting<int>>>(reads);
+        var answers = new Queue<Result<StatedSetting<int>>>(reads);
         _settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineRunRestarts, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(() => answers.Dequeue());
         _store.Setup(s => s.Recover(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineRunRecovery>.Success(new PipelineRunRecovery([], [], [_cutOff], 0)));
-        _store.Setup(s => s.CommittedLoads(_cutOff, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<CommittedLoad>>.Success([]));
-        _store.Setup(s => s.StartAgain(_cutOff, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<PipelineExecutionRequest>.Success(_again));
-        _store.Setup(s => s.GiveUp(_cutOff, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        _role.Setup(r => r.BackgroundWorkMayRun()).Returns(GenericResult<bool>.Success(true));
+            .ReturnsAsync(Result<PipelineRunRecovery>.Succeeded(new PipelineRunRecovery([], [], [_cutOff], 0)));
+        _store.Setup(s => s.CommittedLoads(_cutOff, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<CommittedLoad>>.Succeeded([]));
+        _store.Setup(s => s.StartAgain(_cutOff, It.IsAny<CancellationToken>())).ReturnsAsync(Result<PipelineExecutionRequest>.Succeeded(_again));
+        _store.Setup(s => s.GiveUp(_cutOff, It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        _role.Setup(r => r.BackgroundWorkMayRun()).Returns(Result<bool>.Succeeded(true));
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupProperty(a => a.Current);
         var scopes = new ServiceCollection().AddSingleton(_settings.Object).AddSingleton(accessor.Object).AddSingleton<TimeProvider>(new DueAtOnce())
             .AddSingleton(PipelineRunClaimSettingsHolder.Of(new PipelineRunClaimSettings(60, 1, 1, 1000))).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-        var storedRuns = new StoredRunsAtStart(_store.Object, Mock.Of<IPipelineRunHolds>(), scopes, _role.Object, NullLogger.Instance);
-        return (storedRuns, new PipelineCutOffRunRetry(storedRuns, _inHand, scopes, Start, NullLogger.Instance));
+        var storedRuns = new StoredRunsAtStart(_store.Object, Mock.Of<IPipelineRunHolds>(), scopes, _role.Object, NullLogger<StoredRunsAtStart>.Instance);
+        return (storedRuns, new PipelineCutOffRunRetry(storedRuns, _inHand, scopes, Start, NullLogger<PipelineCutOffRunRetry>.Instance));
     }
 
     private Task<Task> Start(PipelineExecutionRequest request, CancellationToken cancellationToken)
@@ -76,7 +76,7 @@ public sealed class PipelineCutOffRunRetryTests
         var taken = await storedRuns.TakeUp(TestContext.Current.CancellationToken);
 
         taken.IsSuccess.ShouldBeTrue(taken.CurrentMessage);
-        taken.Value.ShouldNotBeNull().ShouldBeEmpty();
+        taken.ShouldHaveSucceeded().ShouldNotBeNull().ShouldBeEmpty();
         storedRuns.HasCutOffRunsLeft.ShouldBeTrue();
         _store.Verify(s => s.StartAgain(It.IsAny<InterruptedRun>(), It.IsAny<CancellationToken>()), Times.Never);
 
@@ -96,7 +96,7 @@ public sealed class PipelineCutOffRunRetryTests
     [Trait("Category", "DataIntegrity")]
     public async Task ALaterPassThatFindsTheSettingNotSetClosesTheRunWithThatReason()
     {
-        var (storedRuns, retry) = Sut(Unreadable(), GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Nothing));
+        var (storedRuns, retry) = Sut(Unreadable(), Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Nothing));
         await storedRuns.TakeUp(TestContext.Current.CancellationToken);
 
         (await retry.Run(TestContext.Current.CancellationToken)).ShouldBeEmpty();
@@ -115,7 +115,7 @@ public sealed class PipelineCutOffRunRetryTests
 
         var taken = await storedRuns.TakeUp(TestContext.Current.CancellationToken);
 
-        taken.Value.ShouldNotBeNull().ShouldBe([_again]);
+        taken.ShouldHaveSucceeded().ShouldNotBeNull().ShouldBe([_again]);
         (await retry.Run(TestContext.Current.CancellationToken)).ShouldBeEmpty();
         _started.ShouldBeEmpty();
         _settings.Verify(s => s.Read<int>(SettingDefinitions.MaxPipelineRunRestarts, null, null, It.IsAny<CancellationToken>()), Times.Once);
@@ -131,9 +131,9 @@ public sealed class PipelineCutOffRunRetryTests
         var (storedRuns, _) = Sut(Unreadable());
         await storedRuns.TakeUp(TestContext.Current.CancellationToken);
         _role.Setup(r => r.BackgroundWorkMayRun()).Returns(
-            isRoleKnown ? GenericResult<bool>.Success(false) : GenericResult<bool>.Failure(new GenericMessage("the role file cannot be read")));
+            isRoleKnown ? Result<bool>.Succeeded(false) : Failure.From(new GenericMessage("the role file cannot be read")));
 
-        (await storedRuns.LookAgain(TestContext.Current.CancellationToken)).ShouldBeEmpty();
+        (await storedRuns.LookAgain(TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldNotBeNull().ShouldBeEmpty();
 
         storedRuns.HasCutOffRunsLeft.ShouldBeTrue();
         _settings.Verify(s => s.Read<int>(SettingDefinitions.MaxPipelineRunRestarts, null, null, It.IsAny<CancellationToken>()), Times.Once);

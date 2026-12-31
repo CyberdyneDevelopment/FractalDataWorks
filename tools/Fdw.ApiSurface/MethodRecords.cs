@@ -14,7 +14,7 @@ internal static class MethodRecords
         MethodDefinition method = reader.GetMethodDefinition(handle);
         string? access = Access.OfMethod(method.Attributes);
         string name = reader.GetString(method.Name);
-        if (access is null || (string.Equals(access, "protected", StringComparison.Ordinal) && !owner.Inheritable) || name.StartsWith('<') || string.Equals(name, ".cctor", StringComparison.Ordinal))
+        if (access is null || (string.Equals(access, "protected", StringComparison.Ordinal) && !owner.Inheritable) || name is ['<', ..] || string.Equals(name, ".cctor", StringComparison.Ordinal))
         {
             return;
         }

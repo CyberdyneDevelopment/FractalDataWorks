@@ -36,7 +36,7 @@ public sealed class FlowPushedQueryTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         rows.Select(row => row["OrderId"]).ShouldBe([1, 2, 3]);
         rows[1].ContainsKey("c_Name").ShouldBeTrue();
         rows[1]["c_Name"].ShouldBeNull();
@@ -55,7 +55,7 @@ public sealed class FlowPushedQueryTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         rows.Select(row => row["c_Name"]).ShouldBe(["Ada", "Bob", "Cy"]);
         rows.ShouldAllBe(row => !row.ContainsKey("present"));
         rows[2]["OrderId"].ShouldBeNull();
@@ -76,7 +76,7 @@ public sealed class FlowPushedQueryTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         found.Single()["CustomerName"].ShouldBe("Ada");
         found.Single().ContainsKey("present").ShouldBeFalse();
         missed.Single()["OrderId"].ShouldBe(2);
@@ -108,7 +108,7 @@ public sealed class FlowPushedQueryTests
         var gateway = new Mock<IDataGateway>(MockBehavior.Strict);
         gateway
             .Setup(g => g.OpenRecordSource(It.IsAny<IDataCommand>(), Orders, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRecordSource<DataRecord>>.Failure(new GenericMessage("the store refused the join")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the store refused the join")));
         var (sink, _) = Sink("dst");
         var graph = Graph([new FlowPushedQuery("join", gateway.Object, Orders, Query(), "output", null, 2), sink], [Link("join", "dst")]);
 
@@ -129,7 +129,7 @@ public sealed class FlowPushedQueryTests
         var gateway = new Mock<IDataGateway>(MockBehavior.Strict);
         gateway
             .Setup(g => g.OpenRecordSource(It.IsAny<IDataCommand>(), Orders, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IRecordSource<DataRecord>>.Success(new RowListRecordSource(schema, rows)));
+            .ReturnsAsync(() => Result<IRecordSource<DataRecord>>.Succeeded(new RowListRecordSource(schema, rows)));
         return gateway;
     }
 }

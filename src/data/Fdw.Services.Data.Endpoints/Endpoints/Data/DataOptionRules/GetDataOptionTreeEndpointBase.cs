@@ -15,7 +15,7 @@ public abstract class GetDataOptionTreeEndpointBase : DataOptionRuleServiceEndpo
 {
     /// <summary>Initializes a new instance of the <see cref="GetDataOptionTreeEndpointBase"/> class.</summary>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected GetDataOptionTreeEndpointBase(ILogger? logger)
+    protected GetDataOptionTreeEndpointBase(ILogger<GetDataOptionTreeEndpointBase>? logger)
         : base(logger)
     {
     }
@@ -24,8 +24,10 @@ public abstract class GetDataOptionTreeEndpointBase : DataOptionRuleServiceEndpo
     protected override string RouteName => "GetDataOptionTree";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<DataOptionTreePayload>> Run(EmptyRequest request, CancellationToken cancellationToken)
-        => Task.FromResult<IGenericResult<DataOptionTreePayload>>(GenericResult<DataOptionTreePayload>.Success(DataOptionTreeMapping.Tree()));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<DataOptionTreePayload>> Run(EmptyRequest request, CancellationToken cancellationToken)
+        => Task.FromResult<Result<DataOptionTreePayload>>(Result<DataOptionTreePayload>.Succeeded(DataOptionTreeMapping.Tree()));
 
     /// <inheritdoc />
     public override void Configure()

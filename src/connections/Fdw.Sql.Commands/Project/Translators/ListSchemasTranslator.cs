@@ -20,13 +20,14 @@ public sealed class ListSchemasTranslator : SqlCommandTranslatorBase<ListSchemas
 {
     public ListSchemasTranslator() : base("ListSchemas", "Lists schemas in the workspace model.") { }
 
-    public override Task<IGenericResult<QueryResult<IReadOnlyList<string>>>> Translate(
+    [ReturnsResultCodes]
+    public override Task<Result<QueryResult<IReadOnlyList<string>>>> Translate(
         ListSchemasCommand command,
         ISqlWorkspace workspace,
         CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<ListSchemasTranslator>.Instance;
-        ListSchemasTranslatorLog.Translating(logger);
+        ListSchemasTranslatorLog<ListSchemasTranslator>.Translating(logger);
 
         var schemas = workspace.Model.GetObjects(DacQueryScopes.Default, ModelSchema.Schema)
             .Select(o => o.Name.Parts[o.Name.Parts.Count - 1])
@@ -34,9 +35,8 @@ public sealed class ListSchemasTranslator : SqlCommandTranslatorBase<ListSchemas
             .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        ListSchemasTranslatorLog.SchemasFound(logger, schemas.Count);
-        return Task.FromResult<IGenericResult<QueryResult<IReadOnlyList<string>>>>(
-            GenericResult<QueryResult<IReadOnlyList<string>>>.Success(
-                new QueryResult<IReadOnlyList<string>>($"Found {schemas.Count} schema(s)", schemas)));
+        ListSchemasTranslatorLog<ListSchemasTranslator>.SchemasFound(logger, schemas.Count);
+        return Task.FromResult<Result<QueryResult<IReadOnlyList<string>>>>(
+            Result<QueryResult<IReadOnlyList<string>>>.Succeeded(new QueryResult<IReadOnlyList<string>>($"Found {schemas.Count} schema(s)", schemas)));
     }
 }

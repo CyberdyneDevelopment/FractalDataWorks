@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Fdw.Messages;
+using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Flow;
@@ -122,7 +124,7 @@ public sealed class FlowExecutePipelineOutputsTests
     [Trait("Priority", "P0")]
     public async Task AChildThatFailedGivesNothingAndNothingIsRead()
     {
-        var starter = new FakeRunStarter { AwaitResult = false };
+        var starter = new FakeRunStarter { AwaitResult = Failure.From(new GenericMessage("the child failed")) };
         starter.RecordedOutputs.Add(new PipelineOutputValue("total", "Int32", "42"));
         var variables = Variables();
 

@@ -21,10 +21,10 @@ public sealed class SessionTakeSchemeTests
 
         var result = new SessionAuthenticationType().TakeScheme(Entry(), schemes, Services(), null);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.SchemeName.ShouldBe("Fdw.Session.ConsoleSession");
-        result.Value.Issuer.ShouldBe(SessionAuthenticationType.SessionIssuer);
-        result.Value.CookieName.ShouldBe("fdw_session");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.SchemeName.ShouldBe("Fdw.Session.ConsoleSession");
+        resultValue.Issuer.ShouldBe(SessionAuthenticationType.SessionIssuer);
+        resultValue.CookieName.ShouldBe("fdw_session");
         schemes.Added.ShouldContain("Fdw.Session.ConsoleSession");
     }
 

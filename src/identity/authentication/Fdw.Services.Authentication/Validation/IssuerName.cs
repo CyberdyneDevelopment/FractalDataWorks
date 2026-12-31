@@ -20,17 +20,18 @@ namespace Fdw.Services.Authentication.Validation;
 internal static class IssuerName
 {
     /// <summary>Reads a declared authority as the issuer string a token will carry.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="authority">The authority as declared.</param>
     /// <param name="serviceName">The entry this authority belongs to, for the failure.</param>
     /// <param name="log">The logger.</param>
     /// <returns>The authority unchanged, or a failure when it is not an absolute http(s) URI.</returns>
-    public static IGenericResult<string> Read(string? authority, string serviceName, ILogger log)
+    [ReturnsResultCodes(61103)]
+    public static Result<string> Read<TOwner>(string? authority, string serviceName, ILogger<TOwner> log)
         => Uri.TryCreate(authority, UriKind.Absolute, out var uri)
            && (string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.Ordinal)
                || string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.Ordinal))
-            ? GenericResult<string>.Success(authority!)
-            : GenericResult<string>.Failure(
-                AuthenticationValidationLog.AuthorityNotAbsolute(log, serviceName, authority ?? string.Empty));
+            ? Result<string>.Succeeded(authority!)
+            : Failure.From(AuthenticationValidationLog<TOwner>.AuthorityNotAbsolute(log, serviceName, authority ?? string.Empty));
 
     /// <summary>Whether two issuer strings name the same issuer, ignoring a trailing slash on either.</summary>
     /// <param name="left">One issuer string.</param>

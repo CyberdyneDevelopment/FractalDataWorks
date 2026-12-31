@@ -32,7 +32,7 @@ public sealed class DataGatewayResultCacheVersionTests
 
         cache.InvalidateByTag(Tag);
 
-        cache.Set(Key, GenericResult<string>.Success("read before the write"), [Tag], TimeSpan.FromMinutes(5), readFrom).ShouldBeFalse();
+        cache.Set(Key, Result<string>.Succeeded("read before the write"), [Tag], TimeSpan.FromMinutes(5), readFrom).ShouldBeFalse();
         cache.TryGet<string>(Key, out _).ShouldBeFalse();
     }
 
@@ -48,7 +48,7 @@ public sealed class DataGatewayResultCacheVersionTests
         cache.InvalidateByTag(Tag);
 
         cache.ChangedSince(Tag, readFrom).ShouldBeTrue();
-        cache.Set(Key, GenericResult<string>.Success("stale"), [Tag], TimeSpan.FromMinutes(5), readFrom).ShouldBeFalse();
+        cache.Set(Key, Result<string>.Succeeded("stale"), [Tag], TimeSpan.FromMinutes(5), readFrom).ShouldBeFalse();
     }
 
     [Fact]
@@ -61,9 +61,10 @@ public sealed class DataGatewayResultCacheVersionTests
 
         cache.InvalidateByTag(OtherTag);
 
-        cache.Set(Key, GenericResult<string>.Success("current"), [Tag], TimeSpan.FromMinutes(5), readFrom).ShouldBeTrue();
+        cache.Set(Key, Result<string>.Succeeded("current"), [Tag], TimeSpan.FromMinutes(5), readFrom).ShouldBeTrue();
         cache.TryGet<string>(Key, out var kept).ShouldBeTrue();
-        kept!.Value.ShouldBe("current");
+        kept.HasSucceeded(out var keptValue).ShouldBeTrue();
+        keptValue.ShouldBe("current");
     }
 
     [Fact]
@@ -75,7 +76,7 @@ public sealed class DataGatewayResultCacheVersionTests
         cache.InvalidateByTag(Tag);
         var readFrom = cache.Now();
 
-        cache.Set(Key, GenericResult<string>.Success("current"), [Tag], TimeSpan.FromMinutes(5), readFrom).ShouldBeTrue();
+        cache.Set(Key, Result<string>.Succeeded("current"), [Tag], TimeSpan.FromMinutes(5), readFrom).ShouldBeTrue();
         cache.TryGet<string>(Key, out _).ShouldBeTrue();
     }
 
@@ -89,7 +90,7 @@ public sealed class DataGatewayResultCacheVersionTests
 
         cache.InvalidateAll();
 
-        cache.Set(Key, GenericResult<string>.Success("stale"), [Tag], TimeSpan.FromMinutes(5), readFrom).ShouldBeFalse();
+        cache.Set(Key, Result<string>.Succeeded("stale"), [Tag], TimeSpan.FromMinutes(5), readFrom).ShouldBeFalse();
         cache.TryGet<string>(Key, out _).ShouldBeFalse();
     }
 
@@ -99,10 +100,10 @@ public sealed class DataGatewayResultCacheVersionTests
     public async Task AnEntryPutOverAnotherUnderTheSameKeyIsStillDroppedByTheNextInvalidation()
     {
         var cache = Cache();
-        cache.Set(Key, GenericResult<string>.Success("first"), [Tag], TimeSpan.FromMinutes(5));
+        cache.Set(Key, Result<string>.Succeeded("first"), [Tag], TimeSpan.FromMinutes(5));
 
         // A forced refresh puts a new entry over the old one; the old entry's eviction callback runs for the replace.
-        cache.Set(Key, GenericResult<string>.Success("second"), [Tag], TimeSpan.FromMinutes(5));
+        cache.Set(Key, Result<string>.Succeeded("second"), [Tag], TimeSpan.FromMinutes(5));
 
         // MemoryCache runs eviction callbacks on the thread pool: give the replaced entry's callback time to run.
         await Task.Delay(TimeSpan.FromMilliseconds(200), TestContext.Current.CancellationToken);
@@ -128,7 +129,7 @@ public sealed class DataGatewayResultCacheVersionTests
             [OtherTag] = secondRead,
         };
 
-        cache.Set(Key, GenericResult<string>.Success("built"), readFrom, TimeSpan.FromMinutes(5)).ShouldBeTrue();
+        cache.Set(Key, Result<string>.Succeeded("built"), readFrom, TimeSpan.FromMinutes(5)).ShouldBeTrue();
     }
 
     [Fact]
@@ -147,7 +148,7 @@ public sealed class DataGatewayResultCacheVersionTests
             [OtherTag] = secondRead,
         };
 
-        cache.Set(Key, GenericResult<string>.Success("built"), readFrom, TimeSpan.FromMinutes(5)).ShouldBeFalse();
+        cache.Set(Key, Result<string>.Succeeded("built"), readFrom, TimeSpan.FromMinutes(5)).ShouldBeFalse();
     }
 
     [Fact]
@@ -175,7 +176,7 @@ public sealed class DataGatewayResultCacheVersionTests
             for (var i = 0; i < Sets; i++)
             {
                 var readFrom = cache.Now();
-                cache.Set(Key, GenericResult<long>.Success(readFrom), [Tag], TimeSpan.FromMinutes(5), readFrom);
+                cache.Set(Key, Result<long>.Succeeded(readFrom), [Tag], TimeSpan.FromMinutes(5), readFrom);
             }
         }, TestContext.Current.CancellationToken);
 
@@ -186,8 +187,8 @@ public sealed class DataGatewayResultCacheVersionTests
         cache.Now().ShouldBe(Invalidations);
 
         // An entry still kept was read after the last invalidation; one read before it was refused or removed, whatever the interleaving.
-        if (cache.TryGet<long>(Key, out var kept))
-            kept!.Value.ShouldBe(Invalidations);
+        if (cache.TryGet<long>(Key, out var kept) && kept.HasSucceeded(out var keptValue))
+            keptValue.ShouldBe(Invalidations);
 
         // And the next invalidation leaves nothing.
         cache.InvalidateByTag(Tag);

@@ -21,7 +21,7 @@ public abstract class GetServiceThroughputEndpointBase : Endpoint<ServiceThrough
 {
     private readonly IHealthMonitorProvider _monitors;
     private readonly IHealthMonitorConfigurationProvider _monitorConfigurations;
-    private readonly ILogger _logger;
+    private readonly ILogger<GetServiceThroughputEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GetServiceThroughputEndpointBase"/> class.
@@ -54,12 +54,12 @@ public abstract class GetServiceThroughputEndpointBase : Endpoint<ServiceThrough
     /// <summary>Retrieves throughput data for the specified service and time window.</summary>
     public override async Task HandleAsync(ServiceThroughputRequest req, CancellationToken ct)
     {
-        OperationsEndpointLog.GettingServiceThroughput(_logger, req.Name, req.Window);
+        OperationsEndpointLog<GetServiceThroughputEndpointBase>.GettingServiceThroughput(_logger, req.Name, req.Window);
 
         if (!TryParseWindow(req.Window, out var window))
         {
-            OperationsEndpointLog.InvalidWindowFormat(_logger, req.Window);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.GetServiceThroughputInvalidWindowFormatUseFormat(_logger)), HttpContext)).ConfigureAwait(false);
+            OperationsEndpointLog<GetServiceThroughputEndpointBase>.InvalidWindowFormat(_logger, req.Window);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<GetServiceThroughputEndpointBase>.GetServiceThroughputInvalidWindowFormatUseFormat(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -67,30 +67,42 @@ public abstract class GetServiceThroughputEndpointBase : Endpoint<ServiceThrough
         {
             var monitorResult = await ReportingMonitor(ct).ConfigureAwait(false);
 
-            if (monitorResult.IsFailure)
+            if (monitorResult.IsCancelled)
             {
-                OperationsEndpointLog.GetThroughputFailed(_logger, req.Name, monitorResult.NoValueReason().Message);
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(monitorResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            if (monitorResult.Value is null)
+            if (!monitorResult.HasSucceeded(out var monitor))
             {
-                OperationsEndpointLog.GetThroughputFailed(_logger, req.Name, monitorResult.NoValueReason().Message);
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.GetServiceThroughputReturnedNothing(_logger)), HttpContext)).ConfigureAwait(false);
+                OperationsEndpointLog<GetServiceThroughputEndpointBase>.GetThroughputFailed(_logger, req.Name, monitorResult.NoValueReason().Message);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(monitorResult, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            var result = await monitorResult.Value.GetThroughput(req.Name, window, ct).ConfigureAwait(false);
-
-            if (!result.IsSuccess)
+            if (monitor is null)
             {
-                OperationsEndpointLog.GetThroughputFailed(_logger, req.Name, result.FailureReason().Message);
+                OperationsEndpointLog<GetServiceThroughputEndpointBase>.GetThroughputFailed(_logger, req.Name, monitorResult.NoValueReason().Message);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<GetServiceThroughputEndpointBase>.GetServiceThroughputReturnedNothing(_logger)), HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            var result = await monitor.GetThroughput(req.Name, window, ct).ConfigureAwait(false);
+
+            if (result.IsCancelled)
+            {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            await Send.OkAsync(result.Value!, ct).ConfigureAwait(false);
+            if (!result.HasSucceeded(out var resultValue))
+            {
+                OperationsEndpointLog<GetServiceThroughputEndpointBase>.GetThroughputFailed(_logger, req.Name, result.FailureReason().Message);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
+                return;
+            }
+
+            await Send.OkAsync(resultValue!, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -98,8 +110,8 @@ public abstract class GetServiceThroughputEndpointBase : Endpoint<ServiceThrough
         }
         catch (Exception ex)
         {
-            OperationsEndpointLog.GetThroughputFailed(_logger, req.Name, ex.Message);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(OperationsEndpointLog.GetServiceThroughputFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            OperationsEndpointLog<GetServiceThroughputEndpointBase>.GetThroughputFailed(_logger, req.Name, ex.Message);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(OperationsEndpointLog<GetServiceThroughputEndpointBase>.GetServiceThroughputFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 
@@ -125,6 +137,8 @@ public abstract class GetServiceThroughputEndpointBase : Endpoint<ServiceThrough
 
     // The monitor this host reports to, resolved by the one mechanism the four health endpoints share (FDW-6466): a failed read
     // comes back as it failed, with its own message and code.
-    private Task<IGenericResult<IHealthMonitorService>> ReportingMonitor(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<IHealthMonitorService>> ReportingMonitor(CancellationToken ct)
         => HealthMonitorSelection.Reporting(_monitors, _monitorConfigurations, Resolve<IAuthenticationContextAccessor>(), _logger, ct);
 }

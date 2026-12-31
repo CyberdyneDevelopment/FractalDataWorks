@@ -16,7 +16,7 @@ public abstract class DeleteUiFeedbackEndpointBase : Endpoint<UiFeedbackIdReques
     /// </summary>
     /// <param name="feedback">The UI comment service.</param>
     /// <param name="logger">The logger of the concrete endpoint.</param>
-    protected DeleteUiFeedbackEndpointBase(IUiFeedbackService feedback, ILogger logger)
+    protected DeleteUiFeedbackEndpointBase(IUiFeedbackService feedback, ILogger<DeleteUiFeedbackEndpointBase> logger)
     {
         Feedback = feedback;
         EndpointLogger = logger;
@@ -26,7 +26,7 @@ public abstract class DeleteUiFeedbackEndpointBase : Endpoint<UiFeedbackIdReques
     protected IUiFeedbackService Feedback { get; }
 
     /// <summary>Gets the logger of the concrete endpoint.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<DeleteUiFeedbackEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -47,7 +47,7 @@ public abstract class DeleteUiFeedbackEndpointBase : Endpoint<UiFeedbackIdReques
     /// <inheritdoc/>
     public override async Task HandleAsync(UiFeedbackIdRequest req, CancellationToken ct)
     {
-        MessagingEndpointLog.TraceUiFeedbackEndpoint(EndpointLogger, "delete");
+        MessagingEndpointLog<DeleteUiFeedbackEndpointBase>.TraceUiFeedbackEndpoint(EndpointLogger, "delete");
 
         var deleted = await Feedback.Delete(req.Id, ct).ConfigureAwait(false);
         if (!deleted.IsSuccess)

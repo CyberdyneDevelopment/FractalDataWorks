@@ -17,5 +17,5 @@ internal sealed class GraphReadJoinTextCaseScenario
     public IInMemoryJoinPolicy? Policy { get; set; }
 
     /// <summary>Gets or sets what the read answered.</summary>
-    public IGenericResult<IReadOnlyList<IDictionary<string, object?>>>? Read { get; set; }
+    public Result<IReadOnlyList<IDictionary<string, object?>>>? Read { get; set; }
 }

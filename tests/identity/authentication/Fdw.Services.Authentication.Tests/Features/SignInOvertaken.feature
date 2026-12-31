@@ -87,7 +87,7 @@ Feature: A sign-in overtaken by an access change is refused
     And a request with the session has been accepted
     And the access of "dana" is changed
     When the request calls another host
-    Then no token is forwarded
+    Then no token is forwarded, because the sign-in was overtaken
 
   Scenario: A role session started from a session whose sign-ins stand is started
     Given "dana" signs in for a session

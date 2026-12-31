@@ -66,7 +66,7 @@ public sealed class ConfigurationTreesTests
         var otherStage = Node("other-stage", other);
         TreeNodeConfiguration[] members = [project, stageA, stageB, step, other, otherStage];
 
-        var result = ConfigurationTrees.Attach(project, members, Link, Trees(), Mapper, int.MaxValue, NullLogger.Instance);
+        var result = ConfigurationTrees.Attach(project, members, Link, Trees(), Mapper, int.MaxValue, NullLogger<ConfigurationTreesTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         Names(project.Children).ShouldBe(["stage-a", "stage-b"]);
@@ -86,7 +86,7 @@ public sealed class ConfigurationTreesTests
         var step = Node("step", stage);
         TreeNodeConfiguration[] members = [project, stage, step];
 
-        var result = ConfigurationTrees.Attach(project, members, Link, Trees(), Mapper, 1, NullLogger.Instance);
+        var result = ConfigurationTrees.Attach(project, members, Link, Trees(), Mapper, 1, NullLogger<ConfigurationTreesTests>.Instance);
 
         result.IsSuccess.ShouldBeTrue();
         Names(project.Children).ShouldBe(["stage"]);
@@ -104,7 +104,7 @@ public sealed class ConfigurationTreesTests
         project.ParentId = step.Id;
         TreeNodeConfiguration[] members = [project, stage, step];
 
-        var result = ConfigurationTrees.Attach(project, members, Link, Trees(), Mapper, int.MaxValue, NullLogger.Instance);
+        var result = ConfigurationTrees.Attach(project, members, Link, Trees(), Mapper, int.MaxValue, NullLogger<ConfigurationTreesTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
     }
@@ -116,7 +116,7 @@ public sealed class ConfigurationTreesTests
     {
         var project = Node("project");
 
-        var result = ConfigurationTrees.Attach(project, [project], "NoSuchField", Trees(), Mapper, int.MaxValue, NullLogger.Instance);
+        var result = ConfigurationTrees.Attach(project, [project], "NoSuchField", Trees(), Mapper, int.MaxValue, NullLogger<ConfigurationTreesTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
     }

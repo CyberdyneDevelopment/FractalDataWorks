@@ -40,8 +40,8 @@ public sealed class DescriptionLanguageWithoutACallerTests
 
     public DescriptionLanguageWithoutACallerTests()
     {
-        _tenant.HoldsRows(() => GenericResult<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Success([.. _tenantSettings]));
-        _role.HoldsRows(() => GenericResult<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Success([]));
+        _tenant.HoldsRows(() => Result<IReadOnlyList<ITenantSettingImplementationConfiguration>>.Succeeded([.. _tenantSettings]));
+        _role.HoldsRows(() => Result<IReadOnlyList<IRoleSettingImplementationConfiguration>>.Succeeded([]));
     }
 
     // The server states the setting as given (a blank value is a server row that states no language), or has no row for it at all when none is given.
@@ -49,15 +49,13 @@ public sealed class DescriptionLanguageWithoutACallerTests
     {
         // A setting with no value row is looked up as a record (FDW-8119): there is none.
         _server.Setup(s => s.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Success(
-                new ConfigurationPage<DomainConfiguration>(0, 1, false, _ => AsyncEnumerable.Empty<DomainConfiguration>())));
+            .ReturnsAsync(Result<ConfigurationPage<DomainConfiguration>>.Succeeded(new ConfigurationPage<DomainConfiguration>(0, 1, false, _ => AsyncEnumerable.Empty<DomainConfiguration>())));
         _server
             .Setup(p => p.Get(SettingDefinitions.DescriptionLanguage, It.IsAny<CancellationToken>()))
-            .Returns(() => Task.FromResult<IGenericResult<IServerSettingImplementationConfiguration>>(
+            .Returns(() => Task.FromResult<Result<IServerSettingImplementationConfiguration>>(
                 value is null
-                    ? GenericResult<IServerSettingImplementationConfiguration>.Success(null!)
-                    : GenericResult<IServerSettingImplementationConfiguration>.Success(
-                        new ServerSettingImplementationConfiguration { Name = SettingDefinitions.DescriptionLanguage, SettingValue = value, DataType = "String", IsActive = true })));
+                    ? Result<IServerSettingImplementationConfiguration>.NoValue()
+                    : Result<IServerSettingImplementationConfiguration>.Succeeded(new ServerSettingImplementationConfiguration { Name = SettingDefinitions.DescriptionLanguage, SettingValue = value, DataType = "String", IsActive = true })));
     }
 
     private DescriptionService Service(Guid? signedInTenant)
@@ -79,8 +77,8 @@ public sealed class DescriptionLanguageWithoutACallerTests
 
         var language = await Service(signedInTenant: null).Language(TestContext.Current.CancellationToken);
 
-        language.IsSuccess.ShouldBeTrue();
-        language.Value.ShouldBe("en-US");
+        language.HasSucceeded(out var languageValue).ShouldBeTrue();
+        languageValue.ShouldBe("en-US");
     }
 
     [Fact]
@@ -117,7 +115,7 @@ public sealed class DescriptionLanguageWithoutACallerTests
 
         var language = await Service(signedInTenant: TenantA).Language(TestContext.Current.CancellationToken);
 
-        language.IsSuccess.ShouldBeTrue();
-        language.Value.ShouldBe("fr-FR");
+        language.HasSucceeded(out var languageValue).ShouldBeTrue();
+        languageValue.ShouldBe("fr-FR");
     }
 }

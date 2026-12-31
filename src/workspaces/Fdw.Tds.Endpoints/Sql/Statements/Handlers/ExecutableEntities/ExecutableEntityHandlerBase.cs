@@ -19,7 +19,9 @@ public abstract class ExecutableEntityHandlerBase : TypeOptionBase<ExecutableEnt
     }
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult> Run(ExecutableEntity entity, SqlExecutionContext context, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result> Run(ExecutableEntity entity, SqlExecutionContext context, CancellationToken cancellationToken = default);
 }
 
 /// <summary>The base of a handler of one parsed entity type.</summary>
@@ -36,7 +38,9 @@ public abstract class ExecutableEntityHandlerBase<TEntity> : ExecutableEntityHan
     }
 
     /// <inheritdoc/>
-    public sealed override Task<IGenericResult> Run(ExecutableEntity entity, SqlExecutionContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public sealed override Task<Result> Run(ExecutableEntity entity, SqlExecutionContext context, CancellationToken cancellationToken = default)
         => Handle((TEntity)entity, context, cancellationToken);
 
     /// <summary>Runs an entity of this handler's type.</summary>
@@ -44,5 +48,7 @@ public abstract class ExecutableEntityHandlerBase<TEntity> : ExecutableEntityHan
     /// <param name="context">The request.</param>
     /// <param name="cancellationToken">A token the client's attention signal cancels.</param>
     /// <returns>How it ended, or the refusal.</returns>
-    protected abstract Task<IGenericResult> Handle(TEntity entity, SqlExecutionContext context, CancellationToken cancellationToken);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected abstract Task<Result> Handle(TEntity entity, SqlExecutionContext context, CancellationToken cancellationToken);
 }

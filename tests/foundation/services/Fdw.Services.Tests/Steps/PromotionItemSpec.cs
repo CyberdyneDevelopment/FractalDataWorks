@@ -16,8 +16,8 @@ internal sealed record PromotionItemSpec(string Name, IWorkspaceItemType Kind, G
     public List<PromotionDependency> Reaches { get; } = [];
 
     /// <summary>Gets the refusals the item's mover makes of its own move.</summary>
-    public List<IGenericResult> Refusals { get; } = [];
+    public List<Result> Refusals { get; } = [];
 
     /// <summary>Gets or sets the failure the item's mover answers when its write fails; none when it writes.</summary>
-    public IGenericResult? MoveFailure { get; set; }
+    public Result? MoveFailure { get; set; }
 }

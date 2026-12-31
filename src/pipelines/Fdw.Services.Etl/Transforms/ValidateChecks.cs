@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Etl.Abstractions;
 using Fdw.Services.Etl.Abstractions.OptionTypes;
@@ -32,47 +33,60 @@ internal sealed class ValidateChecks
     /// <summary>Gets what a failing record causes.</summary>
     public IValidateFailAction FailAction { get; }
 
-    public static IGenericResult<ValidateChecks> Prepare(PipelineTransformConfiguration config, ITransformContext context)
+    [ReturnsResultCodes(20101, 21000, 91010)]
+    [ReturnsResultCodeRange(20205, 20207)]
+    public static Result<ValidateChecks> Prepare(PipelineTransformConfiguration config, ITransformContext context)
     {
         if (string.IsNullOrWhiteSpace(config.OnFail))
         {
-            return GenericResult<ValidateChecks>.Failure(TransformLog.TransformParamsInvalid(
-                context.Logger, config.Name, Kind, "a validate states what a failing record causes (onFail)"));
+            return Failure.From(TransformLog<ValidateChecks>.TransformParamsInvalid(
+                context.Logger.ForOwner<ValidateChecks>(), config.Name, Kind, "a validate states what a failing record causes (onFail)"));
         }
 
         var action = ValidateFailActions.ByName(config.OnFail);
         if (ReferenceEquals(action, ValidateFailActions.NotFound))
         {
-            return GenericResult<ValidateChecks>.Failure(TransformLog.TransformParamsInvalid(
-                context.Logger, config.Name, Kind, $"onFail '{config.OnFail}' is not a validate failing action"));
+            return Failure.From(TransformLog<ValidateChecks>.TransformParamsInvalid(
+                context.Logger.ForOwner<ValidateChecks>(), config.Name, Kind, $"onFail '{config.OnFail}' is not a validate failing action"));
         }
 
         if (config.Checks.Count == 0)
         {
-            return GenericResult<ValidateChecks>.Failure(TransformLog.TransformParamsInvalid(
-                context.Logger, config.Name, Kind, "a validate names at least one check"));
+            return Failure.From(TransformLog<ValidateChecks>.TransformParamsInvalid(
+                context.Logger.ForOwner<ValidateChecks>(), config.Name, Kind, "a validate names at least one check"));
         }
 
         var checks = new List<(string Name, IRecordPredicate Predicate)>();
         foreach (var check in config.Checks.OrderBy(c => c.Ordinal))
         {
             var read = Read(config, check, context);
-            if (read.IsFailure)
+            if (!read.HasSucceeded(out var readValue))
             {
-                return read.ToNewResult<ValidateChecks>();
+                return read.PassUp<ValidateChecks>();
             }
 
-            checks.Add((check.Name, read.Value!));
+            checks.Add((check.Name, readValue!));
         }
 
-        return GenericResult<ValidateChecks>.Success(new ValidateChecks(action, checks));
+        return Result<ValidateChecks>.Succeeded(new ValidateChecks(action, checks));
     }
 
     /// <summary>
     /// Refuses a record a check cannot judge: the check would compare a date that has a time zone offset with one that has none.
     /// </summary>
-    public IGenericResult? Refusal(IDictionary<string, object?> record, ILogger logger) =>
-        _checks.Select(check => check.Predicate.Refusal(record, logger)).FirstOrDefault(refused => refused is not null);
+    [ReturnsResultCodes(21005)]
+    public Result Refusal(IDictionary<string, object?> record, ILogger logger)
+    {
+        foreach (var (_, predicate) in _checks)
+        {
+            if (predicate.Refusal(record, logger) is { IsSuccess: false } refused)
+            {
+                return refused;
+            }
+        }
+
+        return Result.Succeeded();
+    }
 
     /// <summary>
     /// Asks the checks in order and returns the name of the first the record fails, or <see langword="null"/> when it
@@ -91,12 +105,14 @@ internal sealed class ValidateChecks
         return null;
     }
 
-    private static IGenericResult<IRecordPredicate> Read(PipelineTransformConfiguration config, PipelineTransformCheckConfiguration check, ITransformContext context)
+    [ReturnsResultCodes(21000, 91010)]
+    [ReturnsResultCodeRange(20205, 20207)]
+    private static Result<IRecordPredicate> Read(PipelineTransformConfiguration config, PipelineTransformCheckConfiguration check, ITransformContext context)
     {
         var expression = PipelineRunParameterReferences.Resolve(
-            string.Concat("transform '", config.Name, "' check '", check.Name, "'"), check.Expression, context.Parameters, context.Logger);
-        return expression.IsFailure
-            ? expression.ToNewResult<IRecordPredicate>()
-            : RecordPredicates.Parse(expression.Value!, context.Logger);
+            string.Concat("transform '", config.Name, "' check '", check.Name, "'"), check.Expression, context.Parameters, context.Logger.ForOwner<ValidateChecks>());
+        return !expression.HasSucceeded(out var expressionValue)
+            ? expression.PassUp<IRecordPredicate>()
+            : RecordPredicates.Parse(expressionValue!, context.Logger);
     }
 }

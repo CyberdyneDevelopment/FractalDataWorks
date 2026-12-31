@@ -64,7 +64,7 @@ public class InitOnlyPoco
         var generated = CompilationHelper.GetGeneratedOutput(compilation, "InitOnlyPocoPocoMapper.g.cs");
 
         generated.ShouldNotBeNull();
-        generated.ShouldContain("IGenericResult SetValue(object instance, string columnName, object? value)");
+        generated.ShouldContain("global::Fdw.Results.Result SetValue(object instance, string columnName, object? value)");
         generated.ShouldContain("case \"Label\": return NotSettable(\"Label\");");
         generated.ShouldContain("case \"Id\": typed.Id = (int)value!; break;");
         generated.ShouldContain("_initOnlyPropertyNames = new string[] { \"Label\" }");
@@ -412,7 +412,7 @@ public class TestPoco
         generated.ShouldNotBeNull();
         generated.ShouldContain("try");
         generated.ShouldContain("catch (Exception ex)");
-        generated.ShouldContain("GenericResult<object>.Failure");
+        generated.ShouldContain("return global::Fdw.Results.Failure.From(");
     }
 
     [Fact]
@@ -436,7 +436,7 @@ public class TestPoco
         var generated = CompilationHelper.GetGeneratedOutput(compilation, "TestPocoPocoMapper.g.cs");
 
         generated.ShouldNotBeNull();
-        generated.ShouldContain("return GenericResult<object>.Success(instance);");
+        generated.ShouldContain("return global::Fdw.Results.Result<object>.Succeeded(instance);");
     }
 
     #endregion

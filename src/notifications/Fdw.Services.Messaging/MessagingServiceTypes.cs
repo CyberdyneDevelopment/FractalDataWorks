@@ -53,12 +53,12 @@ public partial class MessagingServiceTypes : ServiceTypeCollectionBase<
 
         // The messaging provider writes each description with the descriptions writer, in the unit of the write (FDW-7203): a host that registered this collection without
         // the Descriptions service type is refused here with a coded message, never given a provider that fails on its first save.
-        Requires<IDescriptionWriter>(MessagingDescriptionsRegistrationLog.DescriptionWriterNotRegistered);
+        Requires<IDescriptionWriter>(MessagingDescriptionsRegistrationLog<ServiceRequirement>.DescriptionWriterNotRegistered);
 
         Registration((builder, loggerFactory) =>
         {
             var registered = collectOptions(builder, loggerFactory);
-            if (registered.IsFailure)
+            if (!registered.HasSucceeded(out _))
                 return registered;
 
             builder.Services.AddSingleton<IMessagingImplementationConfigurationProvider, MessagingImplementationConfigurationProvider>(sp => new MessagingImplementationConfigurationProvider(sp.GetRequiredService<ILogger<MessagingImplementationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), MessagingServiceTypes.ConfigurationConnection, "msg", "MessagingConfiguration"));
@@ -77,7 +77,7 @@ public partial class MessagingServiceTypes : ServiceTypeCollectionBase<
             builder.Services.AddSingleton<IOperationalStores>(sp =>
                 new MessagingOperationalStores(sp.GetRequiredService<IConfigurationGatewayProvider>(), MessagingServiceTypes.ConfigurationConnection));
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

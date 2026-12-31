@@ -48,19 +48,23 @@ public abstract class GetConfigurationTypeDetailEndpointBase : CrudGetEndpointBa
     protected override string GetResourceIdentifier(GetTypeDetailRequest request) => $"{request.Category}/{request.Type}";
 
     /// <summary>Finds and maps the configuration type detail for the requested category and type.</summary>
-    protected override Task<IGenericResult<ConfigurationTypeDetailDto?>> FindByIdentifier(GetTypeDetailRequest request, CancellationToken ct)
-    {
-        var detail = FindConfigurationType(request.Category, request.Type);
-        return Task.FromResult(GenericResult<ConfigurationTypeDetailDto?>.Success(detail));
-    }
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ConfigurationTypeDetailDto?>> FindByIdentifier(GetTypeDetailRequest request, CancellationToken ct) =>
+        Task.FromResult(FindConfigurationType(request.Category, request.Type));
 
     /// <summary>Looks up and maps a container by service type name.</summary>
-    protected virtual ConfigurationTypeDetailDto? FindConfigurationType(string category, string type)
+    /// <param name="category">The category.</param>
+    /// <param name="type">The service type's name.</param>
+    /// <returns>The detail, a None when no container has the name, or the failure of the lookup.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected virtual Result<ConfigurationTypeDetailDto?> FindConfigurationType(string category, string type)
     {
         var result = _containerLookup.Get(type);
-        if (!result.IsSuccess)
-            return null;
+        if (!result.HasSucceeded(out var resultValue))
+            return FailureCategory.IsMissing(result) ? Result<ConfigurationTypeDetailDto?>.NoValue() : result.PassUp<ConfigurationTypeDetailDto?>();
 
-        return ConfigurationTypeMapper.ToDetail(result.Value!);
+        return Result<ConfigurationTypeDetailDto?>.Succeeded(ConfigurationTypeMapper.ToDetail(resultValue!));
     }
 }

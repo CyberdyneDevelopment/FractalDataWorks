@@ -31,7 +31,7 @@ public class SchemaDiscoveryNotOfferedTests
     [Fact]
     public void TheCallerGetsA400WhoseDetailIsTheReasonNotTheGenericLine()
     {
-        var result = GenericResult.Failure(ConnectionsResultCodes.ByName("SchemaDiscoveryNotOffered"), Details(string.Empty));
+        var result = Failure.From(ConnectionsResultCodes.ByName("SchemaDiscoveryNotOffered"), Details(string.Empty));
 
         var (status, response) = ResultHttpStatusMapper.Map(result, new DefaultHttpContext());
 

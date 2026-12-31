@@ -26,30 +26,30 @@ internal sealed class PurposeGateDouble : IConnectionPurposeGate, IConnectionNam
         return this;
     }
 
-    public Task<IGenericResult<bool>> HoldsPlatformRows(Guid connectionId, CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult<bool>>(GenericResult<bool>.Success(_platform.Contains(connectionId)));
+    public Task<Result<bool>> HoldsPlatformRows(Guid connectionId, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<bool>>(Result<bool>.Succeeded(_platform.Contains(connectionId)));
 
-    public Task<IGenericResult> AdmitOwnData(Guid connectionId, Guid? dataStoreId = null, CancellationToken cancellationToken = default)
+    public Task<Result> AdmitOwnData(Guid connectionId, Guid? dataStoreId = null, CancellationToken cancellationToken = default)
         => Task.FromResult(_platform.Contains(connectionId)
-            ? GenericResult.Failure(new GenericMessage($"'{connectionId}' holds the platform's rows"))
-            : GenericResult.Success());
+            ? Failure.From(new GenericMessage($"'{connectionId}' holds the platform's rows"))
+            : Result.Succeeded());
 
-    public Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>> PlatformConnections(CancellationToken cancellationToken = default)
-        => Task.FromResult<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>>(GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success([]));
+    public Task<Result<IReadOnlyList<IConnectionImplementationConfiguration>>> PlatformConnections(CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<IReadOnlyList<IConnectionImplementationConfiguration>>>(Result<IReadOnlyList<IConnectionImplementationConfiguration>>.Succeeded([]));
 
-    public IGenericResult Declared() => GenericResult.Success();
+    public Result Declared() => Result.Succeeded();
 
-    public Task<IGenericResult> Admit(string connectionName, CancellationToken cancellationToken = default)
+    public Task<Result> Admit(string connectionName, CancellationToken cancellationToken = default)
         => Task.FromResult(_purposed.Contains(connectionName)
-            ? GenericResult.Failure(new GenericMessage($"'{connectionName}' serves a purpose"))
-            : GenericResult.Success());
+            ? Failure.From(new GenericMessage($"'{connectionName}' serves a purpose"))
+            : Result.Succeeded());
 
-    public Task<IGenericResult> Admit(Guid connectionId, CancellationToken cancellationToken = default)
+    public Task<Result> Admit(Guid connectionId, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("The connection provider asks by name.");
 
-    public Task<IGenericResult> AdmitName(string connectionName, CancellationToken cancellationToken = default)
+    public Task<Result> AdmitName(string connectionName, CancellationToken cancellationToken = default)
         => Admit(connectionName, cancellationToken);
 
-    public Task<IGenericResult> AdmitRename(string connectionName, string newName, CancellationToken cancellationToken = default)
+    public Task<Result> AdmitRename(string connectionName, string newName, CancellationToken cancellationToken = default)
         => Admit(connectionName, cancellationToken);
 }

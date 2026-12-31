@@ -31,7 +31,7 @@ public sealed class PipelineClientType : ApiClientTypeBase<IPipelineClient>
         Configuration(builder =>
         {
             builder.Services.AddApiHttpClient(Name);
-                    return GenericResult<IHostApplicationBuilder>.Success(builder);
+                    return Result<IHostApplicationBuilder>.Succeeded(builder);
 });
 
         Registration((builder, loggerFactory) =>
@@ -41,7 +41,7 @@ public sealed class PipelineClientType : ApiClientTypeBase<IPipelineClient>
                 var logger = sp.GetService<ILogger<PipelineHttpClient>>() ?? NullLogger<PipelineHttpClient>.Instance;
                 return new PipelineHttpClient(sp.GetRequiredService<IHttpClientFactory>().CreateClient(Name), logger);
             });
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
  }
 

@@ -35,27 +35,27 @@ public class ServiceTypeBaseSimpleTests
         public string ServiceType => "Test";
         public bool IsAvailable => true;
 
-        public Task<IGenericResult<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
-            => Task.FromResult(GenericResult<T>.Success(default!));
+        public Task<Result<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken)
+            => Task.FromResult(Result<T>.NoValue());
 
-        public Task<IGenericResult> Execute(IGenericCommand command, CancellationToken cancellationToken)
-            => Task.FromResult(GenericResult.Success());
+        public Task<Result> Execute(IGenericCommand command, CancellationToken cancellationToken)
+            => Task.FromResult(Result.Succeeded());
     }
 
     [ExcludeFromCodeCoverage]
     private class SimpleFactory : IServiceFactory<SimpleService, SimpleConfig>
     {
-        public IGenericResult<SimpleService> Create(SimpleConfig configuration)
-            => GenericResult<SimpleService>.Success(new SimpleService());
+        public Result<SimpleService> Create(SimpleConfig configuration)
+            => Result<SimpleService>.Succeeded(new SimpleService());
 
-        public IGenericResult<SimpleService> Create(IGenericConfiguration configuration)
-            => GenericResult<SimpleService>.Success(new SimpleService());
+        public Result<SimpleService> Create(IGenericConfiguration configuration)
+            => Result<SimpleService>.Succeeded(new SimpleService());
 
-        IGenericResult<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
-            => GenericResult<IGenericService>.Success(new SimpleService());
+        Result<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
+            => Result<IGenericService>.Succeeded(new SimpleService());
 
-        IGenericResult<T> IServiceFactory.Create<T>(IGenericConfiguration configuration)
-            => GenericResult<T>.Success((T)(IGenericService)new SimpleService());
+        Result<T> IServiceFactory.Create<T>(IGenericConfiguration configuration)
+            => Result<T>.Succeeded((T)(IGenericService)new SimpleService());
     }
 
     [ExcludeFromCodeCoverage]
@@ -75,7 +75,7 @@ public class ServiceTypeBaseSimpleTests
                     .ValidateDataAnnotations()
                     .ValidateOnStart();
 
-                return GenericResult<IHostApplicationBuilder>.Success(builder);
+                return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         }
@@ -155,7 +155,7 @@ public class ServiceTypeBaseSimpleTests
         var result = serviceType.Register(builder, null);
 
         // Assert
-        result.ShouldNotBeNull();
+        result.IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -172,7 +172,7 @@ public class ServiceTypeBaseSimpleTests
         var result = serviceType.Register(builder, loggerFactory);
 
         // Assert
-        result.ShouldNotBeNull();
+        result.IsSuccess.ShouldBeTrue();
     }
 
     [Fact]

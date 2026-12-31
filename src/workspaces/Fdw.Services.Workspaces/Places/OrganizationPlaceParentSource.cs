@@ -30,14 +30,16 @@ public sealed class OrganizationPlaceParentSource : IPlaceParentSource
     public string Kind => PlaceKinds.Organization;
 
     /// <inheritdoc />
-    public async Task<IGenericResult<PlaceRef?>> Above(Guid placeId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<PlaceRef?>> Above(Guid placeId, CancellationToken cancellationToken = default)
     {
         var organization = await _organizations.Get(placeId, cancellationToken).ConfigureAwait(false);
-        if (organization.IsFailure)
-            return organization.ToNewResult<PlaceRef?>();
+        if (!organization.HasSucceeded(out var organizationValue))
+            return organization.PassUp<PlaceRef?>();
 
-        return organization.Value is { } found
-            ? GenericResult<PlaceRef?>.Success(new PlaceRef(PlaceKinds.Tenant, found.TenantId))
-            : GenericResult<PlaceRef?>.Failure(PlaceAncestryLog.OrganizationNotFound(_logger, placeId.ToString("D")));
+        return organizationValue is { } found
+            ? Result<PlaceRef?>.Succeeded(new PlaceRef(PlaceKinds.Tenant, found.TenantId))
+            : Failure.From(PlaceAncestryLog<OrganizationPlaceParentSource>.OrganizationNotFound(_logger, placeId.ToString("D")));
     }
 }

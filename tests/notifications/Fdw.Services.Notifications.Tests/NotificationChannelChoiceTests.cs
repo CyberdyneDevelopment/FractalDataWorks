@@ -24,8 +24,8 @@ public sealed class NotificationChannelChoiceTests
 
     private readonly NotificationChannelRows _rows = new();
 
-    private IGenericResult<Guid> Choose(Guid tenant)
-        => NotificationChannelChoice.Choose(_rows.Channels(NotificationChannelChoice.Candidates(Name, tenant)), Name, tenant, NullLogger.Instance);
+    private Result<Guid> Choose(Guid tenant)
+        => NotificationChannelChoice.Choose(_rows.Channels(NotificationChannelChoice.Candidates(Name, tenant)), Name, tenant, NullLogger<NotificationChannelChoiceTests>.Instance);
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -35,7 +35,7 @@ public sealed class NotificationChannelChoiceTests
         _rows.Channel(Name, Another);
         var own = _rows.Channel(Name, Tenant);
 
-        Choose(Tenant).Value.ShouldBe(own);
+        Choose(Tenant).ShouldHaveSucceeded().ShouldBe(own);
     }
 
     [Fact]
@@ -45,7 +45,7 @@ public sealed class NotificationChannelChoiceTests
         _rows.Channel(Name, Another);
         var shared = _rows.Channel(Name, PlatformTenants.DefaultTenant);
 
-        Choose(Tenant).Value.ShouldBe(shared);
+        Choose(Tenant).ShouldHaveSucceeded().ShouldBe(shared);
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public sealed class NotificationChannelChoiceTests
         Choose(PlatformTenants.GlobalTenant).Code.ShouldBe(NotificationResultCodes.ByName("ChannelNotInTenant"));
 
         var shared = _rows.Channel(Name, PlatformTenants.GlobalTenant);
-        Choose(PlatformTenants.GlobalTenant).Value.ShouldBe(shared);
+        Choose(PlatformTenants.GlobalTenant).ShouldHaveSucceeded().ShouldBe(shared);
     }
 
     [Fact]
@@ -89,8 +89,8 @@ public sealed class NotificationChannelChoiceTests
         _rows.Channel(Name, Tenant);
         await using var unit = await _rows.Unit(TestContext.Current.CancellationToken);
 
-        (await NotificationChannelChoice.Check(unit, Rules, mine, [Name], NullLogger.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
-        (await NotificationChannelChoice.Check(unit, Rules, theirs, [Name], NullLogger.Instance, TestContext.Current.CancellationToken))
+        (await NotificationChannelChoice.Check(unit, Rules, mine, [Name], NullLogger<NotificationChannelChoiceTests>.Instance, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await NotificationChannelChoice.Check(unit, Rules, theirs, [Name], NullLogger<NotificationChannelChoiceTests>.Instance, TestContext.Current.CancellationToken))
             .Code.ShouldBe(NotificationResultCodes.ByName("ChannelNotInTenant"));
     }
 
@@ -101,7 +101,7 @@ public sealed class NotificationChannelChoiceTests
         _rows.Channel(Name, PlatformTenants.DefaultTenant);
         await using var unit = await _rows.Unit(TestContext.Current.CancellationToken);
 
-        (await NotificationChannelChoice.Check(unit, Rules, Guid.NewGuid(), [Name], NullLogger.Instance, TestContext.Current.CancellationToken))
+        (await NotificationChannelChoice.Check(unit, Rules, Guid.NewGuid(), [Name], NullLogger<NotificationChannelChoiceTests>.Instance, TestContext.Current.CancellationToken))
             .Code.ShouldBe(ServicesResultCodes.ByName("CitedMemberTenantNotStated"));
     }
 }

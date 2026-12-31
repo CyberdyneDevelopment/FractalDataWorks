@@ -25,5 +25,7 @@ public abstract class DataOptionPathProblemBase : TypeOptionBase<DataOptionPathP
     }
 
     /// <inheritdoc />
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
     public abstract IGenericMessage Message(ILogger logger, IResultDetails details, IReadOnlyList<string> path, string text);
 }

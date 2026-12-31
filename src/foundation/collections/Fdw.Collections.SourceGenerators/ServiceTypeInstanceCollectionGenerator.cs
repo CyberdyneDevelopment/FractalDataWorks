@@ -159,10 +159,8 @@ public class ServiceTypeInstanceCollectionGenerator : IIncrementalGenerator
                 CodeGeneration.ReportSentinelHostileParameters(context, collection.ClassName, collection.BaseConstructorParameters);
 
             // Look up the type symbols to extract abstract members
-            var baseTypeSymbol = compilation.GetTypeByMetadataName(collection.BaseTypeName)
-                ?? CodeGeneration.GetTypeByFullName(compilation, collection.BaseTypeName);
-            var interfaceTypeSymbol = compilation.GetTypeByMetadataName(collection.InterfaceTypeName)
-                ?? CodeGeneration.GetTypeByFullName(compilation, collection.InterfaceTypeName);
+            var baseTypeSymbol = CodeGeneration.ResolveDeclaredType(context, compilation, collection.ClassName, collection.BaseTypeName);
+            var interfaceTypeSymbol = CodeGeneration.ResolveDeclaredType(context, compilation, collection.ClassName, collection.InterfaceTypeName);
 
             var abstractMembers = CodeGeneration.ExtractAbstractMembers(baseTypeSymbol, interfaceTypeSymbol);
 
@@ -261,6 +259,11 @@ public class ServiceTypeInstanceCollectionGenerator : IIncrementalGenerator
         // RegisterFactory method (internal)
         sb.AppendLine($"        private static void RegisterFactory(Guid id, string name, Func<{collection.InterfaceTypeName}> factory)");
         sb.AppendLine("        {");
+        // Both keys are checked before either dictionary is written, so a refused factory leaves nothing behind (FDW-3494)
+        sb.AppendLine("            if (_factoriesById.TryGetValue(id, out var heldById))");
+        sb.AppendLine($"                throw new InvalidOperationException($\"{collection.ClassName} already holds {{heldById().GetType().FullName}} under id {{id}}; it refuses {{factory().GetType().FullName}}.\");");
+        sb.AppendLine("            if (_factoriesByName.TryGetValue(name, out var heldByName))");
+        sb.AppendLine($"                throw new InvalidOperationException($\"{collection.ClassName} already holds {{heldByName().GetType().FullName}} under the name '{{name}}'; it refuses {{factory().GetType().FullName}}.\");");
         sb.AppendLine("            _factoriesById[id] = factory;");
         sb.AppendLine("            _factoriesByName[name] = factory;");
         sb.AppendLine("            _registeredTypeNames.Add(name);");
@@ -340,7 +343,7 @@ public class ServiceTypeInstanceCollectionGenerator : IIncrementalGenerator
 
         // Register - creates new instances and registers each
         sb.AppendLine("        /// <summary>Registers every service type in the collection through its Register phase, stopping at the first that fails.</summary>");
-        sb.AppendLine("        public static global::Fdw.Results.IGenericResult<global::Microsoft.Extensions.Hosting.IHostApplicationBuilder> Register(");
+        sb.AppendLine("        public static global::Fdw.Results.Result<global::Microsoft.Extensions.Hosting.IHostApplicationBuilder> Register(");
         sb.AppendLine("            global::Microsoft.Extensions.Hosting.IHostApplicationBuilder builder,");
         sb.AppendLine("            global::Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory = null)");
         sb.AppendLine("        {");
@@ -351,7 +354,7 @@ public class ServiceTypeInstanceCollectionGenerator : IIncrementalGenerator
         sb.AppendLine("                    return result;");
         sb.AppendLine("            }");
         sb.AppendLine();
-        sb.AppendLine("            return global::Fdw.Results.GenericResult<global::Microsoft.Extensions.Hosting.IHostApplicationBuilder>.Success(builder);");
+        sb.AppendLine("            return global::Fdw.Results.Result<global::Microsoft.Extensions.Hosting.IHostApplicationBuilder>.Succeeded(builder);");
         sb.AppendLine("        }");
         sb.AppendLine();
 

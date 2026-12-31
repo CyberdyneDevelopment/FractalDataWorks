@@ -46,7 +46,8 @@ public sealed class BoolToStringFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
@@ -59,15 +60,15 @@ public sealed class BoolToStringFieldTransformer : FieldTransformationBase
 
         if (input is bool boolValue)
         {
-            return Task.FromResult(GenericResult<object?>.Success(boolValue ? trueLabel : falseLabel));
+            return Task.FromResult(Result<object?>.Succeeded(boolValue ? trueLabel : falseLabel));
         }
 
         if (input is not null
             && bool.TryParse(input.ToString() ?? string.Empty, out var parsed))
         {
-            return Task.FromResult(GenericResult<object?>.Success(parsed ? trueLabel : falseLabel));
+            return Task.FromResult(Result<object?>.Succeeded(parsed ? trueLabel : falseLabel));
         }
 
-        return Task.FromResult(GenericResult<object?>.Success(falseLabel));
+        return Task.FromResult(Result<object?>.Succeeded(falseLabel));
     }
 }

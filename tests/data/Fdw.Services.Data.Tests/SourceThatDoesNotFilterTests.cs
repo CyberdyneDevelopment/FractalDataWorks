@@ -49,10 +49,10 @@ public sealed class SourceThatDoesNotFilterTests
     {
         var container = new Mock<IDataContainer> { DefaultValue = DefaultValue.Mock };
         container.Setup(c => c.Parent.Store.ConnectionId).Returns(ConnectionId);
-        container.Setup(c => c.Schema.GetReturnedFields(false, false, false, false))
+        container.Setup(c => c.Schema.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>()))
             .Returns([.. returned.Select(name => Mock.Of<IField>(field => field.Name == name))]);
         var stores = new Mock<IDataStoreProvider>();
-        stores.Setup(s => s.Get("Store", "remote", "Team", It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataContainer>.Success(container.Object));
+        stores.Setup(s => s.Get("Store", "remote", "Team", It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataContainer>.Succeeded(container.Object));
 
         var asked = new List<IDataCommand>();
         var connection = new Mock<IDataConnection>();
@@ -61,12 +61,12 @@ public sealed class SourceThatDoesNotFilterTests
             connection.As<IRecordSourceConnection>()
                 .Setup(c => c.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<IDataContainer>(), It.IsAny<CancellationToken>()))
                 .Callback<IDataCommand, IDataContainer, CancellationToken>((command, _, _) => asked.Add(command))
-                .ReturnsAsync(GenericResult<IRecordSource<DataRecord>>.Success(new RowListRecordSource(
+                .ReturnsAsync(Result<IRecordSource<DataRecord>>.Succeeded(new RowListRecordSource(
                     new RecordSchema([.. fields.Select(name => Mock.Of<Fdw.Data.Abstractions.IDataField>(field => field.Name == name))]), rows)));
         }
 
         var connections = new Mock<IDataConnectionProvider>();
-        connections.Setup(c => c.Get(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IDataConnection>.Success(connection.Object));
+        connections.Setup(c => c.Get(ConnectionId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IDataConnection>.Succeeded(connection.Object));
 
         var config = new SimpleDataSetConfiguration
         {
@@ -92,7 +92,7 @@ public sealed class SourceThatDoesNotFilterTests
 
         return (new DataSetExecutionContext(
             config, connections.Object, stores.Object,
-            new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance), Resolver(), NullLogger.Instance), asked);
+            new PredicatePushdownAnalyzer(NullLogger<PredicatePushdownAnalyzer>.Instance), Resolver(), NullLogger.Instance, new ContainerReader(null, null, null)), asked);
     }
 
     private static DataSetFieldMappingConfiguration Mapping(string logical, string physical) =>
@@ -103,17 +103,17 @@ public sealed class SourceThatDoesNotFilterTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<FieldMappingTransformationConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<FieldMappingTransformationConfiguration>>.Success([]));
+            .ReturnsAsync(Result<IEnumerable<FieldMappingTransformationConfiguration>>.Succeeded([]));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         return new FieldMappingTransformationResolver(
             gateways.Object,
             new TransformationConfigurationProvider(
                 NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries()));
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries(), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded()))));
     }
 
-    private static Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>> Read(DataSetExecutionContext context, IDataCommand query) =>
+    private static Task<Result<IEnumerable<Dictionary<string, object?>>>> Read(DataSetExecutionContext context, IDataCommand query) =>
         new SimpleDataSetType().Execute<IEnumerable<Dictionary<string, object?>>>(context, query, TestContext.Current.CancellationToken);
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class SourceThatDoesNotFilterTests
         var read = await Read(context, new QueryCommand<IDataRow> { Filter = Conference("AFC") });
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Select(row => row["Name"]).ShouldBe(["t8", "t6", "t4", "t2"], ignoreOrder: true);
+        read.ShouldHaveSucceeded().ShouldNotBeNull().Select(row => row["Name"]).ShouldBe(["t8", "t6", "t4", "t2"], ignoreOrder: true);
         asked.ShouldHaveSingleItem().ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull().Filter.ShouldBeNull();
     }
 
@@ -140,7 +140,7 @@ public sealed class SourceThatDoesNotFilterTests
         var read = await Read(context, new QueryCommand<IDataRow> { Filter = Conference("AFC"), Paging = new PagingExpression { Skip = 2, Take = 2 } });
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Select(row => row["Name"]).ShouldBe(["t6", "t8"]);
+        read.ShouldHaveSucceeded().ShouldNotBeNull().Select(row => row["Name"]).ShouldBe(["t6", "t8"]);
         asked.ShouldHaveSingleItem().ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull().Paging.ShouldBeNull();
     }
 
@@ -156,8 +156,8 @@ public sealed class SourceThatDoesNotFilterTests
         var read = await Read(context, new QueryCommand<IDataRow>());
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldNotBeNull().Select(row => row["Conference"]).Distinct().ShouldBe(["NFC"]);
-        read.Value!.Count().ShouldBe(4);
+        read.ShouldHaveSucceeded().ShouldNotBeNull().Select(row => row["Conference"]).Distinct().ShouldBe(["NFC"]);
+        read.ShouldHaveSucceeded().Count().ShouldBe(4);
     }
 
     [Fact]
@@ -170,10 +170,10 @@ public sealed class SourceThatDoesNotFilterTests
         var read = await Read(context, new QueryCommand<IDataRow> { Filter = Conference("AFC") });
 
         read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var rows = read.Value.ShouldNotBeNull().ToList();
+        var rows = read.ShouldHaveSucceeded().ShouldNotBeNull().ToList();
         rows.Count.ShouldBe(4);
         rows.ShouldAllBe(row => !row.ContainsKey("Conference") && !row.ContainsKey("conf"));
-        asked.ShouldHaveSingleItem().ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull().IncludeMetadata.ShouldBeTrue();
+        asked.ShouldHaveSingleItem().ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull().ReturnedDatumTypes.Count.ShouldBe(Fdw.Schema.DatumTypes.All().Count());
     }
 
     [Fact]
@@ -188,10 +188,10 @@ public sealed class SourceThatDoesNotFilterTests
 
         opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
         var names = new List<object?>();
-        await foreach (var record in opened.Value.ShouldNotBeNull().Read(TestContext.Current.CancellationToken))
+        await foreach (var record in opened.ShouldHaveSucceeded().ShouldNotBeNull().Read(TestContext.Current.CancellationToken))
         {
             record.IsSuccess.ShouldBeTrue(record.CurrentMessage);
-            names.Add(record.Value["Name"]);
+            names.Add(record.ShouldHaveSucceeded()["Name"]);
         }
 
         names.ShouldBe(["t8", "t6", "t4", "t2"]);
@@ -216,7 +216,7 @@ public sealed class SourceThatDoesNotFilterTests
         });
 
         read.IsFailure.ShouldBeTrue();
-        read.Code.ShouldNotBeNull().Name.ShouldBe("DataSetNotGroupable");
+        read.FailureResultCode().ShouldBe(20005, "DataSetNotGroupable");
         asked.ShouldBeEmpty();
     }
 
@@ -231,7 +231,7 @@ public sealed class SourceThatDoesNotFilterTests
         var read = await Read(context, new QueryCommand<IDataRow> { Filter = Conference("AFC") });
 
         read.IsFailure.ShouldBeTrue();
-        read.Code.ShouldNotBeNull().Name.ShouldBe("DataSetNotFilterable");
+        read.FailureResultCode().ShouldBe(20016, "DataSetNotFilterable");
         read.CurrentMessage.ShouldNotBeNull().ShouldContain("conf");
     }
 
@@ -245,7 +245,7 @@ public sealed class SourceThatDoesNotFilterTests
         var read = await Read(context, new QueryCommand<IDataRow> { Filter = Conference("AFC") });
 
         read.IsFailure.ShouldBeTrue();
-        read.Code.ShouldNotBeNull().Name.ShouldBe("DataSetNotFilterable");
+        read.FailureResultCode().ShouldBe(20016, "DataSetNotFilterable");
     }
 
     [Fact]
@@ -261,6 +261,6 @@ public sealed class SourceThatDoesNotFilterTests
         var read = await Read(context, new QueryCommand<IDataRow> { Filter = Conference("AFC") });
 
         read.IsFailure.ShouldBeTrue();
-        read.Code.ShouldNotBeNull().Name.ShouldBe("UnpagedDataSetOverRowCap");
+        read.FailureResultCode().ShouldBe(20013, "UnpagedDataSetOverRowCap");
     }
 }

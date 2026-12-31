@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Fdw.Conventions;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
@@ -34,7 +35,10 @@ public static class GraphPayloadReader
     /// <param name="id">The pipeline's durable id.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The stored configuration, or the refusal.</returns>
-    public static IGenericResult<GraphPipelineConfiguration> Read(GraphPayload payload, Guid id, ILogger logger) =>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<GraphPipelineConfiguration> Read(GraphPayload payload, Guid id, ILogger logger) =>
         Read(payload, id, StageChains.None.Ids, logger);
 
     /// <summary>Reads a graph that is to be saved.</summary>
@@ -43,7 +47,10 @@ public static class GraphPayloadReader
     /// <param name="transformationIds">The id of each transformation the field mappings of its tools name, by name (see <see cref="GraphChainLookup"/>).</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The stored configuration, or the refusal.</returns>
-    public static IGenericResult<GraphPipelineConfiguration> Read(GraphPayload payload, Guid id, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<GraphPipelineConfiguration> Read(GraphPayload payload, Guid id, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger)
     {
         // One refusal that names every value a save requires and the request leaves out, as the check lists every problem (FDW-6521).
         var missing = new List<string>();
@@ -78,16 +85,16 @@ public static class GraphPayloadReader
         }
 
         var placed = Place(payload, id, null, transformationIds, logger);
-        if (placed.IsFailure || placed.Value is null)
+        if (!placed.HasSucceeded(out var placedValue) || placedValue is null)
         {
             return placed;
         }
 
         // The type a save states, and the values that type requires, judged by the one method the draft and the update use too (FDW-6718).
-        var judged = GraphPipelineTypeJudgment.Judge(placed.Value, NullLogger.Instance);
+        var judged = GraphPipelineTypeJudgment.Judge(placedValue, NullLogger<GraphPipelineConfiguration>.Instance);
         return judged.Count == 0
             ? placed
-            : GenericResult.Failure(judged).ToNewResult<GraphPipelineConfiguration>();
+            : Failure.From(judged);
     }
 
     /// <summary>
@@ -100,7 +107,9 @@ public static class GraphPayloadReader
     /// <param name="notes">Receives the note that no type was stated, when none was.</param>
     /// <param name="logger">The logger the refusal writes its line to, when nothing of the draft can be placed.</param>
     /// <returns>The stored configuration, or the refusal when nothing of the draft can be placed.</returns>
-    public static IGenericResult<GraphPipelineConfiguration> ReadDraft(GraphPayload payload, Guid id, List<GraphProblem> problems, List<IGenericMessage> notes, ILogger logger) =>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<GraphPipelineConfiguration> ReadDraft(GraphPayload payload, Guid id, List<GraphProblem> problems, List<IGenericMessage> notes, ILogger logger) =>
         ReadDraft(payload, id, problems, notes, StageChains.None.Ids, logger);
 
     /// <summary>Reads a graph that is only being checked, resolving the transformations its field mappings name, and judges the type it states.</summary>
@@ -111,22 +120,24 @@ public static class GraphPayloadReader
     /// <param name="transformationIds">The id of each transformation the field mappings of its tools name, by name (see <see cref="GraphChainLookup"/>).</param>
     /// <param name="logger">The logger the refusal writes its line to, when nothing of the draft can be placed.</param>
     /// <returns>The stored configuration, or the refusal when nothing of the draft can be placed.</returns>
-    public static IGenericResult<GraphPipelineConfiguration> ReadDraft(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<GraphPipelineConfiguration> ReadDraft(
         GraphPayload payload, Guid id, List<GraphProblem> problems, List<IGenericMessage> notes, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger)
     {
         var read = Place(payload, id, problems, transformationIds, logger);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
             return read;
         }
 
         if (string.IsNullOrWhiteSpace(payload.Implementation))
         {
-            notes.Add(GraphImplementationLog.TypeRequirementsNotJudged(NullLogger.Instance));
+            notes.Add(GraphImplementationLog<GraphPipelineConfiguration>.TypeRequirementsNotJudged(NullLogger<GraphPipelineConfiguration>.Instance));
             return read;
         }
 
-        foreach (var message in GraphPipelineTypeJudgment.Judge(read.Value, NullLogger.Instance))
+        foreach (var message in GraphPipelineTypeJudgment.Judge(readValue, NullLogger<GraphPipelineConfiguration>.Instance))
         {
             problems.Add(new GraphProblem(["implementation"], message.Message));
         }
@@ -149,7 +160,9 @@ public static class GraphPayloadReader
     /// <param name="problems">Receives each thing the draft states that could not be read, with where it is.</param>
     /// <param name="logger">The logger the refusal writes its line to, when nothing of the draft can be placed.</param>
     /// <returns>The stored configuration, or the refusal when nothing of the draft can be placed.</returns>
-    public static IGenericResult<GraphPipelineConfiguration> ReadDraft(GraphPayload payload, Guid id, List<GraphProblem> problems, ILogger logger) =>
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<GraphPipelineConfiguration> ReadDraft(GraphPayload payload, Guid id, List<GraphProblem> problems, ILogger logger) =>
         ReadDraft(payload, id, problems, StageChains.None.Ids, logger);
 
     /// <summary>Reads a graph that is only being checked, resolving the transformations its field mappings name.</summary>
@@ -159,14 +172,18 @@ public static class GraphPayloadReader
     /// <param name="transformationIds">The id of each transformation the field mappings of its tools name, by name (see <see cref="GraphChainLookup"/>).</param>
     /// <param name="logger">The logger the refusal writes its line to, when nothing of the draft can be placed.</param>
     /// <returns>The stored configuration, or the refusal when nothing of the draft can be placed.</returns>
-    public static IGenericResult<GraphPipelineConfiguration> ReadDraft(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<GraphPipelineConfiguration> ReadDraft(
         GraphPayload payload, Guid id, List<GraphProblem> problems, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger)
     {
         return Place(payload, id, problems, transformationIds, logger);
     }
 
     [ConventionOverride(MaxCyclomaticComplexity = 21)]
-    private static IGenericResult<GraphPipelineConfiguration> Place(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<GraphPipelineConfiguration> Place(
         GraphPayload payload, Guid id, List<GraphProblem>? problems, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger)
     {
         var named = !string.IsNullOrWhiteSpace(payload.Name);
@@ -226,12 +243,12 @@ public static class GraphPayloadReader
         foreach (var component in payload.Components)
         {
             var read = ReadComponent(component, problems, transformationIds, logger);
-            if (read.IsFailure || read.Value is null)
+            if (!read.HasSucceeded(out var readValue) || readValue is null)
             {
-                return read.ToNewResult<GraphPipelineConfiguration>();
+                return read.PassUp<GraphPipelineConfiguration>();
             }
 
-            graph.Components.Add(read.Value);
+            graph.Components.Add(readValue);
         }
 
         foreach (var link in payload.Links)
@@ -255,7 +272,7 @@ public static class GraphPayloadReader
             graph.IntendedFlows.Add(IntendedFlow(payload.IntendedFlows[position], position));
         }
 
-        return GenericResult<GraphPipelineConfiguration>.Success(graph);
+        return Result<GraphPipelineConfiguration>.Succeeded(graph);
     }
 
     // An id the payload states is kept, so a flow that is stated again is the same flow; one that states none is a new flow.
@@ -272,7 +289,9 @@ public static class GraphPayloadReader
         Ordinal = position,
     };
 
-    internal static IGenericResult<PipelineComponentConfiguration> ReadComponent(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    internal static Result<PipelineComponentConfiguration> ReadComponent(
         GraphComponentPayload payload, List<GraphProblem>? problems, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger)
     {
         var kind = ComponentTypes.ByName(payload.Kind);
@@ -295,21 +314,23 @@ public static class GraphPayloadReader
         foreach (var (name, raw) in payload.Settings)
         {
             var read = ReadNamedSetting(payload.Name, kind, component, toolMembers, (name, raw), problems, transformationIds, logger);
-            if (read.IsFailure)
+            if (!read.IsSuccess)
             {
-                return read.ToNewResult<PipelineComponentConfiguration>();
+                return read.PassUp<PipelineComponentConfiguration>();
             }
         }
 
         var staged = ReadStage(payload.Name, kind, component, toolMembers, problems, transformationIds, logger);
-        return staged.IsFailure
-            ? staged.ToNewResult<PipelineComponentConfiguration>()
-            : GenericResult<PipelineComponentConfiguration>.Success(component);
+        return !staged.IsSuccess
+            ? staged.PassUp<PipelineComponentConfiguration>()
+            : Result<PipelineComponentConfiguration>.Succeeded(component);
     }
 
     // One setting of a component. A setting that cannot be read is a refusal of the save; in a draft it is a problem listed and the
     // read goes on, so the rest of the component is still described.
-    private static IGenericResult ReadNamedSetting(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result ReadNamedSetting(
         string componentName,
         IComponentType kind,
         PipelineComponentConfiguration component,
@@ -324,7 +345,7 @@ public static class GraphPayloadReader
         if (setting is null)
         {
             var notTaken = $"component '{componentName}' of kind '{kind.Name}' states the setting '{stated.Name}', which the kind does not take";
-            return Noted(problems, () => GraphRefusal.Of<bool>(notTaken, logger), ["components", componentName, "settings", stated.Name], notTaken);
+            return Noted(problems, () => GraphRefusal.Of<bool>(notTaken, logger).WithoutValue(), ["components", componentName, "settings", stated.Name], notTaken);
         }
 
         var absent = value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined;
@@ -338,15 +359,15 @@ public static class GraphPayloadReader
                 toolMembers[setting.Name] = bound.HasValue ? bound.Value : value;
             }
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
-        var read = absent ? GenericResult.Success() : ReadSetting(kind, component, setting, value, transformationIds, logger);
-        return read.IsSuccess
+        var read = absent ? Result.Succeeded() : ReadSetting(kind, component, setting, value, transformationIds, logger);
+        return !read.IsFailure
             ? read
             : Noted(
                 problems,
-                () => GraphRefusal.From<bool>(read, logger),
+                () => GraphRefusal.From<bool>(read, logger).WithoutValue(),
                 ["components", componentName, "settings", setting.Name],
                 PipelineProblems.ReasonOf(read.CurrentMessage, "reading the setting"));
     }
@@ -392,7 +413,8 @@ public static class GraphPayloadReader
     }
 
     // The one stage a tool holds, read from the members the tool states.
-    private static IGenericResult ReadStage(
+    [ReturnsResultCodes(20003, 91010)]
+    private static Result ReadStage(
         string componentName,
         IComponentType kind,
         PipelineComponentConfiguration component,
@@ -403,24 +425,25 @@ public static class GraphPayloadReader
     {
         if (kind is not StageToolComponentTypeBase stageTool || toolMembers.Count == 0)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var staged = ReadToolStage(component, stageTool, toolMembers, transformationIds, logger);
-        return staged.IsSuccess
-            ? staged
-            : Noted(
-                problems,
-                () => GraphRefusal.From<bool>(staged, logger),
-                ToolPath(componentName, toolMembers),
-                // Why the setting is named only when the tool states one member: a refused stage is refused as a whole, and the one
-                // member stated is the one it is about.
-                PipelineProblems.ReasonOf(staged.CurrentMessage, "reading the stage"));
+        // Why the path holds the setting only when the tool states one member: a refused stage is refused as a whole, and the one
+        // member stated is the one it is about.
+        return staged.IsFailure ? NotedStage(problems, staged, ToolPath(componentName, toolMembers), logger) : staged;
     }
+
+    [ReturnsResultCodes(20003, 91010)]
+    [ReturnsCodesOfArgument(nameof(refused))]
+    private static Result NotedStage(List<GraphProblem>? problems, Result refused, string[] path, ILogger logger) =>
+        Noted(problems, () => GraphRefusal.From<bool>(refused, logger).WithoutValue(), path, PipelineProblems.ReasonOf(refused.CurrentMessage, "reading the stage"));
 
     // A save is refused at the first problem. A draft lists it and goes on. The refusal is made only for a save: it writes a log line, and a draft
     // that lists a half-filled setting is not a failed request, so it must leave no error line for each setting it lists.
-    private static IGenericResult Noted(List<GraphProblem>? problems, Func<IGenericResult> refusal, string[] path, string reason)
+    [ReturnsResultCodes]
+    [ReturnsCodesOfArgument(nameof(refusal))]
+    private static Result Noted(List<GraphProblem>? problems, Func<Result> refusal, string[] path, string reason)
     {
         if (problems is null)
         {
@@ -428,27 +451,32 @@ public static class GraphPayloadReader
         }
 
         problems.Add(new GraphProblem(path, reason));
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private static string[] ToolPath(string component, Dictionary<string, JsonElement> members) =>
         members.Count == 1 ? ["components", component, "settings", members.Keys.First()] : ["components", component, "settings"];
 
     // Why a declared setting is read before the list settings: a setting a component type from another package declares holds one value, which no column holds (FDW-6133).
-    private static IGenericResult ReadSetting(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result ReadSetting(
         IComponentType kind, PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger) =>
         ComponentSettingBindings.IsDeclared(kind, setting)
             ? ReadDeclared(component, setting.Name, value, logger)
             : ReadByKind(component, setting, value, transformationIds, logger);
 
     // A kind of setting that has a reader of its own is read by it; any other kind holds a single value.
-    private static IGenericResult ReadByKind(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result ReadByKind(
         PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger) =>
         ReferenceEquals(SettingReaders.ByKind(setting.Kind), SettingReaders.NotFound)
             ? ReadScalar(component, setting.Name, value, logger)
             : SettingReaders.ByKind(setting.Kind).Read(component, setting, value, transformationIds, logger);
 
-    private static IGenericResult ReadScalar(PipelineComponentConfiguration component, string name, JsonElement value, ILogger logger)
+    [ReturnsResultCodes(20003)]
+    private static Result ReadScalar(PipelineComponentConfiguration component, string name, JsonElement value, ILogger logger)
     {
         var binding = ComponentSettingBindings.Find(name);
         if (binding is null)
@@ -459,7 +487,7 @@ public static class GraphPayloadReader
         if (GraphSettingValue.ParameterOf(value) is { } parameter)
         {
             component.SettingBindings.Add(new PipelineComponentSettingBindingConfiguration { SettingName = binding.Name, ParameterName = parameter });
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var typed = GraphSettingValue.Read(binding.Kind, value);
@@ -469,12 +497,13 @@ public static class GraphPayloadReader
         }
 
         binding.Set(component, typed);
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // A declared setting (FDW-6133): its value as invariant text. What the text must read as, and whether it may name variables as {{Name}}, is judged against
     // the component type with the rest of the graph.
-    private static IGenericResult ReadDeclared(PipelineComponentConfiguration component, string name, JsonElement value, ILogger logger)
+    [ReturnsResultCodes(20003)]
+    private static Result ReadDeclared(PipelineComponentConfiguration component, string name, JsonElement value, ILogger logger)
     {
         if (GraphSettingValue.InvariantText(value) is not { } text)
         {
@@ -482,11 +511,12 @@ public static class GraphPayloadReader
         }
 
         component.DeclaredSettings.Add(new PipelineComponentSettingConfiguration { SettingName = name, ValueText = text });
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The values an Execute pipeline, Execute SQL or Set variable component gives its parameters: a list of a name and a value as text.
-    internal static IGenericResult ReadParameters(PipelineComponentConfiguration component, string name, JsonElement value, ILogger logger)
+    [ReturnsResultCodes(20003)]
+    internal static Result ReadParameters(PipelineComponentConfiguration component, string name, JsonElement value, ILogger logger)
     {
         var parameters = value.ValueKind == JsonValueKind.Array
             ? JsonSerializer.Deserialize<List<GraphComponentParameterPayload>>(value.GetRawText(), JsonOptions)
@@ -501,15 +531,16 @@ public static class GraphPayloadReader
             component.Parameters.Add(new PipelineComponentParameterConfiguration { ParameterName = parameter.Name, ValueText = parameter.Value });
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    internal static IGenericResult ReadColumns(PipelineComponentConfiguration component, string name, JsonElement value, ILogger logger)
+    [ReturnsResultCodes(20003)]
+    internal static Result ReadColumns(PipelineComponentConfiguration component, string name, JsonElement value, ILogger logger)
     {
         if (GraphSettingValue.ParameterOf(value) is { } parameter)
         {
             component.SettingBindings.Add(new PipelineComponentSettingBindingConfiguration { SettingName = name, ParameterName = parameter });
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         if (value.ValueKind != JsonValueKind.Array)
@@ -531,10 +562,11 @@ public static class GraphPayloadReader
             });
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    internal static IGenericResult ReadSplitOutputs(PipelineComponentConfiguration component, string name, JsonElement value, ILogger logger)
+    [ReturnsResultCodes(20003)]
+    internal static Result ReadSplitOutputs(PipelineComponentConfiguration component, string name, JsonElement value, ILogger logger)
     {
         if (value.ValueKind != JsonValueKind.Array)
         {
@@ -555,12 +587,13 @@ public static class GraphPayloadReader
             });
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // The value sources are stated as the load step states them (a target column and its source), so a destination takes what the load
     // step took. A column with no source is refused here, naming the column.
-    internal static IGenericResult ReadValueSources(PipelineComponentConfiguration component, string name, JsonElement value, ILogger logger)
+    [ReturnsResultCodes(20003)]
+    internal static Result ReadValueSources(PipelineComponentConfiguration component, string name, JsonElement value, ILogger logger)
     {
         const string shape = "must be a list of target columns, each with the source of its value";
         if (value.ValueKind != JsonValueKind.Array)
@@ -585,7 +618,7 @@ public static class GraphPayloadReader
             component.ValueSources.Add(ValueSourceOf(ordinal, entry.Column, source));
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private static PipelineComponentValueSourceConfiguration ValueSourceOf(int ordinal, string column, PipelineLoadValueSource source) =>
@@ -594,7 +627,6 @@ public static class GraphPayloadReader
             Ordinal = ordinal,
             ColumnName = column,
             SourceKind = source.Kind,
-            SourceField = source.SourceField,
             SequenceName = source.SequenceName,
             SequenceSchema = source.Schema,
             SequenceDatabase = source.Database,
@@ -609,7 +641,8 @@ public static class GraphPayloadReader
     // A tool holds one stage of the kind it is. The stage is stated as a stage of a pipeline is (a name, an operation type, the members
     // that kind takes) and is mapped by the one mapper a pipeline's stages go through, as a stage of a pipeline of type Graph, so a
     // kind that does not run on a graph is refused there with the message every refused stage gets.
-    private static IGenericResult ReadToolStage(
+    [ReturnsResultCodes(20003)]
+    private static Result ReadToolStage(
         PipelineComponentConfiguration component, StageToolComponentTypeBase tool, Dictionary<string, JsonElement> members, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger)
     {
         // Why isEnabled is stated here: a tool on the canvas runs, and the way to stop it is to take it off. That is what a tool is in
@@ -632,19 +665,19 @@ public static class GraphPayloadReader
             return Refused(component, tool.StageKind, "is not a stage this kind can read", logger);
         }
 
-        var mapped = PipelineTransformConfigurationMapper.Map([request], NullLogger.Instance, transformationIds);
-        if (mapped.IsFailure || mapped.Value is null)
+        var mapped = PipelineTransformConfigurationMapper.Map([request], NullLogger<GraphPipelineConfiguration>.Instance, transformationIds);
+        if (!mapped.HasSucceeded(out var mappedValue) || mappedValue is null)
         {
-            return Refused(component, tool.StageKind, PipelineProblems.ReasonOf(mapped.Details?.GetValue<string>("Reason") is { Length: > 0 } reason ? reason : mapped.CurrentMessage, "reading the stage"), logger);
+            return RefusedStage(component, tool.StageKind, mapped, logger);
         }
 
-        foreach (var stage in mapped.Value)
+        foreach (var stage in mappedValue)
         {
             ClearBoundStageLists(component, tool, stage);
             component.Stages.Add(stage);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -652,6 +685,16 @@ public static class GraphPayloadReader
     // The one column a bound stage list is read with, so the stage kind's own checks pass; it is cleared from the stage and never stored.
     private const string PlaceholderColumn = "bound-by-parameter";
 
-    private static IGenericResult Refused(PipelineComponentConfiguration component, string setting, string reason, ILogger logger) =>
-        GraphRefusal.Of<bool>($"component '{component.Name}' setting '{setting}' {reason}", logger);
+    [ReturnsResultCodes(20003)]
+    private static Result Refused(PipelineComponentConfiguration component, string setting, string reason, ILogger logger) =>
+        GraphRefusal.Of<bool>($"component '{component.Name}' setting '{setting}' {reason}", logger).WithoutValue();
+
+    // The mapper's own reason, without the stage name its message starts with.
+    [ReturnsResultCodes(20003)]
+    private static Result RefusedStage(PipelineComponentConfiguration component, string setting, Result<List<PipelineTransformConfiguration>> mapped, ILogger logger) =>
+        Refused(
+            component,
+            setting,
+            PipelineProblems.ReasonOf(mapped.Details?.GetValue<string>("Reason") is { Length: > 0 } reason ? reason : mapped.CurrentMessage, "reading the stage"),
+            logger);
 }

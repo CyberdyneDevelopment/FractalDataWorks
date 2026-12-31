@@ -48,13 +48,13 @@ public sealed class PipelineTenantRunTests
         var request = Request(TenantId);
         var roles = new Mock<IRoleGrants>();
         roles.Setup(r => r.Get(request.RunRoles, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(["datasets:read", "datasets:write"]));
+            .ReturnsAsync(Result<IReadOnlyCollection<string>>.Succeeded(["datasets:read", "datasets:write"]));
 
         var result = await PipelineRequestProcessor.ResolveTenantRun(
-            Services(roles), request, NullLogger.Instance, TestContext.Current.CancellationToken);
+            Services(roles), request, NullLogger<PipelineRequestProcessor>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        var run = result.Value!;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var run = resultValue!;
         run.IsSystemContext.ShouldBeFalse();
         run.ActiveTenantId.ShouldBe(TenantId);
         run.PrincipalId.ShouldBe(request.PipelineId);
@@ -70,9 +70,9 @@ public sealed class PipelineTenantRunTests
         var roles = new Mock<IRoleGrants>(MockBehavior.Strict);
 
         var result = await PipelineRequestProcessor.ResolveTenantRun(
-            Services(roles), Request(null), NullLogger.Instance, TestContext.Current.CancellationToken);
+            Services(roles), Request(null), NullLogger<PipelineRequestProcessor>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 
     [Fact]
@@ -83,11 +83,11 @@ public sealed class PipelineTenantRunTests
         var request = Request(TenantId);
         var roles = new Mock<IRoleGrants>();
         roles.Setup(r => r.Get(request.RunRoles, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Failure(new GenericMessage("the role no longer exists")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the role no longer exists")));
 
         var result = await PipelineRequestProcessor.ResolveTenantRun(
-            Services(roles), request, NullLogger.Instance, TestContext.Current.CancellationToken);
+            Services(roles), request, NullLogger<PipelineRequestProcessor>.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
     }
 }

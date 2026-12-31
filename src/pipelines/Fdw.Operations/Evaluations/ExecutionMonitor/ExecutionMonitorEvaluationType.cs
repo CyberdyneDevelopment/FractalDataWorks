@@ -71,7 +71,9 @@ public sealed class ExecutionMonitorEvaluationType
     /// The source must be an option (<c>EvaluationConfigurationInvalid</c>) and the members must fit it (<c>ExpectationInvalid</c>, OPS-20028); a window must be an
     /// evaluation that exists (<c>WindowEvaluationNotFound</c>, OPS-31011) and is a DateWindow (<c>WindowEvaluationNotDateWindow</c>, OPS-20029).
     /// </remarks>
-    public override async Task<IGenericResult> Check(IEvaluationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Check(IEvaluationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (configuration is not ExecutionMonitorEvaluationConfiguration monitor)
         {
@@ -79,12 +81,17 @@ public sealed class ExecutionMonitorEvaluationType
         }
 
         var expectation = ExecutionMonitorChecks.Expectation(monitor, logger);
-        if (expectation.IsFailure || monitor.WindowEvaluationId is not { } windowId)
+        if (!expectation.HasSucceeded(out _))
         {
-            return expectation;
+            return expectation.PassUp();
         }
 
-        return await ExecutionMonitorChecks.Window(monitor, windowId, services.GetRequiredService<IEvaluationConfigurationProvider>(), logger, cancellationToken).ConfigureAwait(false);
+        if (monitor.WindowEvaluationId is not { } windowId)
+        {
+            return Result.Succeeded();
+        }
+
+        return (await ExecutionMonitorChecks.Window(monitor, windowId, services.GetRequiredService<IEvaluationConfigurationProvider>(), logger, cancellationToken).ConfigureAwait(false)).WithoutValue();
     }
 
     /// <inheritdoc/>
@@ -92,17 +99,20 @@ public sealed class ExecutionMonitorEvaluationType
     /// The seconds between two passes of each sweep, read once into <see cref="ExecutionMonitorSettings"/>, and the subjects the sweeps read
     /// (<see cref="IExecutionMonitorSubjects"/>).
     /// </remarks>
-    protected override IGenericResult<IHostApplicationBuilder> RegisterOwnServices(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(61033, 61034)]
+    [ReturnsResultCodeRange(61036, 61037)]
+    protected override Result<IHostApplicationBuilder> RegisterOwnServices(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
     {
         var seconds = DeclaredSetting.ConfiguredCount(
             builder, ConfigurationKey, this, SweepSeconds, (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<ExecutionMonitorEvaluationType>());
-        if (seconds.IsFailure)
+        if (!seconds.HasSucceeded(out var secondsValue))
         {
-            return seconds.ToNewResult<IHostApplicationBuilder>();
+            return seconds.PassUp<IHostApplicationBuilder>();
         }
 
-        builder.Services.TryAddSingleton(new ExecutionMonitorSettings(seconds.Value));
+        builder.Services.TryAddSingleton(new ExecutionMonitorSettings(secondsValue));
         builder.Services.TryAddScoped<IExecutionMonitorSubjects, ExecutionMonitorSubjects>();
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 }

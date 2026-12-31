@@ -75,7 +75,7 @@ public sealed class VariationOverGraphReadTests
         var runner = new Mock<IGraphDataSetRunner>();
         runner
             .Setup(r => r.Read(It.IsAny<IDataGateway>(), It.IsAny<IGraphDataSetConfiguration>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IDictionary<string, object?>>>.Success(GraphResult()));
+            .ReturnsAsync(Result<IReadOnlyList<IDictionary<string, object?>>>.Succeeded(GraphResult()));
         return runner;
     }
 
@@ -91,8 +91,8 @@ public sealed class VariationOverGraphReadTests
                 gateways.Object,
                 new TransformationConfigurationProvider(
                     NullLogger<TransformationConfigurationProvider>.Instance, gateways.Object, "PlatformConfiguration", "transform", "Transformation",
-                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries())),
-            NullLogger.Instance,
+                TransformationDescriptionDoubles.Writer(), TransformationDescriptionDoubles.Queries(), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded())))),
+            NullLogger.Instance, new ContainerReader(null, null, null),
             gateway,
             runner);
     }
@@ -127,38 +127,38 @@ public sealed class VariationOverGraphReadTests
         var sets = new Mock<IDataSetConfigurationProvider>();
         sets.Setup(p => p.Get(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .Returns((string name, int _, CancellationToken _) =>
-                Task.FromResult<IGenericResult<IDataSetImplementationConfiguration>>(
-                    GenericResult<IDataSetImplementationConfiguration>.Success(Array.Find(everyDataSet, d => string.Equals(d.Name, name, StringComparison.Ordinal))!)));
+                Task.FromResult<Result<IDataSetImplementationConfiguration>>(
+                    (Array.Find(everyDataSet, d => string.Equals(d.Name, name, StringComparison.Ordinal)) is { } match ? Result<IDataSetImplementationConfiguration>.Succeeded(match) : Result<IDataSetImplementationConfiguration>.NoValue())));
         sets.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .Returns((Guid id, int _, CancellationToken _) =>
-                Task.FromResult<IGenericResult<IDataSetImplementationConfiguration>>(
-                    GenericResult<IDataSetImplementationConfiguration>.Success(Array.Find(everyDataSet, d => d.Id == id)!)));
+                Task.FromResult<Result<IDataSetImplementationConfiguration>>(
+                    (Array.Find(everyDataSet, d => d.Id == id) is { } match ? Result<IDataSetImplementationConfiguration>.Succeeded(match) : Result<IDataSetImplementationConfiguration>.NoValue())));
 
         var views = new Mock<IDataSetVariationConfigurationProvider>();
         views.Setup(p => p.Get(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .Returns((Guid id, int _, CancellationToken _) =>
-                Task.FromResult<IGenericResult<IDataSetVariationImplementationConfiguration?>>(
-                    GenericResult<IDataSetVariationImplementationConfiguration?>.Success(Array.Find(variations, v => v.Id == id))));
+                Task.FromResult<Result<IDataSetVariationImplementationConfiguration?>>(
+                    Result<IDataSetVariationImplementationConfiguration?>.Succeeded(Array.Find(variations, v => v.Id == id))));
 
         return new DataSetResolver(sets.Object, views.Object, NullLogger<DataSetResolver>.Instance);
     }
 
-    private static async Task<IGenericResult<DataQueryPage>> ReadThroughTheRowRoutes(
+    private static async Task<Result<DataQueryPage>> ReadThroughTheRowRoutes(
         ResolvedDataSet resolved, IDataGateway gateway, int skip, int take, CancellationToken cancellationToken) =>
-        await new DataSetQuery(NullLogger.Instance).Run(
+        await new DataSetQuery(NullLogger<DataSetRowReader>.Instance).Run(
             gateway,
             resolved.DataSet,
             new DataQueryRequest { DataSetName = resolved.Name, Skip = skip, Take = take },
             take,
             take,
-            _ => Task.FromResult(StoredViewFilters.Of(resolved.ViewFilters, resolved.Name, NullLogger.Instance)),
+            _ => Task.FromResult(StoredViewFilters.Of(resolved.ViewFilters, resolved.Name, NullLogger<VariationOverGraphReadTests>.Instance)),
             cancellationToken).ConfigureAwait(false);
 
     private static async Task<ResolvedDataSet> Resolved(DataSetResolver resolver, string name, CancellationToken cancellationToken)
     {
         var resolved = await resolver.Resolve(name, cancellationToken).ConfigureAwait(false);
-        resolved.IsSuccess.ShouldBeTrue(resolved.CurrentMessage);
-        return resolved.Value.ShouldNotBeNull();
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue(resolved.CurrentMessage);
+        return resolvedValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -191,8 +191,8 @@ public sealed class VariationOverGraphReadTests
 
         var page = await ReadThroughTheRowRoutes(resolved, GatewayRunningTheGraphKind(graph, runner.Object).Object, 0, 10, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        page.Value.ShouldNotBeNull().Rows.Select(row => row["Amount"]).ShouldBe([1, 2, 5]);
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        pageValue.ShouldNotBeNull().Rows.Select(row => row["Amount"]).ShouldBe([1, 2, 5]);
         runner.Verify(r => r.Read(It.IsAny<IDataGateway>(), graph, It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -208,8 +208,8 @@ public sealed class VariationOverGraphReadTests
 
         var page = await ReadThroughTheRowRoutes(resolved, GatewayRunningTheGraphKind(graph, RunnerAnswering().Object).Object, 1, 1, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
-        var read = page.Value.ShouldNotBeNull();
+        page.HasSucceeded(out var pageValue).ShouldBeTrue(page.CurrentMessage);
+        var read = pageValue.ShouldNotBeNull();
         read.Rows.Select(row => row["Amount"]).ShouldBe([2]);
         read.HasMoreRows.ShouldBeTrue();
     }
@@ -266,12 +266,12 @@ public sealed class VariationOverGraphReadTests
         gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataSetTarget, CancellationToken>((command, _, _) => received.Add(command))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([new Dictionary<string, object?>(StringComparer.Ordinal) { ["Region"] = "East" }]));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([new Dictionary<string, object?>(StringComparer.Ordinal) { ["Region"] = "East" }]));
         var resolved = await Resolved(ResolverOver(players, east), "east", TestContext.Current.CancellationToken);
 
         var page = await ReadThroughTheRowRoutes(resolved, gateway.Object, 0, 10, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue(page.CurrentMessage);
+        page.HasSucceeded(out _).ShouldBeTrue(page.CurrentMessage);
         resolved.DataSet.ShouldBeSameAs(players);
         received.ShouldHaveSingleItem().ShouldBeAssignableTo<IQueryCommand>().Filter.ShouldNotBeNull();
     }

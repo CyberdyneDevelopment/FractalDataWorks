@@ -17,11 +17,13 @@ namespace Fdw.Services.Authentication.Abstractions.Methods;
 /// <c>TryAddEnumerable(ServiceDescriptor.Scoped&lt;IAuthorizationDetailSource, TSource&gt;())</c>; the handler asks every one registered. It runs before
 /// the request has a caller, in the system authentication context.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IAuthorizationDetailSource
 {
     /// <summary>Reads the details the source grants a user.</summary>
     /// <param name="ownerUserId">The user who owns the key.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The details granted now, empty when the source grants none; or the failure that they could not be read, which refuses the key.</returns>
-    Task<IGenericResult<IReadOnlyList<AuthorizationDetail>>> Granted(Guid ownerUserId, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<AuthorizationDetail>>> Granted(Guid ownerUserId, CancellationToken cancellationToken = default);
 }

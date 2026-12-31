@@ -46,36 +46,37 @@ public sealed class SplitFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(null));
+            return Task.FromResult(Result<object?>.NoValue());
         }
 
         var value = input.ToString() ?? string.Empty;
 
         if (!context.Parameters.TryGetValue("delimiter", out var delimiter))
         {
-            return Task.FromResult(GenericResult<object?>.Success(value));
+            return Task.FromResult(Result<object?>.Succeeded(value));
         }
 
         if (!context.Parameters.TryGetValue("index", out var indexStr)
             || !int.TryParse(indexStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index))
         {
-            return Task.FromResult(GenericResult<object?>.Success(value));
+            return Task.FromResult(Result<object?>.Succeeded(value));
         }
 
         var parts = value.Split(new[] { delimiter }, StringSplitOptions.None);
 
         if (index < 0 || index >= parts.Length)
         {
-            return Task.FromResult(GenericResult<object?>.Success(string.Empty));
+            return Task.FromResult(Result<object?>.Succeeded(string.Empty));
         }
 
-        return Task.FromResult(GenericResult<object?>.Success(parts[index]));
+        return Task.FromResult(Result<object?>.Succeeded(parts[index]));
     }
 }

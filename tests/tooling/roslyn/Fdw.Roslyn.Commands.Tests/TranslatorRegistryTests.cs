@@ -27,7 +27,7 @@ public sealed class TranslatorRegistryTests
         var result = registry.GetTranslator<IRoslynCommand, IRoslynCommandResult>();
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code.Name.ShouldBe("TranslatorNotFound");
     }
@@ -46,8 +46,8 @@ public sealed class TranslatorRegistryTests
         var result = registry.GetTranslator<FakeRoslynCommand, FakeCommandResult>();
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeSameAs(translatorMock.Object);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeSameAs(translatorMock.Object);
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public sealed class TranslatorRegistryTests
         var result = registry.GetTranslator<FakeRoslynCommand, FakeSnapshotCommandResult>();
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code.Name.ShouldBe("TranslatorNotFound");
     }
@@ -81,7 +81,7 @@ public sealed class TranslatorRegistryTests
         var result = registry.GetTranslator((Type)null!);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code.Name.ShouldBe("CommandTypeCannotBeNull");
     }
@@ -98,7 +98,7 @@ public sealed class TranslatorRegistryTests
         var result = registry.GetTranslator(typeof(FakeRoslynCommand));
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull();
         result.Code.Name.ShouldBe("TranslatorNotFound");
     }
@@ -118,8 +118,8 @@ public sealed class TranslatorRegistryTests
         var result = registry.GetTranslator(typeof(FakeRoslynCommand));
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeSameAs(translatorMock.Object);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeSameAs(translatorMock.Object);
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public sealed class TranslatorRegistryTests
 
         // Assert
         registry.Count.ShouldBe(1);
-        registry.GetTranslator(typeof(FakeRoslynCommand)).Value.ShouldBeSameAs(translatorB.Object);
+        registry.GetTranslator(typeof(FakeRoslynCommand)).ShouldHaveSucceeded().ShouldBeSameAs(translatorB.Object);
     }
 
     [Fact]
@@ -226,7 +226,7 @@ public sealed class TranslatorRegistryTests
         var capture = new CapturingLoggerProvider();
         var probe = new LoggerProbeTranslator();
 
-        probe.AttachedLogger.ShouldBeOfType<NullLogger>();
+        probe.AttachedLogger.ShouldBeOfType<NullLogger<RoslynCommandTranslatorBase>>();
 
         new TranslatorRegistry(LoggerFactory.Create(b => b.AddProvider(capture))).Register(probe);
 
@@ -250,7 +250,7 @@ public sealed class TranslatorRegistryTests
         var result = await new CodedFailureTranslator().Execute(
             new FakeRoslynCommand(), new AdhocWorkspace().CurrentSolution, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Code.ShouldNotBeNull().Name.ShouldBe(CodedFailureTranslator.FailureCode);
     }
 

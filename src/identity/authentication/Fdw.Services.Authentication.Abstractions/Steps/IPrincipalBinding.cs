@@ -12,6 +12,8 @@ namespace Fdw.Services.Authentication.Abstractions.Steps;
 /// Keyed on the pair, because a subject identifier is unique only within its issuer. Never on an
 /// email address.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IPrincipalBinding
 {
     /// <summary>Returns the principal bound to this pair, or null when none is.</summary>
@@ -22,7 +24,7 @@ public interface IPrincipalBinding
     /// A successful result with a null value means "no binding exists", which is a different
     /// question from "the lookup failed" — provisioning policy acts on the first and not the second.
     /// </remarks>
-    Task<IGenericResult<Principal?>> Resolve(
+    Task<Result<Principal?>> Resolve(
         string issuer, string subjectId, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -38,6 +40,6 @@ public interface IPrincipalBinding
     /// unbound subject. An invitation is used once: redeemed, it names its subject and is never matched
     /// by address again.
     /// </remarks>
-    Task<IGenericResult<Principal?>> RedeemInvitation(
+    Task<Result<Principal?>> RedeemInvitation(
         string issuer, string subjectId, string verifiedEmail, CancellationToken cancellationToken = default);
 }

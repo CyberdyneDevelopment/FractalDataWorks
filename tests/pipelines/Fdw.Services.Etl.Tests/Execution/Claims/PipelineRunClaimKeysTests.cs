@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Fdw.Results.Testing;
 using Fdw.Services.Etl.Execution.Claims;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -20,12 +21,12 @@ public sealed class PipelineRunClaimKeysTests
     [Trait("Category", "DataIntegrity")]
     public void AStatedKeyBeginsWithTheTenantsIdWhateverTheTemplateSays()
     {
-        var key = PipelineRunClaimKeys.Stated(Tenant, "order-17", NullLogger.Instance);
+        var key = PipelineRunClaimKeys.Stated(Tenant, "order-17", NullLogger<PipelineRunClaimKeysTests>.Instance);
 
-        key.IsSuccess.ShouldBeTrue(key.CurrentMessage);
-        key.Value.ShouldNotBeNull().Type.Name.ShouldBe("StatedKey");
-        key.Value.ClaimKey.ShouldBe($"{Tenant:D}:order-17");
-        key.Value.Cap.ShouldBeNull();
+        key.HasSucceeded(out var keyValue).ShouldBeTrue(key.CurrentMessage);
+        keyValue.ShouldNotBeNull().Type.Name.ShouldBe("StatedKey");
+        keyValue.ClaimKey.ShouldBe($"{Tenant:D}:order-17");
+        keyValue.Cap.ShouldBeNull();
     }
 
     [Fact]
@@ -33,9 +34,9 @@ public sealed class PipelineRunClaimKeysTests
     [Trait("Category", "DataIntegrity")]
     public void TwoTenantsWithTheSameTextHaveDifferentKeysAndOneTenantsSameTextIsTheSameKey()
     {
-        var first = PipelineRunClaimKeys.Stated(Tenant, "order-17", NullLogger.Instance).Value.ShouldNotBeNull();
-        var again = PipelineRunClaimKeys.Stated(Tenant, "order-17", NullLogger.Instance).Value.ShouldNotBeNull();
-        var other = PipelineRunClaimKeys.Stated(OtherTenant, "order-17", NullLogger.Instance).Value.ShouldNotBeNull();
+        var first = PipelineRunClaimKeys.Stated(Tenant, "order-17", NullLogger<PipelineRunClaimKeysTests>.Instance).ShouldHaveSucceeded().ShouldNotBeNull();
+        var again = PipelineRunClaimKeys.Stated(Tenant, "order-17", NullLogger<PipelineRunClaimKeysTests>.Instance).ShouldHaveSucceeded().ShouldNotBeNull();
+        var other = PipelineRunClaimKeys.Stated(OtherTenant, "order-17", NullLogger<PipelineRunClaimKeysTests>.Instance).ShouldHaveSucceeded().ShouldNotBeNull();
 
         again.ClaimKey.ShouldBe(first.ClaimKey);
         other.ClaimKey.ShouldNotBe(first.ClaimKey);
@@ -48,7 +49,7 @@ public sealed class PipelineRunClaimKeysTests
     [InlineData("   ")]
     public void AStatedKeyWithNoTextIsRefusedWithItsCode(string text)
     {
-        var key = PipelineRunClaimKeys.Stated(Tenant, text, NullLogger.Instance);
+        var key = PipelineRunClaimKeys.Stated(Tenant, text, NullLogger<PipelineRunClaimKeysTests>.Instance);
 
         key.IsFailure.ShouldBeTrue();
         key.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60861");
@@ -59,7 +60,7 @@ public sealed class PipelineRunClaimKeysTests
     [Trait("Category", "DataIntegrity")]
     public void AStatedKeyForNoTenantIsRefusedWithItsCode()
     {
-        var key = PipelineRunClaimKeys.Stated(Guid.Empty, "order-17", NullLogger.Instance);
+        var key = PipelineRunClaimKeys.Stated(Guid.Empty, "order-17", NullLogger<PipelineRunClaimKeysTests>.Instance);
 
         key.IsFailure.ShouldBeTrue();
         key.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60862");
@@ -70,10 +71,10 @@ public sealed class PipelineRunClaimKeysTests
     [Trait("Category", "DataIntegrity")]
     public void TheKeyAPipelineStatesIsReadBackFromItsTenantsStatedKeyAndFromNoOthers()
     {
-        var stored = PipelineRunClaimKeys.Stated(Tenant, "chat:order-17", NullLogger.Instance).Value.ShouldNotBeNull().ClaimKey;
+        var stored = PipelineRunClaimKeys.Stated(Tenant, "chat:order-17", NullLogger<PipelineRunClaimKeysTests>.Instance).ShouldHaveSucceeded().ShouldNotBeNull().ClaimKey;
 
-        PipelineRunClaimKeys.TextOf(Tenant, stored, NullLogger.Instance).Value.ShouldBe("chat:order-17");
-        var other = PipelineRunClaimKeys.TextOf(OtherTenant, stored, NullLogger.Instance);
+        PipelineRunClaimKeys.TextOf(Tenant, stored, NullLogger<PipelineRunClaimKeysTests>.Instance).ShouldHaveSucceeded().ShouldBe("chat:order-17");
+        var other = PipelineRunClaimKeys.TextOf(OtherTenant, stored, NullLogger<PipelineRunClaimKeysTests>.Instance);
         other.IsFailure.ShouldBeTrue();
         other.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60882");
     }
@@ -83,12 +84,12 @@ public sealed class PipelineRunClaimKeysTests
     [Trait("Category", "DataIntegrity")]
     public void ACapKeyNamesThePipelineAndStatesHowManyRunsMayBeClaimed()
     {
-        var key = PipelineRunClaimKeys.PipelineCap(Pipeline, 3, NullLogger.Instance);
+        var key = PipelineRunClaimKeys.PipelineCap(Pipeline, 3, NullLogger<PipelineRunClaimKeysTests>.Instance);
 
-        key.IsSuccess.ShouldBeTrue(key.CurrentMessage);
-        key.Value.ShouldNotBeNull().Type.Name.ShouldBe("PipelineCap");
-        key.Value.ClaimKey.ShouldBe(Pipeline.ToString("D"));
-        key.Value.Cap.ShouldBe(3);
+        key.HasSucceeded(out var keyValue).ShouldBeTrue(key.CurrentMessage);
+        keyValue.ShouldNotBeNull().Type.Name.ShouldBe("PipelineCap");
+        keyValue.ClaimKey.ShouldBe(Pipeline.ToString("D"));
+        keyValue.Cap.ShouldBe(3);
     }
 
     [Theory]
@@ -98,7 +99,7 @@ public sealed class PipelineRunClaimKeysTests
     [InlineData(-1)]
     public void ACapBelowOneIsRefusedWithItsCode(int cap)
     {
-        var key = PipelineRunClaimKeys.PipelineCap(Pipeline, cap, NullLogger.Instance);
+        var key = PipelineRunClaimKeys.PipelineCap(Pipeline, cap, NullLogger<PipelineRunClaimKeysTests>.Instance);
 
         key.IsFailure.ShouldBeTrue();
         key.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60864");

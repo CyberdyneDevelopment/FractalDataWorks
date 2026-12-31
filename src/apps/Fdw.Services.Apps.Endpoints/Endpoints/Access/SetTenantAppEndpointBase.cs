@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Operations.Abstractions.Audit;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Apps.Endpoints.Logging;
 using Fdw.Web.RestEndpoints.ErrorMapping;
@@ -17,7 +18,7 @@ public abstract class SetTenantAppEndpointBase : Endpoint<SetTenantAppRequest, A
 {
     private readonly IAppAccessProvider _access;
     private readonly IAdministrativeAudit _audit;
-    private readonly ILogger _logger;
+    private readonly ILogger<SetTenantAppEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="SetTenantAppEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
@@ -25,7 +26,7 @@ public abstract class SetTenantAppEndpointBase : Endpoint<SetTenantAppRequest, A
     /// <param name="audit">Records the change.</param>
     protected SetTenantAppEndpointBase(ILogger logger, IAppAccessProvider access, IAdministrativeAudit audit)
     {
-        _logger = logger;
+        _logger = logger.ForOwner<SetTenantAppEndpointBase>();
         _access = access;
         _audit = audit;
     }
@@ -55,26 +56,26 @@ public abstract class SetTenantAppEndpointBase : Endpoint<SetTenantAppRequest, A
     {
         if (req.Enabled is not { } enabled)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AppEndpointLog.EnabledRequired(_logger, req.App)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AppEndpointLog<SetTenantAppEndpointBase>.EnabledRequired(_logger, req.App)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var set = await _access.SetForTenant(req.TenantId, req.App, enabled, ct).ConfigureAwait(false);
-        if (set.IsFailure)
+        if (!set.HasSucceeded(out var setValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(set, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var itemId = string.Create(CultureInfo.InvariantCulture, $"{req.TenantId}:{set.Value!.Name}");
+        var itemId = string.Create(CultureInfo.InvariantCulture, $"{req.TenantId}:{setValue!.Name}");
         var audited = await AppAccessAudit.Record(_audit, enabled, AdministrativeLevels.ByName("Platform"), itemId, null, ct).ConfigureAwait(false);
-        if (audited.IsFailure)
+        if (!audited.IsSuccess)
         {
-            AppEndpointLog.SwitchNotAudited(_logger, set.Value.Name, itemId, audited.CurrentMessage);
+            AppEndpointLog<SetTenantAppEndpointBase>.SwitchNotAudited(_logger, setValue.Name, itemId, audited.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(audited, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(AppStateResponse.From(set.Value), ct).ConfigureAwait(false);
+        await Send.OkAsync(AppStateResponse.From(setValue), ct).ConfigureAwait(false);
     }
 }

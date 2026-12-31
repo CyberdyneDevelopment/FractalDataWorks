@@ -22,7 +22,9 @@ public interface IDevSessionManager
     /// <param name="request">The session request.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the opened (or already-live) session, or a failure.</returns>
-    Task<IGenericResult<IDevSession>> Open(SessionRequest request, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IDevSession>> Open(SessionRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Opens a nested session under a parent — a side issue handled while the parent is held — so the two
@@ -32,21 +34,27 @@ public interface IDevSessionManager
     /// <param name="request">The nested session request.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the opened nested session, or a failure when the parent is unknown.</returns>
-    Task<IGenericResult<IDevSession>> OpenNested(Guid parentSessionId, SessionRequest request, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IDevSession>> OpenNested(Guid parentSessionId, SessionRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Gets a session by its identifier.
     /// </summary>
     /// <param name="sessionId">The session identifier.</param>
     /// <returns>A result containing the session, or a failure when it is unknown.</returns>
-    IGenericResult<IDevSession> Get(Guid sessionId);
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<IDevSession> Get(Guid sessionId);
 
     /// <summary>
     /// Gets the live session bound to a fix/issue/conversation key, if any.
     /// </summary>
     /// <param name="key">The key to look up.</param>
     /// <returns>A result containing the session, or a failure when no live session holds the key.</returns>
-    IGenericResult<IDevSession> Get(string key);
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<IDevSession> Get(string key);
 
     /// <summary>
     /// Lists all sessions the manager currently holds (live and dormant).
@@ -61,7 +69,9 @@ public interface IDevSessionManager
     /// <param name="sessionId">The session to sleep.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the updated session, or a failure.</returns>
-    Task<IGenericResult<IDevSession>> Sleep(Guid sessionId, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IDevSession>> Sleep(Guid sessionId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Wakes a sleeping or hibernated session, rehydrating its warm context and isolated copy.
@@ -69,7 +79,9 @@ public interface IDevSessionManager
     /// <param name="sessionId">The session to wake.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the woken session, or a failure.</returns>
-    Task<IGenericResult<IDevSession>> Wake(Guid sessionId, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IDevSession>> Wake(Guid sessionId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Closes a session — transitioning it to a terminal state and releasing its resources — once its work
@@ -78,5 +90,7 @@ public interface IDevSessionManager
     /// <param name="sessionId">The session to close.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A result containing the closed session, or a failure.</returns>
-    Task<IGenericResult<IDevSession>> Close(Guid sessionId, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<IDevSession>> Close(Guid sessionId, CancellationToken cancellationToken = default);
 }

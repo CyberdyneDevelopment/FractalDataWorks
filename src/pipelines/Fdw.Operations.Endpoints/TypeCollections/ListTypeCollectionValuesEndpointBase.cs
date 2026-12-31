@@ -38,17 +38,16 @@ public abstract class ListTypeCollectionValuesEndpointBase
         "Returns all TypeOption names and property metadata for the specified TypeCollection.";
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<List<TypeCollectionValueSummaryDto>>> LoadItems(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<TypeCollectionValueSummaryDto>>> LoadItems(
         GetTypeCollectionValuesRequest request, CancellationToken ct)
     {
         var collectionType = TypeCollectionResolver.FindCollectionType(request.CollectionName);
 
         if (collectionType == null)
-            return Task.FromResult(
-                GenericResult<List<TypeCollectionValueSummaryDto>>.Failure(
-                    OperationsResultCodes.ByName("TypeCollectionNotFound"),
-                    Logger,
-                    ResultDetails.Create().With("CollectionName", request.CollectionName)));
+            return Task.FromResult<Result<List<TypeCollectionValueSummaryDto>>>(
+                Failure.From(OperationsResultCodes.ByName("TypeCollectionNotFound"), Logger, ResultDetails.Create().With("CollectionName", request.CollectionName)));
 
         var summaries = TypeCollectionResolver.GetValues(collectionType)
             .Select(TypeCollectionResolver.ToSummary)
@@ -58,6 +57,6 @@ public abstract class ListTypeCollectionValuesEndpointBase
         // renders in the order returned, and name is the one stable order every collection has.
         var values = summaries.OrderBy(v => v.Name, System.StringComparer.Ordinal).ToList();
 
-        return Task.FromResult(GenericResult<List<TypeCollectionValueSummaryDto>>.Success(values));
+        return Task.FromResult(Result<List<TypeCollectionValueSummaryDto>>.Succeeded(values));
     }
 }

@@ -19,8 +19,7 @@ public class MapProblemDetailsTests
     [InlineData("MapSearchUnavailable", 500)]
     public void ARefusalAnswersTheStatusOfItsCategory(string codeName, int status)
     {
-        var refused = GenericResult.Failure(
-            WorkspacesResultCodes.ByName(codeName), ResultDetails.Create("reason", "x", "node", "x", "name", "x"));
+        var refused = Failure.From(WorkspacesResultCodes.ByName(codeName), ResultDetails.Create("reason", "x", "node", "x", "name", "x"));
 
         var problem = MapProblemDetails.From(refused, new DefaultHttpContext());
 

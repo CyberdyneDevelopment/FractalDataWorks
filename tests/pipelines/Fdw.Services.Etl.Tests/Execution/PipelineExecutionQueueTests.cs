@@ -31,25 +31,25 @@ public sealed class PipelineExecutionQueueTests
     private static Mock<IPipelineRunRequestStore> Store(bool records = true)
     {
         var store = new Mock<IPipelineRunRequestStore>();
-        store.Setup(s => s.Record(It.IsAny<PipelineExecutionRequest>(), It.IsAny<CancellationToken>())).Returns(Task.FromResult<IGenericResult>(
-            records ? GenericResult.Success() : GenericResult.Failure(new GenericMessage("the record is not available"))));
-        store.Setup(s => s.Forget(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).Returns(Task.FromResult<IGenericResult>(GenericResult.Success()));
+        store.Setup(s => s.Record(It.IsAny<PipelineExecutionRequest>(), It.IsAny<CancellationToken>())).Returns(Task.FromResult<Result>(
+            records ? Result.Succeeded() : Failure.From(new GenericMessage("the record is not available"))));
+        store.Setup(s => s.Forget(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).Returns(Task.FromResult<Result>(Result.Succeeded()));
         return store;
     }
 
     // A stop check that takes every run, or one that stops every run with a reason, or one that cannot decide.
-    private static IPipelineRunStopCheck Stops(IGenericResult<PipelineRunStopCheck>? answer = null)
+    private static IPipelineRunStopCheck Stops(Result<PipelineRunStopCheck>? answer = null)
     {
         var stops = new Mock<IPipelineRunStopCheck>();
         stops.Setup(s => s.Check(It.IsAny<PipelineExecutionRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(answer ?? GenericResult<PipelineRunStopCheck>.Success(PipelineRunStopCheck.Open));
+            .ReturnsAsync(answer ?? Result<PipelineRunStopCheck>.Succeeded(PipelineRunStopCheck.Open));
         return stops.Object;
     }
 
     private static ServiceProvider Host(int capacity, Mock<IAuthenticationContextAccessor>? accessor = null)
     {
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(capacity)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxQueuedPipelineTriggers, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(capacity)));
         var context = accessor ?? new Mock<IAuthenticationContextAccessor>();
         context.SetupProperty(a => a.Current);
         return new ServiceCollection().AddLogging().AddSingleton(settings.Object).AddSingleton(context.Object).AddSingleton(Store().Object).AddSingleton(Stops()).AddSingleton<PipelineRunsInHand>().BuildServiceProvider();
@@ -94,6 +94,7 @@ public sealed class PipelineExecutionQueueTests
         var failure = await Should.ThrowAsync<InvalidOperationException>(async () => await queue.Enqueue(Request(), TestContext.Current.CancellationToken));
 
         failure.Message.ShouldContain("the record is not available");
+        failure.InnerException.ShouldBeOfType<UnsuccessfulResultException>();
         queue.Reader.TryRead(out _).ShouldBeFalse();
     }
 
@@ -191,7 +192,7 @@ public sealed class PipelineExecutionQueueTests
     public async Task ARunAEvaluationStopsIsNotRecordedNotQueuedAndAnswersServerBusyWithTheEvaluationsReason()
     {
         var store = Store();
-        var stops = Stops(GenericResult<PipelineRunStopCheck>.Success(new PipelineRunStopCheck(true, "Queue full", "The server is not taking new runs: the evaluation 'Queue full' fires")));
+        var stops = Stops(Result<PipelineRunStopCheck>.Succeeded(new PipelineRunStopCheck(true, "Queue full", "The server is not taking new runs: the evaluation 'Queue full' fires")));
         var queue = new PipelineExecutionQueue(5, store.Object, stops);
 
         var result = await queue.Enqueue(Request(), TestContext.Current.CancellationToken);
@@ -208,7 +209,7 @@ public sealed class PipelineExecutionQueueTests
     public async Task AServerWhoseEvaluationsCannotBeReadThrowsNamingWhyAndNeverTakesTheRunUnjudged()
     {
         var store = Store();
-        var stops = Stops(GenericResult<PipelineRunStopCheck>.Failure(new GenericMessage("the pipeline 'Monthly' has no level of evaluations")));
+        var stops = Stops(Failure.From(new GenericMessage("the pipeline 'Monthly' has no level of evaluations")));
         var queue = new PipelineExecutionQueue(5, store.Object, stops);
 
         var failure = await Should.ThrowAsync<InvalidOperationException>(async () => await queue.Enqueue(Request(), TestContext.Current.CancellationToken));
@@ -241,7 +242,7 @@ public sealed class PipelineExecutionQueueTests
     {
         var store = Store();
         store.Setup(s => s.Forget(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .Returns(Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("the request cannot be removed"))));
+            .Returns(Task.FromResult<Result>(Failure.From(new GenericMessage("the request cannot be removed"))));
         var queue = new PipelineExecutionQueue(1, store.Object, Stops());
         _ = await queue.Enqueue(Request(), TestContext.Current.CancellationToken);
 

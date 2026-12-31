@@ -46,11 +46,11 @@ public sealed class MappingConstantTests
     {
         var stored = WithConstant("run {{Stamp}}");
 
-        var rendered = ComponentParameters.RenderLate(stored, Values(("Stamp", "20261020")), NullLogger.Instance);
+        var rendered = ComponentParameters.RenderLate(stored, Values(("Stamp", "20261020")), NullLogger<MappingConstantTests>.Instance);
 
-        rendered.IsSuccess.ShouldBeTrue(rendered.CurrentMessage);
-        rendered.Value!.Fields.Single(field => field.TargetField == "Loaded").ConstantText.ShouldBe("run 20261020");
-        rendered.Value.Fields.Single(field => field.TargetField == "Key").SourceField.ShouldBe("Id");
+        rendered.HasSucceeded(out var renderedValue).ShouldBeTrue(rendered.CurrentMessage);
+        renderedValue!.Fields.Single(field => field.TargetField == "Loaded").ConstantText.ShouldBe("run 20261020");
+        renderedValue.Fields.Single(field => field.TargetField == "Key").SourceField.ShouldBe("Id");
         stored.Fields.Single(field => field.TargetField == "Loaded").ConstantText.ShouldBe("run {{Stamp}}");
     }
 
@@ -59,7 +59,7 @@ public sealed class MappingConstantTests
     [Trait("Category", "Etl")]
     public void AValueTheRunDoesNotHaveFailsNamingTheComponentAndTheValue()
     {
-        var rendered = ComponentParameters.RenderLate(WithConstant("{{Stamp}}"), Values(), NullLogger.Instance);
+        var rendered = ComponentParameters.RenderLate(WithConstant("{{Stamp}}"), Values(), NullLogger<MappingConstantTests>.Instance);
 
         rendered.IsFailure.ShouldBeTrue();
         rendered.CurrentMessage.ShouldNotBeNull().ShouldContain("Stamp");
@@ -72,12 +72,12 @@ public sealed class MappingConstantTests
     {
         var graph = Graph([DataSetSource("src"), WithConstant("{{Stamp}}")], [Link("src", "map")], Dropped("map"));
 
-        var undeclared = GraphShapeValidator.Problems(graph, NullLogger.Instance).Where(problem => problem.Path.SequenceEqual(MappingPath)).ToList();
+        var undeclared = GraphShapeValidator.Problems(graph, NullLogger<MappingConstantTests>.Instance).Where(problem => problem.Path.SequenceEqual(MappingPath)).ToList();
 
         undeclared.ShouldHaveSingleItem().Reason.ShouldContain("Stamp");
 
         graph.Parameters.Add(new PipelineParameterConfiguration { Name = "Stamp", ParameterType = "String" });
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).Where(problem => problem.Path.SequenceEqual(MappingPath)).ShouldBeEmpty();
+        GraphShapeValidator.Problems(graph, NullLogger<MappingConstantTests>.Instance).Where(problem => problem.Path.SequenceEqual(MappingPath)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -87,6 +87,6 @@ public sealed class MappingConstantTests
     {
         var graph = Graph([DataSetSource("src"), WithConstant("{{RunStarted}}")], [Link("src", "map")], Dropped("map"));
 
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).Where(problem => problem.Path.SequenceEqual(MappingPath)).ShouldBeEmpty();
+        GraphShapeValidator.Problems(graph, NullLogger<MappingConstantTests>.Instance).Where(problem => problem.Path.SequenceEqual(MappingPath)).ShouldBeEmpty();
     }
 }

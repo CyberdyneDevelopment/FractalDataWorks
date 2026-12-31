@@ -6,6 +6,8 @@ using Fdw.Results;
 namespace Fdw.Services.Pipelines.Endpoints;
 
 /// <summary>A kind of JSON node whose children a template fills.</summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface ITemplateNodeFill : ITypeOption<int, TemplateNodeFillBase>
 {
     /// <summary>Whether the node is of this kind.</summary>
@@ -17,5 +19,5 @@ public interface ITemplateNodeFill : ITypeOption<int, TemplateNodeFillBase>
     /// <param name="node">A node this kind <see cref="Matches"/>.</param>
     /// <param name="fillChild">Fills one child: a text is replaced by its filled text, an object or array is filled in place and kept.</param>
     /// <returns>Success, or the first refusal.</returns>
-    IGenericResult Fill(JsonNode node, Func<JsonNode?, IGenericResult<JsonNode?>> fillChild);
+    Result Fill(JsonNode node, Func<JsonNode?, Result<JsonNode?>> fillChild);
 }

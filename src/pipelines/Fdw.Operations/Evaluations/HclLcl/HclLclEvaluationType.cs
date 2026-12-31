@@ -63,7 +63,8 @@ public sealed class HclLclEvaluationType : EvaluationTypeOptionBase<IEvaluationS
     /// The fact must be one a judged subject reports as a number (<c>EvaluationFactNotReported</c>, OPS-20022), the source an option (<c>EvaluationConfigurationInvalid</c>),
     /// and the members must fit the source (<c>ControlLimitsInvalid</c>, OPS-20027).
     /// </remarks>
-    public override Task<IGenericResult> Check(IEvaluationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(20020, 20022, 20027, 91010)]
+    public override Task<Result> Check(IEvaluationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default)
     {
         if (configuration is not HclLclEvaluationConfiguration hclLcl)
         {
@@ -75,12 +76,13 @@ public sealed class HclLclEvaluationType : EvaluationTypeOptionBase<IEvaluationS
             return Task.FromResult(HclLclChecks.FactNotReported(hclLcl.Name, hclLcl.MeasuredFact, "any subject an HCL-LCL evaluation judges", logger));
         }
 
-        return Task.FromResult<IGenericResult>(HclLclChecks.Limits(hclLcl, services.GetRequiredService<HclLclSettings>().SamplesKeptPerSubject, logger));
+        return Task.FromResult(HclLclChecks.Limits(hclLcl, services.GetRequiredService<HclLclSettings>().SamplesKeptPerSubject, logger).WithoutValue());
     }
 
     /// <inheritdoc/>
     /// <remarks>A kind is refused (<c>EvaluationFactNotReported</c>, OPS-20022) when none of the subjects judged at it reports the fact as a number.</remarks>
-    public override IGenericResult CheckAttach(IEvaluationConfiguration configuration, IEvaluationSubjectKind kind, ILogger logger)
+    [ReturnsResultCodes(20020, 20022)]
+    public override Result CheckAttach(IEvaluationConfiguration configuration, IEvaluationSubjectKind kind, ILogger logger)
     {
         if (configuration is not HclLclEvaluationConfiguration hclLcl)
         {
@@ -89,24 +91,27 @@ public sealed class HclLclEvaluationType : EvaluationTypeOptionBase<IEvaluationS
 
         return Judges.Any(subject => subject.AttachesAt.Any(attached => string.Equals(attached.Name, kind.Name, StringComparison.Ordinal))
                 && HclLclChecks.NumberFact(subject, hclLcl.MeasuredFact) is not null)
-            ? GenericResult.Success()
+            ? Result.Succeeded()
             : HclLclChecks.FactNotReported(hclLcl.Name, hclLcl.MeasuredFact, $"the subjects judged at {kind.Name}", logger);
     }
 
     /// <inheritdoc/>
     /// <remarks>The number of samples kept, read once into <see cref="HclLclSettings"/>, and the store of the samples on the operational store.</remarks>
-    protected override IGenericResult<IHostApplicationBuilder> RegisterOwnServices(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
+    [ReturnsResultCodes(91010)]
+    [ReturnsResultCodeRange(61033, 61034)]
+    [ReturnsResultCodeRange(61036, 61037)]
+    protected override Result<IHostApplicationBuilder> RegisterOwnServices(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory)
     {
         var kept = DeclaredSetting.ConfiguredCount(
             builder, ConfigurationKey, this, SamplesKeptPerSubject, (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<HclLclEvaluationType>());
-        if (kept.IsFailure)
+        if (!kept.HasSucceeded(out var keptValue))
         {
-            return kept.ToNewResult<IHostApplicationBuilder>();
+            return kept.PassUp<IHostApplicationBuilder>();
         }
 
-        builder.Services.TryAddSingleton(new HclLclSettings(kept.Value));
+        builder.Services.TryAddSingleton(new HclLclSettings(keptValue));
         builder.Services.TryAddScoped<IEvaluationSamples>(sp => new EvaluationSampleStore(
             sp.GetRequiredService<IDataGatewayProvider>(), sp.GetRequiredService<IHostPipelineRuns>().OperationalConnection, sp.GetService<ILogger<EvaluationSampleStore>>()));
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 }

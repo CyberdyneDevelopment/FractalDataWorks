@@ -31,16 +31,16 @@ internal sealed class PolicyHoldStore : IPolicyHolds
     private readonly string? _dataStoreName;
     private readonly IExecutionTenantScopes _scopes;
     private readonly IAuthenticationContextAccessor _authContext;
-    private readonly ILogger _logger;
+    private readonly ILogger<PolicyHoldStore> _logger;
 
     public PolicyHoldStore(
-        IDataGatewayProvider dataGateways, string? dataStoreName, IExecutionTenantScopes scopes, IAuthenticationContextAccessor authContext, ILogger? logger = null)
+        IDataGatewayProvider dataGateways, string? dataStoreName, IExecutionTenantScopes scopes, IAuthenticationContextAccessor authContext, ILogger<PolicyHoldStore>? logger = null)
     {
         _dataGateways = dataGateways;
         _dataStoreName = dataStoreName;
         _scopes = scopes;
         _authContext = authContext;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<PolicyHoldStore>.Instance;
     }
 
     // Resolved at the call, not held: the gateway is scoped and this store may outlive the scope it was made in.
@@ -51,24 +51,26 @@ internal sealed class PolicyHoldStore : IPolicyHolds
     private DataStoreTarget Target => new(_dataStoreName!, PathName, ContainerName);
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<PolicyHold>> Open(PolicyHoldRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<PolicyHold>> Open(PolicyHoldRequest request, CancellationToken cancellationToken = default)
     {
         if (!StoreIsStated)
         {
-            return GenericResult<PolicyHold>.Failure(PolicyLog.HoldStoreNotStated(_logger));
+            return Failure.From(PolicyLog<PolicyHoldStore>.HoldStoreNotStated(_logger));
         }
 
         var open = await Active(request.TenantId, request.SubjectKind, request.SubjectId, request.HeldFrom, cancellationToken).ConfigureAwait(false);
-        if (open.IsFailure || open.Value is null)
+        if (!open.HasSucceeded(out var openValue) || openValue is null)
         {
-            return open.ToNewResult<PolicyHold>();
+            return open.PassUp<PolicyHold>();
         }
 
         // A policy that fires again while its hold is open keeps the hold it opened: one hold per policy and subject.
-        if (open.Value.FirstOrDefault(hold => hold.PolicyId == request.PolicyId) is { } kept)
+        if (openValue.FirstOrDefault(hold => hold.PolicyId == request.PolicyId) is { } kept)
         {
-            PolicyLog.HoldAlreadyOpen(_logger, request.PolicyId, request.SubjectKind, request.SubjectId);
-            return GenericResult<PolicyHold>.Success(kept);
+            PolicyLog<PolicyHoldStore>.HoldAlreadyOpen(_logger, request.PolicyId, request.SubjectKind, request.SubjectId);
+            return Result<PolicyHold>.Succeeded(kept);
         }
 
         var row = new PolicyHoldRow
@@ -84,91 +86,123 @@ internal sealed class PolicyHoldStore : IPolicyHolds
             OpenedBy = request.OpenedBy,
         };
         var inserted = await Gateway.Execute<int>(new InsertCommand<PolicyHoldRow>(row), Target, cancellationToken).ConfigureAwait(false);
+        if (inserted.IsCancelled)
+        {
+            return inserted.PassUp<PolicyHold>();
+        }
+
         if (inserted.IsFailure)
         {
-            return GenericResult<PolicyHold>.Failure(PolicyLog.HoldNotKept(_logger, row.Id, inserted.CurrentMessage));
+            return inserted.Caused(PolicyLog<PolicyHoldStore>.HoldNotKept(_logger, row.Id, inserted.CurrentMessage)).PassUp<PolicyHold>();
         }
 
-        PolicyLog.HoldOpened(_logger, row.Id, row.PolicyId, row.SubjectKind, row.SubjectId, row.HeldUntil);
-        return GenericResult<PolicyHold>.Success(Of(row));
+        PolicyLog<PolicyHoldStore>.HoldOpened(_logger, row.Id, row.PolicyId, row.SubjectKind, row.SubjectId, row.HeldUntil);
+        return Result<PolicyHold>.Succeeded(Of(row));
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<PolicyHold>>> Active(Guid tenantId, string subjectKind, Guid subjectId, DateTimeOffset at, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<PolicyHold>>> Active(Guid tenantId, string subjectKind, Guid subjectId, DateTimeOffset at, CancellationToken cancellationToken = default)
     {
         var read = await Read(new QueryCommand<PolicyHoldRow> { Filter = Equal(nameof(PolicyHoldRow.SubjectId), subjectId) }, cancellationToken).ConfigureAwait(false);
-        return read.IsFailure || read.Value is null
-            ? read.ToNewResult<IReadOnlyList<PolicyHold>>()
-            : GenericResult<IReadOnlyList<PolicyHold>>.Success(
-                [.. read.Value
-                    .Where(row => row.TenantId == tenantId && string.Equals(row.SubjectKind, subjectKind, StringComparison.Ordinal) && IsActive(row, at))
-                    .Select(Of)]);
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
+        {
+            return read.PassUp<IReadOnlyList<PolicyHold>>();
+        }
+
+        return Result<IReadOnlyList<PolicyHold>>.Succeeded(
+            [.. readValue
+                .Where(row => row.TenantId == tenantId && string.Equals(row.SubjectKind, subjectKind, StringComparison.Ordinal) && IsActive(row, at))
+                .Select(Of)]);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<PolicyHold>>> Active(DateTimeOffset at, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<PolicyHold>>> Active(DateTimeOffset at, CancellationToken cancellationToken = default)
     {
         var read = await Read(new QueryCommand<PolicyHoldRow> { Filter = IsNull(nameof(PolicyHoldRow.ReleasedAt)) }, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            return read.ToNewResult<IReadOnlyList<PolicyHold>>();
+            return read.PassUp<IReadOnlyList<PolicyHold>>();
         }
 
         var reach = await _scopes.ToReachRows(_authContext.Current, cancellationToken).ConfigureAwait(false);
-        return reach.IsFailure || reach.Value is not { } scope
-            ? reach.ToNewResult<IReadOnlyList<PolicyHold>>()
-            : GenericResult<IReadOnlyList<PolicyHold>>.Success(
-                [.. read.Value.Where(row => scope.Reaches(row.TenantId) && IsActive(row, at)).OrderBy(row => row.HeldFrom).Select(Of)]);
+        if (!reach.HasSucceeded(out var reachValue) || reachValue is not { } scope)
+        {
+            return reach.PassUp<IReadOnlyList<PolicyHold>>();
+        }
+
+        return Result<IReadOnlyList<PolicyHold>>.Succeeded(
+            [.. readValue.Where(row => scope.Reaches(row.TenantId) && IsActive(row, at)).OrderBy(row => row.HeldFrom).Select(Of)]);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<int>> Release(Guid policyId, string releasedBy, DateTimeOffset at, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<int>> Release(Guid policyId, string releasedBy, DateTimeOffset at, CancellationToken cancellationToken = default)
     {
         var read = await Read(new QueryCommand<PolicyHoldRow> { Filter = Equal(nameof(PolicyHoldRow.PolicyId), policyId) }, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
-            return read.ToNewResult<int>();
+            return read.PassUp<int>();
         }
 
         var reach = await _scopes.ToReachRows(_authContext.Current, cancellationToken).ConfigureAwait(false);
-        if (reach.IsFailure || reach.Value is not { } scope)
+        if (!reach.HasSucceeded(out var reachValue) || reachValue is not { } scope)
         {
-            return reach.ToNewResult<int>();
+            return reach.PassUp<int>();
         }
 
         var released = 0;
-        foreach (var row in read.Value.Where(row => scope.Reaches(row.TenantId) && IsActive(row, at)))
+        foreach (var row in readValue.Where(row => scope.Reaches(row.TenantId) && IsActive(row, at)))
         {
             row.ReleasedBy = releasedBy;
             row.ReleasedAt = at;
             var updated = await Gateway.Execute<int>(
                 new UpdateCommand<PolicyHoldRow>(row) { Filter = Equal(nameof(PolicyHoldRow.Id), row.Id), Sets = ReleaseSets }, Target, cancellationToken).ConfigureAwait(false);
+            if (updated.IsCancelled)
+            {
+                return updated.PassUp<int>();
+            }
+
             if (updated.IsFailure)
             {
-                return GenericResult<int>.Failure(PolicyLog.HoldNotKept(_logger, row.Id, updated.CurrentMessage));
+                return updated.Caused(PolicyLog<PolicyHoldStore>.HoldNotKept(_logger, row.Id, updated.CurrentMessage)).PassUp<int>();
             }
 
             released++;
         }
 
-        PolicyLog.HoldsReleased(_logger, policyId, released, releasedBy);
-        return GenericResult<int>.Success(released);
+        PolicyLog<PolicyHoldStore>.HoldsReleased(_logger, policyId, released, releasedBy);
+        return Result<int>.Succeeded(released);
     }
 
     private static bool IsActive(PolicyHoldRow row, DateTimeOffset at)
         => row.ReleasedAt is null && row.HeldFrom <= at && (row.HeldUntil is not { } until || until > at);
 
-    private async Task<IGenericResult<IReadOnlyList<PolicyHoldRow>>> Read(QueryCommand<PolicyHoldRow> command, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<PolicyHoldRow>>> Read(QueryCommand<PolicyHoldRow> command, CancellationToken cancellationToken)
     {
         if (!StoreIsStated)
         {
-            return GenericResult<IReadOnlyList<PolicyHoldRow>>.Failure(PolicyLog.HoldStoreNotStated(_logger));
+            return Failure.From(PolicyLog<PolicyHoldStore>.HoldStoreNotStated(_logger));
         }
 
         var result = await Gateway.Execute<IEnumerable<PolicyHoldRow>>(command, Target, cancellationToken).ConfigureAwait(false);
-        return result.IsSuccess
-            ? GenericResult<IReadOnlyList<PolicyHoldRow>>.Success([.. result.Value ?? []])
-            : GenericResult<IReadOnlyList<PolicyHoldRow>>.Failure(PolicyLog.HoldsNotRead(_logger, result.CurrentMessage));
+        if (result.IsCancelled)
+        {
+            return result.PassUp<IReadOnlyList<PolicyHoldRow>>();
+        }
+
+        if (!result.HasSucceeded(out var resultValue) || resultValue is null)
+        {
+            return result.Caused(PolicyLog<PolicyHoldStore>.HoldsNotRead(_logger, result.CurrentMessage)).PassUp<IReadOnlyList<PolicyHoldRow>>();
+        }
+
+        return Result<IReadOnlyList<PolicyHoldRow>>.Succeeded([.. resultValue]);
     }
 
     private static PolicyHold Of(PolicyHoldRow row) => new(

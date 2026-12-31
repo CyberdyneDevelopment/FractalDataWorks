@@ -26,6 +26,7 @@ using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Execution.AtOnceRecovery;
 using Fdw.Services.Hosts.Abstractions;
+using Fdw.Services.Pipelines.Abstractions;
 using Fdw.Services.Pipelines.Notifications;
 using Fdw.Services.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -70,8 +71,11 @@ internal sealed class PipelineRunHostRig
     /// <param name="slot">The slot.</param>
     /// <param name="isStoreDeclared">Whether the host only declares the operational store.</param>
     /// <param name="childStopWait">The seconds a stopped run waits for the runs it started; 0 for not set.</param>
+    /// <param name="pipelineRead">What every read of a pipeline answers, or null for a stored pipeline.</param>
     /// <returns>The host.</returns>
-    public static async Task<PipelineRunHostRig> Create(PipelineRunDatabaseFixture database, Guid hostId, string? slot = null, bool isStoreDeclared = false, int childStopWait = 300)
+    public static async Task<PipelineRunHostRig> Create(
+        PipelineRunDatabaseFixture database, Guid hostId, string? slot = null, bool isStoreDeclared = false, int childStopWait = 300,
+        Result<IPipelineImplementationConfiguration>? pipelineRead = null)
     {
         var gateway = new SqlServerConfigurationGateway(await database.Store(), database.Open) { KeepsSingleStatements = true };
         var accessor = new AuthenticationContextAccessor();
@@ -83,7 +87,7 @@ internal sealed class PipelineRunHostRig
         runs.SetupGet(r => r.HostsQueuedRuns).Returns(true);
         var role = new Mock<ISlotRole>();
         role.SetupGet(r => r.SlotName).Returns(slot);
-        role.Setup(r => r.BackgroundWorkMayRun()).Returns(GenericResult<bool>.Success(true));
+        role.Setup(r => r.BackgroundWorkMayRun()).Returns(Result<bool>.Succeeded(true));
         var requests = new Mock<IPipelineRunRequestStore>();
         var environment = Environment();
         var hosts = Hosts(hostId);
@@ -100,7 +104,7 @@ internal sealed class PipelineRunHostRig
                 tracker, tracker, gateways, runs.Object, hosts, accessor, environment, origins, role.Object, settings, inHand,
                 TimeProvider.System))
             .AddSingleton(new CancellationTokenSource()).AddSingleton(new PipelineRunControl()).AddSingleton(new PipelineRunPipelines()).AddSingleton(provider => provider.GetRequiredService<PipelineRunPipelines>().Provider())
-            .AddSingleton(PipelineRunPipelines.Configurations()).AddSingleton(PipelineRunPipelines.Grants()).AddSingleton(Mock.Of<IPipelineStatusBroadcaster>())
+            .AddSingleton(PipelineRunPipelines.Configurations(pipelineRead)).AddSingleton(PipelineRunPipelines.Grants()).AddSingleton(PipelineRunPipelines.Closures()).AddSingleton(Mock.Of<IPipelineStatusBroadcaster>())
             .AddSingleton<IPipelineRunRecords>(new PipelineRunRecords(tracker, gateways, runs.Object)).AddSingleton<IPipelineFailureReports>(new NoFailureReports()).AddScoped<BufferedRunWriters>()
             .AddSingleton(provider => new PipelineAtOnceRecovery(new PipelineHalfDoneRunRecords(provider.GetRequiredService<IServiceScopeFactory>(), runs.Object), new EndedHalfDoneRuns()))
             .BuildServiceProvider();
@@ -117,49 +121,51 @@ internal sealed class PipelineRunHostRig
     /// <summary>Looks for the fire's earlier run and accepts a new one when there is none, as the trigger does.</summary>
     /// <param name="key">The key of the fire.</param>
     /// <returns>The run and whether this call stored it.</returns>
-    public async Task<IGenericResult<(Guid Run, bool IsNew)>> Fire(PipelineFireKey key)
+    public async Task<Result<(Guid Run, bool IsNew)>> Fire(PipelineFireKey key)
     {
         Accessor.Current = FireOf(key.TenantId);
         var earlier = await Acceptance.EarlierRun(key, TestContext.Current.CancellationToken);
-        if (earlier.IsFailure)
-            return earlier.ToNewResult<(Guid, bool)>();
+        if (!earlier.HasSucceeded(out var stored))
+            return earlier.PassUp<(Guid, bool)>();
 
-        return earlier.Value is { } run ? GenericResult<(Guid, bool)>.Success((run, false)) : await Accept(key);
+        return stored is { } run ? Result<(Guid, bool)>.Succeeded((run, false)) : await Accept(key);
     }
 
     /// <summary>Accepts a run of the fire.</summary>
     /// <param name="key">The key of the fire.</param>
     /// <param name="runMode">The run mode.</param>
     /// <returns>The run and whether this call stored it.</returns>
-    public Task<IGenericResult<(Guid Run, bool IsNew)>> Accept(PipelineFireKey key, string runMode = "Queued") => AcceptAs(FireOf(key.TenantId), key, runMode);
+    public Task<Result<(Guid Run, bool IsNew)>> Accept(PipelineFireKey key, string runMode = "Queued") => AcceptAs(FireOf(key.TenantId), key, runMode);
 
     /// <summary>Accepts a run of the fire for a caller.</summary>
     /// <param name="caller">The caller, or null for none.</param>
     /// <param name="key">The key of the fire.</param>
     /// <param name="runMode">The run mode.</param>
     /// <returns>The run and whether this call stored it.</returns>
-    public async Task<IGenericResult<(Guid Run, bool IsNew)>> AcceptAs(IAuthenticationContext? caller, PipelineFireKey key, string runMode = "Queued")
+    public async Task<Result<(Guid Run, bool IsNew)>> AcceptAs(IAuthenticationContext? caller, PipelineFireKey key, string runMode = "Queued")
     {
         Accessor.Current = caller;
+        var pipeline = Guid.NewGuid();
         var request = new PipelineExecutionRequest
         {
-            ExecutionId = Guid.CreateVersion7(), PipelineId = Guid.NewGuid(), PipelineName = "nightly-load", TriggerSource = "Schedule", TenantId = key.TenantId, RunRoles = ["DataWriter"],
+            ExecutionId = Guid.CreateVersion7(), PipelineId = pipeline, PipelineName = "nightly-load", TriggerSource = "Schedule", TenantId = key.TenantId, RunRoles = ["DataWriter"],
+            Content = PipelineRunPipelines.Content(pipeline),
         };
         var accepted = await Acceptance.Accept(
             new PipelineRunToAccept { Request = request, RunMode = runMode, ItemName = "nightly-load", Facts = new Dictionary<string, object?>(StringComparer.Ordinal), Key = key },
             TestContext.Current.CancellationToken);
-        if (accepted.IsFailure)
-            return accepted.ToNewResult<(Guid, bool)>();
+        if (!accepted.HasSucceeded(out var acceptedValue))
+            return accepted.PassUp<(Guid, bool)>();
 
-        using var run = accepted.Value.ShouldNotBeNull();
-        return GenericResult<(Guid, bool)>.Success((run.ExecutionId, run.Request is not null));
+        using var run = acceptedValue.ShouldNotBeNull();
+        return Result<(Guid, bool)>.Succeeded((run.ExecutionId, run.Request is not null));
     }
 
     /// <summary>Takes back a run that could not be started, as the trigger does.</summary>
     /// <param name="run">The run.</param>
     /// <param name="tenant">The tenant.</param>
     /// <returns>Whether the run was taken back.</returns>
-    public async Task<IGenericResult> TakeBack(Guid run, Guid tenant)
+    public async Task<Result> TakeBack(Guid run, Guid tenant)
     {
         Accessor.Current = FireOf(tenant);
         return await Acceptance.Refuse(run, "QueueFull", "The queue is full", TestContext.Current.CancellationToken);
@@ -170,38 +176,41 @@ internal sealed class PipelineRunHostRig
     /// <param name="tenant">The tenant.</param>
     /// <param name="triggerSource">What started the run.</param>
     /// <returns>The run.</returns>
-    public async Task<IGenericResult<Guid>> AcceptUnder(Guid parent, Guid tenant, string triggerSource = "Step:report")
+    public async Task<Result<Guid>> AcceptUnder(Guid parent, Guid tenant, string triggerSource = "Step:report")
     {
         Accessor.Current = new TenantRunAuthenticationContext(Guid.NewGuid(), "nightly-load", tenant, ["DataWriter"], []);
+        var pipeline = Guid.NewGuid();
         var accepted = await Acceptance.Accept(
             new PipelineRunToAccept
             {
                 Request = new PipelineExecutionRequest
                 {
-                    ExecutionId = Guid.CreateVersion7(), PipelineId = Guid.NewGuid(), PipelineName = "daily-report", TriggerSource = triggerSource, TenantId = tenant,
-                    RunRoles = ["DataWriter"],
+                    ExecutionId = Guid.CreateVersion7(), PipelineId = pipeline, PipelineName = "daily-report", TriggerSource = triggerSource, TenantId = tenant,
+                    RunRoles = ["DataWriter"], Content = PipelineRunPipelines.Content(pipeline),
                 },
                 RunMode = "Queued", ItemName = "daily-report", Facts = new Dictionary<string, object?>(StringComparer.Ordinal), ParentExecutionId = parent, StaysOnThisCopy = true,
             },
             TestContext.Current.CancellationToken);
-        if (accepted.IsFailure)
-            return accepted.ToNewResult<Guid>();
+        if (!accepted.HasSucceeded(out var acceptedValue))
+            return accepted.PassUp<Guid>();
 
-        using var run = accepted.Value.ShouldNotBeNull();
-        return GenericResult<Guid>.Success(run.ExecutionId);
+        using var run = acceptedValue.ShouldNotBeNull();
+        return Result<Guid>.Succeeded(run.ExecutionId);
     }
 
     /// <summary>Runs an accepted run through the request processor, as the host does.</summary>
     /// <param name="run">The run.</param>
     /// <param name="tenant">The tenant.</param>
     /// <param name="work">The work of the run.</param>
+    /// <param name="changedSinceStart">Whether the pipeline changed after the run was started.</param>
     /// <returns>A task that completes when the run is over.</returns>
-    public Task Run(Guid run, Guid tenant, PipelineRunWork work)
+    public Task Run(Guid run, Guid tenant, PipelineRunWork work, bool changedSinceStart = false)
     {
+        var pipeline = _services.GetRequiredService<PipelineRunPipelines>().Add(run, work);
         var request = new PipelineExecutionRequest
         {
-            ExecutionId = run, PipelineId = _services.GetRequiredService<PipelineRunPipelines>().Add(run, work), PipelineName = "nightly-load", TriggerSource = "Schedule", TenantId = tenant,
-            RunRoles = ["DataWriter"], TimeoutSeconds = 3600,
+            ExecutionId = run, PipelineId = pipeline, PipelineName = "nightly-load", TriggerSource = "Schedule", TenantId = tenant,
+            RunRoles = ["DataWriter"], Content = changedSinceStart ? PipelineRunPipelines.ContentBeforeAChange(pipeline) : PipelineRunPipelines.Content(pipeline), TimeoutSeconds = 3600,
         }.AsStored("Queued", true);
         var scopes = _services.GetRequiredService<IServiceScopeFactory>();
         var runs = _services.GetRequiredService<IHostPipelineRuns>();
@@ -296,10 +305,9 @@ internal sealed class PipelineRunHostRig
     {
         var scopes = _services.GetRequiredService<IServiceScopeFactory>();
         var store = new PipelineRunRequestStore(scopes, _services.GetRequiredService<IHostPipelineRuns>());
-        var taken = await new StoredRunsAtStart(store, new PipelineRunHolds(), scopes, _services.GetRequiredService<ISlotRole>(), NullLogger.Instance)
+        var taken = await new StoredRunsAtStart(store, new PipelineRunHolds(), scopes, _services.GetRequiredService<ISlotRole>(), NullLogger<StoredRunsAtStart>.Instance)
             .TakeUp(TestContext.Current.CancellationToken);
-        taken.IsSuccess.ShouldBeTrue(taken.CurrentMessage);
-        return [.. taken.Value.ShouldNotBeNull().Select(request => request.ExecutionId)];
+        return [.. taken.ShouldHaveSucceeded().Select(request => request.ExecutionId)];
     }
 
     /// <summary>Ends a run carried out at once whose host was lost.</summary>
@@ -320,7 +328,7 @@ internal sealed class PipelineRunHostRig
             _services.GetRequiredService<ISlotRole>(),
             _services.GetRequiredService<IExecutionTracker>(),
             RequestOf(run, tenant),
-            NullLogger.Instance);
+            NullLogger<PipelineRunHostRig>.Instance);
     }
 
     /// <summary>Ends a run that was stopped while it ran.</summary>
@@ -333,7 +341,7 @@ internal sealed class PipelineRunHostRig
     {
         Accessor.Current = new SystemAuthenticationContext(tenant);
         await PipelineRequestProcessor.HandleCancellation(
-            _services, _services.GetRequiredService<IHostPipelineRuns>(), RequestOf(run, tenant), null, stop, reason, null, NullLogger.Instance);
+            _services, _services.GetRequiredService<IHostPipelineRuns>(), RequestOf(run, tenant), null, stop, reason, null, NullLogger<PipelineRequestProcessor>.Instance);
     }
 
     /// <summary>Ends a run its host stopped while it ran.</summary>
@@ -376,14 +384,14 @@ internal sealed class PipelineRunHostRig
     {
         var stores = new Mock<IDataStoreProvider>();
         stores.Setup(provider => provider.GetReference(PipelineRunDatabaseFixture.StoreName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<DataStoreReference>.Success(new DataStoreReference(PipelineRunDatabaseFixture.StoreName, Guid.NewGuid(), true)));
+            .ReturnsAsync(Result<DataStoreReference>.Succeeded(new DataStoreReference(PipelineRunDatabaseFixture.StoreName, Guid.NewGuid(), true)));
         var transformations = new FieldMappingTransformationResolver(
             gateway,
             new TransformationConfigurationProvider(
-                NullLogger<TransformationConfigurationProvider>.Instance, gateway, "PlatformConfiguration", "transform", "Transformation", Mock.Of<IDescriptionWriter>(), Mock.Of<IDescriptionQueries>()));
+                NullLogger<TransformationConfigurationProvider>.Instance, gateway, "PlatformConfiguration", "transform", "Transformation", Mock.Of<IDescriptionWriter>(), Mock.Of<IDescriptionQueries>(), Mock.Of<Fdw.Services.Configuration.IRunContentSaveGate>(gate => gate.Admits(It.IsAny<Fdw.Services.Configuration.RunContentChange>(), It.IsAny<System.Threading.CancellationToken>()) == System.Threading.Tasks.Task.FromResult(Fdw.Results.Result.Succeeded()))));
         var factory = new Mock<IDataGatewayFactory>();
         factory.Setup(f => f.Create<IDataGateway>(It.IsAny<IGenericConfiguration>()))
-            .Returns(() => GenericResult<IDataGateway>.Success(new DataGatewayService(
+            .Returns(() => Result<IDataGateway>.Succeeded(new DataGatewayService(
                 NullLoggerFactory.Instance, Mock.Of<IDataConnectionProvider>(), Mock.Of<IPlatformConnectionProvider>(), Mock.Of<IDataSetConfigurationProvider>(),
                 Mock.Of<IDomainConfigurationProvider<IDataStoreImplementationConfiguration>>(), Mock.Of<IConnectionLimitResolver>(), new ConnectionLimitCounterStore(), transformations,
                 dataStoreProvider: stores.Object, authenticationContextAccessor: accessor, configurationGateways: gateway)));
@@ -402,7 +410,7 @@ internal sealed class PipelineRunHostRig
         var row = new Mock<IHostImplementationConfiguration>();
         row.SetupGet(h => h.Id).Returns(hostId);
         var hosts = new Mock<IHostConfigurationProvider>();
-        hosts.Setup(h => h.Get(HostName, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IHostImplementationConfiguration>.Success(row.Object));
+        hosts.Setup(h => h.Get(HostName, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IHostImplementationConfiguration>.Succeeded(row.Object));
         return hosts.Object;
     }
 
@@ -414,7 +422,7 @@ internal sealed class PipelineRunHostRig
     {
         var stops = new Mock<IPipelineRunStopCheck>();
         stops.Setup(s => s.Check(It.IsAny<PipelineExecutionRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<PipelineRunStopCheck>.Success(PipelineRunStopCheck.Open));
+            .ReturnsAsync(Result<PipelineRunStopCheck>.Succeeded(PipelineRunStopCheck.Open));
         return stops.Object;
     }
 
@@ -427,7 +435,7 @@ internal sealed class PipelineRunHostRig
             (SettingDefinitions.MaxPipelineRunRestarts, 3), (SettingDefinitions.PipelineChildStopWaitSeconds, childStopWait),
         })
         {
-            settings.Setup(s => s.Read<int>(name, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(value)));
+            settings.Setup(s => s.Read<int>(name, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(value)));
         }
 
         return settings.Object;
@@ -436,11 +444,11 @@ internal sealed class PipelineRunHostRig
     // These scenarios have no at-once run.
     private sealed class NoHalfDoneRuns : IHalfDoneRunRecords, IHalfDonePipelines
     {
-        public Task<IGenericResult<HalfDoneRunRow?>> Read(Guid tenantId, Guid executionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<HalfDoneRunRow?>> Read(Guid tenantId, Guid executionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult> Close(Guid tenantId, Guid executionId, string reason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result> Close(Guid tenantId, Guid executionId, string reason, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<IGenericResult<HalfDonePipeline?>> RuleOf(Guid tenantId, Guid pipelineId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Result<HalfDonePipeline?>> RuleOf(Guid tenantId, Guid pipelineId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class NoFailureReports : IPipelineFailureReports
@@ -450,6 +458,6 @@ internal sealed class PipelineRunHostRig
 
     private sealed class EndedHalfDoneRuns : IHalfDonePipelines
     {
-        public Task<IGenericResult<HalfDonePipeline?>> RuleOf(Guid tenantId, Guid pipelineId, CancellationToken cancellationToken = default) => Task.FromResult<IGenericResult<HalfDonePipeline?>>(GenericResult<HalfDonePipeline?>.Success(new HalfDonePipeline("End")));
+        public Task<Result<HalfDonePipeline?>> RuleOf(Guid tenantId, Guid pipelineId, CancellationToken cancellationToken = default) => Task.FromResult(Result<HalfDonePipeline?>.Succeeded(new HalfDonePipeline("End")));
     }
 }

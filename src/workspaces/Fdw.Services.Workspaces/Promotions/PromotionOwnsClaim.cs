@@ -48,7 +48,9 @@ internal sealed class PromotionOwnsClaim
     /// <param name="item">The item.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success when exactly one row was held and retired; <c>PromotionItemChanged</c> otherwise; a failure of the read or the write, passed up as it is.</returns>
-    public async Task<IGenericResult> Retire(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Retire(
         ConfigurationWriteScope unit, IWorkspaceImplementationConfiguration source, PreparedPromotionItem item, CancellationToken cancellationToken)
     {
         var target = new DataStoreTarget(_dataStoreName, _pathName, ResourceContainer);
@@ -60,19 +62,20 @@ internal sealed class PromotionOwnsClaim
             .Where("IsDeleted", false)
             .Build().Command;
         var read = await unit.Read<IEnumerable<Dictionary<string, object?>>>(query, target, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read;
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
+            return read.PassUp();
 
-        List<Dictionary<string, object?>> held = [.. read.Value ?? []];
+        List<Dictionary<string, object?>> held = [.. readValue];
         if (held.Count != 1 || !HeldUnder(held[0], source.Id, out var linkId))
             return Changed(source, item, held.Count);
 
         var retired = await unit.Write(
             new ConfigurationRetireCommand((KeyTypeBase)KeyTypes.ByName("Logical"), [linkId], markDeleted: true), target, cancellationToken).ConfigureAwait(false);
-        if (retired.IsFailure || retired.Value is not { } written)
-            return retired;
+        if (!retired.HasSucceeded(out var retiredValue) || retiredValue is not { } written)
+            return retired.PassUp();
 
-        return written.Retired.Count == 1 ? GenericResult.Success() : Changed(source, item, written.Retired.Count);
+
+        return written.Retired.Count == 1 ? Result.Succeeded() : Changed(source, item, written.Retired.Count);
     }
 
     // The one row is the source's: it hangs from the source's Id, and states its own Id.
@@ -89,8 +92,9 @@ internal sealed class PromotionOwnsClaim
         return true;
     }
 
-    private IGenericResult Changed(IWorkspaceImplementationConfiguration source, PreparedPromotionItem item, int rows) =>
-        GenericResult.Failure(
+    [ReturnsResultCodes(41004)]
+    private Result Changed(IWorkspaceImplementationConfiguration source, PreparedPromotionItem item, int rows) =>
+        Failure.From(
             WorkspacesResultCodes.ByName("PromotionItemChanged"), _logger,
             ResultDetails.Create("name", source.Name, "kind", item.Item.Kind.Name, "label", item.Move.Label)
                 .With("rows", rows.ToString(CultureInfo.InvariantCulture)));

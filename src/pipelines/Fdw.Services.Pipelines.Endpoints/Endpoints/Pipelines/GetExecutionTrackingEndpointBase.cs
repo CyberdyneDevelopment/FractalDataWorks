@@ -49,12 +49,12 @@ public abstract class GetExecutionTrackingEndpointBase : Endpoint<ExecutionIdReq
     public override async Task HandleAsync(ExecutionIdRequest req, CancellationToken ct)
     {
         var read = await RunTrackingReader.Read(_tracker, req.Id, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is null)
+        if (!read.HasSucceeded(out var readValue) || readValue is null)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(read, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        await Send.OkAsync(read.Value, ct).ConfigureAwait(false);
+        await Send.OkAsync(readValue, ct).ConfigureAwait(false);
     }
 }

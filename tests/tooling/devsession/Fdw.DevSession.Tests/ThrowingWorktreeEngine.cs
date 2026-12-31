@@ -14,21 +14,21 @@ namespace Fdw.DevSession.Tests;
 /// </remarks>
 internal sealed class ThrowingWorktreeEngine : IWorktreeEngine
 {
-    public Task<IGenericResult<IsolatedCopy>> CreateBranch(IsolationRequest request, CancellationToken cancellationToken = default)
+    public Task<Result<IsolatedCopy>> CreateBranch(IsolationRequest request, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("Registration-only stand-in.");
 
-    public Task<IGenericResult<IsolatedCopy>> CreateWorktree(IsolationRequest request, CancellationToken cancellationToken = default)
+    public Task<Result<IsolatedCopy>> CreateWorktree(IsolationRequest request, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("Registration-only stand-in.");
 
-    public Task<IGenericResult<string>> Commit(IsolatedCopy copy, string message, CancellationToken cancellationToken = default)
+    public Task<Result<string>> Commit(IsolatedCopy copy, string message, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("Registration-only stand-in.");
 
-    public Task<IGenericResult<string>> Push(IsolatedCopy copy, string remote, CancellationToken cancellationToken = default)
+    public Task<Result<string>> Push(IsolatedCopy copy, string remote, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("Registration-only stand-in.");
 
-    public Task<IGenericResult<string>> Merge(string repoPath, string sourceBranch, string targetBranch, CancellationToken cancellationToken = default)
+    public Task<Result<string>> Merge(string repoPath, string sourceBranch, string targetBranch, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("Registration-only stand-in.");
 
-    public Task<IGenericResult<bool>> Remove(IsolatedCopy copy, CancellationToken cancellationToken = default)
+    public Task<Result<bool>> Remove(IsolatedCopy copy, CancellationToken cancellationToken = default)
         => throw new NotSupportedException("Registration-only stand-in.");
 }

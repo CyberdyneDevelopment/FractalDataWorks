@@ -24,13 +24,13 @@ public sealed class FederationSettingsConfigurationTests
     [Fact]
     public void WithNothingStatedTheDeclaredDefaultsApply()
     {
-        var read = FederationSettingsConfiguration.Read(Host(), NullLogger.Instance);
+        var read = FederationSettingsConfiguration.Read(Host(), NullLogger<FederationSettingsConfigurationTests>.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.DefaultStrategy.ShouldBe("Optimized", "the Federated kind declares it");
-        read.Value.Strategies["Sequential"].ShouldBe(new FederationStrategySettings(false, 1, false));
-        read.Value.Strategies["Parallel"].ShouldBe(new FederationStrategySettings(true, 4, false));
-        read.Value.Strategies["Optimized"].ShouldBe(new FederationStrategySettings(true, 4, true));
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.DefaultStrategy.ShouldBe("Optimized", "the Federated kind declares it");
+        readValue.Strategies["Sequential"].ShouldBe(new FederationStrategySettings(false, 1, false));
+        readValue.Strategies["Parallel"].ShouldBe(new FederationStrategySettings(true, 4, false));
+        readValue.Strategies["Optimized"].ShouldBe(new FederationStrategySettings(true, 4, true));
     }
 
     [Fact]
@@ -41,12 +41,12 @@ public sealed class FederationSettingsConfigurationTests
                 ("DefaultStrategy", "Sequential"),
                 ("Strategies:Parallel:MaxParallelReads", "8"),
                 ("Strategies:Optimized:OrdersSources", "false")),
-            NullLogger.Instance);
+            NullLogger<FederationSettingsConfigurationTests>.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.DefaultStrategy.ShouldBe("Sequential");
-        read.Value.Strategies["Parallel"].ShouldBe(new FederationStrategySettings(true, 8, false));
-        read.Value.Strategies["Optimized"].ShouldBe(new FederationStrategySettings(true, 4, false));
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.DefaultStrategy.ShouldBe("Sequential");
+        readValue.Strategies["Parallel"].ShouldBe(new FederationStrategySettings(true, 8, false));
+        readValue.Strategies["Optimized"].ShouldBe(new FederationStrategySettings(true, 4, false));
     }
 
     [Theory]
@@ -58,7 +58,7 @@ public sealed class FederationSettingsConfigurationTests
     [InlineData("Strategies:Optimized:ReadsInParallel", "yes", "Strategies:Optimized:ReadsInParallel")]
     public void AStatedValueThatCannotBeUsedRefusesRegistrationNamingItsKey(string key, string value, string refusedKey)
     {
-        var read = FederationSettingsConfiguration.Read(Host((key, value)), NullLogger.Instance);
+        var read = FederationSettingsConfiguration.Read(Host((key, value)), NullLogger<FederationSettingsConfigurationTests>.Instance);
 
         read.IsSuccess.ShouldBeFalse();
         read.CurrentMessage.ShouldNotBeNull().ShouldContain($"{FederationSettingsConfiguration.Section}:{refusedKey}", Case.Insensitive);

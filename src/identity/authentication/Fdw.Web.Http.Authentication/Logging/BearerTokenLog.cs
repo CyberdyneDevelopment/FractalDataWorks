@@ -9,8 +9,9 @@ using Microsoft.Extensions.Logging;
 /// MessageLogging for bearer token HTTP handler operations.
 /// EventId range: 4420-4425
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("AUTHENTICATION2")]
-public static partial class BearerTokenLog
+public static partial class BearerTokenLog<T>
 {
     /// <summary>
     /// Logged at Trace level when a bearer token is attached to an outgoing request.
@@ -20,7 +21,7 @@ public static partial class BearerTokenLog
         Level = LogLevel.Trace,
         Message = "Bearer token attached to request for {path}")]
     public static partial IGenericMessage TokenAttached(
-        ILogger logger,
+        ILogger<T> logger,
         string path);
 
     /// <summary>
@@ -32,7 +33,7 @@ public static partial class BearerTokenLog
         Level = LogLevel.Warning,
         Message = "No access token available for request to {path}")]
     public static partial IGenericMessage NoTokenAvailable(
-        ILogger logger,
+        ILogger<T> logger,
         string path);
 
     /// <summary>
@@ -43,7 +44,7 @@ public static partial class BearerTokenLog
         Level = LogLevel.Information,
         Message = "Received 401 Unauthorized for {path}, attempting token refresh")]
     public static partial IGenericMessage UnauthorizedRefreshAttempt(
-        ILogger logger,
+        ILogger<T> logger,
         string path);
 
     /// <summary>
@@ -54,7 +55,7 @@ public static partial class BearerTokenLog
         Level = LogLevel.Information,
         Message = "Token refreshed successfully, retrying request to {path}")]
     public static partial IGenericMessage TokenRefreshedRetrying(
-        ILogger logger,
+        ILogger<T> logger,
         string path);
 
     /// <summary>
@@ -65,7 +66,7 @@ public static partial class BearerTokenLog
         Level = LogLevel.Warning,
         Message = "Token refresh failed for request to {path}, returning 401")]
     public static partial IGenericMessage TokenRefreshFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string path);
 
     /// <summary>
@@ -76,9 +77,21 @@ public static partial class BearerTokenLog
         Level = LogLevel.Error,
         Message = "Error attaching bearer token for request to {path}")]
     public static partial IGenericMessage TokenAttachmentError(
-        ILogger logger,
+        ILogger<T> logger,
         Exception ex,
         string path);
+
+    /// <summary>
+    /// Logged at Error level when the token provider could not obtain a token, so the request is not sent (FDW-10743).
+    /// </summary>
+    [MessageLogging(
+        EventId = 91002,
+        Level = LogLevel.Error,
+        Message = "The request to {path} was not sent, because its access token could not be obtained: {reason}")]
+    public static partial IGenericMessage TokenNotObtained(
+        ILogger<T> logger,
+        string path,
+        string reason);
 
     /// <summary>
     /// Logged at Warning level when a session expiry notification is sent after a failed token refresh.
@@ -88,7 +101,7 @@ public static partial class BearerTokenLog
         Level = LogLevel.Warning,
         Message = "Session expired notification sent for request to {path}")]
     public static partial IGenericMessage SessionExpiredNotificationSent(
-        ILogger logger,
+        ILogger<T> logger,
         string path);
 
     /// <summary>
@@ -99,7 +112,7 @@ public static partial class BearerTokenLog
         Level = LogLevel.Trace,
         Message = "Refresh skipped -- another caller refreshed {elapsedMs}ms ago")]
     public static partial IGenericMessage RefreshSkippedRecentlyCompleted(
-        ILogger logger,
+        ILogger<T> logger,
         long elapsedMs);
 
     /// <summary>
@@ -110,5 +123,5 @@ public static partial class BearerTokenLog
         Level = LogLevel.Debug,
         Message = "Refresh coordinator acquired gate, executing refresh")]
     public static partial IGenericMessage RefreshCoordinatorExecuting(
-        ILogger logger);
+        ILogger<T> logger);
 }

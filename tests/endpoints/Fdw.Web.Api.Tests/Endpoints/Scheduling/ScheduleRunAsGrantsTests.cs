@@ -26,11 +26,11 @@ public sealed class ScheduleRunAsGrantsTests
     private ScheduleRunAsGrants Sut()
     {
         _roles.Setup(r => r.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(["pipelines:execute"]));
+            .ReturnsAsync(Result<IReadOnlyCollection<string>>.Succeeded(["pipelines:execute"]));
         _grants
             .Setup(g => g.Issue(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
             .Callback<IReadOnlyCollection<string>, DateTimeOffset, CancellationToken>((permissions, _, _) => _issuedFor = permissions)
-            .ReturnsAsync(GenericResult<RunGrant>.Success(new RunGrant { Id = Guid.NewGuid(), ExpiresAt = Ends, Permissions = ["pipelines:execute"] }));
+            .ReturnsAsync(Result<RunGrant>.Succeeded(new RunGrant { Id = Guid.NewGuid(), ExpiresAt = Ends, Permissions = ["pipelines:execute"] }));
         return new ScheduleRunAsGrants(_grants.Object, _roles.Object);
     }
 
@@ -45,9 +45,9 @@ public sealed class ScheduleRunAsGrantsTests
     public async Task ACallerWhoHoldsThePermissionAndWhatTheyAllowGetsAGrantForExactlyWhatTheyStated()
     {
         var issued = await Sut().Issue(
-            Caller("schedules:run-as-me", "pipelines:execute"), "Nightly", Request(Ends, "pipelines:execute"), ["etl-runner"], NullLogger.Instance, TestContext.Current.CancellationToken);
+            Caller("schedules:run-as-me", "pipelines:execute"), "Nightly", Request(Ends, "pipelines:execute"), ["etl-runner"], NullLogger<ScheduleRunAsGrantsTests>.Instance, TestContext.Current.CancellationToken);
 
-        issued.IsSuccess.ShouldBeTrue(issued.CurrentMessage);
+        issued.HasSucceeded(out _).ShouldBeTrue(issued.CurrentMessage);
         _issuedFor.ShouldNotBeNull().ShouldBe(["pipelines:execute"]);
     }
 
@@ -57,7 +57,7 @@ public sealed class ScheduleRunAsGrantsTests
     public async Task ACallerWithoutThePermissionIsRefusedAndNoGrantIsIssued()
     {
         var issued = await Sut().Issue(
-            Caller("pipelines:execute"), "Nightly", Request(Ends, "pipelines:execute"), ["etl-runner"], NullLogger.Instance, TestContext.Current.CancellationToken);
+            Caller("pipelines:execute"), "Nightly", Request(Ends, "pipelines:execute"), ["etl-runner"], NullLogger<ScheduleRunAsGrantsTests>.Instance, TestContext.Current.CancellationToken);
 
         issued.IsFailure.ShouldBeTrue();
         issued.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("ENDPOINTS10-101003");
@@ -70,7 +70,7 @@ public sealed class ScheduleRunAsGrantsTests
     public async Task AGrantWithNoStatedEndIsRefused()
     {
         var issued = await Sut().Issue(
-            Caller("schedules:run-as-me", "pipelines:execute"), "Nightly", Request(null, "pipelines:execute"), ["etl-runner"], NullLogger.Instance, TestContext.Current.CancellationToken);
+            Caller("schedules:run-as-me", "pipelines:execute"), "Nightly", Request(null, "pipelines:execute"), ["etl-runner"], NullLogger<ScheduleRunAsGrantsTests>.Instance, TestContext.Current.CancellationToken);
 
         issued.IsFailure.ShouldBeTrue();
         issued.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("ENDPOINTS10-21004");
@@ -83,7 +83,7 @@ public sealed class ScheduleRunAsGrantsTests
     public async Task AGrantNeverAllowsMoreThanThePersonWhoGivesItHolds()
     {
         var issued = await Sut().Issue(
-            Caller("schedules:run-as-me", "pipelines:execute"), "Nightly", Request(Ends, "pipelines:execute", "connections:write"), ["etl-runner"], NullLogger.Instance, TestContext.Current.CancellationToken);
+            Caller("schedules:run-as-me", "pipelines:execute"), "Nightly", Request(Ends, "pipelines:execute", "connections:write"), ["etl-runner"], NullLogger<ScheduleRunAsGrantsTests>.Instance, TestContext.Current.CancellationToken);
 
         issued.IsFailure.ShouldBeTrue();
         issued.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("ENDPOINTS10-101005");
@@ -97,7 +97,7 @@ public sealed class ScheduleRunAsGrantsTests
     public async Task AGrantThatAllowsLessThanTheRunRolesCarryIsRefusedSoNoFireIsRefusedEveryTime()
     {
         var issued = await Sut().Issue(
-            Caller("schedules:run-as-me", "pipelines:execute", "datasets:read"), "Nightly", Request(Ends, "datasets:read"), ["etl-runner"], NullLogger.Instance, TestContext.Current.CancellationToken);
+            Caller("schedules:run-as-me", "pipelines:execute", "datasets:read"), "Nightly", Request(Ends, "datasets:read"), ["etl-runner"], NullLogger<ScheduleRunAsGrantsTests>.Instance, TestContext.Current.CancellationToken);
 
         issued.IsFailure.ShouldBeTrue();
         issued.FirstFailureMessage().ShouldNotBeNull().Code.ShouldBe("ENDPOINTS10-21006");
@@ -112,7 +112,7 @@ public sealed class ScheduleRunAsGrantsTests
     {
         var sut = Sut();
         var grant = Guid.NewGuid();
-        _grants.Setup(g => g.Revoke(grant, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _grants.Setup(g => g.Revoke(grant, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         await sut.Revoke(null, TestContext.Current.CancellationToken);
         _grants.Verify(g => g.Revoke(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);

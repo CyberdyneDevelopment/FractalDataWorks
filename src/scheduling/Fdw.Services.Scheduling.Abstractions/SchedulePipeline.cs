@@ -19,32 +19,40 @@ namespace Fdw.Services.Scheduling.Clients.Abstractions;
 public static class SchedulePipeline
 {
     /// <summary>Resolves <paramref name="pipelineId"/> as the caller sees it.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="pipelines">The pipeline client, carrying the caller's identity.</param>
     /// <param name="scheduleName">The schedule being saved, for the refusal.</param>
     /// <param name="pipelineId">The pipeline the schedule names.</param>
     /// <param name="logger">The endpoint's logger.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The pipeline, a refusal when the caller cannot see it, or the failure that stopped the lookup.</returns>
-    public static async Task<IGenericResult<PipelineDetailResponse>> Resolve(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<PipelineDetailResponse>> Resolve<TOwner>(
         IPipelineClient pipelines,
         string scheduleName,
         Guid pipelineId,
-        ILogger logger,
+        ILogger<TOwner> logger,
         CancellationToken cancellationToken = default)
     {
         var pipeline = await pipelines.Get(pipelineId, cancellationToken).ConfigureAwait(false);
-        if (pipeline.IsFailure)
+        if (pipeline.IsCancelled)
+        {
+            return pipeline;
+        }
+
+        if (!pipeline.HasSucceeded(out var pipelineValue))
         {
             // Why the category: the pipeline API answers a pipeline the caller cannot see with a Missing-category
             // code. Any other failure means the check could not be made; it is passed on as it is, never reported
             // as a missing pipeline.
             return pipeline.Code is { } code && ReferenceEquals(ResultCategories.ById(code.Id / 10000), ResultCategories.Missing)
-                ? GenericResult<PipelineDetailResponse>.Failure(SchedulePipelineLog.SchedulePipelineNotFound(logger, scheduleName, pipelineId))
+                ? Failure.From(SchedulePipelineLog<TOwner>.SchedulePipelineNotFound(logger, scheduleName, pipelineId))
                 : pipeline;
         }
 
-        return pipeline.Value is null
-            ? GenericResult<PipelineDetailResponse>.Failure(SchedulePipelineLog.SchedulePipelineLookupEmpty(logger, scheduleName, pipelineId))
+        return pipelineValue is null
+            ? Failure.From(SchedulePipelineLog<TOwner>.SchedulePipelineLookupEmpty(logger, scheduleName, pipelineId))
             : pipeline;
     }
 }

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Resiliency;
@@ -35,47 +36,54 @@ public sealed class RetryNotifyResiliencyType : ResiliencyTypeBase
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult> Execute(
-        Func<CancellationToken, Task<IGenericResult>> runStage,
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Execute(
+        Func<CancellationToken, Task<Result>> runStage,
         IGenericConfiguration config,
         IResiliencyExecutionContext ctx,
         CancellationToken cancellationToken)
     {
         if (config is not RetryNotifyResiliencyConfiguration rnConfig)
         {
-            return GenericResult.Failure(
-                RetryNotifyLog.WrongConfigurationType(NullLogger.Instance, config.GetType().Name));
+            return Failure.From(RetryNotifyLog<RetryNotifyResiliencyType>.WrongConfigurationType(NullLogger<RetryNotifyResiliencyType>.Instance, config.GetType().Name));
         }
 
         if (ctx is not IRetryNotifyResiliencyContext rnCtx)
         {
-            return GenericResult.Failure(
-                RetryNotifyLog.WrongContextType(NullLogger.Instance, ctx.ExecutionId, ctx.GetType().Name));
+            return Failure.From(RetryNotifyLog<RetryNotifyResiliencyType>.WrongContextType(NullLogger<RetryNotifyResiliencyType>.Instance, ctx.ExecutionId, ctx.GetType().Name));
         }
 
-        var refusal = Refusal(rnConfig, rnCtx.Logger);
+        var refusal = Refusal(rnConfig, rnCtx.Logger.ForOwner<RetryNotifyResiliencyType>());
         if (refusal is not null)
         {
-            return GenericResult.Failure(refusal);
+            return Failure.From(refusal);
         }
 
         var maxRetries = rnConfig.MaxRetries!.Value;
-        IGenericResult? lastResult = null;
+        // A success until an attempt runs: the loop returns on every success, so a success after it means no attempt ran.
+        var last = Result.Succeeded();
 
         for (var attempt = 0; attempt <= maxRetries; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            lastResult = await runStage(cancellationToken).ConfigureAwait(false);
+            var attemptResult = await runStage(cancellationToken).ConfigureAwait(false);
+            last = attemptResult;
 
-            if (lastResult.IsSuccess)
-                return lastResult;
+            if (attemptResult.IsSuccess)
+                return attemptResult;
+
+            // Only a failure is retried, read by its status (FDW-6065): a stage that was cancelled is not a failure, so it ends the retries and passes up whole.
+            // IsFailure cannot tell it apart until FDW-6067.
+            if (!attemptResult.IsFailure)
+                return attemptResult;
 
             if (attempt < maxRetries)
             {
-                ResiliencyLog.AttemptFailed(
-                    rnCtx.Logger, ctx.ExecutionId, attempt,
-                    lastResult.FailureReason().Message);
+                ResiliencyLog<RetryNotifyResiliencyType>.AttemptFailed(
+                    rnCtx.Logger.ForOwner<RetryNotifyResiliencyType>(), ctx.ExecutionId, attempt,
+                    attemptResult.FailureReason().Message);
 
                 // Apply backoff delay before the next attempt.
                 var delay = CalculateDelay(rnConfig, attempt);
@@ -85,34 +93,34 @@ public sealed class RetryNotifyResiliencyType : ResiliencyTypeBase
 
         // Why before the notification: a MaxRetries below zero runs no attempt, so no stage failed and there is nothing to
         // notify about. The loop returns on success, so a result here is the last attempt's failure.
-        if (lastResult is null)
+        if (last.IsSuccess)
         {
-            return GenericResult.Failure(
-                RetryNotifyLog.RetriesExhausted(
-                    rnCtx.Logger, ctx.ExecutionId, maxRetries, "Stage failed after max retries"));
+            return Failure.From(RetryNotifyLog<RetryNotifyResiliencyType>.RetriesExhausted(
+                    rnCtx.Logger.ForOwner<RetryNotifyResiliencyType>(), ctx.ExecutionId, maxRetries, "Stage failed after max retries"));
         }
 
-        if (lastResult.IsSuccess)
-            return lastResult;
+        if (!last.IsFailure)
+            return last;
 
         // Terminal failure — all retries exhausted.
-        ResiliencyLog.MaxRetriesExceeded(rnCtx.Logger, ctx.ExecutionId, maxRetries);
+        ResiliencyLog<RetryNotifyResiliencyType>.MaxRetriesExceeded(rnCtx.Logger.ForOwner<RetryNotifyResiliencyType>(), ctx.ExecutionId, maxRetries);
 
         // Send notification.
         await rnCtx.NotifyTerminalFailure(
             rnConfig.NotificationTargetId,
             ctx.ExecutionId,
-            lastResult.FailureReason().Message,
+            last.FailureReason().Message,
             cancellationToken).ConfigureAwait(false);
 
-        ResiliencyLog.NotificationSent(rnCtx.Logger, ctx.ExecutionId, rnConfig.NotificationTargetId);
+        ResiliencyLog<RetryNotifyResiliencyType>.NotificationSent(rnCtx.Logger.ForOwner<RetryNotifyResiliencyType>(), ctx.ExecutionId, rnConfig.NotificationTargetId);
 
-        return lastResult;
+        return last;
     }
 
     // Why a refusal: every value of a policy is its definer's to state (FDW-3931): none has a
     // default. The first one left out, or a backoff kind that is not one, is named.
-    private static IGenericMessage? Refusal(RetryNotifyResiliencyConfiguration config, ILogger logger)
+    [ReturnsResultCodeRange(21002, 21003)]
+    private static IGenericMessage? Refusal(RetryNotifyResiliencyConfiguration config, ILogger<RetryNotifyResiliencyType> logger)
     {
         var unstated = config.MaxRetries is null ? nameof(config.MaxRetries)
             : config.BackoffKind is null ? nameof(config.BackoffKind)
@@ -121,10 +129,10 @@ public sealed class RetryNotifyResiliencyType : ResiliencyTypeBase
             : null;
         if (unstated is not null)
         {
-            return RetryNotifyLog.PolicyValueNotStated(logger, config.Name, unstated);
+            return RetryNotifyLog<RetryNotifyResiliencyType>.PolicyValueNotStated(logger, config.Name, unstated);
         }
 
-        return BackoffKinds.Contains(config.BackoffKind!) ? null : RetryNotifyLog.BackoffKindUnknown(logger, config.Name, config.BackoffKind!);
+        return BackoffKinds.Contains(config.BackoffKind!) ? null : RetryNotifyLog<RetryNotifyResiliencyType>.BackoffKindUnknown(logger, config.Name, config.BackoffKind!);
     }
 
     // Refusal has checked every value and the kind before a delay is worked out.

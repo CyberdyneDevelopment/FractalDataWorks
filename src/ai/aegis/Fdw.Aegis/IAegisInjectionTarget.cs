@@ -25,7 +25,9 @@ public interface IAegisInjectionTarget
     /// <param name="secret">The resolved secret, valid only for the duration of this call.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>A sanitized <see cref="AegisInjectionOutcome"/> — never the secret.</returns>
-    Task<IGenericResult<AegisInjectionOutcome>> Inject(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<AegisInjectionOutcome>> Inject(
         ApprovalRequest request,
         SecretValue secret,
         CancellationToken cancellationToken = default);

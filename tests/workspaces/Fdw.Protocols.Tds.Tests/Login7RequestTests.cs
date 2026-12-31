@@ -14,20 +14,20 @@ public sealed class Login7RequestTests
     [Fact]
     public void EveryFieldIsReadFromItsOffset()
     {
-        var login = Login7Request.Parse(new Login7Payload().Build(), NullLogger.Instance);
+        var login = Login7Request.Parse(new Login7Payload().Build(), NullLogger<Login7RequestTests>.Instance);
 
-        login.IsSuccess.ShouldBeTrue();
-        login.Value!.TdsVersion.ShouldBe(TdsVersions.Tds74);
-        login.Value.PacketSize.ShouldBe(8000);
-        login.Value.HostName.ShouldBe("WORKSTATION");
-        login.Value.UserName.ShouldBe("vendor");
-        login.Value.ApplicationName.ShouldBe("Microsoft SQL Server Management Studio");
-        login.Value.ServerName.ShouldBe("fdwsql");
-        login.Value.ClientInterfaceName.ShouldBe("Core Microsoft SqlClient Data Provider");
-        login.Value.Database.ShouldBe("Warehouse");
-        login.Value.UsesIntegratedSecurity.ShouldBeFalse();
-        login.Value.ChangesPassword.ShouldBeFalse();
-        login.Value.HasFeatureExtension.ShouldBeFalse();
+        login.HasSucceeded(out var loginValue).ShouldBeTrue();
+        loginValue!.TdsVersion.ShouldBe(TdsVersions.Tds74);
+        loginValue.PacketSize.ShouldBe(8000);
+        loginValue.HostName.ShouldBe("WORKSTATION");
+        loginValue.UserName.ShouldBe("vendor");
+        loginValue.ApplicationName.ShouldBe("Microsoft SQL Server Management Studio");
+        loginValue.ServerName.ShouldBe("fdwsql");
+        loginValue.ClientInterfaceName.ShouldBe("Core Microsoft SqlClient Data Provider");
+        loginValue.Database.ShouldBe("Warehouse");
+        loginValue.UsesIntegratedSecurity.ShouldBeFalse();
+        loginValue.ChangesPassword.ShouldBeFalse();
+        loginValue.HasFeatureExtension.ShouldBeFalse();
     }
 
     [Theory]
@@ -36,44 +36,44 @@ public sealed class Login7RequestTests
     [InlineData("")]
     public void ThePasswordIsDeobfuscated(string password)
     {
-        var login = Login7Request.Parse(new Login7Payload { Password = password }.Build(), NullLogger.Instance);
+        var login = Login7Request.Parse(new Login7Payload { Password = password }.Build(), NullLogger<Login7RequestTests>.Instance);
 
-        login.Value!.Password.ShouldBe(password);
+        login.ShouldHaveSucceeded()!.Password.ShouldBe(password);
     }
 
     [Fact]
     public void ThePasswordIsNeverInTheLoginsText()
     {
-        var login = Login7Request.Parse(new Login7Payload { Password = "hunter2-secret" }.Build(), NullLogger.Instance);
+        var login = Login7Request.Parse(new Login7Payload { Password = "hunter2-secret" }.Build(), NullLogger<Login7RequestTests>.Instance);
 
-        login.Value!.ToString().ShouldNotContain("hunter2-secret");
+        login.ShouldHaveSucceeded()!.ToString().ShouldNotContain("hunter2-secret");
     }
 
     [Fact]
     public void IntegratedSecurityAndAPasswordChangeAreSeen()
     {
-        var login = Login7Request.Parse(new Login7Payload { IntegratedSecurity = true, ChangePassword = "new-one" }.Build(), NullLogger.Instance);
+        var login = Login7Request.Parse(new Login7Payload { IntegratedSecurity = true, ChangePassword = "new-one" }.Build(), NullLogger<Login7RequestTests>.Instance);
 
-        login.Value!.UsesIntegratedSecurity.ShouldBeTrue();
-        login.Value.ChangesPassword.ShouldBeTrue();
+        login.ShouldHaveSucceeded()!.UsesIntegratedSecurity.ShouldBeTrue();
+        login.ShouldHaveSucceeded().ChangesPassword.ShouldBeTrue();
     }
 
     [Fact]
     public void RequestedFeaturesAreRead()
     {
         var login = Login7Request.Parse(
-            new Login7Payload { Features = [Login7Request.FederatedAuthenticationFeature, 0x0A] }.Build(), NullLogger.Instance);
+            new Login7Payload { Features = [Login7Request.FederatedAuthenticationFeature, 0x0A] }.Build(), NullLogger<Login7RequestTests>.Instance);
 
-        login.Value!.HasFeatureExtension.ShouldBeTrue();
-        login.Value.Requests(Login7Request.FederatedAuthenticationFeature).ShouldBeTrue();
-        login.Value.Requests(0x0A).ShouldBeTrue();
-        login.Value.Requests(0x04).ShouldBeFalse();
+        login.ShouldHaveSucceeded()!.HasFeatureExtension.ShouldBeTrue();
+        login.ShouldHaveSucceeded().Requests(Login7Request.FederatedAuthenticationFeature).ShouldBeTrue();
+        login.ShouldHaveSucceeded().Requests(0x0A).ShouldBeTrue();
+        login.ShouldHaveSucceeded().Requests(0x04).ShouldBeFalse();
     }
 
     [Fact]
     public void APayloadShorterThanTheFixedPartIsRefused()
     {
-        Login7Request.Parse(new byte[40], NullLogger.Instance).IsFailure.ShouldBeTrue();
+        Login7Request.Parse(new byte[40], NullLogger<Login7RequestTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -83,6 +83,6 @@ public sealed class Login7RequestTests
         payload[42] = 0xFF;
         payload[43] = 0x7F;
 
-        Login7Request.Parse(payload, NullLogger.Instance).IsFailure.ShouldBeTrue();
+        Login7Request.Parse(payload, NullLogger<Login7RequestTests>.Instance).IsFailure.ShouldBeTrue();
     }
 }

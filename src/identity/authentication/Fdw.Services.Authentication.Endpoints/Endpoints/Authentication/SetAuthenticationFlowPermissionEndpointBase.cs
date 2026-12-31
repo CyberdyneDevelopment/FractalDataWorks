@@ -23,7 +23,7 @@ public abstract class SetAuthenticationFlowPermissionEndpointBase : Authenticati
     /// <summary>Initializes a new instance of the <see cref="SetAuthenticationFlowPermissionEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="administration">Makes the change.</param>
-    protected SetAuthenticationFlowPermissionEndpointBase(ILogger logger, IAuthenticationFlowAdministration administration)
+    protected SetAuthenticationFlowPermissionEndpointBase(ILogger<SetAuthenticationFlowPermissionEndpointBase> logger, IAuthenticationFlowAdministration administration)
         : base(logger, administration)
     {
     }
@@ -45,11 +45,11 @@ public abstract class SetAuthenticationFlowPermissionEndpointBase : Authenticati
     {
         if (string.IsNullOrWhiteSpace(req.Permission))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(AuthenticationEndpointLog.SetAuthenticationFlowPermissionPermissionIsRequired(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(AuthenticationEndpointLog<AuthenticationFlowChangeEndpointBase<SetAuthenticationFlowPermissionRequest>>.SetAuthenticationFlowPermissionPermissionIsRequired(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        AuthenticationEndpointLog.FlowChangeRequested(EndpointLogger, "require '" + req.Permission + "' on", req.Name);
+        AuthenticationEndpointLog<AuthenticationFlowChangeEndpointBase<SetAuthenticationFlowPermissionRequest>>.FlowChangeRequested(EndpointLogger, "require '" + req.Permission + "' on", req.Name);
         await SendChange(req.Name, administrator => Administration.RequirePermission(req.Name, req.Permission, administrator, ct), ct).ConfigureAwait(false);
     }
 }

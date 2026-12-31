@@ -42,124 +42,120 @@ public sealed class ResiliencyPipelineFactory : IResiliencyPipelineFactory
         _pipelineCache = new ConcurrentDictionary<string, ResiliencePipeline>(StringComparer.Ordinal);
         _genericPipelineCache = new ConcurrentDictionary<string, object>(StringComparer.Ordinal);
 
-        ResiliencyLog.FactoryInitialized(_logger, ResiliencyPolicies.All().Count);
+        ResiliencyLog<ResiliencyPipelineFactory>.FactoryInitialized(_logger, ResiliencyPolicies.All().Count);
     }
 
     /// <inheritdoc />
-    public IGenericResult<ResiliencePipeline> GetOrCreate(
+    [ReturnsResultCodes(61000, 91000)]
+    public Result<ResiliencePipeline> GetOrCreate(
         IResiliencyPolicy policy,
         string operationName)
     {
         if (policy == null)
         {
-            return GenericResult<ResiliencePipeline>.Failure(
-                ResiliencyLog.InvalidPolicyConfiguration(_logger, "null", "Policy cannot be null"));
+            return Failure.From(ResiliencyLog<ResiliencyPipelineFactory>.InvalidPolicyConfiguration(_logger, "null", "Policy cannot be null"));
         }
 
         var cacheKey = policy.Name;
         if (_pipelineCache.TryGetValue(cacheKey, out var cachedPipeline))
         {
-            ResiliencyLog.PipelineRetrievedFromCache(_logger, cacheKey);
-            return GenericResult<ResiliencePipeline>.Success(cachedPipeline);
+            ResiliencyLog<ResiliencyPipelineFactory>.PipelineRetrievedFromCache(_logger, cacheKey);
+            return Result<ResiliencePipeline>.Succeeded(cachedPipeline);
         }
 
         try
         {
-            ResiliencyLog.CreatingPipeline(_logger, policy.Name);
+            ResiliencyLog<ResiliencyPipelineFactory>.CreatingPipeline(_logger, policy.Name);
 
             var pipeline = Create(policy, operationName);
 
             if (_pipelineCache.TryAdd(cacheKey, pipeline))
             {
-                ResiliencyLog.PipelineCreatedAndCached(_logger, cacheKey);
+                ResiliencyLog<ResiliencyPipelineFactory>.PipelineCreatedAndCached(_logger, cacheKey);
             }
 
-            ResiliencyLog.PolicyRegistered(_logger, policy.Name, policy.MaxRetries);
-            return GenericResult<ResiliencePipeline>.Success(pipeline);
+            ResiliencyLog<ResiliencyPipelineFactory>.PolicyRegistered(_logger, policy.Name, policy.MaxRetries);
+            return Result<ResiliencePipeline>.Succeeded(pipeline);
         }
         catch (Exception ex)
         {
-            return GenericResult<ResiliencePipeline>.Failure(
-                ResiliencyLog.PipelineExecutionException(_logger, ex, operationName));
+            return Failure.From(ResiliencyLog<ResiliencyPipelineFactory>.PipelineExecutionException(_logger, ex, operationName));
         }
     }
 
     /// <inheritdoc />
-    public IGenericResult<ResiliencePipeline> GetOrCreate(
+    [ReturnsResultCodes(31000, 61000, 91000)]
+    public Result<ResiliencePipeline> GetOrCreate(
         string policyName,
         string operationName)
     {
         if (string.IsNullOrEmpty(policyName))
         {
-            return GenericResult<ResiliencePipeline>.Failure(
-                ResiliencyLog.InvalidPolicyConfiguration(_logger, "empty", "Policy name cannot be null or empty"));
+            return Failure.From(ResiliencyLog<ResiliencyPipelineFactory>.InvalidPolicyConfiguration(_logger, "empty", "Policy name cannot be null or empty"));
         }
 
         var policy = ResiliencyPolicies.ByName(policyName);
         if (policy == ResiliencyPolicies.NotFound)
         {
-            return GenericResult<ResiliencePipeline>.Failure(
-                ResiliencyLog.PolicyNotFound(_logger, policyName));
+            return Failure.From(ResiliencyLog<ResiliencyPipelineFactory>.PolicyNotFound(_logger, policyName));
         }
 
         return GetOrCreate(policy, operationName);
     }
 
     /// <inheritdoc />
-    public IGenericResult<ResiliencePipeline<TResult>> GetOrCreatePipeline<TResult>(
+    [ReturnsResultCodes(61000, 91000)]
+    public Result<ResiliencePipeline<TResult>> GetOrCreatePipeline<TResult>(
         IResiliencyPolicy policy,
         string operationName)
     {
         if (policy == null)
         {
-            return GenericResult<ResiliencePipeline<TResult>>.Failure(
-                ResiliencyLog.InvalidPolicyConfiguration(_logger, "null", "Policy cannot be null"));
+            return Failure.From(ResiliencyLog<ResiliencyPipelineFactory>.InvalidPolicyConfiguration(_logger, "null", "Policy cannot be null"));
         }
 
         var cacheKey = $"{policy.Name}_{typeof(TResult).FullName}";
         if (_genericPipelineCache.TryGetValue(cacheKey, out var cached) && cached is ResiliencePipeline<TResult> cachedPipeline)
         {
-            ResiliencyLog.PipelineRetrievedFromCache(_logger, cacheKey);
-            return GenericResult<ResiliencePipeline<TResult>>.Success(cachedPipeline);
+            ResiliencyLog<ResiliencyPipelineFactory>.PipelineRetrievedFromCache(_logger, cacheKey);
+            return Result<ResiliencePipeline<TResult>>.Succeeded(cachedPipeline);
         }
 
         try
         {
-            ResiliencyLog.CreatingPipeline(_logger, policy.Name);
+            ResiliencyLog<ResiliencyPipelineFactory>.CreatingPipeline(_logger, policy.Name);
 
             var pipeline = CreateGenericPipeline<TResult>(policy, operationName);
 
             if (_genericPipelineCache.TryAdd(cacheKey, pipeline))
             {
-                ResiliencyLog.PipelineCreatedAndCached(_logger, cacheKey);
+                ResiliencyLog<ResiliencyPipelineFactory>.PipelineCreatedAndCached(_logger, cacheKey);
             }
 
-            ResiliencyLog.PolicyRegistered(_logger, policy.Name, policy.MaxRetries);
-            return GenericResult<ResiliencePipeline<TResult>>.Success(pipeline);
+            ResiliencyLog<ResiliencyPipelineFactory>.PolicyRegistered(_logger, policy.Name, policy.MaxRetries);
+            return Result<ResiliencePipeline<TResult>>.Succeeded(pipeline);
         }
         catch (Exception ex)
         {
-            return GenericResult<ResiliencePipeline<TResult>>.Failure(
-                ResiliencyLog.PipelineExecutionException(_logger, ex, operationName));
+            return Failure.From(ResiliencyLog<ResiliencyPipelineFactory>.PipelineExecutionException(_logger, ex, operationName));
         }
     }
 
     /// <inheritdoc />
-    public IGenericResult<ResiliencePipeline<TResult>> GetOrCreatePipeline<TResult>(
+    [ReturnsResultCodes(31000, 61000, 91000)]
+    public Result<ResiliencePipeline<TResult>> GetOrCreatePipeline<TResult>(
         string policyName,
         string operationName)
     {
         if (string.IsNullOrEmpty(policyName))
         {
-            return GenericResult<ResiliencePipeline<TResult>>.Failure(
-                ResiliencyLog.InvalidPolicyConfiguration(_logger, "empty", "Policy name cannot be null or empty"));
+            return Failure.From(ResiliencyLog<ResiliencyPipelineFactory>.InvalidPolicyConfiguration(_logger, "empty", "Policy name cannot be null or empty"));
         }
 
         var policy = ResiliencyPolicies.ByName(policyName);
         if (policy == ResiliencyPolicies.NotFound)
         {
-            return GenericResult<ResiliencePipeline<TResult>>.Failure(
-                ResiliencyLog.PolicyNotFound(_logger, policyName));
+            return Failure.From(ResiliencyLog<ResiliencyPipelineFactory>.PolicyNotFound(_logger, policyName));
         }
 
         return GetOrCreatePipeline<TResult>(policy, operationName);
@@ -174,7 +170,7 @@ public sealed class ResiliencyPipelineFactory : IResiliencyPipelineFactory
 
     private ResiliencePipeline Create(IResiliencyPolicy policy, string operationName)
     {
-        ResiliencyLog.PolicyConfiguration(
+        ResiliencyLog<ResiliencyPipelineFactory>.PolicyConfiguration(
             _logger,
             policy.Name,
             policy.MaxRetries,
@@ -191,7 +187,7 @@ public sealed class ResiliencyPipelineFactory : IResiliencyPipelineFactory
 
     private ResiliencePipeline<TResult> CreateGenericPipeline<TResult>(IResiliencyPolicy policy, string operationName)
     {
-        ResiliencyLog.PolicyConfiguration(
+        ResiliencyLog<ResiliencyPipelineFactory>.PolicyConfiguration(
             _logger,
             policy.Name,
             policy.MaxRetries,
@@ -265,7 +261,7 @@ public sealed class ResiliencyPipelineFactory : IResiliencyPipelineFactory
         // Use a reasonable default timeout based on the policy's max delay and retries
         var timeout = TimeSpan.FromSeconds(Math.Max(30, policy.MaxDelay.TotalSeconds * (policy.MaxRetries + 1)));
 
-        ResiliencyLog.TimeoutConfigured(_logger, (int)timeout.TotalSeconds, operationName);
+        ResiliencyLog<ResiliencyPipelineFactory>.TimeoutConfigured(_logger, (int)timeout.TotalSeconds, operationName);
 
         return new TimeoutStrategyOptions
         {
@@ -283,8 +279,8 @@ public sealed class ResiliencyPipelineFactory : IResiliencyPipelineFactory
     {
         return args =>
         {
-            ResiliencyLog.RetryAttempt(_logger, args.AttemptNumber, maxRetries, operationName);
-            ResiliencyLog.RetryDelayApplied(_logger, args.RetryDelay.TotalMilliseconds, operationName);
+            ResiliencyLog<ResiliencyPipelineFactory>.RetryAttempt(_logger, args.AttemptNumber, maxRetries, operationName);
+            ResiliencyLog<ResiliencyPipelineFactory>.RetryDelayApplied(_logger, args.RetryDelay.TotalMilliseconds, operationName);
             return ValueTask.CompletedTask;
         };
     }
@@ -294,8 +290,8 @@ public sealed class ResiliencyPipelineFactory : IResiliencyPipelineFactory
     {
         return args =>
         {
-            ResiliencyLog.RetryAttempt(_logger, args.AttemptNumber, maxRetries, operationName);
-            ResiliencyLog.RetryDelayApplied(_logger, args.RetryDelay.TotalMilliseconds, operationName);
+            ResiliencyLog<ResiliencyPipelineFactory>.RetryAttempt(_logger, args.AttemptNumber, maxRetries, operationName);
+            ResiliencyLog<ResiliencyPipelineFactory>.RetryDelayApplied(_logger, args.RetryDelay.TotalMilliseconds, operationName);
             return ValueTask.CompletedTask;
         };
     }
@@ -305,7 +301,7 @@ public sealed class ResiliencyPipelineFactory : IResiliencyPipelineFactory
     {
         return _ =>
         {
-            ResiliencyLog.CircuitBreakerOpened(_logger, operationName, (int)duration.TotalSeconds);
+            ResiliencyLog<ResiliencyPipelineFactory>.CircuitBreakerOpened(_logger, operationName, (int)duration.TotalSeconds);
             return ValueTask.CompletedTask;
         };
     }
@@ -315,7 +311,7 @@ public sealed class ResiliencyPipelineFactory : IResiliencyPipelineFactory
     {
         return _ =>
         {
-            ResiliencyLog.CircuitBreakerOpened(_logger, operationName, (int)duration.TotalSeconds);
+            ResiliencyLog<ResiliencyPipelineFactory>.CircuitBreakerOpened(_logger, operationName, (int)duration.TotalSeconds);
             return ValueTask.CompletedTask;
         };
     }
@@ -325,7 +321,7 @@ public sealed class ResiliencyPipelineFactory : IResiliencyPipelineFactory
     {
         return _ =>
         {
-            ResiliencyLog.CircuitBreakerClosed(_logger, operationName);
+            ResiliencyLog<ResiliencyPipelineFactory>.CircuitBreakerClosed(_logger, operationName);
             return ValueTask.CompletedTask;
         };
     }
@@ -335,7 +331,7 @@ public sealed class ResiliencyPipelineFactory : IResiliencyPipelineFactory
     {
         return _ =>
         {
-            ResiliencyLog.CircuitBreakerClosed(_logger, operationName);
+            ResiliencyLog<ResiliencyPipelineFactory>.CircuitBreakerClosed(_logger, operationName);
             return ValueTask.CompletedTask;
         };
     }
@@ -345,7 +341,7 @@ public sealed class ResiliencyPipelineFactory : IResiliencyPipelineFactory
     {
         return _ =>
         {
-            ResiliencyLog.CircuitBreakerHalfOpen(_logger, operationName);
+            ResiliencyLog<ResiliencyPipelineFactory>.CircuitBreakerHalfOpen(_logger, operationName);
             return ValueTask.CompletedTask;
         };
     }
@@ -355,7 +351,7 @@ public sealed class ResiliencyPipelineFactory : IResiliencyPipelineFactory
     {
         return _ =>
         {
-            ResiliencyLog.CircuitBreakerHalfOpen(_logger, operationName);
+            ResiliencyLog<ResiliencyPipelineFactory>.CircuitBreakerHalfOpen(_logger, operationName);
             return ValueTask.CompletedTask;
         };
     }
@@ -365,7 +361,7 @@ public sealed class ResiliencyPipelineFactory : IResiliencyPipelineFactory
     {
         return args =>
         {
-            ResiliencyLog.OperationTimedOut(_logger, operationName, (int)args.Timeout.TotalSeconds);
+            ResiliencyLog<ResiliencyPipelineFactory>.OperationTimedOut(_logger, operationName, (int)args.Timeout.TotalSeconds);
             return ValueTask.CompletedTask;
         };
     }

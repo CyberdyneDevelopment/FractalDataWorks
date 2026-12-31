@@ -19,7 +19,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 /// <summary>
 /// Base class for API clients providing standard HTTP operations with
-/// integrated structured logging and GenericResult error handling.
+/// integrated structured logging and Result error handling.
 /// </summary>
 public abstract class ApiClientBase
 {
@@ -42,7 +42,7 @@ public abstract class ApiClientBase
     /// <summary>
     /// Gets the logger.
     /// </summary>
-    protected ILogger Logger { get; }
+    protected ILogger<ApiClientBase> Logger { get; }
 
     /// <summary>
     /// Resolves the absolute request URI for a relative path.
@@ -73,26 +73,27 @@ public abstract class ApiClientBase
     /// <summary>
     /// Performs a GET request and deserializes the response.
     /// </summary>
-    protected async Task<IGenericResult<T>> Get<T>(string path, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected async Task<Result<T>> Get<T>(string path, CancellationToken ct = default)
     {
-        ClientLog.SendingRequest(Logger, "GET", RequestUri(path));
+        ClientLog<ApiClientBase>.SendingRequest(Logger, "GET", RequestUri(path));
         try
         {
             var result = await HttpClient.GetFromJsonAsync<T>(path, SharedJsonOptions, ct).ConfigureAwait(false);
             if (result is null)
             {
-                return GenericResult<T>.Failure(
-                    ClientLog.NullResponseBody(Logger, "GET", RequestUri(path)));
+                return Failure.From(ClientLog<ApiClientBase>.NullResponseBody(Logger, "GET", RequestUri(path)));
             }
 
-            ClientLog.RequestCompleted(Logger, "GET", RequestUri(path));
-            return GenericResult<T>.Success(result);
+            ClientLog<ApiClientBase>.RequestCompleted(Logger, "GET", RequestUri(path));
+            return Result<T>.Succeeded(result);
         }
         catch (HttpRequestException ex)
         {
-            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
-            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
-                return Refused(refusal, ex, "GET", path).ToNewResult<T>();
+            // The host did not send the request (an address not allowed, a token not obtained): the refusal's own code and status, not the exception's text.
+            if (RequestNotSentException.RefusalIn(ex) is { } refusal)
+                return Refused(refusal, ex, "GET", path).PassUp<T>();
 
             // Why branch on StatusCode: GetFromJsonAsync throws on any non-success response, with
             // .NET populating StatusCode from that response since .NET 5 -- a null StatusCode is
@@ -103,21 +104,22 @@ public abstract class ApiClientBase
                 var details = ResultDetails.Create()
                     .With("method", "GET").With("uri", RequestUri(path))
                     .With("statusCode", (int)ex.StatusCode.Value).With("detail", ex.Message);
-                return GenericResult<T>.Failure(code, Logger, details);
+                return Failure.From(code, Logger, details);
             }
 
-            return GenericResult<T>.Failure(
-                ClientLog.HttpRequestFailed(Logger, ex, "GET", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.HttpRequestFailed(Logger, ex, "GET", RequestUri(path), ex.Message));
         }
         catch (JsonException ex)
         {
-            return GenericResult<T>.Failure(
-                ClientLog.DeserializationFailed(Logger, ex, "GET", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.DeserializationFailed(Logger, ex, "GET", RequestUri(path), ex.Message));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return Cancelled.From(ClientLog<ApiClientBase>.RequestCancelled(Logger, "GET", RequestUri(path)));
         }
         catch (Exception ex)
         {
-            return GenericResult<T>.Failure(
-                ClientLog.UnexpectedError(Logger, ex, "GET", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.UnexpectedError(Logger, ex, "GET", RequestUri(path), ex.Message));
         }
     }
 
@@ -129,15 +131,17 @@ public abstract class ApiClientBase
     /// <remarks>
     /// Each request after the first adds <c>skip</c>, the number of items read so far; no page size is sent, so the host's paging settings give it. A page that fails ends the
     /// read with its own failure, and the items of the pages before it are not answered, since a shorter list would hide what the later pages hold. A page that says
-    /// <c>hasMore</c> and holds no item cannot advance the read and fails it, with <see cref="ClientLog.PageDidNotAdvance"/>; a page that states a <c>skip</c> other than
-    /// the one asked (a host that ignores it) fails it too, with <see cref="ClientLog.PageNotFromTheSkipAsked"/>, so the read never goes round the same page. A call that states a page of its own, with a
+    /// <c>hasMore</c> and holds no item cannot advance the read and fails it, with <see cref="ClientLog{T}.PageDidNotAdvance"/>; a page that states a <c>skip</c> other than
+    /// the one asked (a host that ignores it) fails it too, with <see cref="ClientLog{T}.PageNotFromTheSkipAsked"/>, so the read never goes round the same page. A call that states a page of its own, with a
     /// <c>skip</c> or <c>take</c> in its path, reads that page with <see cref="GetPage{T}"/> and says so by that name.
     /// </remarks>
     /// <typeparam name="T">The item type.</typeparam>
     /// <param name="path">The relative request path, with its own query or none, and no <c>skip</c> of its own.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>Every item of every page, or the failure of the page that failed.</returns>
-    protected async Task<IGenericResult<IReadOnlyList<T>>> GetList<T>(string path, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected async Task<Result<IReadOnlyList<T>>> GetList<T>(string path, CancellationToken ct = default)
     {
         var items = new List<T>();
         var leftOut = new List<IGenericMessage>();
@@ -145,26 +149,26 @@ public abstract class ApiClientBase
         {
             var uri = items.Count == 0 ? path : $"{path}{(path.Contains('?', StringComparison.Ordinal) ? '&' : '?')}skip={items.Count}";
             var page = await ReadListPage<T>(uri, ct).ConfigureAwait(false);
-            if (!page.IsSuccess || page.Value is not { } read)
+            if (!page.HasSucceeded(out var read) || read is null)
             {
-                return page.ToNewResult<IReadOnlyList<T>>();
+                return page.PassUp<IReadOnlyList<T>>();
             }
 
             if (read.Skip is { } answered && answered != items.Count)
             {
-                return GenericResult<IReadOnlyList<T>>.Failure(ClientLog.PageNotFromTheSkipAsked(Logger, "GET", RequestUri(uri), answered, items.Count));
+                return Failure.From(ClientLog<ApiClientBase>.PageNotFromTheSkipAsked(Logger, "GET", RequestUri(uri), answered, items.Count));
             }
 
             items.AddRange(read.Items);
             leftOut.AddRange(read.LeftOut);
             if (!read.HasMore)
             {
-                return GenericResult<IReadOnlyList<T>>.Success(items, leftOut);
+                return Result<IReadOnlyList<T>>.Succeeded(items, [.. leftOut]);
             }
 
             if (read.Items.Count == 0)
             {
-                return GenericResult<IReadOnlyList<T>>.Failure(ClientLog.PageDidNotAdvance(Logger, "GET", RequestUri(uri)));
+                return Failure.From(ClientLog<ApiClientBase>.PageDidNotAdvance(Logger, "GET", RequestUri(uri)));
             }
         }
     }
@@ -180,24 +184,28 @@ public abstract class ApiClientBase
     /// <param name="path">The relative request path, with the page it asks for.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The items of that one page, or the failure of its read.</returns>
-    protected async Task<IGenericResult<IReadOnlyList<T>>> GetPage<T>(string path, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected async Task<Result<IReadOnlyList<T>>> GetPage<T>(string path, CancellationToken ct = default)
     {
         var page = await ReadListPage<T>(path, ct).ConfigureAwait(false);
-        return page.IsSuccess && page.Value is { } read
-            ? GenericResult<IReadOnlyList<T>>.Success(read.Items, read.LeftOut)
-            : page.ToNewResult<IReadOnlyList<T>>();
+        return page.HasSucceeded(out var read) && read is not null
+            ? Result<IReadOnlyList<T>>.Succeeded(read.Items, [.. read.LeftOut])
+            : page.PassUp<IReadOnlyList<T>>();
     }
 
     // One answer of a list endpoint: its items, whether it says another page follows, and the members it left out.
-    private async Task<IGenericResult<ListPageRead<T>>> ReadListPage<T>(string path, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<ListPageRead<T>>> ReadListPage<T>(string path, CancellationToken ct)
     {
-        ClientLog.SendingRequest(Logger, "GET", RequestUri(path));
+        ClientLog<ApiClientBase>.SendingRequest(Logger, "GET", RequestUri(path));
         try
         {
             var response = await HttpClient.GetAsync(path, ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                return (await NonSuccessDetail("GET", path, response, ct).ConfigureAwait(false)).ToNewResult<ListPageRead<T>>();
+                return (await NonSuccessDetail("GET", path, response, ct).ConfigureAwait(false)).PassUp<ListPageRead<T>>();
             }
 
             using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
@@ -214,8 +222,7 @@ public abstract class ApiClientBase
             }
             else
             {
-                return GenericResult<ListPageRead<T>>.Failure(
-                    ClientLog.ResponseShapeUnrecognized(Logger, "GET", RequestUri(path)));
+                return Failure.From(ClientLog<ApiClientBase>.ResponseShapeUnrecognized(Logger, "GET", RequestUri(path)));
             }
 
             // A streamed page writes its error after its items: the status was already 200 when the
@@ -224,31 +231,31 @@ public abstract class ApiClientBase
                 && doc.RootElement.TryGetProperty("error", out var error)
                 && error.ValueKind != JsonValueKind.Null)
             {
-                return GenericResult<ListPageRead<T>>.Failure(
-                    ClientLog.PageEndedEarly(Logger, "GET", RequestUri(path), error.GetRawText()));
+                return Failure.From(ClientLog<ApiClientBase>.PageEndedEarly(Logger, "GET", RequestUri(path), error.GetRawText()));
             }
 
-            ClientLog.RequestCompleted(Logger, "GET", RequestUri(path));
-            return GenericResult<ListPageRead<T>>.Success(new ListPageRead<T>(items ?? [], HasMore(doc.RootElement), Skip(doc.RootElement), LeftOut(doc.RootElement)));
+            ClientLog<ApiClientBase>.RequestCompleted(Logger, "GET", RequestUri(path));
+            return Result<ListPageRead<T>>.Succeeded(new ListPageRead<T>(items ?? [], HasMore(doc.RootElement), Skip(doc.RootElement), LeftOut(doc.RootElement)));
         }
         catch (HttpRequestException ex)
         {
-            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
-            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
-                return Refused(refusal, ex, "GET", path).ToNewResult<ListPageRead<T>>();
+            // The host did not send the request (an address not allowed, a token not obtained): the refusal's own code and status, not the exception's text.
+            if (RequestNotSentException.RefusalIn(ex) is { } refusal)
+                return Refused(refusal, ex, "GET", path).PassUp<ListPageRead<T>>();
 
-            return GenericResult<ListPageRead<T>>.Failure(
-                ClientLog.HttpRequestFailed(Logger, ex, "GET", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.HttpRequestFailed(Logger, ex, "GET", RequestUri(path), ex.Message));
         }
         catch (JsonException ex)
         {
-            return GenericResult<ListPageRead<T>>.Failure(
-                ClientLog.DeserializationFailed(Logger, ex, "GET", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.DeserializationFailed(Logger, ex, "GET", RequestUri(path), ex.Message));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return Cancelled.From(ClientLog<ApiClientBase>.RequestCancelled(Logger, "GET", RequestUri(path)));
         }
         catch (Exception ex)
         {
-            return GenericResult<ListPageRead<T>>.Failure(
-                ClientLog.UnexpectedError(Logger, ex, "GET", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.UnexpectedError(Logger, ex, "GET", RequestUri(path), ex.Message));
         }
     }
 
@@ -285,7 +292,9 @@ public abstract class ApiClientBase
     /// caller downstream (a proxy endpoint, for instance) can answer with the status the server
     /// really sent instead of one fixed status for every kind of failure.
     /// </summary>
-    private async Task<IGenericResult> NonSuccessDetail(string method, string path, HttpResponseMessage response, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> NonSuccessDetail(string method, string path, HttpResponseMessage response, CancellationToken ct)
     {
         string detail;
         string? reason;
@@ -324,7 +333,7 @@ public abstract class ApiClientBase
             .With("statusCode", (int)response.StatusCode).With("detail", detail).With("reason", reason)
             .With(ResultDetailKeys.UpstreamReferenceId, upstreamReferenceId).With(ResultDetailKeys.UpstreamCode, upstreamCode)
             .With(ResultDetailKeys.ExecutionId, executionId);
-        return GenericResult.Failure(code, Logger, details);
+        return Failure.From(code, Logger, details);
     }
 
     // The body as a JSON object, or null when it is not one. Only text that starts with '{' can carry a problem body's detail or
@@ -333,7 +342,7 @@ public abstract class ApiClientBase
     // and gives no reason either; the coded failure for the upstream's status is kept in every case.
     private JsonDocument? ObjectBody(string body, string method, string path)
     {
-        if (!body.TrimStart().StartsWith('{'))
+        if (!body.TrimStart().AsSpan().StartsWith('{'))
         {
             return null;
         }
@@ -344,7 +353,7 @@ public abstract class ApiClientBase
         }
         catch (JsonException ex)
         {
-            ClientLog.UpstreamBodyNotJson(Logger, ex, method, RequestUri(path), ex.Message);
+            ClientLog<ApiClientBase>.UpstreamBodyNotJson(Logger, ex, method, RequestUri(path), ex.Message);
             return null;
         }
     }
@@ -359,26 +368,33 @@ public abstract class ApiClientBase
     /// the exception is chained as the inner result rather than folded into a string, so it
     /// survives on the result the same way any other caught exception does here.
     /// </summary>
-    private IGenericResult ChainedNonSuccess(HttpResponseMessage response, string method, string path, Exception ex)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result ChainedNonSuccess(HttpResponseMessage response, string method, string path, Exception ex)
     {
         var code = ClientResultCodes.ByName(StatusCode(response.StatusCode));
         var details = ResultDetails.Create()
             .With("method", method).With("uri", RequestUri(path))
             .With("statusCode", (int)response.StatusCode).With("detail", ex.Message);
-        var inner = GenericResult.Failure(ClientLog.HttpRequestFailed(Logger, ex, method, RequestUri(path), ex.Message));
-        return GenericResult.Chain(code, inner, Logger, details);
+        var inner = Failure.From(ClientLog<ApiClientBase>.HttpRequestFailed(Logger, ex, method, RequestUri(path), ex.Message));
+        return inner.Chain(code, Logger, details);
     }
 
-    /// <summary>Answers a request the allowed-address handler refused: the refusal's own code, details and status, with the exception that carried it as the cause.</summary>
+    /// <summary>Answers a request the host did not send: the refusal's own code, details and status, with the exception that carried it as the cause.</summary>
     /// <param name="refusal">The refusal the exception carried.</param>
     /// <param name="ex">The exception the HTTP stack raised.</param>
     /// <param name="method">The HTTP method of the request.</param>
     /// <param name="path">The path of the request.</param>
-    /// <returns>The refusal chained over the failure of the request; a refusal that states no code or details is returned as it is, for it is already a failure.</returns>
-    private IGenericResult Refused(IGenericResult refusal, HttpRequestException ex, string method, string path)
+    /// <returns>The refusal chained over the failure of the request; a cancel, or a refusal that states no code or details, is returned as it is.</returns>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result Refused(Result refusal, HttpRequestException ex, string method, string path)
     {
-        var cause = GenericResult.Failure(ClientLog.HttpRequestFailed(Logger, ex, method, RequestUri(path), ex.Message));
-        return refusal is { Code: { } code, Details: { } details } ? GenericResult.Chain(code, cause, Logger, details) : refusal;
+        if (refusal.IsCancelled)
+            return refusal;
+
+        var cause = Failure.From(ClientLog<ApiClientBase>.HttpRequestFailed(Logger, ex, method, RequestUri(path), ex.Message));
+        return refusal is { Code: { } code, Details: { } details } ? cause.Chain(code, Logger, details) : refusal;
     }
 
     /// <summary>Names the <see cref="ClientResultCodes"/> option matching an HTTP status.</summary>
@@ -406,294 +422,314 @@ public abstract class ApiClientBase
     /// <summary>
     /// Performs a POST request with a request body and deserializes the response.
     /// </summary>
-    protected async Task<IGenericResult<TResponse>> Post<TRequest, TResponse>(string path, TRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected async Task<Result<TResponse>> Post<TRequest, TResponse>(string path, TRequest request, CancellationToken ct = default)
     {
-        ClientLog.SendingRequest(Logger, "POST", RequestUri(path));
+        ClientLog<ApiClientBase>.SendingRequest(Logger, "POST", RequestUri(path));
         try
         {
             var response = await HttpClient.PostAsJsonAsync(path, request, ct).ConfigureAwait(false);
-            ClientLog.ResponseReceived(Logger, "POST", RequestUri(path), (int)response.StatusCode);
+            ClientLog<ApiClientBase>.ResponseReceived(Logger, "POST", RequestUri(path), (int)response.StatusCode);
 
             if (response.IsSuccessStatusCode)
             {
                 var result = await response.Content.ReadFromJsonAsync<TResponse>(SharedJsonOptions, ct).ConfigureAwait(false);
                 if (result is null)
                 {
-                    return GenericResult<TResponse>.Failure(
-                        ClientLog.RequestNonSuccess(Logger, "POST", RequestUri(path), (int)response.StatusCode));
+                    return Failure.From(ClientLog<ApiClientBase>.RequestNonSuccess(Logger, "POST", RequestUri(path), (int)response.StatusCode));
                 }
 
-                ClientLog.RequestCompleted(Logger, "POST", RequestUri(path));
-                return GenericResult<TResponse>.Success(result);
+                ClientLog<ApiClientBase>.RequestCompleted(Logger, "POST", RequestUri(path));
+                return Result<TResponse>.Succeeded(result);
             }
 
-            return (await NonSuccessDetail("POST", path, response, ct).ConfigureAwait(false)).ToNewResult<TResponse>();
+            return (await NonSuccessDetail("POST", path, response, ct).ConfigureAwait(false)).PassUp<TResponse>();
         }
         catch (HttpRequestException ex)
         {
-            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
-            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
-                return Refused(refusal, ex, "POST", path).ToNewResult<TResponse>();
+            // The host did not send the request (an address not allowed, a token not obtained): the refusal's own code and status, not the exception's text.
+            if (RequestNotSentException.RefusalIn(ex) is { } refusal)
+                return Refused(refusal, ex, "POST", path).PassUp<TResponse>();
 
-            return GenericResult<TResponse>.Failure(
-                ClientLog.HttpRequestFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.HttpRequestFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
         }
         catch (JsonException ex)
         {
-            return GenericResult<TResponse>.Failure(
-                ClientLog.DeserializationFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.DeserializationFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return Cancelled.From(ClientLog<ApiClientBase>.RequestCancelled(Logger, "POST", RequestUri(path)));
         }
         catch (Exception ex)
         {
-            return GenericResult<TResponse>.Failure(
-                ClientLog.UnexpectedError(Logger, ex, "POST", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.UnexpectedError(Logger, ex, "POST", RequestUri(path), ex.Message));
         }
     }
 
     /// <summary>
     /// Performs a POST request with a request body, returning success/failure without a response body.
     /// </summary>
-    protected async Task<IGenericResult> Post<TRequest>(string path, TRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected async Task<Result> Post<TRequest>(string path, TRequest request, CancellationToken ct = default)
     {
-        ClientLog.SendingRequest(Logger, "POST", RequestUri(path));
+        ClientLog<ApiClientBase>.SendingRequest(Logger, "POST", RequestUri(path));
         try
         {
             var response = await HttpClient.PostAsJsonAsync(path, request, ct).ConfigureAwait(false);
-            ClientLog.ResponseReceived(Logger, "POST", RequestUri(path), (int)response.StatusCode);
+            ClientLog<ApiClientBase>.ResponseReceived(Logger, "POST", RequestUri(path), (int)response.StatusCode);
 
             if (response.IsSuccessStatusCode)
             {
-                ClientLog.RequestCompleted(Logger, "POST", RequestUri(path));
-                return GenericResult.Success();
+                ClientLog<ApiClientBase>.RequestCompleted(Logger, "POST", RequestUri(path));
+                return Result.Succeeded();
             }
 
             return await NonSuccessDetail("POST", path, response, ct).ConfigureAwait(false);
         }
         catch (HttpRequestException ex)
         {
-            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
-            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
+            // The host did not send the request (an address not allowed, a token not obtained): the refusal's own code and status, not the exception's text.
+            if (RequestNotSentException.RefusalIn(ex) is { } refusal)
                 return Refused(refusal, ex, "POST", path);
 
-            return GenericResult.Failure(
-                ClientLog.HttpRequestFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.HttpRequestFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
         }
         catch (JsonException ex)
         {
-            return GenericResult.Failure(
-                ClientLog.DeserializationFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.DeserializationFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return Cancelled.From(ClientLog<ApiClientBase>.RequestCancelled(Logger, "POST", RequestUri(path)));
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                ClientLog.UnexpectedError(Logger, ex, "POST", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.UnexpectedError(Logger, ex, "POST", RequestUri(path), ex.Message));
         }
     }
 
     /// <summary>
     /// Performs a POST request without a request or response body.
     /// </summary>
-    protected async Task<IGenericResult> Post(string path, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected async Task<Result> Post(string path, CancellationToken ct = default)
     {
-        ClientLog.SendingRequest(Logger, "POST", RequestUri(path));
+        ClientLog<ApiClientBase>.SendingRequest(Logger, "POST", RequestUri(path));
         try
         {
             using var emptyContent = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
             var response = await HttpClient.PostAsync(path, emptyContent, ct).ConfigureAwait(false);
-            ClientLog.ResponseReceived(Logger, "POST", RequestUri(path), (int)response.StatusCode);
+            ClientLog<ApiClientBase>.ResponseReceived(Logger, "POST", RequestUri(path), (int)response.StatusCode);
 
             if (response.IsSuccessStatusCode)
             {
-                ClientLog.RequestCompleted(Logger, "POST", RequestUri(path));
-                return GenericResult.Success();
+                ClientLog<ApiClientBase>.RequestCompleted(Logger, "POST", RequestUri(path));
+                return Result.Succeeded();
             }
 
             return await NonSuccessDetail("POST", path, response, ct).ConfigureAwait(false);
         }
         catch (HttpRequestException ex)
         {
-            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
-            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
+            // The host did not send the request (an address not allowed, a token not obtained): the refusal's own code and status, not the exception's text.
+            if (RequestNotSentException.RefusalIn(ex) is { } refusal)
                 return Refused(refusal, ex, "POST", path);
 
-            return GenericResult.Failure(
-                ClientLog.HttpRequestFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.HttpRequestFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return Cancelled.From(ClientLog<ApiClientBase>.RequestCancelled(Logger, "POST", RequestUri(path)));
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                ClientLog.UnexpectedError(Logger, ex, "POST", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.UnexpectedError(Logger, ex, "POST", RequestUri(path), ex.Message));
         }
     }
 
     /// <summary>
     /// Performs a POST request without a request body, deserializing the response.
     /// </summary>
-    protected async Task<IGenericResult<TResponse>> PostWithResponse<TResponse>(string path, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected async Task<Result<TResponse>> PostWithResponse<TResponse>(string path, CancellationToken ct = default)
     {
-        ClientLog.SendingRequest(Logger, "POST", RequestUri(path));
+        ClientLog<ApiClientBase>.SendingRequest(Logger, "POST", RequestUri(path));
         try
         {
             using var emptyContent = new StringContent("{}", System.Text.Encoding.UTF8, "application/json");
             var response = await HttpClient.PostAsync(path, emptyContent, ct).ConfigureAwait(false);
-            ClientLog.ResponseReceived(Logger, "POST", RequestUri(path), (int)response.StatusCode);
+            ClientLog<ApiClientBase>.ResponseReceived(Logger, "POST", RequestUri(path), (int)response.StatusCode);
 
             if (response.IsSuccessStatusCode)
             {
                 var result = await response.Content.ReadFromJsonAsync<TResponse>(SharedJsonOptions, ct).ConfigureAwait(false);
                 if (result is null)
                 {
-                    return GenericResult<TResponse>.Failure(
-                        ClientLog.RequestNonSuccess(Logger, "POST", RequestUri(path), (int)response.StatusCode));
+                    return Failure.From(ClientLog<ApiClientBase>.RequestNonSuccess(Logger, "POST", RequestUri(path), (int)response.StatusCode));
                 }
 
-                ClientLog.RequestCompleted(Logger, "POST", RequestUri(path));
-                return GenericResult<TResponse>.Success(result);
+                ClientLog<ApiClientBase>.RequestCompleted(Logger, "POST", RequestUri(path));
+                return Result<TResponse>.Succeeded(result);
             }
 
-            return (await NonSuccessDetail("POST", path, response, ct).ConfigureAwait(false)).ToNewResult<TResponse>();
+            return (await NonSuccessDetail("POST", path, response, ct).ConfigureAwait(false)).PassUp<TResponse>();
         }
         catch (HttpRequestException ex)
         {
-            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
-            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
-                return Refused(refusal, ex, "POST", path).ToNewResult<TResponse>();
+            // The host did not send the request (an address not allowed, a token not obtained): the refusal's own code and status, not the exception's text.
+            if (RequestNotSentException.RefusalIn(ex) is { } refusal)
+                return Refused(refusal, ex, "POST", path).PassUp<TResponse>();
 
-            return GenericResult<TResponse>.Failure(
-                ClientLog.HttpRequestFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.HttpRequestFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
         }
         catch (JsonException ex)
         {
-            return GenericResult<TResponse>.Failure(
-                ClientLog.DeserializationFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.DeserializationFailed(Logger, ex, "POST", RequestUri(path), ex.Message));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return Cancelled.From(ClientLog<ApiClientBase>.RequestCancelled(Logger, "POST", RequestUri(path)));
         }
         catch (Exception ex)
         {
-            return GenericResult<TResponse>.Failure(
-                ClientLog.UnexpectedError(Logger, ex, "POST", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.UnexpectedError(Logger, ex, "POST", RequestUri(path), ex.Message));
         }
     }
 
     /// <summary>
     /// Performs a PATCH request with a request body, returning success/failure without a response body.
     /// </summary>
-    protected async Task<IGenericResult> Patch<TRequest>(string path, TRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected async Task<Result> Patch<TRequest>(string path, TRequest request, CancellationToken ct = default)
     {
-        ClientLog.SendingRequest(Logger, "PATCH", RequestUri(path));
+        ClientLog<ApiClientBase>.SendingRequest(Logger, "PATCH", RequestUri(path));
         try
         {
             var response = await HttpClient.PatchAsync(path, JsonContent.Create(request), ct).ConfigureAwait(false);
-            ClientLog.ResponseReceived(Logger, "PATCH", RequestUri(path), (int)response.StatusCode);
+            ClientLog<ApiClientBase>.ResponseReceived(Logger, "PATCH", RequestUri(path), (int)response.StatusCode);
 
             if (response.IsSuccessStatusCode)
             {
-                ClientLog.RequestCompleted(Logger, "PATCH", RequestUri(path));
-                return GenericResult.Success();
+                ClientLog<ApiClientBase>.RequestCompleted(Logger, "PATCH", RequestUri(path));
+                return Result.Succeeded();
             }
 
             return await NonSuccessDetail("PATCH", path, response, ct).ConfigureAwait(false);
         }
         catch (HttpRequestException ex)
         {
-            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
-            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
+            // The host did not send the request (an address not allowed, a token not obtained): the refusal's own code and status, not the exception's text.
+            if (RequestNotSentException.RefusalIn(ex) is { } refusal)
                 return Refused(refusal, ex, "PATCH", path);
 
-            return GenericResult.Failure(
-                ClientLog.HttpRequestFailed(Logger, ex, "PATCH", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.HttpRequestFailed(Logger, ex, "PATCH", RequestUri(path), ex.Message));
         }
         catch (JsonException ex)
         {
-            return GenericResult.Failure(
-                ClientLog.DeserializationFailed(Logger, ex, "PATCH", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.DeserializationFailed(Logger, ex, "PATCH", RequestUri(path), ex.Message));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return Cancelled.From(ClientLog<ApiClientBase>.RequestCancelled(Logger, "PATCH", RequestUri(path)));
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                ClientLog.UnexpectedError(Logger, ex, "PATCH", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.UnexpectedError(Logger, ex, "PATCH", RequestUri(path), ex.Message));
         }
     }
 
     /// <summary>
     /// Performs a PATCH request with a request body and deserializes the response.
     /// </summary>
-    protected async Task<IGenericResult<TResponse>> Patch<TRequest, TResponse>(string path, TRequest request, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected async Task<Result<TResponse>> Patch<TRequest, TResponse>(string path, TRequest request, CancellationToken ct = default)
     {
-        ClientLog.SendingRequest(Logger, "PATCH", RequestUri(path));
+        ClientLog<ApiClientBase>.SendingRequest(Logger, "PATCH", RequestUri(path));
         try
         {
             var content = JsonContent.Create(request);
             var response = await HttpClient.PatchAsync(path, content, ct).ConfigureAwait(false);
-            ClientLog.ResponseReceived(Logger, "PATCH", RequestUri(path), (int)response.StatusCode);
+            ClientLog<ApiClientBase>.ResponseReceived(Logger, "PATCH", RequestUri(path), (int)response.StatusCode);
 
             if (response.IsSuccessStatusCode)
             {
                 var result = await response.Content.ReadFromJsonAsync<TResponse>(SharedJsonOptions, ct).ConfigureAwait(false);
                 if (result is null)
                 {
-                    return GenericResult<TResponse>.Failure(
-                        ClientLog.RequestNonSuccess(Logger, "PATCH", RequestUri(path), (int)response.StatusCode));
+                    return Failure.From(ClientLog<ApiClientBase>.RequestNonSuccess(Logger, "PATCH", RequestUri(path), (int)response.StatusCode));
                 }
 
-                ClientLog.RequestCompleted(Logger, "PATCH", RequestUri(path));
-                return GenericResult<TResponse>.Success(result);
+                ClientLog<ApiClientBase>.RequestCompleted(Logger, "PATCH", RequestUri(path));
+                return Result<TResponse>.Succeeded(result);
             }
 
-            return (await NonSuccessDetail("PATCH", path, response, ct).ConfigureAwait(false)).ToNewResult<TResponse>();
+            return (await NonSuccessDetail("PATCH", path, response, ct).ConfigureAwait(false)).PassUp<TResponse>();
         }
         catch (HttpRequestException ex)
         {
-            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
-            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
-                return Refused(refusal, ex, "PATCH", path).ToNewResult<TResponse>();
+            // The host did not send the request (an address not allowed, a token not obtained): the refusal's own code and status, not the exception's text.
+            if (RequestNotSentException.RefusalIn(ex) is { } refusal)
+                return Refused(refusal, ex, "PATCH", path).PassUp<TResponse>();
 
-            return GenericResult<TResponse>.Failure(
-                ClientLog.HttpRequestFailed(Logger, ex, "PATCH", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.HttpRequestFailed(Logger, ex, "PATCH", RequestUri(path), ex.Message));
         }
         catch (JsonException ex)
         {
-            return GenericResult<TResponse>.Failure(
-                ClientLog.DeserializationFailed(Logger, ex, "PATCH", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.DeserializationFailed(Logger, ex, "PATCH", RequestUri(path), ex.Message));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return Cancelled.From(ClientLog<ApiClientBase>.RequestCancelled(Logger, "PATCH", RequestUri(path)));
         }
         catch (Exception ex)
         {
-            return GenericResult<TResponse>.Failure(
-                ClientLog.UnexpectedError(Logger, ex, "PATCH", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.UnexpectedError(Logger, ex, "PATCH", RequestUri(path), ex.Message));
         }
     }
 
     /// <summary>
     /// Performs a DELETE request.
     /// </summary>
-    protected async Task<IGenericResult> Delete(string path, CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected async Task<Result> Delete(string path, CancellationToken ct = default)
     {
-        ClientLog.SendingRequest(Logger, "DELETE", RequestUri(path));
+        ClientLog<ApiClientBase>.SendingRequest(Logger, "DELETE", RequestUri(path));
         try
         {
             var response = await HttpClient.DeleteAsync(path, ct).ConfigureAwait(false);
-            ClientLog.ResponseReceived(Logger, "DELETE", RequestUri(path), (int)response.StatusCode);
+            ClientLog<ApiClientBase>.ResponseReceived(Logger, "DELETE", RequestUri(path), (int)response.StatusCode);
 
             if (response.IsSuccessStatusCode)
             {
-                ClientLog.RequestCompleted(Logger, "DELETE", RequestUri(path));
-                return GenericResult.Success();
+                ClientLog<ApiClientBase>.RequestCompleted(Logger, "DELETE", RequestUri(path));
+                return Result.Succeeded();
             }
 
             return await NonSuccessDetail("DELETE", path, response, ct).ConfigureAwait(false);
         }
         catch (HttpRequestException ex)
         {
-            // The platform administrator's list refused the address: the refusal's own code and status, not the exception's text.
-            if (OutboundAddressRefusedException.RefusalIn(ex) is { } refusal)
+            // The host did not send the request (an address not allowed, a token not obtained): the refusal's own code and status, not the exception's text.
+            if (RequestNotSentException.RefusalIn(ex) is { } refusal)
                 return Refused(refusal, ex, "DELETE", path);
 
-            return GenericResult.Failure(
-                ClientLog.HttpRequestFailed(Logger, ex, "DELETE", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.HttpRequestFailed(Logger, ex, "DELETE", RequestUri(path), ex.Message));
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return Cancelled.From(ClientLog<ApiClientBase>.RequestCancelled(Logger, "DELETE", RequestUri(path)));
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(
-                ClientLog.UnexpectedError(Logger, ex, "DELETE", RequestUri(path), ex.Message));
+            return Failure.From(ClientLog<ApiClientBase>.UnexpectedError(Logger, ex, "DELETE", RequestUri(path), ex.Message));
         }
     }
 

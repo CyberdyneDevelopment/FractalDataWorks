@@ -41,7 +41,7 @@ public sealed class SystemOwnedDescriptionWriteTests
     private Guid? _owningTenant = SystemTenant;
     private Guid? _systemReadTenant;
     private readonly List<IAuthenticationContext?> _systemReads = [];
-    private IGenericResult _elevatedSave = GenericResult.Success();
+    private Result _elevatedSave = Result.Succeeded();
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -53,7 +53,7 @@ public sealed class SystemOwnedDescriptionWriteTests
 
         written.IsSuccess.ShouldBeTrue(written.CurrentMessage);
         _saved.ShouldHaveSingleItem().InOwnerUnit.ShouldBeTrue();
-        _descriptions.Verify(d => d.InUnit(It.IsAny<Func<ConfigurationWriteScope, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _descriptions.Verify(d => d.InUnit(It.IsAny<Func<ConfigurationWriteScope, Task<Result>>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Theory]
@@ -151,7 +151,7 @@ public sealed class SystemOwnedDescriptionWriteTests
     [Trait("Priority", "P0")]
     public async Task WhenTheDescriptionWriteFailsTheAnswerIsItsOwnCodeTheThingStaysSavedAndTheSameChangeAgainWritesIt()
     {
-        _elevatedSave = GenericResult.Failure(new Fdw.Messages.GenericMessage("the store refused the write"));
+        _elevatedSave = Failure.From(new Fdw.Messages.GenericMessage("the store refused the write"));
         var service = await Service(stated: "true", Administrator());
         await Describe(service, SecretManagerDescriptionType.OptionName);
 
@@ -161,7 +161,7 @@ public sealed class SystemOwnedDescriptionWriteTests
         committed.Code!.Name.ShouldBe("DescriptionNotWrittenAfterOwner");
         _ownerTransaction.Verify(t => t.Commit(It.IsAny<CancellationToken>()), Times.Once);
 
-        _elevatedSave = GenericResult.Success();
+        _elevatedSave = Result.Succeeded();
         _saved.Clear();
         _ownerUnit = await OwnerUnit();
         await Describe(service, SecretManagerDescriptionType.OptionName);
@@ -268,7 +268,7 @@ public sealed class SystemOwnedDescriptionWriteTests
         _saved.ShouldHaveSingleItem().InOwnerUnit.ShouldBeTrue();
     }
 
-    private Task<IGenericResult> Describe(DescriptionService service, string type)
+    private Task<Result> Describe(DescriptionService service, string type)
         => service.Describe(type, "Text", Manager, "MsSqlSecrets", "Fronts the SQL secrets", _ownerUnit!, TestContext.Current.CancellationToken);
 
     private async Task<DescriptionService> Service(string? stated, IAuthenticationContext caller, bool roles = true, int heldRows = 0)
@@ -276,11 +276,11 @@ public sealed class SystemOwnedDescriptionWriteTests
         _accessor.Current = caller;
         _ownerUnit = await OwnerUnit();
         _descriptions
-            .Setup(d => d.InUnit(It.IsAny<Func<ConfigurationWriteScope, Task<IGenericResult>>>(), It.IsAny<CancellationToken>()))
-            .Returns<Func<ConfigurationWriteScope, Task<IGenericResult>>, CancellationToken>((work, _) => work(null!));
+            .Setup(d => d.InUnit(It.IsAny<Func<ConfigurationWriteScope, Task<Result>>>(), It.IsAny<CancellationToken>()))
+            .Returns<Func<ConfigurationWriteScope, Task<Result>>, CancellationToken>((work, _) => work(null!));
         _descriptions
             .Setup(d => d.ReadCurrent(It.IsAny<FilterExpression>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IReadOnlyList<DescriptionDomainConfiguration>>.Success(Held(heldRows)));
+            .ReturnsAsync(() => Result<IReadOnlyList<DescriptionDomainConfiguration>>.Succeeded(Held(heldRows)));
         _descriptions
             .Setup(d => d.Save<IDescriptionImplementationConfiguration>(
                 It.IsAny<IDescriptionImplementationConfiguration>(), "Description", "Description", It.IsAny<string>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
@@ -288,12 +288,12 @@ public sealed class SystemOwnedDescriptionWriteTests
             {
                 var inOwner = ReferenceEquals(unit, _ownerUnit);
                 _saved.Add((part.Text, _accessor.Current, inOwner));
-                return inOwner ? GenericResult.Success() : _elevatedSave;
+                return inOwner ? Result.Succeeded() : _elevatedSave;
             });
         _descriptions
             .Setup(d => d.Delete(It.IsAny<Guid>(), It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))
             .Callback<Guid, ConfigurationWriteScope, CancellationToken>((id, _, _) => _deleted.Add((id, _accessor.Current)))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
         var roleConfiguration = new Mock<ISystemRoleConfiguration>();
         roleConfiguration.SetupGet(r => r.AdminRoleName).Returns("Admin");
         var gateways = new Mock<IConfigurationGatewayProvider>();
@@ -304,12 +304,12 @@ public sealed class SystemOwnedDescriptionWriteTests
             .ReturnsAsync(() =>
             {
                 _systemReads.Add(_accessor.Current);
-                return GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+                return Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(
                     _systemReadTenant is { } tenant
                         ? [new Dictionary<string, object?>(StringComparer.Ordinal) { ["Id"] = Manager, ["RowId"] = 1, ["TenantId"] = tenant }]
                         : []);
             });
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(configuration.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(configuration.Object));
         return new DescriptionService(
             _descriptions.Object, new Stated(stated), gateways.Object, _accessor, 4000, new DefaultDescriptionServiceType(),
             roles ? roleConfiguration.Object : null, NullLogger<DescriptionService>.Instance);
@@ -333,18 +333,17 @@ public sealed class SystemOwnedDescriptionWriteTests
     // The thing's own unit: it commits, and answers the read of the thing's row with the tenant the test states (no row when none is stated).
     private async Task<ConfigurationWriteScope> OwnerUnit()
     {
-        _ownerTransaction.Setup(t => t.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        _ownerTransaction.Setup(t => t.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
         _ownerTransaction
             .Setup(t => t.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
-                _owningTenant is { } tenant
+            .ReturnsAsync(() => Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(_owningTenant is { } tenant
                     ? [new Dictionary<string, object?>(StringComparer.Ordinal) { ["Id"] = Manager, ["RowId"] = 1, ["TenantId"] = tenant }]
                     : []));
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.BeginTransaction("Platform", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataGatewayTransaction>.Success(_ownerTransaction.Object));
-        var begun = await ConfigurationWriteScope.Begin(gateway.Object, "Platform", NullLogger.Instance, TestContext.Current.CancellationToken);
-        return begun.Value!;
+            .ReturnsAsync(Result<IDataGatewayTransaction>.Succeeded(_ownerTransaction.Object));
+        var begun = await ConfigurationWriteScope.Begin(gateway.Object, "Platform", NullLogger<SystemOwnedDescriptionWriteTests>.Instance, TestContext.Current.CancellationToken);
+        return begun.ShouldHaveSucceeded()!;
     }
 
     private static IAuthenticationContext Administrator() => Caller(admin: true, globalTenant: true);
@@ -369,10 +368,7 @@ public sealed class SystemOwnedDescriptionWriteTests
     // A server that writes today's descriptions in en-US and states this value of the setting; null states none.
     private sealed class Stated(string? systemOwned) : IEffectiveSettingsProvider
     {
-        public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-            => Task.FromResult(Read<T>(settingName, tenantId, roleName));
-
-        public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
+        public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
         {
             string? held = settingName switch
             {
@@ -380,7 +376,7 @@ public sealed class SystemOwnedDescriptionWriteTests
                 Setting => systemOwned,
                 _ => null,
             };
-            return GenericResult<StatedSetting<T>>.Success(held is null ? StatedSetting<T>.Nothing : StatedSetting<T>.Of((T)(object)held));
+            return Task.FromResult(Result<StatedSetting<T>>.Succeeded(held is null ? StatedSetting<T>.Nothing : StatedSetting<T>.Of((T)(object)held)));
         }
     }
 }

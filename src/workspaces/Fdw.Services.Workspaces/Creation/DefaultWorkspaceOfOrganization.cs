@@ -28,7 +28,7 @@ public sealed class DefaultWorkspaceOfOrganization : ICreatedWith<NewOrganizatio
     private readonly IWorkspaceWriter _workspaces;
     private readonly IWorkspaceTemplates _templates;
     private readonly IAuthenticationContextAccessor _authentication;
-    private readonly ILogger _logger;
+    private readonly ILogger<DefaultWorkspaceOfOrganization> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DefaultWorkspaceOfOrganization"/> class.</summary>
     /// <param name="workspaces">Makes workspaces.</param>
@@ -52,28 +52,34 @@ public sealed class DefaultWorkspaceOfOrganization : ICreatedWith<NewOrganizatio
 
     /// <inheritdoc/>
     /// <remarks>A template that is not there refuses the organization before anything is written.</remarks>
-    public async Task<IGenericResult> Check(NewOrganization request, CancellationToken cancellationToken = default)
-        => await _templates.Choose(Asked(request), cancellationToken).ConfigureAwait(false);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Check(NewOrganization request, CancellationToken cancellationToken = default)
+        => (await _templates.Choose(Asked(request), cancellationToken).ConfigureAwait(false)).WithoutValue();
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Make(NewOrganization request, Guid createdId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Make(NewOrganization request, Guid createdId, CancellationToken cancellationToken = default)
     {
         var requested = Requested(request, createdId);
-        if (requested.IsFailure || requested.Value is not { } workspace) return requested;
+        if (!requested.HasSucceeded(out var requestedValue) || requestedValue is not { } workspace) return requested.PassUp();
 
         using var acting = TenantActing.In(_authentication, request.TenantId, workspace.Configuration.OwnerUserId, Purpose, _logger);
         var template = await _templates.Choose(Asked(request), cancellationToken).ConfigureAwait(false);
-        if (template.IsFailure || template.Value is not { } chosen) return template;
+        if (!template.HasSucceeded(out var templateValue) || templateValue is not { } chosen) return template.PassUp();
 
         _templates.Apply(chosen, workspace.Configuration);
-        return await _workspaces.Create(workspace, cancellationToken).ConfigureAwait(false);
+        return (await _workspaces.Create(workspace, cancellationToken).ConfigureAwait(false)).WithoutValue();
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult> Remove(NewOrganization request, Guid createdId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Remove(NewOrganization request, Guid createdId, CancellationToken cancellationToken = default)
     {
         var requested = Requested(request, createdId);
-        if (requested.IsFailure || requested.Value is not { } workspace) return requested;
+        if (!requested.HasSucceeded(out var requestedValue) || requestedValue is not { } workspace) return requested.PassUp();
 
         using var acting = TenantActing.In(_authentication, request.TenantId, workspace.Configuration.OwnerUserId, Purpose, _logger);
         return await _workspaces.Remove(workspace, cancellationToken).ConfigureAwait(false);
@@ -84,10 +90,12 @@ public sealed class DefaultWorkspaceOfOrganization : ICreatedWith<NewOrganizatio
 
     // The workspace is named after the organization that owns it, exactly: no slug, no 'Default' and no 'Workspace' (FDW-4186). A name another workspace of the tenant
     // already has is refused by the unique index on (Name, TenantId), not renamed here.
-    private IGenericResult<NewWorkspace> Requested(NewOrganization organization, Guid organizationId)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result<NewWorkspace> Requested(NewOrganization organization, Guid organizationId)
     {
         if (organization.DefaultWorkspaceId is not { } workspaceId)
-            return GenericResult<NewWorkspace>.Failure(DefaultWorkspaceLog.WorkspaceIdNotStated(_logger, organization.Name));
+            return Failure.From(DefaultWorkspaceLog<DefaultWorkspaceOfOrganization>.WorkspaceIdNotStated(_logger, organization.Name));
 
         var workspace = new WorkspaceConfiguration { Id = workspaceId, Implementation = WorkspaceConfigurationProvider.ImplementationName };
         workspace.CreateDate = DateTimeOffset.UtcNow;
@@ -101,6 +109,6 @@ public sealed class DefaultWorkspaceOfOrganization : ICreatedWith<NewOrganizatio
         workspace.JoinPolicy = JoinPolicyClosed;
         workspace.OrganizationId = organizationId;
         workspace.TenantId = organization.TenantId;
-        return GenericResult<NewWorkspace>.Success(new NewWorkspace(workspace));
+        return Result<NewWorkspace>.Succeeded(new NewWorkspace(workspace));
     }
 }

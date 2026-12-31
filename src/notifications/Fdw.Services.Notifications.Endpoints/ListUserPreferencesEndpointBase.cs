@@ -20,7 +20,7 @@ namespace Fdw.Services.Notifications.Endpoints;
 public abstract class ListUserPreferencesEndpointBase : Endpoint<UserPreferencesRequest, IReadOnlyList<UserNotificationPreferenceDto>>
 {
     /// <summary>Initializes a new instance of the <see cref="ListUserPreferencesEndpointBase"/> class.</summary>
-    protected ListUserPreferencesEndpointBase(ILogger logger)
+    protected ListUserPreferencesEndpointBase(ILogger<ListUserPreferencesEndpointBase> logger)
     {
         Logger = logger;
     }
@@ -28,7 +28,7 @@ public abstract class ListUserPreferencesEndpointBase : Endpoint<UserPreferences
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<ListUserPreferencesEndpointBase> Logger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -53,13 +53,13 @@ public abstract class ListUserPreferencesEndpointBase : Endpoint<UserPreferences
         try
         {
             var userId = req.UserId.ToString("D", CultureInfo.InvariantCulture);
-            NotificationEndpointLog.ListingUserPreferences(Logger, userId);
+            NotificationEndpointLog<ListUserPreferencesEndpointBase>.ListingUserPreferences(Logger, userId);
 
             var preferences = await LoadPreferences(req.UserId, ct).ConfigureAwait(false);
 
             if (preferences.Count == 0)
             {
-                NotificationEndpointLog.UserPreferencesNotFound(Logger, userId);
+                NotificationEndpointLog<ListUserPreferencesEndpointBase>.UserPreferencesNotFound(Logger, userId);
                 preferences = GetDefaultPreferences();
             }
 
@@ -67,8 +67,8 @@ public abstract class ListUserPreferencesEndpointBase : Endpoint<UserPreferences
         }
         catch (Exception ex)
         {
-            EndpointLogger.EndpointError(Logger, ex, GetType().Name);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(NotificationEndpointLog.ListUserPreferencesFaulted(Logger)), HttpContext)).ConfigureAwait(false);
+            EndpointLogger<ListUserPreferencesEndpointBase>.EndpointError(Logger, ex, GetType().Name);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(NotificationEndpointLog<ListUserPreferencesEndpointBase>.ListUserPreferencesFaulted(Logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 

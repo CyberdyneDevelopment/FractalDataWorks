@@ -59,6 +59,7 @@ public sealed class AppDatabaseFixture : ScratchTablesFixture
                 new DataPathConfiguration
                 {
                     Name = Schema,
+                    PathValue = Schema,
                     Containers =
                     [
                         await Container(Schema, "App", Key("PK_App", "Physical", "RowId"), Key("PK_App_Logical", "Logical", "Id")),
@@ -69,11 +70,12 @@ public sealed class AppDatabaseFixture : ScratchTablesFixture
                         await Container(Schema, "AppResource", Key("PK_AppResource", "Physical", "RowId"), Key("PK_AppResource_Logical", "Logical", "Id")),
                     ],
                 },
-                new DataPathConfiguration { Name = "data", Containers = [await Thing("data", "DataSet")] },
-                new DataPathConfiguration { Name = "pipe", Containers = [await Thing("pipe", "Pipeline")] },
+                new DataPathConfiguration { Name = "data", PathValue = "data", Containers = [await Thing("data", "DataSet")] },
+                new DataPathConfiguration { Name = "pipe", PathValue = "pipe", Containers = [await Thing("pipe", "Pipeline")] },
                 new DataPathConfiguration
                 {
                     Name = "conn",
+                    PathValue = "conn",
                     Containers =
                     [
                         await Thing("conn", "Connection"),
@@ -87,7 +89,7 @@ public sealed class AppDatabaseFixture : ScratchTablesFixture
 
         var store = await builder.Build(TestContext.Current.CancellationToken);
         store.IsSuccess.ShouldBeTrue(store.CurrentMessage);
-        return store.Value.ShouldNotBeNull();
+        return store.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     private Task<DataContainerConfiguration> Thing(string schema, string table)

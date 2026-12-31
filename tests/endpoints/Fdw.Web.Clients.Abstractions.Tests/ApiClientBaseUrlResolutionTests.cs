@@ -40,117 +40,116 @@ public sealed class ApiClientBaseUrlResolutionTests
     {
         // A read through the domain is already dispatched, so what comes back IS the implementation --
         // the caller reads BaseUrl straight off it, with no domain record to unwrap.
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(
+        public Task<Result<IConnectionImplementationConfiguration>> Get(
             string name, CancellationToken ct = default)
             => Task.FromResult(
                 string.Equals(name, connectionName, StringComparison.Ordinal) && baseUrl is not null
-                    ? GenericResult<IConnectionImplementationConfiguration>.Success(
-                        new HttpConnectionConfiguration
+                    ? Result<IConnectionImplementationConfiguration>.Succeeded(new HttpConnectionConfiguration
                         {
                             Name = name,
                             Domain = "Connection",
                             Implementation = "Http",
                             BaseUrl = baseUrl,
                         })
-                    : GenericResult<IConnectionImplementationConfiguration>.Success(default!));
+                    : Result<IConnectionImplementationConfiguration>.NoValue());
 
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(
+        public Task<Result<IConnectionImplementationConfiguration>> Get(
             Guid id, CancellationToken ct = default)
             => Get(string.Empty, ct);
 
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(
+        public Task<Result<IConnectionImplementationConfiguration>> Get(
             Guid id, DateTimeOffset asOf, CancellationToken ct = default)
             => Get(string.Empty, ct);
 
         // The level-limited reads answer as the full reads do; the paged and child reads are not
         // what these tests exercise.
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(string name, int levels, CancellationToken ct = default)
+        public Task<Result<IConnectionImplementationConfiguration>> Get(string name, int levels, CancellationToken ct = default)
             => Get(name, ct);
 
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, CancellationToken ct = default)
+        public Task<Result<IConnectionImplementationConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, CancellationToken ct = default)
             => Get(name, ct);
 
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(Guid id, int levels, CancellationToken ct = default)
+        public Task<Result<IConnectionImplementationConfiguration>> Get(Guid id, int levels, CancellationToken ct = default)
             => Get(id, ct);
 
-        public Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>> Get(int levels, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<IConnectionImplementationConfiguration>>> Get(int levels, CancellationToken ct = default)
             => Get(ct);
 
-        public Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>> GetFlat(int levels, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<IConnectionImplementationConfiguration>>> GetFlat(int levels, CancellationToken ct = default)
             => Get(ct);
 
-        public Task<IGenericResult<ConfigurationPage<IConnectionImplementationConfiguration>>> Get(int skip, int take, int levels, CancellationToken ct = default)
+        public Task<Result<ConfigurationPage<IConnectionImplementationConfiguration>>> Get(int skip, int take, int levels, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not page.");
 
-        public Task<IGenericResult<ConfigurationPage<IConnectionImplementationConfiguration>>> Get(int skip, int take, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+        public Task<Result<ConfigurationPage<IConnectionImplementationConfiguration>>> Get(int skip, int take, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not page.");
 
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(string name, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+        public Task<Result<IConnectionImplementationConfiguration>> Get(string name, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not page.");
 
         // The stub holds the platform's one row and no tenant's, so the platform's own read answers as the read by name does.
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> GetPlatformOwned(string name, CancellationToken ct = default)
+        public Task<Result<IConnectionImplementationConfiguration>> GetPlatformOwned(string name, CancellationToken ct = default)
             => Get(name, ct);
 
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
+        public Task<Result<IConnectionImplementationConfiguration>> Get(string name, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not page.");
 
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(Guid id, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
+        public Task<Result<IConnectionImplementationConfiguration>> Get(Guid id, int levels, ChildNarrowing narrowing, ConfigurationReadOptions options, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not support reads with read options.");
 
-        public Task<IGenericResult<IConnectionImplementationConfiguration>> Get(Guid id, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+        public Task<Result<IConnectionImplementationConfiguration>> Get(Guid id, int levels, ConfigurationReadOptions options, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not page.");
 
-        public Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>> Get(int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<IConnectionImplementationConfiguration>>> Get(int levels, ConfigurationReadOptions options, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not page.");
 
-        public Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>> GetFlat(int levels, ConfigurationReadOptions options, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<IConnectionImplementationConfiguration>>> GetFlat(int levels, ConfigurationReadOptions options, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not page.");
 
-        public Task<IGenericResult<IReadOnlyList<TChild>>> Get<TChild>(string name, int levels, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<TChild>>> Get<TChild>(string name, int levels, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not read child sets.");
 
-        public Task<IGenericResult<IReadOnlyList<TChild>>> Get<TOwner, TChild>(string name, Guid ownerId, int levels, CancellationToken ct = default)
+        public Task<Result<IReadOnlyList<TChild>>> Get<TOwner, TChild>(string name, Guid ownerId, int levels, CancellationToken ct = default)
             => throw new NotSupportedException("Test provider does not read child sets.");
 
-        public Task<IGenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>> Get(
+        public Task<Result<IReadOnlyList<IConnectionImplementationConfiguration>>> Get(
             CancellationToken ct = default)
             => Task.FromResult(
-                GenericResult<IReadOnlyList<IConnectionImplementationConfiguration>>.Success([]));
+                Result<IReadOnlyList<IConnectionImplementationConfiguration>>.Succeeded([]));
 
-        public Task<IGenericResult<IReadOnlyList<T>>> Find<T>(
+        public Task<Result<IReadOnlyList<T>>> Find<T>(
             Func<T, bool> predicate, CancellationToken ct = default)
             where T : IConnectionImplementationConfiguration
-            => Task.FromResult(GenericResult<IReadOnlyList<T>>.Success([]));
+            => Task.FromResult(Result<IReadOnlyList<T>>.Succeeded([]));
 
-        public Task<IGenericResult> Save<T>(
+        public Task<Result> Save<T>(
             T implementationConfiguration, string domain, string implementationName, string name,
             CancellationToken ct = default)
             where T : IConnectionImplementationConfiguration
-            => Task.FromResult(GenericResult.Success());
+            => Task.FromResult(Result.Succeeded());
 
-        public Task<IGenericResult> Update<T>(
+        public Task<Result> Update<T>(
             T implementationConfiguration, string domain, string implementationName, string name,
             CancellationToken ct = default)
             where T : IConnectionImplementationConfiguration
-            => Task.FromResult(GenericResult.Success());
+            => Task.FromResult(Result.Succeeded());
 
-        public Task<IGenericResult> Create<T>(
+        public Task<Result> Create<T>(
             T implementationConfiguration, string domain, string implementationName, string name,
             CancellationToken ct = default)
             where T : IConnectionImplementationConfiguration
-            => Task.FromResult(GenericResult.Success());
+            => Task.FromResult(Result.Succeeded());
 
-        public Task<IGenericResult> Delete(Guid id, CancellationToken ct = default)
-            => Task.FromResult(GenericResult.Success());
+        public Task<Result> Delete(Guid id, CancellationToken ct = default)
+            => Task.FromResult(Result.Succeeded());
 
-        public Task<IGenericResult> Delete(string name, CancellationToken ct = default)
-            => Task.FromResult(GenericResult.Success());
+        public Task<Result> Delete(string name, CancellationToken ct = default)
+            => Task.FromResult(Result.Succeeded());
 
-        public IGenericResult Register<T>(string name, T implementationConfigurationProvider)
-            => GenericResult.Success();
+        public Result Register<T>(string name, T implementationConfigurationProvider)
+            => Result.Succeeded();
 
-        public IGenericResult<IImplementationConfigurationProvider<IConnectionImplementationConfiguration>> Implementation(string implementationName)
+        public Result<IImplementationConfigurationProvider<IConnectionImplementationConfiguration>> Implementation(string implementationName)
             => throw new NotSupportedException("Test provider does not support Implementation.");
     }
 

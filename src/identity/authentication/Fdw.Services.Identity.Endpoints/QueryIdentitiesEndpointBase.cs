@@ -23,7 +23,7 @@ public abstract class QueryIdentitiesEndpointBase : QueryDomainEndpointBase<Doma
     /// <summary>Initializes a new instance of the <see cref="QueryIdentitiesEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="identityProvider">Reads the page from the identities domain table.</param>
-    protected QueryIdentitiesEndpointBase(ILogger logger, IIdentityServiceConfigurationProvider identityProvider)
+    protected QueryIdentitiesEndpointBase(ILogger<QueryIdentitiesEndpointBase> logger, IIdentityServiceConfigurationProvider identityProvider)
         : base(logger, identityProvider)
     {
     }
@@ -34,11 +34,16 @@ public abstract class QueryIdentitiesEndpointBase : QueryDomainEndpointBase<Doma
     /// <summary>Holds every query to the identities of the tenants the caller reaches (FDW-9266).</summary>
     /// <param name="ct">A token to cancel the operation.</param>
     /// <returns>The tenant term of the caller's reach, no term for a caller who reaches every tenant, or the refusal of a caller who reaches none.</returns>
-    protected override async Task<IGenericResult<IFilterExpression?>> ScopeFilterForCaller(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<IFilterExpression?>> ScopeFilterForCaller(CancellationToken ct)
     {
         var reach = await IdentityReach.Of(HttpContext.RequestServices, Logger, ct).ConfigureAwait(false);
-        return reach.IsFailure
-            ? reach.ToNewResult<IFilterExpression?>()
-            : GenericResult<IFilterExpression?>.Success(reach.Value!.Reached((IFilterExpression?)null));
+        if (!reach.HasSucceeded(out var reachValue))
+            return reach.PassUp<IFilterExpression?>();
+
+        return reachValue!.Reached((IFilterExpression?)null) is { } reached
+            ? Result<IFilterExpression?>.Succeeded(reached)
+            : Result<IFilterExpression?>.NoValue();
     }
 }

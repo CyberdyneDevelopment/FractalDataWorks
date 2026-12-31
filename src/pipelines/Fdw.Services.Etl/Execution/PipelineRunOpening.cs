@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 using Fdw.Commands.Data.Extensions;
 using Fdw.Messages;
 using Fdw.Operations.Abstractions.Execution;
@@ -49,7 +50,7 @@ internal sealed class PipelineRunOpening
     private readonly IPipelineRunAcceptance? _acceptance;
     private readonly IExecutionCompletionSignaler? _signaler;
     private readonly string _runMode;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineRunOpening> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineRunOpening"/> class.</summary>
     /// <param name="tracker">Creates and closes the execution item of the run.</param>
@@ -70,7 +71,7 @@ internal sealed class PipelineRunOpening
         IPipelineRunAcceptance? acceptance,
         IExecutionCompletionSignaler? signaler,
         string runMode,
-        ILogger logger)
+        ILogger<PipelineRunOpening> logger)
     {
         _tracker = tracker;
         _dataGateways = dataGateways;
@@ -85,65 +86,76 @@ internal sealed class PipelineRunOpening
 
     // What the start needs before anything is written: a pipeline that is not among the runs above it and asks no approval, its typed parameters, a
     // host that can await and keep the row.
-    internal async Task<IGenericResult<PlannedPipelineRun>> Plan(PipelineStart start, IPipelineImplementationConfiguration pipeline, CancellationToken ct)
+    // The codes, from the body (FDW-6065): the ancestor check (20802, 20816), approval (20817), the parameter values (20253, 20001-20002, 20201-20204),
+    // a completion this host cannot keep (20807), no operational store (60805) and an origin the row cannot state (60842).
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<PlannedPipelineRun>> Plan(PipelineStart start, IPipelineImplementationConfiguration pipeline, CancellationToken ct)
     {
         if (start.ParentExecutionId is { } parent)
         {
             var ancestors = await CheckAncestors(parent, pipeline.Name, pipeline.Id, ct).ConfigureAwait(false);
-            if (ancestors.IsFailure)
-                return ancestors.ToNewResult<PlannedPipelineRun>();
+            if (!ancestors.HasSucceeded(out var ancestorsValue))
+                return ancestors.PassUp<PlannedPipelineRun>();
 
             // Why the length of the chain is judged here (FDW-6135): every run started under another one is opened by this code, the queued runner's and the at-once runner's alike, and the walk
             // above already counts the pipeline runs the start sits under. The limit is a setting and none is assumed.
-            var chain = await JudgeChain(start, pipeline.Name, ancestors.Value, ct).ConfigureAwait(false);
-            if (chain.IsFailure)
-                return chain.ToNewResult<PlannedPipelineRun>();
+            var chain = await JudgeChain(start, pipeline.Name, ancestorsValue, ct).ConfigureAwait(false);
+            if (!chain.IsSuccess)
+                return chain.PassUp<PlannedPipelineRun>();
         }
 
         // Why a refusal: a pipeline that requires approval waits for a person, and a run started from inside another run (or by project orchestration)
         // has none to wait for. Starting it anyway would run it without the approval its author asked for (FDW-1937). A person's trigger holds the run
         // for approval itself and starts it, once approved, with the execution it opened.
         if (pipeline is IApprovalGatedPipelineConfiguration { RequireApprovalToRun: true })
-            return GenericResult<PlannedPipelineRun>.Failure(PipelineRunStartLog.PipelineRequiresApproval(_logger, pipeline.Name));
+            return Failure.From(PipelineRunStartLog<PipelineRunOpening>.PipelineRequiresApproval(_logger, pipeline.Name));
 
         var declared = (pipeline as IDeclaresRunParameters)?.DeclaredRunParameters;
         var values = PipelineRunParameterValues.Resolve(declared, start.Parameters, _logger);
-        if (values.IsFailure || values.Value is not { } resolved)
-            return values.ToNewResult<PlannedPipelineRun>();
+        if (!values.HasSucceeded(out var valuesValue) || valuesValue is not { } resolved)
+            return values.PassUp<PlannedPipelineRun>();
 
         if (start.AwaitCompletion && _signaler is null)
-            return GenericResult<PlannedPipelineRun>.Failure(PipelineRunStartLog.CompletionNotAwaitable(_logger, pipeline.Name));
+            return Failure.From(PipelineRunStartLog<PipelineRunOpening>.CompletionNotAwaitable(_logger, pipeline.Name));
 
         var store = _pipelineRuns.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
-            return GenericResult<PlannedPipelineRun>.Failure(PipelineRunStartLog.OperationalStoreNotNamed(_logger, pipeline.Name));
+            return Failure.From(PipelineRunStartLog<PipelineRunOpening>.OperationalStoreNotNamed(_logger, pipeline.Name));
 
         // A host that keeps rows in the store without carrying out runs takes up no queue and recovers no run, so a run started on it would be left open.
         if (!_pipelineRuns.HostsAtOnceRuns)
-            return GenericResult<PlannedPipelineRun>.Failure(PipelineRunStartLog.HostCarriesOutNoRuns(_logger, _pipelineRuns.HostName, pipeline.Name));
+            return Failure.From(PipelineRunStartLog<PipelineRunOpening>.HostCarriesOutNoRuns(_logger, _pipelineRuns.HostName, pipeline.Name));
 
         // What the run's row will say about where the run came from, made before anything is written: a run whose row could not state it is refused (FDW-6519).
         var origin = _origins.Of(start.PersonId, _runMode);
-        return origin.IsFailure || origin.Value is not { } stated
-            ? origin.ToNewResult<PlannedPipelineRun>()
-            : GenericResult<PlannedPipelineRun>.Success(new PlannedPipelineRun(pipeline, resolved, store, declared, stated));
+        return !origin.HasSucceeded(out var originValue) || originValue is not { } stated
+            ? origin.PassUp<PlannedPipelineRun>()
+            : Result<PlannedPipelineRun>.Succeeded(new PlannedPipelineRun(pipeline, resolved, store, declared, stated));
     }
 
     // A pipeline that starts itself, or one of the pipelines that started it, would never end: each run would start the next.
     // The chain of execution items above the starter is read and a run of the same pipeline among them is a refusal.
     // A run's item names its pipeline by the name or the id it was triggered by, so both are compared.
     // The walk also counts the pipeline runs above the start (FDW-6135): an item that names a pipeline is a pipeline run, any other item above it (a project's node, say) is not part of the chain.
-    private async Task<IGenericResult<int>> CheckAncestors(Guid parentExecutionId, string pipelineName, Guid pipelineId, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<int>> CheckAncestors(Guid parentExecutionId, string pipelineName, Guid pipelineId, CancellationToken ct)
     {
         var idText = pipelineId.ToString("D", CultureInfo.InvariantCulture);
         var runs = 0;
         Guid? current = parentExecutionId;
         while (current is { } id)
         {
-            var read = await _tracker.GetItem(id, ct).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is not { } ancestor)
+            var read = (await _tracker.GetItem(id, ct).ConfigureAwait(false)).NoValueWhenMissing();
+            if (!read.HasSucceeded(out var ancestor))
             {
-                return GenericResult<int>.Failure(PipelineRunStartLog.PipelineNotStartable(
+                return read.PassUp<int>();
+            }
+
+            if (ancestor is null)
+            {
+                return Failure.From(PipelineRunStartLog<PipelineRunOpening>.PipelineNotStartable(
                     _logger, pipelineName, $"the execution it would be started under could not be read: {read.CurrentMessage}"));
             }
 
@@ -152,29 +164,31 @@ internal sealed class PipelineRunOpening
                 runs++;
                 if (string.Equals(ran as string, pipelineName, StringComparison.OrdinalIgnoreCase) || string.Equals(ran as string, idText, StringComparison.OrdinalIgnoreCase))
                 {
-                    return GenericResult<int>.Failure(PipelineRunStartLog.PipelineIsAncestor(_logger, pipelineName, id));
+                    return Failure.From(PipelineRunStartLog<PipelineRunOpening>.PipelineIsAncestor(_logger, pipelineName, id));
                 }
             }
 
             current = ancestor.ParentId;
         }
 
-        return GenericResult<int>.Success(runs);
+        return Result<int>.Succeeded(runs);
     }
 
     // The run the start would open is the runs above it and itself: the most is the setting's, and a setting that is not set to a positive number refuses the start.
-    private async Task<IGenericResult> JudgeChain(PipelineStart start, string pipelineName, int runsAbove, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> JudgeChain(PipelineStart start, string pipelineName, int runsAbove, CancellationToken ct)
     {
         var read = await _settings.Read<int>(SettingDefinitions.MaxPipelineChainDepth, start.TenantId, null, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } stated)
-            return read;
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } stated)
+            return read.PassUp();
 
         if (!stated.TryGetValue(out var maximum) || maximum <= 0)
-            return GenericResult.Failure(PipelineRunStartLog.PipelineChainLimitNotSet(_logger, pipelineName, SettingDefinitions.MaxPipelineChainDepth));
+            return Failure.From(PipelineRunStartLog<PipelineRunOpening>.PipelineChainLimitNotSet(_logger, pipelineName, SettingDefinitions.MaxPipelineChainDepth));
 
         return runsAbove + 1 > maximum
-            ? GenericResult.Failure(PipelineRunStartLog.PipelineChainLimitReached(_logger, pipelineName, runsAbove + 1, maximum))
-            : GenericResult.Success();
+            ? Failure.From(PipelineRunStartLog<PipelineRunOpening>.PipelineChainLimitReached(_logger, pipelineName, runsAbove + 1, maximum))
+            : Result.Succeeded();
     }
 
     /// <summary>Stores a run.</summary>
@@ -183,15 +197,17 @@ internal sealed class PipelineRunOpening
     /// <param name="requestOf">Makes the request of the run's execution id.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The accepted run, or the failure.</returns>
-    internal async Task<IGenericResult<PipelineRunAccepted>> Open(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal async Task<Result<PipelineRunAccepted>> Open(
         PipelineStart start, PlannedPipelineRun planned, Func<Guid, PipelineExecutionRequest> requestOf, CancellationToken ct)
     {
         if (_acceptance is null)
         {
             var opened = await OpenInSteps(start, planned, ct).ConfigureAwait(false);
-            return opened.IsFailure
-                ? opened.ToNewResult<PipelineRunAccepted>()
-                : GenericResult<PipelineRunAccepted>.Success(new PipelineRunAccepted(opened.Value, requestOf(opened.Value), null));
+            return !opened.HasSucceeded(out var executionId)
+                ? opened.PassUp<PipelineRunAccepted>()
+                : Result<PipelineRunAccepted>.Succeeded(new PipelineRunAccepted(executionId, requestOf(executionId), null));
         }
 
         var name = planned.Pipeline.Name;
@@ -209,13 +225,15 @@ internal sealed class PipelineRunOpening
             },
             ct).ConfigureAwait(false);
         return accepted.IsFailure
-            ? GenericResult.Caused(accepted, NotCreated(start, name, accepted.CurrentMessage)).ToNewResult<PipelineRunAccepted>()
+            ? accepted.Caused(NotCreated(start, name, accepted.CurrentMessage))
             : accepted;
     }
 
     // The execution item (in the run's tenant; a child of the starter's, carrying its correlation, when a run started it; due when the start says it was due)
     // and the run row beside it.
-    private async Task<IGenericResult<Guid>> OpenInSteps(PipelineStart start, PlannedPipelineRun planned, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Guid>> OpenInSteps(PipelineStart start, PlannedPipelineRun planned, CancellationToken ct)
     {
         var name = planned.Pipeline.Name;
         var created = await _tracker.CreateItem(
@@ -229,31 +247,45 @@ internal sealed class PipelineRunOpening
             triggerSource: start.TriggerSource,
             parameters: Facts(name),
             cancellationToken: ct).ConfigureAwait(false);
-        if (created.IsFailure || created.Value is not { } item)
+        if (created.IsCancelled)
         {
-            return GenericResult<Guid>.Failure(NotCreated(start, name, created.CurrentMessage));
+            return created.PassUp<Guid>();
+        }
+
+        if (!created.HasSucceeded(out var createdValue) || createdValue is not { } item)
+        {
+            return created.Caused(NotCreated(start, name, created.CurrentMessage)).PassUp<Guid>();
         }
 
         var written = await WriteRunRow(planned.Store, item.Id, name, start.TenantId, item.State.Name, planned.Origin, ct).ConfigureAwait(false);
-        return written.IsFailure
-            ? (await Refuse(item.Id, "RunRowNotWritten", written).ConfigureAwait(false)).ToNewResult<Guid>()
-            : GenericResult<Guid>.Success(item.Id);
+        if (written.IsSuccess)
+        {
+            return Result<Guid>.Succeeded(item.Id);
+        }
+
+        // Ended here: the run row that was not written is the answer, and the run is not started.
+        (await TakeBack(item.Id, "RunRowNotWritten", FailureRecordText.Of(written)).ConfigureAwait(false))
+            .LogAndEnd(reason => EtlLog<PipelineRunOpening>.CompletionRecordFailed(_logger, item.Id, reason.Message));
+        return written.PassUp<Guid>();
     }
 
     private static string ItemName(string pipelineName) => $"{pipelineName}_{DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)}";
 
     private static Dictionary<string, object?> Facts(string pipelineName) => new(StringComparer.Ordinal) { ["PipelineName"] = pipelineName };
 
+    [ReturnsResultCodes(70803, 70831)]
     private IGenericMessage NotCreated(PipelineStart start, string pipelineName, string? reason) => start.ParentExecutionId is { } parent
-        ? PipelineRunStartLog.ExecutionNotCreated(_logger, pipelineName, parent, reason)
-        : PipelineRunStartLog.RootExecutionNotCreated(_logger, pipelineName, reason);
+        ? PipelineRunStartLog<PipelineRunOpening>.ExecutionNotCreated(_logger, pipelineName, parent, reason)
+        : PipelineRunStartLog<PipelineRunOpening>.RootExecutionNotCreated(_logger, pipelineName, reason);
 
     // What the started run was given, for its record (FDW-1756, FDW-1992, FDW-9639): each declared parameter it was given, and a parameter that took its declared default as not
     // given; none when it was given no declared parameter. The run's own records writer writes it, ahead of its move to Running.
     internal static IReadOnlyDictionary<string, object?>? GivenParameters(PipelineStart start, PlannedPipelineRun planned)
         => RunParameterEntries.EventData(planned.Declared, planned.Values, PipelineRunParameterValues.Defaulted(planned.Declared, start.Parameters.Select(supplied => supplied.Key)));
 
-    private async Task<IGenericResult> WriteRunRow(string store, Guid executionId, string pipelineName, Guid tenantId, string state, PipelineRunOrigin origin, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> WriteRunRow(string store, Guid executionId, string pipelineName, Guid tenantId, string state, PipelineRunOrigin origin, CancellationToken ct)
     {
         var insert = Insert.Into<EtlPipelineExecutionRecord>(RunContainerName)
             .DataStore(store)
@@ -264,27 +296,55 @@ internal sealed class PipelineRunOpening
                 ActingPersonId = origin.ActingPersonId, RunMode = origin.RunMode, ExecutingHost = origin.ExecutingHost, ExecutingSlot = origin.ExecutingSlot,
             });
         var written = await _dataGateways.ByName(DataGatewayNames.HostServices).Execute<int>(insert, ct).ConfigureAwait(false);
+        if (written.IsCancelled)
+        {
+            return written.WithoutValue();
+        }
+
         return written.IsFailure
-            ? GenericResult.Failure(PipelineRunStartLog.RunRowNotWritten(_logger, pipelineName, executionId, written.CurrentMessage))
-            : GenericResult.Success();
+            ? written.Caused(PipelineRunStartLog<PipelineRunOpening>.RunRowNotWritten(_logger, pipelineName, executionId, written.CurrentMessage)).PassUp()
+            : Result.Succeeded();
     }
 
     /// <summary>Takes back a run that was not started.</summary>
     /// <param name="executionId">The run.</param>
     /// <param name="code">The result code.</param>
     /// <param name="refusal">The refusal.</param>
-    /// <returns>The refusal, or success when the stored run could not be taken back and still starts.</returns>
-    internal async Task<IGenericResult> Refuse(Guid executionId, string code, IGenericResult refusal)
+    /// <returns>The refusal; the cancel when the taking back was cancelled; or success when the stored run could not be taken back and still starts.</returns>
+    [ReturnsCodesOfArgument(nameof(refusal))]
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [RunsToCompletion("The run is not started; a stop would leave its stored record open.")]
+    internal async Task<Result> Refuse(Guid executionId, string code, Result refusal)
     {
-        // Without the caller's token: the run is taken back however its start ended.
-        var closed = _acceptance is null
-            ? await _tracker.Complete(executionId, false, code, refusal.CurrentMessage, CancellationToken.None).ConfigureAwait(false)
-            : await _acceptance.Refuse(executionId, code, refusal.CurrentMessage, CancellationToken.None).ConfigureAwait(false);
+        var closed = await TakeBack(executionId, code, FailureRecordText.Of(refusal)).ConfigureAwait(false);
         if (closed.IsSuccess)
             return refusal;
 
-        EtlLog.CompletionRecordFailed(_logger, executionId, closed.CurrentMessage);
-        return _acceptance is null ? refusal : GenericResult.Success();
+        // Ended here: a run with no stored request has nothing to take back and stays refused.
+        if (_acceptance is null)
+        {
+            closed.LogAndEnd(reason => EtlLog<PipelineRunOpening>.CompletionRecordFailed(_logger, executionId, reason.Message));
+            return refusal;
+        }
+
+        if (closed.IsCancelled)
+            return closed;
+
+        // Ended here: a stored run that could not be taken back still starts.
+        closed.LogAndEnd(reason => EtlLog<PipelineRunOpening>.CompletionRecordFailed(_logger, executionId, reason.Message));
+        return Result.Succeeded();
+    }
+
+    // Without the caller's token: the run is taken back however its start ended.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [RunsToCompletion("The run is not started; a stop would leave its stored record open.")]
+    private async Task<Result> TakeBack(Guid executionId, string code, string? reason)
+    {
+        return _acceptance is null
+            ? await _tracker.Complete(executionId, false, code, reason, CancellationToken.None).ConfigureAwait(false)
+            : await _acceptance.Refuse(executionId, code, reason, CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>The request the run's executor runs: what the caller stated about the run, with the time limit the runner settles on.</summary>
@@ -316,6 +376,7 @@ internal sealed class PipelineRunOpening
         MaxSteps = maxSteps,
         Limits = limits,
         PersonId = start.PersonId,
+        Content = start.Content,
         GivenParameters = givenParameters,
         HeldUntil = heldUntil,
         IsStored = start.Opened is { IsStored: true },

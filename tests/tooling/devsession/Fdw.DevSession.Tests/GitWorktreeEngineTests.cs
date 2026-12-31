@@ -23,10 +23,10 @@ public sealed class GitWorktreeEngineTests
             new IsolationRequest(repository.Path, "main", "feature/work"),
             Token);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.BranchName.ShouldBe("feature/work");
-        result.Value!.IsolationLevelName.ShouldBe("Branch");
-        result.Value!.WorktreePath.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.BranchName.ShouldBe("feature/work");
+        resultValue!.IsolationLevelName.ShouldBe("Branch");
+        resultValue!.WorktreePath.ShouldBeNull();
         repository.Git("rev-parse", "--verify", "feature/work").ShouldNotBeNullOrWhiteSpace();
     }
 
@@ -73,9 +73,9 @@ public sealed class GitWorktreeEngineTests
             new IsolationRequest(repository.Path, "main", "feature/wt") { WorktreePath = worktreePath },
             Token);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.WorktreePath.ShouldBe(worktreePath);
-        result.Value!.IsolationLevelName.ShouldBe("Worktree");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.WorktreePath.ShouldBe(worktreePath);
+        resultValue!.IsolationLevelName.ShouldBe("Worktree");
         Directory.Exists(worktreePath).ShouldBeTrue();
         File.Exists(Path.Combine(worktreePath, "README.md")).ShouldBeTrue();
     }
@@ -105,10 +105,10 @@ public sealed class GitWorktreeEngineTests
             Token);
         File.WriteAllText(Path.Combine(worktreePath, "added.txt"), "new work");
 
-        var result = await engine.Commit(created.Value!, "add work", Token);
+        var result = await engine.Commit(created.ShouldHaveSucceeded()!, "add work", Token);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Length.ShouldBe(40);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Length.ShouldBe(40);
         TemporaryRepository.GitIn(worktreePath, "log", "-1", "--pretty=%s").ShouldBe("add work");
     }
 
@@ -122,7 +122,7 @@ public sealed class GitWorktreeEngineTests
             new IsolationRequest(repository.Path, "main", "feature/empty") { WorktreePath = worktreePath },
             Token);
 
-        var result = await engine.Commit(created.Value!, "nothing changed", Token);
+        var result = await engine.Commit(created.ShouldHaveSucceeded()!, "nothing changed", Token);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("Nothing to commit");
@@ -138,7 +138,7 @@ public sealed class GitWorktreeEngineTests
             new IsolationRequest(repository.Path, "main", "feature/merge") { WorktreePath = worktreePath },
             Token);
         File.WriteAllText(Path.Combine(worktreePath, "merged.txt"), "content");
-        await engine.Commit(created.Value!, "work to merge", Token);
+        await engine.Commit(created.ShouldHaveSucceeded()!, "work to merge", Token);
 
         var result = await engine.Merge(repository.Path, "feature/merge", "main", Token);
 
@@ -156,7 +156,7 @@ public sealed class GitWorktreeEngineTests
             new IsolationRequest(repository.Path, "main", "feature/conflict") { WorktreePath = worktreePath },
             Token);
         File.WriteAllText(Path.Combine(worktreePath, "README.md"), "branch version");
-        await engine.Commit(created.Value!, "branch edit", Token);
+        await engine.Commit(created.ShouldHaveSucceeded()!, "branch edit", Token);
         repository.WriteFile("README.md", "main version");
         repository.Git("add", "-A");
         repository.Git("commit", "-m", "main edit");
@@ -177,10 +177,10 @@ public sealed class GitWorktreeEngineTests
             new IsolationRequest(repository.Path, "main", "feature/remove") { WorktreePath = worktreePath },
             Token);
 
-        var result = await engine.Remove(created.Value!, Token);
+        var result = await engine.Remove(created.ShouldHaveSucceeded()!, Token);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue.ShouldBeTrue();
         Directory.Exists(worktreePath).ShouldBeFalse();
         repository.Git("worktree", "list").ShouldNotContain(worktreePath);
     }
@@ -194,7 +194,7 @@ public sealed class GitWorktreeEngineTests
             new IsolationRequest(repository.Path, "main", "feature/branch-only"),
             Token);
 
-        var result = await engine.Remove(created.Value!, Token);
+        var result = await engine.Remove(created.ShouldHaveSucceeded()!, Token);
 
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("no worktree path");

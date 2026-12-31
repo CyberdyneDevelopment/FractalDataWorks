@@ -28,7 +28,7 @@ public sealed class MaintenancePipelineTypeTests
     private static IGraphPipelineType Type(string name) => PipelineTypes.ByName(name).ShouldBeAssignableTo<IGraphPipelineType>().ShouldNotBeNull();
 
     private static List<GraphProblem> NotAdmitted(GraphPipelineConfiguration graph) =>
-        [.. GraphShapeValidator.Problems(graph, NullLogger.Instance).Where(problem => problem.Reason.Contains(NotTaken, StringComparison.Ordinal))];
+        [.. GraphShapeValidator.Problems(graph, NullLogger<MaintenancePipelineTypeTests>.Instance).Where(problem => problem.Reason.Contains(NotTaken, StringComparison.Ordinal))];
 
     private static PipelineVariableConfiguration Counter() => new() { Name = "count", DataType = "Int32", ValueText = "0" };
 
@@ -79,7 +79,7 @@ public sealed class MaintenancePipelineTypeTests
 
         problems.Select(problem => string.Join('/', problem.Path)).ShouldBe(["components/orders-src", "components/orders-map"], ignoreOrder: true);
         problems.ShouldAllBe(problem => problem.Reason.Contains("Maintenance", StringComparison.Ordinal));
-        GraphShapeValidator.Validate(Of("Maintenance", Steps(SourceFlow("orders"))), NullLogger.Instance).IsFailure.ShouldBeTrue();
+        GraphShapeValidator.Validate(Of("Maintenance", Steps(SourceFlow("orders"))), NullLogger<MaintenancePipelineTypeTests>.Instance).IsFailure.ShouldBeTrue();
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public sealed class MaintenancePipelineTypeTests
         var graph = Of("Maintenance", Steps(SetVariable("reset", "count", "Int32", "1")));
         graph.Variables.Add(Counter());
 
-        GraphShapeValidator.Problems(graph, NullLogger.Instance).ShouldBeEmpty();
+        GraphShapeValidator.Problems(graph, NullLogger<MaintenancePipelineTypeTests>.Instance).ShouldBeEmpty();
     }
 
     [Theory]

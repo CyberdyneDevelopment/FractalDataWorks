@@ -40,12 +40,14 @@ public sealed class MessagingOperationalStores : IOperationalStores
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<string>>> Names(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<string>>> Names(CancellationToken cancellationToken = default)
     {
         var gateway = _gateways.Get(_dataStoreName);
-        if (gateway.IsFailure || gateway.Value is not { } store)
+        if (!gateway.HasSucceeded(out var store) || store is null)
         {
-            return gateway.ToNewResult<IReadOnlyList<string>>();
+            return gateway.PassUp<IReadOnlyList<string>>();
         }
 
         if (!store.DataStores
@@ -54,7 +56,7 @@ public sealed class MessagingOperationalStores : IOperationalStores
             .Any(path => string.Equals(path.Name, MessagingPath, StringComparison.Ordinal)
                 && path.Containers.Any(container => string.Equals(container.Name, MessagingContainer, StringComparison.Ordinal))))
         {
-            return GenericResult<IReadOnlyList<string>>.Success([]);
+            return Result<IReadOnlyList<string>>.Succeeded([]);
         }
 
         var command = new QueryCommand<MessagingStoreConfiguration>
@@ -76,14 +78,14 @@ public sealed class MessagingOperationalStores : IOperationalStores
 
         var read = await store.Execute<IEnumerable<MessagingStoreConfiguration>>(
             command, new DataStoreTarget(_dataStoreName, MessagingPath, MessagingContainer), useCache: true, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } found)
+        if (!read.HasSucceeded(out var found) || found is null)
         {
-            return read.ToNewResult<IReadOnlyList<string>>();
+            return read.PassUp<IReadOnlyList<string>>();
         }
 
         var rows = found.Where(row => !string.IsNullOrWhiteSpace(row.DataStoreName)).ToList();
         var platform = rows.Where(row => PlatformTenants.Owns(row.TenantId)).ToList();
-        return GenericResult<IReadOnlyList<string>>.Success(
+        return Result<IReadOnlyList<string>>.Succeeded(
             [.. (platform.Count > 0 ? platform : rows).Select(row => row.DataStoreName).Distinct(StringComparer.OrdinalIgnoreCase)]);
     }
 }

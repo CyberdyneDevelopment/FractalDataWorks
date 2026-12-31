@@ -18,7 +18,7 @@ public sealed class ListCancelledCode : DataSetsResultCodeBase
     /// </summary>
     public ListCancelledCode()
         : base(10010, "ListCancelled",
-            ResultSeverities.ByName("Error"),
+            ResultSeverities.ByName("Warning"),
             "The list of data sets was cancelled before it was read",
             isRetryable: true)
     {

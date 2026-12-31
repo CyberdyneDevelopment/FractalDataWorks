@@ -26,7 +26,9 @@ public static class EscalationRecipientAdmission
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success when the policy is disabled or every recipient is allowed; otherwise the first refusal.</returns>
-    public static async Task<IGenericResult> Admit(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Admit(
         IEscalationPolicy policy,
         IOutboundAddressPolicy addresses,
         IRecipientDomainPolicy domains,
@@ -34,7 +36,7 @@ public static class EscalationRecipientAdmission
         CancellationToken cancellationToken = default)
     {
         if (!policy.IsEnabled)
-            return GenericResult.Success();
+            return Result.Succeeded();
 
         foreach (var level in policy.Levels)
         {
@@ -42,11 +44,11 @@ public static class EscalationRecipientAdmission
             {
                 var admitted = await EscalationRecipientTypes.ByName(recipient.RecipientType)
                     .Admit(recipient.Recipient, addresses, domains, logger, cancellationToken).ConfigureAwait(false);
-                if (admitted.IsFailure)
+                if (!admitted.IsSuccess)
                     return admitted;
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

@@ -12,6 +12,8 @@ namespace Fdw.Services.Descriptions;
 /// Supplies the parts of a query that let a domain read and search its descriptions with its own rows (FDW-8143). The descriptions service implements it: it
 /// alone states the table the descriptions are in, its columns, the language of today and which rows are current.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDescriptionQueries
 {
     /// <summary>
@@ -27,7 +29,7 @@ public interface IDescriptionQueries
     /// The nodes, any of which holding selects the record; none when the search reaches names only; or a failure when the reach or the language cannot be
     /// read, or a description cannot be compared that way.
     /// </returns>
-    Task<IGenericResult<IReadOnlyList<IFilterNode>>> Matching(
+    Task<Result<IReadOnlyList<IFilterNode>>> Matching(
         string keyField, string descriptionType, IReadOnlyList<string> containedTypes, DomainSearch search, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -43,7 +45,7 @@ public interface IDescriptionQueries
     /// The nodes, any of which holding selects the record; none when the search reaches names only; or a failure when the reach or the language cannot be
     /// read, or a description cannot be compared that way.
     /// </returns>
-    Task<IGenericResult<IReadOnlyList<IFilterNode>>> MatchingWithRows(
+    Task<Result<IReadOnlyList<IFilterNode>>> MatchingWithRows(
         string keyField, string descriptionType, IReadOnlyList<DescribedRows> contained, DomainSearch search, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -55,21 +57,21 @@ public interface IDescriptionQueries
     /// <param name="search">The text looked for and how it is compared: a part holds it (contains), part 1 starts with it, or part 1 is it and no part follows (equal).</param>
     /// <param name="cancellationToken">Cancels the read of the language setting.</param>
     /// <returns>The node; or a failure when the language of today is not stated, or a description cannot be compared that way.</returns>
-    Task<IGenericResult<IFilterNode>> Describing(string keyField, string descriptionType, DomainSearch search, CancellationToken cancellationToken = default);
+    Task<Result<IFilterNode>> Describing(string keyField, string descriptionType, DomainSearch search, CancellationToken cancellationToken = default);
 
     /// <summary>Answers the join that reads a record's own description with its row, its parts put together.</summary>
     /// <param name="descriptionType">The description type of the record.</param>
     /// <param name="keyField">The record's field that its description states as its thing.</param>
     /// <param name="cancellationToken">Cancels the read of the language setting.</param>
     /// <returns>The join, or a failure when the language of today is not stated.</returns>
-    Task<IGenericResult<IJoinExpression>> OwnText(string descriptionType, string keyField, CancellationToken cancellationToken = default);
+    Task<Result<IJoinExpression>> OwnText(string descriptionType, string keyField, CancellationToken cancellationToken = default);
 
     /// <summary>Reads the own descriptions of things whose rows were read without them, such as one record read by name.</summary>
     /// <param name="descriptionType">The description type of the things.</param>
     /// <param name="thingIds">The things.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The text of each thing that has one, by identity; or a failure when they cannot be read or their parts are broken.</returns>
-    Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> OwnTexts(
+    Task<Result<IReadOnlyDictionary<Guid, string>>> OwnTexts(
         string descriptionType, IReadOnlyCollection<Guid> thingIds, CancellationToken cancellationToken = default);
 
     /// <summary>Takes a record's own description from a row read with <see cref="OwnText"/>'s join.</summary>
@@ -80,7 +82,7 @@ public interface IDescriptionQueries
     /// <param name="take">Receives the text; not called when the record has no description.</param>
     /// <param name="cancellationToken">Cancels the read of the language setting a broken-parts failure names.</param>
     /// <returns>Success, or a failure when the row holds no gathered columns or the parts are not 1 to n without a gap or a repeat.</returns>
-    Task<IGenericResult> Take(
+    Task<Result> Take(
         IReadOnlyDictionary<string, object?> row, IJoinExpression join, string descriptionType, Guid thingId, Action<string> take, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -90,5 +92,5 @@ public interface IDescriptionQueries
     /// <param name="dataStoreName">The data store the domain's table is read from.</param>
     /// <param name="containerName">The domain's table container.</param>
     /// <returns>Success, also for a store that does not hold the domain's table; a coded failure when it holds the table and declares the descriptions container other than once.</returns>
-    IGenericResult DeclaredBeside(string dataStoreName, string containerName);
+    Result DeclaredBeside(string dataStoreName, string containerName);
 }

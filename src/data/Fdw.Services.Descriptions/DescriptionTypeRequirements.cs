@@ -14,19 +14,21 @@ namespace Fdw.Services.Descriptions;
 public static class DescriptionTypeRequirements
 {
     /// <summary>Checks that every type states the permission that reads a thing of it.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="types">The description types.</param>
     /// <param name="logger">The logger the refusal is recorded by.</param>
     /// <returns>Success, or the coded failure naming the first type that states none.</returns>
-    public static IGenericResult ReadPermissionsStated(IEnumerable<IDescriptionType> types, ILogger logger)
+    [ReturnsResultCodes(60343)]
+    public static Result ReadPermissionsStated<TOwner>(IEnumerable<IDescriptionType> types, ILogger<TOwner> logger)
     {
         foreach (var type in types)
         {
             if (string.IsNullOrWhiteSpace(type.ReadPermission))
             {
-                return GenericResult.Failure(DescriptionsLog.ReadPermissionNotStated(logger, type.Name));
+                return Failure.From(DescriptionsLog<TOwner>.ReadPermissionNotStated(logger, type.Name));
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

@@ -28,7 +28,7 @@ namespace Fdw.Services.Authentication.Abstractions.Security;
 /// databases, LDAP directories, cloud identity providers, and custom role stores.
 /// </para>
 /// <para>
-/// All operations return IGenericResult to provide consistent error handling and
+/// All operations return Result to provide consistent error handling and
 /// success/failure semantics across the Fdw framework.
 /// </para>
 /// <para>
@@ -36,6 +36,8 @@ namespace Fdw.Services.Authentication.Abstractions.Security;
 /// role data to optimize performance in high-volume scenarios.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IRoleProvider
 {
     /// <summary>
@@ -50,7 +52,7 @@ public interface IRoleProvider
     /// </param>
     /// <returns>
     /// A task that represents the asynchronous role retrieval operation.
-    /// The task result contains an IGenericResult with an enumerable collection of role names
+    /// The task result contains a Result with an enumerable collection of role names
     /// assigned to the user, or an empty collection if no roles are assigned.
     /// </returns>
     /// <remarks>
@@ -84,7 +86,7 @@ public interface IRoleProvider
     /// <exception cref="System.ArgumentException">
     /// Thrown when <paramref name="userId"/> is empty or whitespace.
     /// </exception>
-    Task<IGenericResult<IEnumerable<string>>> GetUserRoles(string userId, CancellationToken cancellationToken = default);
+    Task<Result<IEnumerable<string>>> GetUserRoles(string userId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Assigns the specified role to the user.
@@ -102,7 +104,7 @@ public interface IRoleProvider
     /// </param>
     /// <returns>
     /// A task that represents the asynchronous role assignment operation.
-    /// The task result contains an IGenericResult indicating success or failure of the assignment.
+    /// The task result contains a Result indicating success or failure of the assignment.
     /// </returns>
     /// <remarks>
     /// <para>
@@ -138,7 +140,7 @@ public interface IRoleProvider
     /// <exception cref="System.ArgumentException">
     /// Thrown when <paramref name="userId"/> or <paramref name="role"/> is empty or whitespace.
     /// </exception>
-    Task<IGenericResult> AssignRole(string userId, string role, CancellationToken cancellationToken = default);
+    Task<Result> AssignRole(string userId, string role, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Removes the specified role assignment from the user.
@@ -156,7 +158,7 @@ public interface IRoleProvider
     /// </param>
     /// <returns>
     /// A task that represents the asynchronous role removal operation.
-    /// The task result contains an IGenericResult indicating success or failure of the removal.
+    /// The task result contains a Result indicating success or failure of the removal.
     /// </returns>
     /// <remarks>
     /// <para>
@@ -196,7 +198,7 @@ public interface IRoleProvider
     /// <exception cref="System.ArgumentException">
     /// Thrown when <paramref name="userId"/> or <paramref name="role"/> is empty or whitespace.
     /// </exception>
-    Task<IGenericResult> RemoveRole(string userId, string role, CancellationToken cancellationToken = default);
+    Task<Result> RemoveRole(string userId, string role, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Retrieves all permissions associated with the specified role.
@@ -210,7 +212,7 @@ public interface IRoleProvider
     /// </param>
     /// <returns>
     /// A task that represents the asynchronous permission retrieval operation.
-    /// The task result contains an IGenericResult with an enumerable collection of permission names
+    /// The task result contains a Result with an enumerable collection of permission names
     /// associated with the role, or an empty collection if no permissions are assigned.
     /// </returns>
     /// <remarks>
@@ -254,5 +256,5 @@ public interface IRoleProvider
     /// <exception cref="System.ArgumentException">
     /// Thrown when <paramref name="role"/> is empty or whitespace.
     /// </exception>
-    Task<IGenericResult<IEnumerable<string>>> GetRolePermissions(string role, CancellationToken cancellationToken = default);
+    Task<Result<IEnumerable<string>>> GetRolePermissions(string role, CancellationToken cancellationToken = default);
 }

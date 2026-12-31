@@ -12,6 +12,8 @@ namespace Fdw.Services.Authorization;
 /// <summary>
 /// Reads the role-to-permission grants.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IRolePermissionConfigurationProvider 
     : IDomainConfigurationProvider<IRolePermissionImplementationConfiguration>
 {
@@ -25,7 +27,7 @@ public interface IRolePermissionConfigurationProvider
     /// leaves a role holding neither the set it had nor the set it was given. Making the individual
     /// writes transactional does not give this: each would still commit on its own.
     /// </remarks>
-    Task<IGenericResult> ReplacePermissions(
+    Task<Result> ReplacePermissions(
         IReadOnlyList<Guid> retiring,
         IReadOnlyList<IRolePermissionImplementationConfiguration> mappings,
         CancellationToken cancellationToken = default);
@@ -36,5 +38,5 @@ public interface IRolePermissionConfigurationProvider
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>How many grants were removed; otherwise the failure of the read or of the first removal that failed.</returns>
     /// <remarks>For the delete of the role itself, so no grant names a role that no longer exists.</remarks>
-    Task<IGenericResult<int>> RemoveGrantsOf(Guid roleId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
+    Task<Result<int>> RemoveGrantsOf(Guid roleId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default);
 }

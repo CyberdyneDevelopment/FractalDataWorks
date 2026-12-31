@@ -24,13 +24,14 @@ public static class WebhookBodyMapper
     /// <param name="maps">The trigger's mappings.</param>
     /// <param name="logger">The logger a refusal writes its line to.</param>
     /// <returns>The name and text of each value found, in the order of the mappings; or the refusal when the body is not JSON.</returns>
-    public static IGenericResult<IReadOnlyList<KeyValuePair<string, string>>> Map(string body, IEnumerable<WebhookTriggerParameterMapConfiguration> maps, ILogger logger)
+    [ReturnsResultCodes(20993)]
+    public static Result<IReadOnlyList<KeyValuePair<string, string>>> Map(string body, IEnumerable<WebhookTriggerParameterMapConfiguration> maps, ILogger logger)
     {
         var supplied = new List<KeyValuePair<string, string>>();
         using var enumerator = maps.GetEnumerator();
         if (!enumerator.MoveNext() || string.IsNullOrWhiteSpace(body))
         {
-            return GenericResult<IReadOnlyList<KeyValuePair<string, string>>>.Success(supplied);
+            return Result<IReadOnlyList<KeyValuePair<string, string>>>.Succeeded(supplied);
         }
 
         JsonDocument document;
@@ -55,7 +56,7 @@ public static class WebhookBodyMapper
             while (enumerator.MoveNext());
         }
 
-        return GenericResult<IReadOnlyList<KeyValuePair<string, string>>>.Success(supplied);
+        return Result<IReadOnlyList<KeyValuePair<string, string>>>.Succeeded(supplied);
     }
 
     // A found value as text: null and undefined are no value, a string is itself, a boolean is lower case, anything else is as written.

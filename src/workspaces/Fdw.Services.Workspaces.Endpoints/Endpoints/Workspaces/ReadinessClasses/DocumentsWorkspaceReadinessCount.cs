@@ -26,18 +26,23 @@ public sealed class DocumentsWorkspaceReadinessCount : WorkspaceReadinessCountBa
     }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult> Count(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Count(
         IWorkspaceImplementationConfiguration workspace, WorkspaceReadinessResponse response, IServiceProvider services, ILogger logger,
         CancellationToken cancellationToken = default)
     {
         var permitted = await services.GetRequiredService<IWorkspaceAccessPolicy>().MayReadItems(workspace, DocumentItemType.KindName, cancellationToken).ConfigureAwait(false);
+        if (permitted.IsCancelled)
+            return permitted;
+
         if (permitted.IsFailure)
-            return WorkspaceAccessRefusals.IsUndetermined(permitted) ? permitted : GenericResult.Success();
+            return WorkspaceAccessRefusals.IsUndetermined(permitted) ? permitted : Result.Succeeded();
 
         var documents = await services.GetRequiredService<IWorkspaceDocuments>().Count(workspace, cancellationToken).ConfigureAwait(false);
-        if (documents.IsFailure) return documents;
+        if (!documents.HasSucceeded(out var documentsValue)) return documents.PassUp();
 
-        response.Documents = documents.Value;
-        return GenericResult.Success();
+        response.Documents = documentsValue;
+        return Result.Succeeded();
     }
 }

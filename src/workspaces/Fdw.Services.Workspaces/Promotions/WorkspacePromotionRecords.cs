@@ -37,28 +37,36 @@ public sealed class WorkspacePromotionRecords : IWorkspacePromotionRecords
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<WorkspacePromotionRecord>>> Of(string resourceType, Guid resourceId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<WorkspacePromotionRecord>>> Of(string resourceType, Guid resourceId, CancellationToken cancellationToken = default) =>
         Read(
             builder => builder.Where(nameof(WorkspacePromotionRow.ResourceType), resourceType).Where(nameof(WorkspacePromotionRow.ResourceId), resourceId),
             cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<WorkspacePromotionRecord>>> Into(Guid workspaceId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<WorkspacePromotionRecord>>> Into(Guid workspaceId, CancellationToken cancellationToken = default) =>
         Read(builder => builder.Where(nameof(WorkspacePromotionRow.WorkspaceConfigurationId), workspaceId), cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<WorkspacePromotionRecord>>> From(Guid workspaceId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<WorkspacePromotionRecord>>> From(Guid workspaceId, CancellationToken cancellationToken = default) =>
         Read(builder => builder.Where(nameof(WorkspacePromotionRow.FromWorkspaceId), workspaceId), cancellationToken);
 
-    private async Task<IGenericResult<IReadOnlyList<WorkspacePromotionRecord>>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<WorkspacePromotionRecord>>> Read(
         Func<QueryCommandBuilder<WorkspacePromotionRow>, QueryCommandBuilder<WorkspacePromotionRow>> narrow, CancellationToken cancellationToken)
     {
         if (_pathName.Length == 0)
-            return GenericResult<IReadOnlyList<WorkspacePromotionRecord>>.Failure(WorkspacePromotionLog.PathNotDeclared(_logger, _dataStoreName));
+            return Failure.From(WorkspacePromotionLog<WorkspacePromotionRecords>.PathNotDeclared(_logger, _dataStoreName));
 
         var gateway = _gateways.Get(_dataStoreName);
-        if (gateway.IsFailure || gateway.Value is not { } open)
-            return gateway.ToNewResult<IReadOnlyList<WorkspacePromotionRecord>>();
+        if (!gateway.HasSucceeded(out var gatewayValue) || gatewayValue is not { } open)
+            return gateway.PassUp<IReadOnlyList<WorkspacePromotionRecord>>();
 
         var query = narrow(new QueryCommandBuilder<WorkspacePromotionRow>(_dataStoreName, _pathName, PromotionContainer))
             .Where(nameof(WorkspacePromotionRow.IsCurrent), true)
@@ -66,10 +74,10 @@ public sealed class WorkspacePromotionRecords : IWorkspacePromotionRecords
             .Build().Command;
         var rows = await open.Execute<IEnumerable<WorkspacePromotionRow>>(
             query, new DataStoreTarget(_dataStoreName, _pathName, PromotionContainer), useCache: false, cancellationToken).ConfigureAwait(false);
-        return rows.IsFailure
-            ? rows.ToNewResult<IReadOnlyList<WorkspacePromotionRecord>>()
-            : GenericResult<IReadOnlyList<WorkspacePromotionRecord>>.Success(
-                [.. (rows.Value ?? []).OrderByDescending(row => row.PromotedAt).ThenByDescending(row => row.Id).Select(row => new WorkspacePromotionRecord(
+        return !rows.HasSucceeded(out var rowsValue) || rowsValue is null
+            ? rows.PassUp<IReadOnlyList<WorkspacePromotionRecord>>()
+            : Result<IReadOnlyList<WorkspacePromotionRecord>>.Succeeded(
+                [.. rowsValue.OrderByDescending(row => row.PromotedAt).ThenByDescending(row => row.Id).Select(row => new WorkspacePromotionRecord(
                     row.Id, row.Name, row.FromWorkspaceId, row.WorkspaceConfigurationId, row.ResourceType, row.ResourceId, row.PromotedByUserId, row.PromotedAt))]);
     }
 }

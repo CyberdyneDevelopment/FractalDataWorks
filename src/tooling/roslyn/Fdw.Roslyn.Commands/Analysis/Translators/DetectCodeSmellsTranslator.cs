@@ -37,34 +37,31 @@ public sealed class DetectCodeSmellsTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<CodeSmellsData>>> Translate(
+    [ReturnsResultCodes(31001, 91006, 91009)]
+    public override async Task<Result<QueryResult<CodeSmellsData>>> Translate(
         DetectCodeSmellsCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        DetectCodeSmellsTranslatorLog.Scanning(Logger, command.FilePath);
+        DetectCodeSmellsTranslatorLog<RoslynCommandTranslatorBase>.Scanning(Logger, command.FilePath);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<QueryResult<CodeSmellsData>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<QueryResult<CodeSmellsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var syntaxRoot = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
         if (syntaxRoot is null)
         {
-            return GenericResult<QueryResult<CodeSmellsData>>.Failure(
-                RoslynResultCodes.ByName("FailedToGetSyntaxRoot"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToGetSyntaxRoot"), Logger);
         }
 
         var smells = new List<CodeSmell>();
@@ -182,9 +179,9 @@ public sealed class DetectCodeSmellsTranslator
             $"Detected {smells.Count} code smells: {highSeverity} high, {mediumSeverity} medium, {lowSeverity} low",
             data);
 
-        DetectCodeSmellsTranslatorLog.Detected(Logger, command.FilePath, smells.Count, highSeverity, mediumSeverity, lowSeverity);
+        DetectCodeSmellsTranslatorLog<RoslynCommandTranslatorBase>.Detected(Logger, command.FilePath, smells.Count, highSeverity, mediumSeverity, lowSeverity);
 
-        return GenericResult<QueryResult<CodeSmellsData>>.Success(result);
+        return Result<QueryResult<CodeSmellsData>>.Succeeded(result);
     }
 
     private static CodeSmell CreateSmell(string type, string member, Location location, string description, string severity)

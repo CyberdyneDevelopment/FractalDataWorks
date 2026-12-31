@@ -11,6 +11,8 @@ namespace Fdw.Services.Data.Endpoints;
 /// What one kind of transformation does for the <c>/transformations</c> endpoints: build the configuration a create or a change
 /// states, and describe a stored one as the payload a read returns.
 /// </summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public abstract class TransformationKindBase : TypeOptionBase<TransformationKindBase>, ITransformationKind
 {
     /// <summary>Initializes a new instance of the <see cref="TransformationKindBase"/> class.</summary>
@@ -24,7 +26,7 @@ public abstract class TransformationKindBase : TypeOptionBase<TransformationKind
     /// <param name="context">The settings and logger.</param>
     /// <param name="cancellationToken">Cancels the reads of the settings the checks need.</param>
     /// <returns>The configuration ready to save, or the refusal.</returns>
-    public abstract Task<IGenericResult<ITransformationImplementationConfiguration>> Prepare(
+    public abstract Task<Result<ITransformationImplementationConfiguration>> Prepare(
         CreateTransformationRequest request, TransformationKindContext context, CancellationToken cancellationToken = default);
 
     /// <summary>Checks a change and builds the configuration that replaces the stored one, keeping its Id.</summary>
@@ -33,7 +35,7 @@ public abstract class TransformationKindBase : TypeOptionBase<TransformationKind
     /// <param name="context">The settings and logger.</param>
     /// <param name="cancellationToken">Cancels the reads of the settings the checks need.</param>
     /// <returns>The configuration ready to save, or the refusal.</returns>
-    public abstract Task<IGenericResult<ITransformationImplementationConfiguration>> PrepareUpdate(
+    public abstract Task<Result<ITransformationImplementationConfiguration>> PrepareUpdate(
         UpdateTransformationRequest request, ITransformationImplementationConfiguration existing, TransformationKindContext context, CancellationToken cancellationToken = default);
 
     /// <summary>Adds the members only this kind has to a payload, as a list shows them.</summary>
@@ -46,11 +48,13 @@ public abstract class TransformationKindBase : TypeOptionBase<TransformationKind
     /// <param name="payload">The payload <see cref="Describe"/> has filled.</param>
     /// <param name="context">The settings and logger.</param>
     /// <param name="cancellationToken">Cancels the reads of the settings the typing needs.</param>
-    /// <returns>A task that ends when the payload holds the types.</returns>
+    /// <returns>Success, with the reason in its messages when the results cannot be typed; or the cancel of a read.</returns>
     /// <remarks>A kind whose transformations produce no typed results leaves the payload as it is.</remarks>
-    public virtual Task AddValueTypes(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public virtual Task<Result> AddValueTypes(
         ITransformationImplementationConfiguration transformation, TransformationPayload payload, TransformationKindContext context, CancellationToken cancellationToken = default)
-        => Task.CompletedTask;
+        => Task.FromResult(Result.Succeeded());
 
     /// <summary>Adds everything this kind has to a payload, as the read of one transformation shows it.</summary>
     /// <param name="transformation">The stored transformation.</param>
@@ -58,11 +62,10 @@ public abstract class TransformationKindBase : TypeOptionBase<TransformationKind
     /// <param name="context">The settings and logger.</param>
     /// <param name="cancellationToken">Cancels the reads of the settings the typing needs.</param>
     /// <returns>Success, or the refusal when a stored part cannot be read.</returns>
-    public virtual async Task<IGenericResult> Detail(
+    public virtual async Task<Result> Detail(
         ITransformationImplementationConfiguration transformation, TransformationPayload payload, TransformationKindContext context, CancellationToken cancellationToken = default)
     {
         Describe(transformation, payload);
-        await AddValueTypes(transformation, payload, context, cancellationToken).ConfigureAwait(false);
-        return GenericResult.Success();
+        return await AddValueTypes(transformation, payload, context, cancellationToken).ConfigureAwait(false);
     }
 }

@@ -33,9 +33,9 @@ public sealed class ConnectionReminderLogTests
     {
         var connection = new Mock<IDocumentRecordConnection>();
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<bool>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<bool>.Success(true));
+            .ReturnsAsync(Result<bool>.Succeeded(true));
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IReadOnlyList<IReminderEntry>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<IReminderEntry>>.Success([]));
+            .ReturnsAsync(Result<IReadOnlyList<IReminderEntry>>.Succeeded([]));
         return (new ConnectionDocumentRecordStore(connection.Object, Finance, Rayburn, [], NullLogger<ConnectionDocumentRecordStore>.Instance), connection);
     }
 

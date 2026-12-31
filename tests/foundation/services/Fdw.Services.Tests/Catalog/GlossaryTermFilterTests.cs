@@ -24,14 +24,14 @@ public class GlossaryTermFilterTests
     {
         var context = new DefaultHttpContext();
         context.Request.QueryString = new QueryString(query);
-        return ListSearch.Parse(context, NullLogger.Instance).Value!;
+        return ListSearch.Parse(context, NullLogger<GlossaryTermFilterTests>.Instance).ShouldHaveSucceeded()!;
     }
 
     private static IFilterNode? Root(string search = "", string? acronym = null, string? approved = null, IReadOnlyCollection<Guid>? categories = null)
     {
-        var built = GlossaryTermFilter.Build(Search(search), acronym, approved, categories, "Finance", NullLogger.Instance);
-        built.IsSuccess.ShouldBeTrue();
-        return built.Value?.Root;
+        var built = GlossaryTermFilter.Build(Search(search), acronym, approved, categories, "Finance", NullLogger<GlossaryTermFilterTests>.Instance);
+        built.HasSucceeded(out var builtValue).ShouldBeTrue();
+        return builtValue?.Root;
     }
 
     [Fact]
@@ -125,8 +125,8 @@ public class GlossaryTermFilterTests
     [Trait("Category", "Api")]
     public void AFilterThatIsNotTrueOrFalseIsRefusedNotIgnored()
     {
-        var refused = GlossaryTermFilter.Build(Search(), "yes", null, null, null, NullLogger.Instance);
-        var refusedApproved = GlossaryTermFilter.Build(Search(), null, "1", null, null, NullLogger.Instance);
+        var refused = GlossaryTermFilter.Build(Search(), "yes", null, null, null, NullLogger<GlossaryTermFilterTests>.Instance);
+        var refusedApproved = GlossaryTermFilter.Build(Search(), null, "1", null, null, NullLogger<GlossaryTermFilterTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull();
@@ -140,7 +140,7 @@ public class GlossaryTermFilterTests
     {
         var tooMany = Enumerable.Range(0, GlossaryTermFilter.MaxCategories + 1).Select(_ => Guid.NewGuid()).ToList();
 
-        var refused = GlossaryTermFilter.Build(Search(), null, null, tooMany, "Finance", NullLogger.Instance);
+        var refused = GlossaryTermFilter.Build(Search(), null, null, tooMany, "Finance", NullLogger<GlossaryTermFilterTests>.Instance);
 
         refused.IsFailure.ShouldBeTrue();
         refused.CurrentMessage.ShouldNotBeNull().ShouldContain("Finance");

@@ -207,7 +207,7 @@ Feature: A run started from inside another run
     And every write of the run starter fails with "store refused"
     When the run starts the pipeline "Consolidate"
     Then the start is refused
-    And the run started was completed once as failed with the code "RunRowNotWritten"
+    And the run started was completed once as failed with the code "RunRowNotWritten", without "store refused"
     And no request was queued
 
   @P0
@@ -303,4 +303,5 @@ Feature: A run started from inside another run
     And the run starter's host reads offers that cannot be read: "the store is down"
     When the run starts the pipeline "Consolidate", stated by a variable, for a person
     Then the start is refused, stating "could not be read"
+    And the codes of the refused start are "PIPELINERUN-70827" and then "STORE-71000"
     And no request was queued

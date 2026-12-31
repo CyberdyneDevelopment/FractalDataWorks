@@ -57,7 +57,7 @@ internal sealed class StartUnderAGlobalRunSteps(StartUnderAGlobalRunScenario sce
     public async Task WhenItsStepStartsThePipeline(string pipeline)
     {
         var run = scenario.Run.ShouldNotBeNull();
-        scenario.Last = await Starter(pipeline).Start(
+        scenario.Last = (await Starter(pipeline).Start(
             new PipelineRunStart
             {
                 ParentExecutionId = run.Id,
@@ -68,7 +68,7 @@ internal sealed class StartUnderAGlobalRunSteps(StartUnderAGlobalRunScenario sce
                 Parameters = [],
                 AwaitCompletion = false,
             },
-            TestContext.Current.CancellationToken);
+            TestContext.Current.CancellationToken)).WithoutValue();
     }
 
     [When("the run's identity is resolved")]
@@ -77,10 +77,10 @@ internal sealed class StartUnderAGlobalRunSteps(StartUnderAGlobalRunScenario sce
         var grants = new Mock<IRoleGrants>();
         grants
             .Setup(g => g.Get(It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyCollection<string>>.Success(["pipelines:read"]));
+            .ReturnsAsync(Result<IReadOnlyCollection<string>>.Succeeded(["pipelines:read"]));
         var services = new ServiceCollection().AddSingleton(grants.Object).BuildServiceProvider();
-        scenario.Last = await PipelineRequestProcessor.ResolveRunIdentity(
-            services, scenario.Request.ShouldNotBeNull(), NullLogger.Instance, TestContext.Current.CancellationToken);
+        scenario.Last = (await PipelineRequestProcessor.ResolveRunIdentity(
+            services, scenario.Request.ShouldNotBeNull(), NullLogger<PipelineRequestProcessor>.Instance, TestContext.Current.CancellationToken)).WithoutValue();
     }
 
     [Then("the start succeeds")]
@@ -111,18 +111,18 @@ internal sealed class StartUnderAGlobalRunSteps(StartUnderAGlobalRunScenario sce
         Last().Messages.Select(m => m.Code).ShouldContain(code);
     }
 
-    private IGenericResult Last() => scenario.Last.ShouldNotBeNull();
+    private Result Last() => scenario.Last.ShouldNotBeNull();
 
     // The starter of a host that queues its runs, over the real tracker, called as the run of the global tenant that the event started.
     private PipelineRunStarter Starter(string pipeline)
     {
-        var configuration = new GraphPipelineConfiguration { Id = Consolidate, Name = pipeline };
+        var configuration = new GraphPipelineConfiguration { Id = Consolidate, Name = pipeline, IsEnabled = true };
         var pipelines = new Mock<IPipelineConfigurationProvider>();
         pipelines
             .Setup(p => p.Get(It.IsAny<string>(), ConfigurationLevels.WholeAggregate, It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPipelineImplementationConfiguration>.Success(configuration));
+            .ReturnsAsync(Result<IPipelineImplementationConfiguration>.Succeeded(configuration));
         var settings = new Mock<IEffectiveSettingsProvider> { DefaultValueProvider = global::Fdw.Tests.UnstatedSettingsProvider.Instance };
-        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<StatedSetting<int>>.Success(StatedSetting<int>.Of(10)));
+        settings.Setup(s => s.Read<int>(SettingDefinitions.MaxPipelineChainDepth, It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<StatedSetting<int>>.Succeeded(StatedSetting<int>.Of(10)));
         var queue = new Mock<IPipelineExecutionQueue>();
         queue
             .Setup(q => q.Enqueue(It.IsAny<PipelineExecutionRequest>(), It.IsAny<CancellationToken>()))

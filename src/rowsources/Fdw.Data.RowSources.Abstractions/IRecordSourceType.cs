@@ -65,7 +65,10 @@ public interface IRecordSourceType : ITypeOption<int, RecordSourceTypeBase>
     /// never defaulted: a container that leaves one out is refused, naming it. A format that takes its columns from the declared fields also
     /// refuses a container that declares none (FDW-10451).
     /// </remarks>
-    IGenericResult<RowSourceOptions> CreateOptions(IStorageContainer container);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    Result<RowSourceOptions> CreateOptions(IStorageContainer container);
 
     /// <summary>Gets the buffer size, in bytes, this format's reader streams with. Declared by the format; a host may change it at registration.</summary>
     int BufferSize { get; set; }

@@ -31,7 +31,7 @@ internal sealed class DocumentLinkTargetsState
     public List<ILinkTargetSource> OtherSources { get; } = [];
 
     /// <summary>The answer of the link call, or of the claim check.</summary>
-    public IGenericResult? Answer { get; set; }
+    public Result? Answer { get; set; }
 
     /// <summary>The target id a scenario names, the same for the same name.</summary>
     public Guid IdOf(string name)
@@ -50,13 +50,13 @@ internal sealed class DocumentLinkTargetsState
     {
         var connection = new Mock<IDocumentRecordConnection>();
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<long>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<long>.Success(8));
+            .ReturnsAsync(Result<long>.Succeeded(8));
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IReadOnlyList<ILinkKindDefinition>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<ILinkKindDefinition>>.Success([new LinkKind("Replaces")]));
+            .ReturnsAsync(Result<IReadOnlyList<ILinkKindDefinition>>.Succeeded([new LinkKind("Replaces")]));
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<IReadOnlyList<string>>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<IReadOnlyList<string>>.Success([.. ConnectionKinds]));
+            .ReturnsAsync(() => Result<IReadOnlyList<string>>.Succeeded([.. ConnectionKinds]));
         connection.Setup(c => c.Execute(It.IsAny<IDocumentRecordCommand<bool>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() => GenericResult<bool>.Success(ConnectionFinds));
+            .ReturnsAsync(() => Result<bool>.Succeeded(ConnectionFinds));
 
         return new ConnectionDocumentRecordStore(
             connection.Object, Organization, Tenant, [new CitedLinkTargetSource(Cited), .. OtherSources], NullLogger<ConnectionDocumentRecordStore>.Instance);

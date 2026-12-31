@@ -38,7 +38,7 @@ public sealed class GenerateDdlDialectTests
         var generator = new Mock<IDdlGenerator>();
         generator
             .Setup(g => g.GenerateScript(It.IsAny<IReadOnlyList<IDdlCommand>>()))
-            .Returns(GenericResult<string>.Success("-- the generator's script"));
+            .Returns(Result<string>.Succeeded("-- the generator's script"));
         var endpoint = Factory.Create<Probe>(new Engine("Dialected", generator.Object));
 
         await endpoint.HandleAsync(Stated("Main"), TestContext.Current.CancellationToken);
@@ -55,7 +55,7 @@ public sealed class GenerateDdlDialectTests
         var generator = new Mock<IDdlGenerator>();
         generator
             .Setup(g => g.GenerateScript(It.IsAny<IReadOnlyList<IDdlCommand>>()))
-            .Returns(GenericResult<string>.Failure(DataServiceResultCodes.ByName("DataStoreNameRequired")));
+            .Returns(Failure.From(DataServiceResultCodes.ByName("DataStoreNameRequired")));
         var endpoint = Factory.Create<Probe>(new Engine("Dialected", generator.Object));
 
         await endpoint.HandleAsync(Stated("Main"), TestContext.Current.CancellationToken);
@@ -85,7 +85,7 @@ public sealed class GenerateDdlDialectTests
         var generator = new Mock<IDdlGenerator>();
         generator
             .Setup(g => g.GenerateScript(It.IsAny<IReadOnlyList<IDdlCommand>>()))
-            .Returns(GenericResult<string>.Success("-- script"));
+            .Returns(Result<string>.Succeeded("-- script"));
         var engine = new Engine("Dialected", generator.Object);
         var endpoint = Factory.Create<Probe>(engine);
 
@@ -132,19 +132,19 @@ public sealed class GenerateDdlDialectTests
 
     private sealed class Probe(Engine engine) : GenerateDdlEndpointBase
     {
-        protected override Task<IGenericResult<IReadOnlyList<IStorageContainer>>> DiscoverContainers(
+        protected override Task<Result<IReadOnlyList<IStorageContainer>>> DiscoverContainers(
             string connectionName,
             DataStoreDiscoveryOptions options,
             CancellationToken ct)
         {
             engine.Discovered.Add(options);
-            return Task.FromResult(GenericResult<IReadOnlyList<IStorageContainer>>.Success([]));
+            return Task.FromResult(Result<IReadOnlyList<IStorageContainer>>.Succeeded([]));
         }
 
         protected override Task<string?> GetConnectionType(string connectionName, CancellationToken ct)
             => Task.FromResult<string?>(engine.ConnectionType);
 
-        protected override IGenericResult<IDdlGenerator> DdlGeneratorFor(string connectionType)
-            => engine.Generator is { } generator ? GenericResult<IDdlGenerator>.Success(generator) : base.DdlGeneratorFor(connectionType);
+        protected override Result<IDdlGenerator> DdlGeneratorFor(string connectionType)
+            => engine.Generator is { } generator ? Result<IDdlGenerator>.Succeeded(generator) : base.DdlGeneratorFor(connectionType);
     }
 }

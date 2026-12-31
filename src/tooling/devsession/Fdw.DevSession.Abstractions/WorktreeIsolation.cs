@@ -24,6 +24,8 @@ public sealed class WorktreeIsolation : IsolationLevelBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IsolatedCopy>> Materialize(IWorktreeEngine engine, IsolationRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<IsolatedCopy>> Materialize(IWorktreeEngine engine, IsolationRequest request, CancellationToken cancellationToken = default)
         => engine.CreateWorktree(request, cancellationToken);
 }

@@ -34,19 +34,21 @@ public sealed class ConnectionSubjectLabelSource : IWorkspaceSubjectLabelSource
     public string Kind => ConnectionItemType.KindName;
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
     {
         var read = await _connections().Get(subjectIds, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read.ToNewResult<IReadOnlyDictionary<Guid, string>>();
+        if (!read.HasSucceeded(out var readValue))
+            return read.PassUp<IReadOnlyDictionary<Guid, string>>();
 
-        if (read.Value is null)
+        if (readValue is null)
         {
-            return GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), _logger, ResultDetails.Create("name", Kind));
         }
 
-        return GenericResult<IReadOnlyDictionary<Guid, string>>.Success(
-            read.Value.Where(connection => connection.Name.Length > 0).ToDictionary(connection => connection.Id, connection => connection.Name));
+        return Result<IReadOnlyDictionary<Guid, string>>.Succeeded(
+            readValue.Where(connection => connection.Name.Length > 0).ToDictionary(connection => connection.Id, connection => connection.Name));
     }
 }

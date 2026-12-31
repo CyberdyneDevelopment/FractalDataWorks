@@ -18,6 +18,7 @@ public sealed class BooleanIsNullExpressionPushdownHandler : PushdownConditionHa
     }
 
     /// <inheritdoc/>
-    protected override IGenericResult<QueryFilterNode> Handle(BooleanIsNullExpression condition, SqlTable table, string qualifier, SqlScope scope)
+    [ReturnsResultCodes(20001, 91010)]
+    protected override Result<QueryFilterNode> Handle(BooleanIsNullExpression condition, SqlTable table, string qualifier, SqlScope scope)
         => PushdownFilter.IsNull(condition, table, qualifier, scope);
 }

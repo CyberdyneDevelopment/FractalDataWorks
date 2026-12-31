@@ -18,7 +18,7 @@ namespace Fdw.Services.Etl.Tests.Flow;
 /// </summary>
 public sealed class FlowSendTests
 {
-    private static readonly FlowNotifyRun Run = new(Guid.NewGuid(), "Chat", Guid.NewGuid(), DateTimeOffset.UtcNow);
+    private static readonly FlowNotifyRun Run = new(Guid.NewGuid(), "Chat", Guid.NewGuid(), DateTimeOffset.UtcNow) { TenantId = Guid.NewGuid() };
 
     private static FlowStepContext Context(string? name)
     {
@@ -53,6 +53,7 @@ public sealed class FlowSendTests
         sent.Subject.ShouldBe("Hello Alex");
         sent.Message.ShouldBe("It is sunny");
         sent.PipelineId.ShouldBe(Run.PipelineId);
+        sent.TenantId.ShouldBe(Run.TenantId);
         sent.CorrelationId.ShouldBe(Run.ExecutionId.ToString());
         var payload = sent.Payload.ShouldNotBeNull();
         payload.TypeName.ShouldBe("Reply");
@@ -83,6 +84,7 @@ public sealed class FlowSendTests
         ran.IsFailure.ShouldBeTrue();
         ran.CurrentMessage.ShouldNotBeNull().ShouldContain("'replies'");
         ran.CurrentMessage.ShouldContain("refused");
+        ran.Messages.Select(message => message.Code).ShouldBe(["FLOW-21055", "CHANNEL-71000"]);
     }
 
     [Fact]
@@ -121,7 +123,7 @@ public sealed class FlowSendTests
         var graph = new GraphPipelineConfiguration { Name = "Sample" };
         graph.Variables.Add(new PipelineVariableConfiguration { Name = "Answer", DataType = "String", ValueText = "x" });
         graph.Components.Add(component);
-        return [.. GraphComponentValidator.Problems(graph, [], NullLogger.Instance).Select(problem => problem.Reason)];
+        return [.. GraphComponentValidator.Problems(graph, [], NullLogger<FlowSendTests>.Instance).Select(problem => problem.Reason)];
     }
 
     [Fact]

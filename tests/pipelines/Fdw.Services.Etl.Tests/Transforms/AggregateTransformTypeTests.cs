@@ -71,7 +71,7 @@ public sealed class AggregateTransformTypeTests
         var result = await _sut.TransformBatch(inputs, configuration, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-61003");
     }
 
@@ -88,7 +88,7 @@ public sealed class AggregateTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert — a param-less Aggregate op fails loud, it never silently passes records through
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-61006");
     }
 
@@ -105,7 +105,7 @@ public sealed class AggregateTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-61006");
     }
 
@@ -122,7 +122,7 @@ public sealed class AggregateTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-61007");
     }
 
@@ -140,7 +140,7 @@ public sealed class AggregateTransformTypeTests
         var result = await _sut.Transform(input, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages[^1].Code.ShouldBe("ETL-91015");
     }
 
@@ -165,8 +165,8 @@ public sealed class AggregateTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var groups = new List<IDictionary<string, object?>>(result.Value!);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var groups = new List<IDictionary<string, object?>>(resultValue!);
         groups.Count.ShouldBe(2);
         var teamA = groups.Single(g => Equals(g["TeamId"], "A"));
         var teamB = groups.Single(g => Equals(g["TeamId"], "B"));
@@ -193,7 +193,7 @@ public sealed class AggregateTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        var groups = new List<IDictionary<string, object?>>(result.Value!);
+        var groups = new List<IDictionary<string, object?>>(result.ShouldHaveSucceeded()!);
         groups.Count.ShouldBe(3);
         groups.Single(g => Equals(g["TeamId"], "A") && Equals(g["Season"], 2024))["TotalPoints"].ShouldBe(15m);
         groups.Single(g => Equals(g["TeamId"], "A") && Equals(g["Season"], 2025))["TotalPoints"].ShouldBe(7m);
@@ -220,7 +220,7 @@ public sealed class AggregateTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        var group = new List<IDictionary<string, object?>>(result.Value!)[0];
+        var group = new List<IDictionary<string, object?>>(result.ShouldHaveSucceeded()!)[0];
         group["TotalPoints"].ShouldBe(30m);
         group["GameCount"].ShouldBe(2);
         group["AvgPoints"].ShouldBe(15m);
@@ -254,7 +254,7 @@ public sealed class AggregateTransformTypeTests
 
         // Assert — Sum/Avg/Count reduce to decimal/int; Min/Max/First/Last preserve the source CLR
         // type (int here), so compare via a culture-invariant numeric conversion rather than a cast.
-        var group = new List<IDictionary<string, object?>>(result.Value!)[0];
+        var group = new List<IDictionary<string, object?>>(result.ShouldHaveSucceeded()!)[0];
         Convert.ToDecimal(group["Result"], System.Globalization.CultureInfo.InvariantCulture).ShouldBe((decimal)expected);
     }
 
@@ -274,7 +274,7 @@ public sealed class AggregateTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        var group = new List<IDictionary<string, object?>>(result.Value!)[0];
+        var group = new List<IDictionary<string, object?>>(result.ShouldHaveSucceeded()!)[0];
         group["TotalPoints"].ShouldBeNull();
     }
 

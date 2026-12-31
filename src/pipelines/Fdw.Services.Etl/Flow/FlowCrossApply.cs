@@ -36,7 +36,7 @@ public sealed class FlowCrossApply : IFlowComponent
     private readonly string _target;
     private readonly string? _delimiter;
     private readonly bool _keepsEmpty;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowCrossApply"/> class.</summary>
     /// <param name="name">The component's name.</param>
@@ -45,7 +45,7 @@ public sealed class FlowCrossApply : IFlowComponent
     /// <param name="delimiter">The delimiter text is split on; null when the field holds lists only.</param>
     /// <param name="keepsEmpty">Whether a row with no elements is sent on once with the target null (outer apply).</param>
     /// <param name="logger">The logger.</param>
-    public FlowCrossApply(string name, string field, string target, string? delimiter, bool keepsEmpty, ILogger? logger = null)
+    public FlowCrossApply(string name, string field, string target, string? delimiter, bool keepsEmpty, ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(field);
@@ -60,7 +60,7 @@ public sealed class FlowCrossApply : IFlowComponent
         _target = target;
         _delimiter = delimiter;
         _keepsEmpty = keepsEmpty;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
     }
 
     /// <inheritdoc />
@@ -73,41 +73,43 @@ public sealed class FlowCrossApply : IFlowComponent
     public IReadOnlyList<string> Outputs => [OutputName];
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(20907, 20917, 90002, 91010)]
+    public async Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
     {
         var input = ports.Input(InputName);
         var output = ports.Output(OutputName);
         while (await input.Read(cancellationToken).ConfigureAwait(false) is { } batch)
         {
             var expanded = Expand(batch);
-            if (expanded.IsFailure)
+            if (!expanded.HasSucceeded(out var expandedValue))
             {
-                return expanded;
+                return expanded.PassUp();
             }
 
-            if (expanded.Value!.Count > 0)
+            if (expandedValue!.Count > 0)
             {
-                await output.Write(expanded.Value, cancellationToken).ConfigureAwait(false);
+                await output.Write(expandedValue, cancellationToken).ConfigureAwait(false);
             }
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
-    private IGenericResult<FlowBatch> Expand(FlowBatch batch)
+    [ReturnsResultCodes(20907, 20917)]
+    private Result<FlowBatch> Expand(FlowBatch batch)
     {
         var rows = new List<IDictionary<string, object?>>(batch.Count);
         foreach (var row in batch.Rows)
         {
             if (!row.TryGetValue(_field, out var value))
             {
-                return GenericResult<FlowBatch>.Failure(FlowLog.FieldMissing(_logger, Name, InputName, _field));
+                return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.FieldMissing(_logger, Name, InputName, _field));
             }
 
             var elements = Elements(value);
             if (elements is null)
             {
-                return GenericResult<FlowBatch>.Failure(FlowLog.TextNeedsDelimiter(_logger, Name, _field));
+                return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.TextNeedsDelimiter(_logger, Name, _field));
             }
 
             var any = false;
@@ -123,7 +125,7 @@ public sealed class FlowCrossApply : IFlowComponent
             }
         }
 
-        return GenericResult<FlowBatch>.Success(new FlowBatch(rows));
+        return Result<FlowBatch>.Succeeded(new FlowBatch(rows));
     }
 
     // Null when the value is text and no delimiter was stated.

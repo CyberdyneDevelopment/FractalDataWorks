@@ -39,10 +39,10 @@ public class IdentityTokenCacheTests
         var request = new IdentityTokenRequest(Audience);
         var acquisitions = 0;
 
-        Task<IGenericResult<IssuedIdentityToken>> Acquire(CancellationToken ct)
+        Task<Result<IssuedIdentityToken>> Acquire(CancellationToken ct)
         {
             Interlocked.Increment(ref acquisitions);
-            return Task.FromResult(GenericResult<IssuedIdentityToken>.Success(Token(TimeSpan.FromMinutes(10))));
+            return Task.FromResult(Result<IssuedIdentityToken>.Succeeded(Token(TimeSpan.FromMinutes(10))));
         }
 
         await cache.GetOrAcquire(Key(request), Acquire, TestContext.Current.CancellationToken);
@@ -60,10 +60,10 @@ public class IdentityTokenCacheTests
         var request = new IdentityTokenRequest(Audience);
         var acquisitions = 0;
 
-        Task<IGenericResult<IssuedIdentityToken>> Acquire(CancellationToken ct)
+        Task<Result<IssuedIdentityToken>> Acquire(CancellationToken ct)
         {
             Interlocked.Increment(ref acquisitions);
-            return Task.FromResult(GenericResult<IssuedIdentityToken>.Success(Token(TimeSpan.FromSeconds(30))));
+            return Task.FromResult(Result<IssuedIdentityToken>.Succeeded(Token(TimeSpan.FromSeconds(30))));
         }
 
         await cache.GetOrAcquire(Key(request), Acquire, TestContext.Current.CancellationToken);
@@ -81,17 +81,16 @@ public class IdentityTokenCacheTests
         var cache = Cache();
         var acquired = new List<string>();
 
-        Task<IGenericResult<IssuedIdentityToken>> AcquireFor(string audience) => Task.FromResult(
-            GenericResult<IssuedIdentityToken>.Success(
-                new IssuedIdentityToken($"token-for-{audience}", "Bearer", "https://login.example.dev", audience, DateTimeOffset.UtcNow.AddMinutes(10))));
+        Task<Result<IssuedIdentityToken>> AcquireFor(string audience) => Task.FromResult(
+            Result<IssuedIdentityToken>.Succeeded(new IssuedIdentityToken($"token-for-{audience}", "Bearer", "https://login.example.dev", audience, DateTimeOffset.UtcNow.AddMinutes(10))));
 
         var first = await cache.GetOrAcquire(Key(new IdentityTokenRequest("https://etl.example.dev")),
             _ => AcquireFor("https://etl.example.dev"), TestContext.Current.CancellationToken);
         var second = await cache.GetOrAcquire(Key(new IdentityTokenRequest("https://api.example.dev")),
             _ => AcquireFor("https://api.example.dev"), TestContext.Current.CancellationToken);
 
-        first.Value!.Value.ShouldBe("token-for-https://etl.example.dev");
-        second.Value!.Value.ShouldBe("token-for-https://api.example.dev");
+        first.ShouldHaveSucceeded()!.Value.ShouldBe("token-for-https://etl.example.dev");
+        second.ShouldHaveSucceeded()!.Value.ShouldBe("token-for-https://api.example.dev");
     }
 
     [Fact]
@@ -103,11 +102,11 @@ public class IdentityTokenCacheTests
         var request = new IdentityTokenRequest(Audience);
         var acquisitions = 0;
 
-        async Task<IGenericResult<IssuedIdentityToken>> Acquire(CancellationToken ct)
+        async Task<Result<IssuedIdentityToken>> Acquire(CancellationToken ct)
         {
             Interlocked.Increment(ref acquisitions);
             await Task.Delay(50, ct);
-            return GenericResult<IssuedIdentityToken>.Success(Token(TimeSpan.FromMinutes(10)));
+            return Result<IssuedIdentityToken>.Succeeded(Token(TimeSpan.FromMinutes(10)));
         }
 
         await Task.WhenAll(Enumerable.Range(0, 20).Select(_ =>
@@ -127,10 +126,10 @@ public class IdentityTokenCacheTests
         var request = new IdentityTokenRequest(Audience);
         var acquisitions = 0;
 
-        Task<IGenericResult<IssuedIdentityToken>> Acquire(CancellationToken ct)
+        Task<Result<IssuedIdentityToken>> Acquire(CancellationToken ct)
         {
             Interlocked.Increment(ref acquisitions);
-            return Task.FromResult(GenericResult<IssuedIdentityToken>.Success(Token(TimeSpan.FromMinutes(10))));
+            return Task.FromResult(Result<IssuedIdentityToken>.Succeeded(Token(TimeSpan.FromMinutes(10))));
         }
 
         await cache.GetOrAcquire(Key(request), Acquire, TestContext.Current.CancellationToken);
@@ -149,19 +148,19 @@ public class IdentityTokenCacheTests
         var request = new IdentityTokenRequest(Audience);
         var attempts = 0;
 
-        Task<IGenericResult<IssuedIdentityToken>> Acquire(CancellationToken ct)
+        Task<Result<IssuedIdentityToken>> Acquire(CancellationToken ct)
         {
             attempts++;
             return Task.FromResult(attempts == 1
-                ? GenericResult<IssuedIdentityToken>.Failure(new GenericMessage(MessageSeverity.Error, "provider down"))
-                : GenericResult<IssuedIdentityToken>.Success(Token(TimeSpan.FromMinutes(10))));
+                ? Failure.From(new GenericMessage(MessageSeverity.Error, "provider down"))
+                : Result<IssuedIdentityToken>.Succeeded(Token(TimeSpan.FromMinutes(10))));
         }
 
         var first = await cache.GetOrAcquire(Key(request), Acquire, TestContext.Current.CancellationToken);
         var second = await cache.GetOrAcquire(Key(request), Acquire, TestContext.Current.CancellationToken);
 
         first.IsFailure.ShouldBeTrue();
-        second.IsSuccess.ShouldBeTrue();
+        second.HasSucceeded(out _).ShouldBeTrue();
     }
 
     [Fact]
@@ -176,10 +175,10 @@ public class IdentityTokenCacheTests
         var tenantB = Guid.Parse("b0000000-0000-4000-8000-00000000000b");
         var acquisitions = new List<string>();
 
-        Task<IGenericResult<IssuedIdentityToken>> AcquireFor(string token)
+        Task<Result<IssuedIdentityToken>> AcquireFor(string token)
         {
             acquisitions.Add(token);
-            return Task.FromResult(GenericResult<IssuedIdentityToken>.Success(Token(TimeSpan.FromMinutes(10), token)));
+            return Task.FromResult(Result<IssuedIdentityToken>.Succeeded(Token(TimeSpan.FromMinutes(10), token)));
         }
 
         var first = await cache.GetOrAcquire(Key(request, tenantA), _ => AcquireFor("token-of-a"), TestContext.Current.CancellationToken);
@@ -187,10 +186,10 @@ public class IdentityTokenCacheTests
         var firstAgain = await cache.GetOrAcquire(Key(request, tenantA), _ => AcquireFor("never"), TestContext.Current.CancellationToken);
         var secondAgain = await cache.GetOrAcquire(Key(request, tenantB), _ => AcquireFor("never"), TestContext.Current.CancellationToken);
 
-        first.Value!.Value.ShouldBe("token-of-a");
-        second.Value!.Value.ShouldBe("token-of-b");
-        firstAgain.Value!.Value.ShouldBe("token-of-a");
-        secondAgain.Value!.Value.ShouldBe("token-of-b");
+        first.ShouldHaveSucceeded().Value.ShouldBe("token-of-a");
+        second.ShouldHaveSucceeded().Value.ShouldBe("token-of-b");
+        firstAgain.ShouldHaveSucceeded().Value.ShouldBe("token-of-a");
+        secondAgain.ShouldHaveSucceeded().Value.ShouldBe("token-of-b");
         acquisitions.ShouldBe(["token-of-a", "token-of-b"]);
     }
 
@@ -205,10 +204,10 @@ public class IdentityTokenCacheTests
         var tenantB = Guid.Parse("b0000000-0000-4000-8000-00000000000b");
         var acquisitions = 0;
 
-        Task<IGenericResult<IssuedIdentityToken>> Acquire(CancellationToken ct)
+        Task<Result<IssuedIdentityToken>> Acquire(CancellationToken ct)
         {
             Interlocked.Increment(ref acquisitions);
-            return Task.FromResult(GenericResult<IssuedIdentityToken>.Success(Token(TimeSpan.FromMinutes(10))));
+            return Task.FromResult(Result<IssuedIdentityToken>.Succeeded(Token(TimeSpan.FromMinutes(10))));
         }
 
         await cache.GetOrAcquire(Key(request, tenantA), Acquire, TestContext.Current.CancellationToken);

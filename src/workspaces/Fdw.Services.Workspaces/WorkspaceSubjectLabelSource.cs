@@ -32,20 +32,23 @@ public sealed class WorkspaceSubjectLabelSource : IWorkspaceSubjectLabelSource
 
     /// <inheritdoc />
     /// <remarks>A workspace that was retired (<c>IsDeleted</c>) has no label, as a data set that was retired has none: a retired subject is not current.</remarks>
-    public async Task<IGenericResult<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyDictionary<Guid, string>>> Labels(IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default)
     {
         var read = await _workspaces.Get(subjectIds, ConfigurationLevels.RecordOnly, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
-            return read.ToNewResult<IReadOnlyDictionary<Guid, string>>();
+        if (!read.HasSucceeded(out var readValue))
+            return read.PassUp<IReadOnlyDictionary<Guid, string>>();
 
         // A read that succeeds with no list is a fault of the provider, reported as the notes route reports it: never answered as "no workspace has a label".
-        if (read.Value is null)
+        if (readValue is null)
         {
-            return GenericResult<IReadOnlyDictionary<Guid, string>>.Failure(
+            return Failure.From(
                 WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), _logger, ResultDetails.Create("name", Kind));
         }
 
-        return GenericResult<IReadOnlyDictionary<Guid, string>>.Success(
-            read.Value.Where(workspace => !workspace.IsDeleted && workspace.Name.Length > 0).ToDictionary(workspace => workspace.Id, workspace => workspace.Name));
+        return Result<IReadOnlyDictionary<Guid, string>>.Succeeded(
+            readValue.Where(workspace => !workspace.IsDeleted
+ && workspace.Name.Length > 0).ToDictionary(workspace => workspace.Id, workspace => workspace.Name));
     }
 }

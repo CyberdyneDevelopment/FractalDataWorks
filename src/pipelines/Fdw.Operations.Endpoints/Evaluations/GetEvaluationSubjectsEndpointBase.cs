@@ -19,7 +19,7 @@ public abstract class GetEvaluationSubjectsEndpointBase : Endpoint<EvaluationNam
 {
     private readonly IEvaluationConfigurationProvider _evaluations;
     private readonly IEvaluationLinks _links;
-    private readonly ILogger _logger;
+    private readonly ILogger<GetEvaluationSubjectsEndpointBase> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="GetEvaluationSubjectsEndpointBase"/> class.</summary>
     /// <param name="evaluations">The evaluations.</param>
@@ -54,7 +54,7 @@ public abstract class GetEvaluationSubjectsEndpointBase : Endpoint<EvaluationNam
     public override async Task HandleAsync(EvaluationNameRequest req, CancellationToken ct)
     {
         var result = await Subjects(req.Name, ct).ConfigureAwait(false);
-        if (result.IsFailure || result.Value is not { } subjects)
+        if (!result.HasSucceeded(out var resultValue) || resultValue is not { } subjects)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
@@ -63,38 +63,39 @@ public abstract class GetEvaluationSubjectsEndpointBase : Endpoint<EvaluationNam
         await Send.OkAsync([.. subjects], ct).ConfigureAwait(false);
     }
 
-    private async Task<IGenericResult<IReadOnlyList<EvaluationSubjectResponse>>> Subjects(string name, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<EvaluationSubjectResponse>>> Subjects(string name, CancellationToken ct)
     {
         var stored = await _evaluations.Get(name, ct).ConfigureAwait(false);
-        if (stored.IsFailure)
+        if (!stored.HasSucceeded(out var storedValue))
         {
-            return stored.ToNewResult<IReadOnlyList<EvaluationSubjectResponse>>();
+            return stored.PassUp<IReadOnlyList<EvaluationSubjectResponse>>();
         }
 
-        if (stored.Value is not { } evaluation)
+        if (storedValue is not { } evaluation)
         {
-            return GenericResult.Failure(OperationsResultCodes.ByName("EvaluationNotFound"), _logger, ResultDetails.Create().With("Evaluation", name))
-                .ToNewResult<IReadOnlyList<EvaluationSubjectResponse>>();
+            return Failure.From(OperationsResultCodes.ByName("EvaluationNotFound"), _logger, ResultDetails.Create().With("Evaluation", name));
         }
 
         var allowed = await EvaluationAccess.Require(HttpContext, evaluation.Implementation, EvaluationPermissions.Read, _logger).ConfigureAwait(false);
-        if (allowed.IsFailure)
+        if (!allowed.IsSuccess)
         {
-            return allowed.ToNewResult<IReadOnlyList<EvaluationSubjectResponse>>();
+            return allowed.PassUp<IReadOnlyList<EvaluationSubjectResponse>>();
         }
 
         var subjects = new List<EvaluationSubjectResponse>();
         foreach (var kind in EvaluationSubjectKinds.All().Where(EvaluationTypes.ByName(evaluation.Implementation).CanAttachAt))
         {
             var links = await _links.LinksOf(kind.Name, evaluation.Id, ct).ConfigureAwait(false);
-            if (links.IsFailure || links.Value is null)
+            if (!links.HasSucceeded(out var linksValue) || linksValue is null)
             {
-                return links.ToNewResult<IReadOnlyList<EvaluationSubjectResponse>>();
+                return links.PassUp<IReadOnlyList<EvaluationSubjectResponse>>();
             }
 
-            subjects.AddRange(links.Value.Select(link => new EvaluationSubjectResponse { Kind = kind.Name, SubjectId = link.SubjectId }));
+            subjects.AddRange(linksValue.Select(link => new EvaluationSubjectResponse { Kind = kind.Name, SubjectId = link.SubjectId }));
         }
 
-        return GenericResult<IReadOnlyList<EvaluationSubjectResponse>>.Success(subjects);
+        return Result<IReadOnlyList<EvaluationSubjectResponse>>.Succeeded(subjects);
     }
 }

@@ -30,7 +30,7 @@ public sealed class PipelineStepClaims : IPipelineStepClaims
     private readonly IDataGatewayProvider _gateways;
     private readonly IHostPipelineRuns _pipelineRuns;
     private readonly RunTenantReach _reach;
-    private readonly ILogger _logger;
+    private readonly ILogger<PipelineStepClaims> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PipelineStepClaims"/> class.</summary>
     /// <param name="gateways">Gives the data gateway the operational store is reached through.</param>
@@ -46,49 +46,63 @@ public sealed class PipelineStepClaims : IPipelineStepClaims
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<StepClaim>> Claim(Guid tenantId, Guid claimRootId, string component, int iteration, Guid executionId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<StepClaim>> Claim(Guid tenantId, Guid claimRootId, string component, int iteration, Guid executionId, CancellationToken cancellationToken = default)
     {
         var store = _pipelineRuns.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
         {
-            return GenericResult<StepClaim>.Failure(PipelineStepClaimLog.CannotClaim(_logger, component, "no operational store is named"));
+            return Failure.From(PipelineStepClaimLog<PipelineStepClaims>.CannotClaim(_logger, component, "no operational store is named"));
         }
 
         var reached = await _reach.ToChange(tenantId, "the claim of a step", cancellationToken).ConfigureAwait(false);
-        if (reached.IsFailure)
+        if (!reached.IsSuccess)
         {
-            return reached.ToNewResult<StepClaim>();
+            return reached.PassUp<StepClaim>();
         }
 
         var gateway = _gateways.ByName(DataGatewayNames.HostServices);
         var row = new EtlPipelineStepClaimRecord { TenantId = tenantId, ClaimRootId = claimRootId, ComponentName = component, Iteration = iteration, ExecutionId = executionId };
         var inserted = await gateway.Execute<int>(
             Insert.Into<EtlPipelineStepClaimRecord>(ContainerName).DataStore(store).Path(PathName).Value(row), cancellationToken).ConfigureAwait(false);
-        if (inserted.IsSuccess)
+        if (inserted.IsCancelled)
         {
-            return GenericResult<StepClaim>.Success(new StepClaim(row.Id, true, executionId, null));
+            return inserted.PassUp<StepClaim>();
+        }
+
+        if (inserted.HasSucceeded(out _))
+        {
+            return Result<StepClaim>.Succeeded(new StepClaim(row.Id, true, executionId, null));
         }
 
         var found = await Read(gateway, store, tenantId, claimRootId, component, iteration, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure || found.Value is null)
+        if (found.IsCancelled)
         {
-            return GenericResult<StepClaim>.Failure(PipelineStepClaimLog.NotClaimed(_logger, component, LoadFailureText.Of(inserted)));
+            return found.PassUp<StepClaim>();
         }
 
-        return GenericResult<StepClaim>.Success(new StepClaim(found.Value.Id, false, found.Value.ExecutionId, found.Value.Outcome));
+        if (!found.HasSucceeded(out var foundValue) || foundValue is null)
+        {
+            return Failure.Combine([Failure.From(PipelineStepClaimLog<PipelineStepClaims>.NotClaimed(_logger, component, LoadFailureText.Of(inserted.WithoutValue()))), found.PassUp()]);
+        }
+
+        return Result<StepClaim>.Succeeded(new StepClaim(foundValue.Id, false, foundValue.ExecutionId, foundValue.Outcome));
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Record(Guid tenantId, Guid claimId, string outcome, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Record(Guid tenantId, Guid claimId, string outcome, CancellationToken cancellationToken = default)
     {
         var store = _pipelineRuns.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
         {
-            return GenericResult.Failure(PipelineStepClaimLog.CannotClaim(_logger, claimId.ToString(), "no operational store is named"));
+            return Failure.From(PipelineStepClaimLog<PipelineStepClaims>.CannotClaim(_logger, claimId.ToString(), "no operational store is named"));
         }
 
         var reached = await _reach.ToChange(tenantId, "the outcome of a step's claim", cancellationToken).ConfigureAwait(false);
-        if (reached.IsFailure)
+        if (!reached.IsSuccess)
         {
             return reached;
         }
@@ -99,12 +113,19 @@ public sealed class PipelineStepClaims : IPipelineStepClaims
                 .Where("TenantId", tenantId)
                 .Value(new EtlPipelineStepClaimOutcome { Outcome = outcome }),
             cancellationToken).ConfigureAwait(false);
+        if (written.IsCancelled)
+        {
+            return written.WithoutValue();
+        }
+
         return written.IsFailure
-            ? GenericResult.Failure(PipelineStepClaimLog.OutcomeNotRecorded(_logger, claimId.ToString(), outcome, LoadFailureText.Of(written)))
-            : GenericResult.Success();
+            ? Failure.From(PipelineStepClaimLog<PipelineStepClaims>.OutcomeNotRecorded(_logger, claimId.ToString(), outcome, LoadFailureText.Of(written.WithoutValue())))
+            : Result.Succeeded();
     }
 
-    private static async Task<IGenericResult<EtlPipelineStepClaimRecord?>> Read(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private static async Task<Result<EtlPipelineStepClaimRecord?>> Read(
         IDataGateway gateway, string store, Guid tenantId, Guid claimRootId, string component, int iteration, CancellationToken cancellationToken)
     {
         var read = await gateway.Execute<IEnumerable<EtlPipelineStepClaimRecord>>(
@@ -115,8 +136,8 @@ public sealed class PipelineStepClaims : IPipelineStepClaims
                 .Where(r => r.Iteration).Equal(iteration)
                 .Build(),
             cancellationToken).ConfigureAwait(false);
-        return read.IsFailure || read.Value is null
-            ? read.ToNewResult<EtlPipelineStepClaimRecord?>()
-            : GenericResult<EtlPipelineStepClaimRecord?>.Success(read.Value.FirstOrDefault());
+        return !read.HasSucceeded(out var readValue) || readValue is null
+            ? read.PassUp<EtlPipelineStepClaimRecord?>()
+            : (readValue.FirstOrDefault()) is { } found ? Result<EtlPipelineStepClaimRecord?>.Succeeded(found) : Result<EtlPipelineStepClaimRecord?>.NoValue();
     }
 }

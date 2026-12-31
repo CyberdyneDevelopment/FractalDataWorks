@@ -140,7 +140,7 @@ public sealed class DataSetLeftoverRulesTests
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("field 'Id'");
     }
 
-    private static IGenericResult Judged(DataSetSourceConfiguration[] stored, IDataSetImplementationConfiguration dataSet) =>
+    private static Result Judged(DataSetSourceConfiguration[] stored, IDataSetImplementationConfiguration dataSet) =>
         DataSetLeftoverRules.Validate(stored, dataSet, dataSet.Implementation, NullLogger.Instance);
 
     private static SimpleDataSetConfiguration Simple(DataSetSourceConfiguration source, params string[] fields) => new()

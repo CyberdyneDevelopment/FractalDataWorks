@@ -20,7 +20,8 @@ public sealed class SuserSnameFunction : SqlScalarFunctionBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<object?> Run(SqlFunctionCall call)
+    [ReturnsResultCodes]
+    public override Result<object?> Run(SqlFunctionCall call)
     {
         if (call.Arguments.Count > 0)
             return SqlFunctionCall.Ok(null);

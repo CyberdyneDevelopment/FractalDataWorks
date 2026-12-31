@@ -8,108 +8,46 @@ namespace Fdw.Analyzers.Tests;
 /// <summary>
 /// FDW083 (FDW-8839): a failure made from a result code with no logger writes no log line, so the strict build refuses it
 /// where <c>FDW_RequireFailureLogger</c> is true. A test per shape: no logger, logger passed, a MessageLogging message
-/// used, a Chain of an inner result, the property off, and generated code skipped.
+/// used, a Chain of a received result, the property off, and generated code skipped.
 /// </summary>
 public class CodeFailureWithoutLoggerAnalyzerTests
 {
-    private const string Stubs = @"
-using System;
-using Fdw.Results;
-using Microsoft.Extensions.Logging;
+    private const string Header = """
+        using Fdw.MessageLogging;
+        using Fdw.Messages;
+        using Fdw.Results;
+        using Fdw.Results.Abstractions;
+        using Microsoft.Extensions.Logging;
 
-namespace Microsoft.Extensions.Logging
-{
-    public interface ILogger { }
-}
-
-namespace Fdw.Messages
-{
-    public interface IGenericMessage { string Message { get; } }
-}
-
-namespace Fdw.MessageLogging
-{
-    [AttributeUsage(AttributeTargets.Method)]
-    public sealed class MessageLoggingAttribute : Attribute { }
-}
-
-namespace Fdw.Results
-{
-    public interface IResultCode { }
-    public interface IResultDetails { }
-
-    public interface IGenericResult
-    {
-        bool IsFailure { get; }
-        Fdw.Messages.IGenericMessage CurrentMessage { get; }
-    }
-
-    public interface IGenericResult<T> : IGenericResult { }
-
-    public class GenericResult : IGenericResult
-    {
-        public bool IsFailure => true;
-        public Fdw.Messages.IGenericMessage CurrentMessage => throw new NotImplementedException();
-        public static IGenericResult Failure(Fdw.Messages.IGenericMessage message) => throw new NotImplementedException();
-        public static IGenericResult Failure(IResultCode code, IResultDetails details = null) => throw new NotImplementedException();
-        public static IGenericResult Failure(IResultCode code, Microsoft.Extensions.Logging.ILogger logger, IResultDetails details = null) => throw new NotImplementedException();
-        public static IGenericResult Chain(IResultCode code, IGenericResult inner, IResultDetails details = null) => throw new NotImplementedException();
-        public static IGenericResult Chain(IResultCode code, IGenericResult inner, Microsoft.Extensions.Logging.ILogger logger, IResultDetails details = null) => throw new NotImplementedException();
-    }
-
-    public class GenericResult<T> : GenericResult, IGenericResult<T>
-    {
-        public new static IGenericResult<T> Failure(Fdw.Messages.IGenericMessage message) => throw new NotImplementedException();
-        public new static IGenericResult<T> Failure(IResultCode code, IResultDetails details = null) => throw new NotImplementedException();
-        public new static IGenericResult<T> Failure(IResultCode code, Microsoft.Extensions.Logging.ILogger logger, IResultDetails details = null) => throw new NotImplementedException();
-        public new static IGenericResult<T> Chain(IResultCode code, IGenericResult inner, IResultDetails details = null) => throw new NotImplementedException();
-        public new static IGenericResult<T> Chain(IResultCode code, IGenericResult inner, Microsoft.Extensions.Logging.ILogger logger, IResultDetails details = null) => throw new NotImplementedException();
-    }
-}
-
-static class Log
-{
-    [Fdw.MessageLogging.MessageLogging]
-    public static Fdw.Messages.IGenericMessage Failed(Microsoft.Extensions.Logging.ILogger logger, Fdw.Messages.IGenericMessage message) => throw new NotImplementedException();
-
-    [Fdw.MessageLogging.MessageLogging]
-    public static Fdw.Messages.IGenericMessage Started(Microsoft.Extensions.Logging.ILogger logger, string what) => throw new NotImplementedException();
-
-    [Fdw.MessageLogging.MessageLogging]
-    public static Fdw.Messages.IGenericMessage Refused(Microsoft.Extensions.Logging.ILogger logger) => throw new NotImplementedException();
-}
-";
-
-    private static async Task Verify(string source, string? property)
-    {
-        var test = new CSharpAnalyzerTest<CodeFailureWithoutLoggerAnalyzer, DefaultVerifier>
+        public static class Log
         {
-            TestCode = Stubs + source,
-            ReferenceAssemblies = ReferenceAssemblies.Net.Net90,
-        };
+            [MessageLogging(EventId = 21001, Level = LogLevel.Error, Message = "Failed: {Reason}")]
+            public static IGenericMessage Failed(ILogger logger, string reason) => null!;
 
-        if (property is not null)
-        {
-            test.TestState.AnalyzerConfigFiles.Add((
-                "/.globalconfig",
-                $"is_global = true\nbuild_property.{CodeFailureWithoutLoggerAnalyzer.PropertyName} = {property}\n"));
+            [MessageLogging(EventId = 11001, Level = LogLevel.Information, Message = "Started {What}")]
+            public static IGenericMessage Started(ILogger logger, string what) => null!;
+
+            [MessageLogging(EventId = 22001, Level = LogLevel.Error, Message = "Refused")]
+            public static IGenericMessage Refused(ILogger logger) => null!;
         }
 
-        await test.RunAsync(TestContext.Current.CancellationToken);
-    }
+        """;
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Analyzer")]
     public async Task AFailureFromACodeWithNoLoggerIsRefused()
     {
-        await Verify(@"
-class Test
-{
-    IGenericResult Plain(IResultCode code) => {|FDW083:GenericResult.Failure(code)|};
-    IGenericResult WithDetails(IResultCode code, IResultDetails details) => {|FDW083:GenericResult.Failure(code, details)|};
-    IGenericResult<int> Typed(IResultCode code) => {|FDW083:GenericResult<int>.Failure(code)|};
-}", "true");
+        await Verify("""
+            public class Test
+            {
+                public Result Plain(IResultCode code) => new Result({|FDW083:Failure.From(code)|});
+
+                public Result WithDetails(IResultCode code, IResultDetails details) => new Result({|FDW083:Failure.From(code, details)|});
+
+                public Result<int> Typed(IResultCode code) => new Result<int>({|FDW083:Failure.From(code)|});
+            }
+            """, "true");
     }
 
     [Fact]
@@ -117,26 +55,31 @@ class Test
     [Trait("Category", "Analyzer")]
     public async Task AFailureFromACodeWithTheLoggerPassedIsSilent()
     {
-        await Verify(@"
-class Test
-{
-    IGenericResult Plain(IResultCode code, ILogger logger) => GenericResult.Failure(code, logger);
-    IGenericResult WithDetails(IResultCode code, ILogger logger, IResultDetails details) => GenericResult.Failure(code, logger, details);
-    IGenericResult<int> Typed(IResultCode code, ILogger logger) => GenericResult<int>.Failure(code, logger);
-}", "true");
+        await Verify("""
+            public class Test
+            {
+                public Result Plain(IResultCode code, ILogger logger) => new Result(Failure.From(code, logger));
+
+                public Result WithDetails(IResultCode code, ILogger logger, IResultDetails details) => new Result(Failure.From(code, logger, details));
+
+                public Result<int> Typed(IResultCode code, ILogger logger) => new Result<int>(Failure.From(code, logger));
+            }
+            """, "true");
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Analyzer")]
-    public async Task AFailureFromAMessageLoggingMessageIsNotACodeBasedFailureAndIsSilent()
+    public async Task AFailureFromAMessageIsNotACodeBasedFailureAndIsSilent()
     {
-        await Verify(@"
-class Test
-{
-    IGenericResult Logged(ILogger logger) => GenericResult.Failure(Log.Refused(logger));
-    IGenericResult<int> Typed(ILogger logger) => GenericResult<int>.Failure(Log.Refused(logger));
-}", "true");
+        await Verify("""
+            public class Test
+            {
+                public Result Logged(ILogger logger) => new Result(Failure.From(Log.Refused(logger)));
+
+                public Result<int> Handed(IGenericMessage why) => new Result<int>(Failure.From(why));
+            }
+            """, "true");
     }
 
     [Fact]
@@ -144,24 +87,25 @@ class Test
     [Trait("Category", "Analyzer")]
     public async Task AFailureWhoseMessageTheMethodPassesToAMessageLoggingMethodIsSilent()
     {
-        await Verify(@"
-class Test
-{
-    IGenericResult Logged(IResultCode code, ILogger logger)
-    {
-        var failure = GenericResult.Failure(code);
-        Log.Failed(logger, failure.CurrentMessage);
-        return failure;
-    }
+        await Verify("""
+            public class Test
+            {
+                public Result Logged(IResultCode code, ILogger logger)
+                {
+                    var failure = Failure.From(code);
+                    Log.Failed(logger, failure.CurrentMessage);
+                    return new Result(failure);
+                }
 
-    IGenericResult Assigned(IResultCode code, ILogger logger)
-    {
-        IGenericResult failure;
-        failure = GenericResult.Failure(code);
-        Log.Failed(logger, failure.CurrentMessage);
-        return failure;
-    }
-}", "true");
+                public Result Assigned(IResultCode code, ILogger logger)
+                {
+                    Failure failure;
+                    failure = Failure.From(code);
+                    Log.Failed(logger, failure.CurrentMessage);
+                    return new Result(failure);
+                }
+            }
+            """, "true");
     }
 
     [Fact]
@@ -169,37 +113,48 @@ class Test
     [Trait("Category", "Analyzer")]
     public async Task AMessageLoggingCallAboutSomethingElseDoesNotLogTheFailureAndIsStillRefused()
     {
-        await Verify(@"
-class Test
-{
-    IGenericResult Elsewhere(IResultCode code, ILogger logger)
-    {
-        Log.Started(logger, ""work"");
-        return {|FDW083:GenericResult.Failure(code)|};
-    }
+        await Verify("""
+            public class Test
+            {
+                public Result Elsewhere(IResultCode code, ILogger logger)
+                {
+                    Log.Started(logger, "work");
+                    return new Result({|FDW083:Failure.From(code)|});
+                }
 
-    IGenericResult OtherResult(IResultCode code, ILogger logger, IGenericResult other)
-    {
-        Log.Failed(logger, other.CurrentMessage);
-        var failure = {|FDW083:GenericResult.Failure(code)|};
-        return failure;
-    }
-}", "true");
+                public Result OtherResult(IResultCode code, ILogger logger, Result other)
+                {
+                    Log.Failed(logger, other.CurrentMessage);
+                    var failure = {|FDW083:Failure.From(code)|};
+                    return new Result(failure);
+                }
+            }
+            """, "true");
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Analyzer")]
-    public async Task AChainOfAnInnerResultWithNoLoggerIsRefusedAndWithTheLoggerIsSilent()
+    public async Task AChainWithNoLoggerIsRefusedAndWithTheLoggerOrOnACancelIsSilent()
     {
-        await Verify(@"
-class Test
-{
-    IGenericResult NoLogger(IResultCode code, IGenericResult inner) => {|FDW083:GenericResult.Chain(code, inner)|};
-    IGenericResult<int> TypedNoLogger(IResultCode code, IGenericResult inner, IResultDetails details) => {|FDW083:GenericResult<int>.Chain(code, inner, details)|};
-    IGenericResult WithLogger(IResultCode code, IGenericResult inner, ILogger logger) => GenericResult.Chain(code, inner, logger);
-    IGenericResult<int> TypedWithLogger(IResultCode code, IGenericResult inner, ILogger logger) => GenericResult<int>.Chain(code, inner, logger);
-}", "true");
+        await Verify("""
+            public class Test
+            {
+                public Result NoLogger(IResultCode code, Result inner) => {|FDW083:inner.Chain(code)|};
+
+                public Result<int> TypedNoLogger(IResultCode code, Result<int> inner, IResultDetails details) => {|FDW083:inner.Chain(code, details)|};
+
+                public Failure OnAFailure(IResultCode code, Failure inner) => {|FDW083:inner.Chain(code)|};
+
+                public Unsuccessful OnAnUnsuccessful(IResultCode code, Unsuccessful inner) => {|FDW083:inner.Chain(code)|};
+
+                public Result WithLogger(IResultCode code, Result inner, ILogger logger) => inner.Chain(code, logger);
+
+                public Result<int> TypedWithLogger(IResultCode code, Result<int> inner, ILogger logger) => inner.Chain(code, logger);
+
+                public Unsuccessful OnACancel(IResultCode code, Cancelled inner) => inner.Chain(code);
+            }
+            """, "true");
     }
 
     [Fact]
@@ -207,30 +162,32 @@ class Test
     [Trait("Category", "Analyzer")]
     public async Task AChainWhoseInnerResultTheMethodPassesToAMessageLoggingMethodIsSilent()
     {
-        await Verify(@"
-class Test
-{
-    IGenericResult Logged(IResultCode code, IGenericResult inner, ILogger logger)
-    {
-        Log.Failed(logger, inner.CurrentMessage);
-        return GenericResult.Chain(code, inner);
-    }
-}", "true");
+        await Verify("""
+            public class Test
+            {
+                public Result Logged(IResultCode code, Result inner, ILogger logger)
+                {
+                    Log.Failed(logger, inner.CurrentMessage);
+                    return inner.Chain(code);
+                }
+            }
+            """, "true");
     }
 
+    // FDW-9187: the message was made by a MessageLogging method, which wrote its line; the Chain adds a code and writes none.
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "Analyzer")]
     public async Task AChainOfAFailureMadeInPlaceFromAMessageIsSilentButAChainOfAnotherResultIsStillRefused()
     {
-        // FDW-9187: the message was made by a MessageLogging method, which wrote its line; the Chain adds a code and writes none.
-        await Verify(@"
-class Test
-{
-    IGenericResult FromAMessage(IResultCode code, Fdw.Messages.IGenericMessage why) => GenericResult.Chain(code, GenericResult.Failure(why));
-    IGenericResult<int> TypedFromAMessage(IResultCode code, Fdw.Messages.IGenericMessage why) => GenericResult<int>.Chain(code, GenericResult<int>.Failure(why));
-    IGenericResult FromAResult(IResultCode code, IGenericResult inner) => {|FDW083:GenericResult.Chain(code, inner)|};
-}", "true");
+        await Verify("""
+            public class Test
+            {
+                public Result FromAMessage(IResultCode code, IGenericMessage why) => new Result(Failure.From(why).Chain(code));
+
+                public Result FromAResult(IResultCode code, Result inner) => {|FDW083:inner.Chain(code)|};
+            }
+            """, "true");
     }
 
     [Fact]
@@ -238,11 +195,12 @@ class Test
     [Trait("Category", "Analyzer")]
     public async Task AnInnerFailurePassedUpUnchangedIsNotAChainAndIsSilent()
     {
-        await Verify(@"
-class Test
-{
-    IGenericResult PassedUp(IGenericResult inner) => inner;
-}", "true");
+        await Verify("""
+            public class Test
+            {
+                public Result PassedUp(Result inner) => inner;
+            }
+            """, "true");
     }
 
     [Fact]
@@ -250,12 +208,14 @@ class Test
     [Trait("Category", "Analyzer")]
     public async Task WhereThePropertyIsFalseOrNotStatedNothingIsReported()
     {
-        const string Source = @"
-class Test
-{
-    IGenericResult Plain(IResultCode code) => GenericResult.Failure(code);
-    IGenericResult Chained(IResultCode code, IGenericResult inner) => GenericResult.Chain(code, inner);
-}";
+        const string Source = """
+            public class Test
+            {
+                public Result Plain(IResultCode code) => new Result(Failure.From(code));
+
+                public Result Chained(IResultCode code, Result inner) => inner.Chain(code);
+            }
+            """;
 
         await Verify(Source, "false");
         await Verify(Source, null);
@@ -266,12 +226,34 @@ class Test
     [Trait("Category", "Analyzer")]
     public async Task AFailureInGeneratedCodeIsNotLookedAtEvenWhereThePropertyIsTrue()
     {
-        await Verify(@"
-[System.CodeDom.Compiler.GeneratedCode(""Fdw"", ""1.0"")]
-class Test
-{
-    IGenericResult Plain(IResultCode code) => GenericResult.Failure(code);
-    IGenericResult Chained(IResultCode code, IGenericResult inner) => GenericResult.Chain(code, inner);
-}", "true");
+        await Verify("""
+            [System.CodeDom.Compiler.GeneratedCode("Fdw", "1.0")]
+            public class Test
+            {
+                public Result Plain(IResultCode code) => new Result(Failure.From(code));
+
+                public Result Chained(IResultCode code, Result inner) => inner.Chain(code);
+            }
+            """, "true");
+    }
+
+    // Why not the base's Verify: the rule is switched on by a build property, which a global config file states.
+    private static Task Verify(string source, string? property)
+    {
+        var test = new CSharpAnalyzerTest<CodeFailureWithoutLoggerAnalyzer, DefaultVerifier>
+        {
+            TestCode = Header + source,
+            ReferenceAssemblies = FdwTestReferences.Framework,
+        };
+
+        test.TestState.AdditionalReferences.AddRange(FdwTestReferences.All);
+        if (property is not null)
+        {
+            test.TestState.AnalyzerConfigFiles.Add((
+                "/.globalconfig",
+                $"is_global = true\nbuild_property.{CodeFailureWithoutLoggerAnalyzer.PropertyName} = {property}\n"));
+        }
+
+        return test.RunAsync(TestContext.Current.CancellationToken);
     }
 }

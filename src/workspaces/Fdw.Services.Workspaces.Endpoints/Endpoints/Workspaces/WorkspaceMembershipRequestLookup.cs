@@ -20,7 +20,8 @@ internal static class WorkspaceMembershipRequestLookup
     /// <param name="workspaceName">The workspace's name, for the refusal's details.</param>
     /// <param name="requestId">The request to find.</param>
     /// <returns>The request, or why it cannot be reviewed.</returns>
-    public static IGenericResult<WorkspaceMembershipRequestConfiguration> FindPending(
+    [ReturnsResultCodes(20001, 30000)]
+    public static Result<WorkspaceMembershipRequestConfiguration> FindPending(
         IWorkspaceImplementationConfiguration workspace,
         ILogger logger,
         string workspaceName,
@@ -29,18 +30,14 @@ internal static class WorkspaceMembershipRequestLookup
         var found = workspace.MembershipRequests.FirstOrDefault(r => r.Id == requestId);
         if (found is null)
         {
-            return GenericResult<WorkspaceMembershipRequestConfiguration>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceChildNotFound"), logger,
-                ResultDetails.Create("name", workspaceName, "kind", "membership request", "id", requestId.ToString()));
+            return Failure.From(WorkspacesResultCodes.ByName("WorkspaceChildNotFound"), logger, ResultDetails.Create("name", workspaceName, "kind", "membership request", "id", requestId.ToString()));
         }
 
         if (!string.Equals(found.Status, "Pending", StringComparison.Ordinal))
         {
-            return GenericResult<WorkspaceMembershipRequestConfiguration>.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), logger,
-                ResultDetails.Create("name", workspaceName, "field", "status", "value", found.Status));
+            return Failure.From(WorkspacesResultCodes.ByName("WorkspaceLifecycleValueInvalid"), logger, ResultDetails.Create("name", workspaceName, "field", "status", "value", found.Status));
         }
 
-        return GenericResult<WorkspaceMembershipRequestConfiguration>.Success(found);
+        return Result<WorkspaceMembershipRequestConfiguration>.Succeeded(found);
     }
 }

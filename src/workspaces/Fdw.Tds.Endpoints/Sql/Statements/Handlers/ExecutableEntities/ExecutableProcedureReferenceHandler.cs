@@ -19,6 +19,8 @@ public sealed class ExecutableProcedureReferenceHandler : ExecutableEntityHandle
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult> Handle(ExecutableProcedureReference entity, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result> Handle(ExecutableProcedureReference entity, SqlExecutionContext context, CancellationToken cancellationToken)
         => ExecuteHandler.Procedure(entity, context, cancellationToken);
 }

@@ -42,8 +42,8 @@ public sealed class DeclaredSettingsPayloadTests
     {
         var read = GraphPayloadReader.Read(Graph(Ask()), System.Guid.NewGuid(), NullLogger.Instance);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        var component = read.Value.ShouldNotBeNull().Components.ShouldHaveSingleItem();
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        var component = readValue.ShouldNotBeNull().Components.ShouldHaveSingleItem();
         component.DeclaredSettings.Single(row => row.SettingName == "model").ValueText.ShouldBe("large");
         component.DeclaredSettings.Single(row => row.SettingName == "temperature").ValueText.ShouldBe("0.7");
         component.DeclaredSettings.Single(row => row.SettingName == "question").ValueText.ShouldBe("Ask {{Question}}");
@@ -55,7 +55,7 @@ public sealed class DeclaredSettingsPayloadTests
     [Trait("Category", "DataIntegrity")]
     public void WhatASaveReadsIsWhatAReadWrites()
     {
-        var graph = GraphPayloadReader.Read(Graph(Ask()), System.Guid.NewGuid(), NullLogger.Instance).Value.ShouldNotBeNull();
+        var graph = GraphPayloadReader.Read(Graph(Ask()), System.Guid.NewGuid(), NullLogger.Instance).ShouldHaveSucceeded().ShouldNotBeNull();
 
         var written = GraphPayloadWriter.Write(graph).Components.ShouldHaveSingleItem();
 
@@ -67,8 +67,8 @@ public sealed class DeclaredSettingsPayloadTests
             Implementation = "Graph",
             Name = "AskFlow", IsEnabled = true, LinkCapacity = 4, MaxParallelRuns = 1, OverflowBehavior = "Queue", Components = [written],
         }, System.Guid.NewGuid(), NullLogger.Instance);
-        again.IsSuccess.ShouldBeTrue(again.CurrentMessage);
-        again.Value.ShouldNotBeNull().Components.ShouldHaveSingleItem().DeclaredSettings.Count.ShouldBe(3);
+        again.HasSucceeded(out var againValue).ShouldBeTrue(again.CurrentMessage);
+        againValue.ShouldNotBeNull().Components.ShouldHaveSingleItem().DeclaredSettings.Count.ShouldBe(3);
     }
 
     [Fact]

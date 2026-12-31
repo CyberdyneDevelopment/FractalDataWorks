@@ -4,6 +4,7 @@ using System.Linq;
 using Fdw.Abstractions;
 using Fdw.Collections;
 using Fdw.Data.DataSets.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Services.Connections;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Abstractions.DataConfigurationRules;
@@ -64,10 +65,10 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
         {
             var attached = host.Services.GetRequiredService<IDataGatewayConfigurationProvider>()
                 .Register(Name, host.Services.GetRequiredService<IMainDataGatewayConfigurationProvider>());
-            if (attached.IsFailure)
-                return attached.ToNewResult<IHost>();
+            if (!attached.IsSuccess)
+                return attached.PassUp<IHost>();
 
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
 
         Registration((builder, loggerFactory) =>
@@ -80,10 +81,10 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
             // the implementation directly would name one in code and make the record decorative.
             //
             // Why resolved eagerly here rather than lazily inside a DI factory: a factory delegate has
-            // no GenericResult channel back to the platform, only throw -- which this codebase doesn't
+            // no Result channel back to the platform, only throw -- which this codebase doesn't
             // do. Reading it now, from a snapshot of what's registered so far (same pattern as
             // SerilogLoggingType/OpenTelemetryType), lets a bad row fail loud through the ordinary
-            // Register-phase GenericResult instead.
+            // Register-phase Result instead.
             using var built = builder.Services.BuildServiceProvider();
 
             var domainProvider = built.GetRequiredService<IDataGatewayConfigurationProvider>();
@@ -93,15 +94,15 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
             // real host later, for the real request-serving container. This one only lives as long
             // as `built`.
             var attached = domainProvider.Register(Name, built.GetRequiredService<IMainDataGatewayConfigurationProvider>());
-            if (attached.IsFailure)
-                return attached.ToNewResult<IHostApplicationBuilder>();
+            if (!attached.IsSuccess)
+                return attached.PassUp<IHostApplicationBuilder>();
 
             // The elevation is opened and closed around this read. Note this one is in the REGISTER
             // phase, before Build() -- a host that brackets only its post-Build Initialize calls never
             // covered this read at all. The accessor resolved from `built` is a different instance
             // than the running host's, which does not matter: AuthenticationContextAccessor's backing
             // AsyncLocal is static, so every instance reads and writes the one ambient slot.
-            IGenericResult<IDataGatewayImplementationConfiguration> result;
+            Result<IDataGatewayImplementationConfiguration> result;
             using (new SystemAuthenticationContextScope(
                 built.GetRequiredService<IAuthenticationContextAccessor>()))
             {
@@ -110,19 +111,18 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
 #pragma warning restore VSTHRD002
             }
 
-            if (result.IsFailure || result.Value is null)
+            if (!result.HasSucceeded(out var resultValue) || resultValue is null)
             {
-                return result.ToNewResult<IHostApplicationBuilder>();
+                return result.PassUp<IHostApplicationBuilder>();
             }
 
             // The domain provider hands back the implementation the DataGateway row names.
-            if (result.Value is not MainDataGatewayConfiguration configuration)
+            if (resultValue is not MainDataGatewayConfiguration configuration)
             {
                 var log = loggerFactory?.CreateLogger<MainDataGatewayImplementation>()
                     ?? NullLogger<MainDataGatewayImplementation>.Instance;
-                return GenericResult<IHostApplicationBuilder>.Failure(
-                    DataGatewayProviderLog.ConfigurationTypeMismatch(
-                        log, result.Value.GetType().Name));
+                return Failure.From(DataGatewayProviderLog<MainDataGatewayImplementation>.ConfigurationTypeMismatch(
+                        log, resultValue.GetType().Name));
             }
 
             builder.Services.AddSingleton(configuration);
@@ -135,12 +135,12 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
 
             // FDW-5664: the option rows of a container, in the options table the server settings name, read and written through this gateway.
             builder.Services.TryAddScoped<IDataOptionRows, DataOptionRowService>();
-            DataOptionRowsLog.Registered(loggerFactory?.CreateLogger<DataOptionRowService>() ?? NullLogger<DataOptionRowService>.Instance);
+            DataOptionRowsLog<DataOptionRowService>.Registered(loggerFactory?.CreateLogger<DataOptionRowService>() ?? NullLogger<DataOptionRowService>.Instance);
 
             // FDW-6345: the data configuration rules and their values, in the tables the settings name, beside the option rows above.
             builder.Services.TryAddScoped<IDataConfigurationRules, DataConfigurationRuleService>();
             builder.Services.TryAddScoped<IDataConfigurationRuleNames, DataConfigurationRuleNames>();
-            DataOptionRulesLog.Registered(loggerFactory?.CreateLogger<DataConfigurationRuleService>() ?? NullLogger<DataConfigurationRuleService>.Instance);
+            DataOptionRulesLog<DataConfigurationRuleService>.Registered(loggerFactory?.CreateLogger<DataConfigurationRuleService>() ?? NullLogger<DataConfigurationRuleService>.Instance);
 
             // FDW-8785: the owner a create or an update of a data set states is judged before anything is written. Scoped: it reads the caller and the workspace access policy.
             builder.Services.TryAddScoped<IDataSetOwnerChecks, DataSetOwnerService>();
@@ -149,19 +149,19 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
             // FDW-8978: what a workspace note about a data set calls its subject. Added beside the workspace's own source, never in place of it.
             builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSubjectLabelSource, DataSetSubjectLabelSource>(
                 sp => new DataSetSubjectLabelSource(() => sp.GetRequiredService<IDataSetConfigurationProvider>(), sp.GetService<ILogger<DataSetSubjectLabelSource>>())));
-            DataSetSubjectLabelLog.Registered(loggerFactory?.CreateLogger<DataSetSubjectLabelSource>() ?? NullLogger<DataSetSubjectLabelSource>.Instance);
+            DataSetSubjectLabelLog<DataSetSubjectLabelSource>.Registered(loggerFactory?.CreateLogger<DataSetSubjectLabelSource>() ?? NullLogger<DataSetSubjectLabelSource>.Instance);
 
             // FDW-9321: what a workspace resource or note about a data store or a data view calls its subject. The workspace attach route asks the label service for every kind, so an owner that
             // states no label leaves its kind unattachable; these two are this package's to state.
             builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSubjectLabelSource, DataStoreSubjectLabelSource>(
                 sp => new DataStoreSubjectLabelSource(() => sp.GetRequiredService<IDataStoreConfigurationProvider>(), sp.GetService<ILogger<DataStoreSubjectLabelSource>>())));
-            DataSetSubjectLabelLog.DataStoreRegistered(loggerFactory?.CreateLogger<DataStoreSubjectLabelSource>() ?? NullLogger<DataStoreSubjectLabelSource>.Instance);
+            DataSetSubjectLabelLog<DataStoreSubjectLabelSource>.DataStoreRegistered(loggerFactory?.CreateLogger<DataStoreSubjectLabelSource>() ?? NullLogger<DataStoreSubjectLabelSource>.Instance);
             builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSubjectLabelSource, DataViewSubjectLabelSource>(
                 sp => new DataViewSubjectLabelSource(() => sp.GetRequiredService<IDataSetVariationConfigurationProvider>(), sp.GetService<ILogger<DataViewSubjectLabelSource>>())));
-            DataSetSubjectLabelLog.DataViewRegistered(loggerFactory?.CreateLogger<DataViewSubjectLabelSource>() ?? NullLogger<DataViewSubjectLabelSource>.Instance);
+            DataSetSubjectLabelLog<DataViewSubjectLabelSource>.DataViewRegistered(loggerFactory?.CreateLogger<DataViewSubjectLabelSource>() ?? NullLogger<DataViewSubjectLabelSource>.Instance);
             builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSubjectLabelSource, ConnectionSubjectLabelSource>(
                 sp => new ConnectionSubjectLabelSource(() => sp.GetRequiredService<ConnectionConfigurationProvider>(), sp.GetService<ILogger<ConnectionSubjectLabelSource>>())));
-            DataSetSubjectLabelLog.ConnectionRegistered(loggerFactory?.CreateLogger<ConnectionSubjectLabelSource>() ?? NullLogger<ConnectionSubjectLabelSource>.Instance);
+            DataSetSubjectLabelLog<ConnectionSubjectLabelSource>.ConnectionRegistered(loggerFactory?.CreateLogger<ConnectionSubjectLabelSource>() ?? NullLogger<ConnectionSubjectLabelSource>.Instance);
 
             // FDW-6967: the owner of a path or a container of a shared store, and whose scope decides a write of one. Scoped: it reads the caller.
             builder.Services.TryAddScoped<IDataStoreItemOwnership, DataStoreItemOwnership>();
@@ -170,13 +170,13 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
             builder.Services.TryAddScoped<IDataStoreWrites>(sp => new DataStoreWrites(
                 sp.GetRequiredService<DataStoreConfigurationProvider>(),
                 sp.GetRequiredService<IDataStoreItemOwnership>(),
-                new DataStoreRecordedWriteAudit(sp.GetRequiredService<IAdministrativeAudit>(), sp.GetService<ILogger<DataStoreWrites>>()),
+                new DataStoreRecordedWriteAudit(sp.GetRequiredService<IAdministrativeAudit>(), sp.GetService<ILogger<DataStoreWrites>>()?.ForOwner<DataStoreRecordedWriteAudit>()),
                 sp.GetService<ILogger<DataStoreWrites>>()));
             // FDW-8482: what a pipeline run writes in an owned path or container is decided at the same scope, and recorded the same way, before the run is admitted.
             builder.Services.TryAddScoped<IDataStoreRunWrites>(sp => new DataStoreRunWrites(
                 sp.GetRequiredService<IDataStoreConfigurationProvider>(),
                 sp.GetRequiredService<IDataStoreItemOwnership>(),
-                new DataStoreRecordedWriteAudit(sp.GetRequiredService<IAdministrativeAudit>(), sp.GetService<ILogger<DataStoreRunWrites>>()),
+                new DataStoreRecordedWriteAudit(sp.GetRequiredService<IAdministrativeAudit>(), sp.GetService<ILogger<DataStoreRunWrites>>()?.ForOwner<DataStoreRecordedWriteAudit>()),
                 sp.GetRequiredService<IAuthenticationContextAccessor>(),
                 sp.GetService<ILogger<DataStoreRunWrites>>()));
             // FDW-8121: a detach, a close or a delete of a workspace that releases a path or container it owns passes the same decision as a write of
@@ -184,7 +184,7 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
             builder.Services.AddScoped<IWorkspaceOwnedItemGate>(sp => new DataStoreOwnedItemGate(
                 sp.GetRequiredService<IDataStoreConfigurationProvider>(),
                 sp.GetRequiredService<IDataStoreItemOwnership>(),
-                new DataStoreRecordedWriteAudit(sp.GetRequiredService<IAdministrativeAudit>(), sp.GetService<ILogger<DataStoreOwnedItemGate>>()),
+                new DataStoreRecordedWriteAudit(sp.GetRequiredService<IAdministrativeAudit>(), sp.GetService<ILogger<DataStoreOwnedItemGate>>()?.ForOwner<DataStoreRecordedWriteAudit>()),
                 sp.GetRequiredService<IAuthenticationContextAccessor>(),
                 sp.GetService<ILogger<DataStoreOwnedItemGate>>()));
             // FDW-8982: how a promotion moves a data set and a data store from one workspace to another. Each is a seam this package owns the kinds of; the promotion finds the
@@ -203,17 +203,17 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
                 DataPathItemType.KindName, sp.GetRequiredService<DataStoreItemLocator>().FindPath, DataStoreItemLocation.ReachedByPath, sp));
             builder.Services.AddScoped<IWorkspaceResourceMover>(sp => ItemMover(
                 DataContainerItemType.KindName, sp.GetRequiredService<DataStoreItemLocator>().FindContainer, DataStoreItemLocation.ReachedByContainer, sp));
-            DataStoreItemOwnershipLog.Registered(loggerFactory?.CreateLogger<DataStoreItemOwnership>() ?? NullLogger<DataStoreItemOwnership>.Instance);
+            DataStoreItemOwnershipLog<DataStoreItemOwnership>.Registered(loggerFactory?.CreateLogger<DataStoreItemOwnership>() ?? NullLogger<DataStoreItemOwnership>.Instance);
 
             // FDW-5666: the column values search reads containers through this gateway, with the page sizes this option declares.
             var columnValuesLog = loggerFactory?.CreateLogger<ContainerColumnValues>() ?? NullLogger<ContainerColumnValues>.Instance;
             var columnValuesPaging = new ColumnValuesPaging(ColumnValuesDefaultTake, ColumnValuesMaximumTake);
             if (!columnValuesPaging.IsUsable)
-                return GenericResult<IHostApplicationBuilder>.Failure(ColumnValuesLog.PagingSettingsInvalid(columnValuesLog, ColumnValuesDefaultTake, ColumnValuesMaximumTake));
+                return Failure.From(ColumnValuesLog<ContainerColumnValues>.PagingSettingsInvalid(columnValuesLog, ColumnValuesDefaultTake, ColumnValuesMaximumTake));
 
             builder.Services.TryAddSingleton(columnValuesPaging);
             builder.Services.TryAddScoped<IContainerColumnValues, ContainerColumnValues>();
-            ColumnValuesLog.Registered(columnValuesLog, ColumnValuesDefaultTake, ColumnValuesMaximumTake);
+            ColumnValuesLog<ContainerColumnValues>.Registered(columnValuesLog, ColumnValuesDefaultTake, ColumnValuesMaximumTake);
 
             builder.Services.AddMemoryCache();
 
@@ -236,7 +236,7 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
                     sp.GetRequiredService<ConnectionLimitCounterStore>(),
                     sp.GetService<ILoggerFactory>()));
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
     
         });
 
@@ -266,7 +266,7 @@ public sealed class MainDataGatewayImplementation : DataGatewayTypeBase<IGeneric
     // The mover of one kind of item of a shared data store (FDW-8983): it writes the owning link through the data store provider's placement.
     private static DataStoreItemPromotionMover ItemMover(
         string kindName,
-        Func<Guid, System.Threading.CancellationToken, System.Threading.Tasks.Task<IGenericResult<DataStoreItemLocation?>>> find,
+        Func<Guid, System.Threading.CancellationToken, System.Threading.Tasks.Task<Result<DataStoreItemLocation?>>> find,
         Func<DataStoreItemLocation, Fdw.Services.Workspaces.Promotions.PromotionDependency> reaches,
         IServiceProvider services) =>
         new(

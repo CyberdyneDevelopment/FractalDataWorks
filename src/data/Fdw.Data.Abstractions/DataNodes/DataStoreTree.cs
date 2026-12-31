@@ -20,7 +20,7 @@ public sealed class DataStoreTree : DataNodeTree<IDataStore>
     /// </summary>
     /// <param name="stores">The data stores that form the roots of this tree.</param>
     /// <param name="logger">Logger for navigation diagnostics. Defaults to a null logger.</param>
-    public DataStoreTree(IReadOnlyList<IDataStore> stores, ILogger? logger = null)
+    public DataStoreTree(IReadOnlyList<IDataStore> stores, ILogger<DataStoreTree>? logger = null)
         : base(stores, logger)
     {
     }

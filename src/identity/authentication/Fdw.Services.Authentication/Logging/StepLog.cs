@@ -14,8 +14,9 @@ namespace Fdw.Services.Authentication.Logging;
 /// needs one code every step reports the same way, and a step in another assembly cannot reach an
 /// internal log to declare its own copy.
 /// </remarks>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("AUTHENTICATION")]
-internal static partial class StepLog
+internal static partial class StepLog<T>
 {
     /// <summary>Logs a step asked to run before its Initialize captured what it needs.</summary>
     /// <param name="logger">The logger.</param>
@@ -23,5 +24,5 @@ internal static partial class StepLog
     /// <returns>The structured message.</returns>
     [MessageLogging(EventId = 91143, Level = LogLevel.Error,
         Message = "Step '{stepName}' ran before its dependencies were captured, so it cannot do its work. The option's Initialize phase did not run, which means the host was not fully initialized before a flow reached this step")]
-    internal static partial IGenericMessage NotInitialized(ILogger logger, string stepName);
+    internal static partial IGenericMessage NotInitialized(ILogger<T> logger, string stepName);
 }

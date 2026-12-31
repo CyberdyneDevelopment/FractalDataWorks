@@ -26,8 +26,8 @@ public sealed class EscalationRecipientAdmissionTests
         policy
             .Setup(p => p.Check(It.IsAny<System.Uri>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((System.Uri address, CancellationToken _) => allowed.Contains(address.ToString())
-                ? GenericResult.Success()
-                : GenericResult.Failure(
+                ? Result.Succeeded()
+                : Failure.From(
                     ServicesResultCodes.ByName("OutboundAddressNotAllowed"),
                     ResultDetails.Create("address", address.Host, "setting", "AllowedOutboundAddresses")));
         return policy;
@@ -38,11 +38,11 @@ public sealed class EscalationRecipientAdmissionTests
         var policy = new Mock<IRecipientDomainPolicy>(MockBehavior.Strict);
         policy
             .Setup(p => p.Check(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string recipient, CancellationToken _) => allowed.Contains(recipient[(recipient.LastIndexOf('@') + 1)..])
-                ? GenericResult.Success()
-                : GenericResult.Failure(
+            .ReturnsAsync((string recipient, CancellationToken _) => allowed.Contains(recipient[(recipient.AsSpan().LastIndexOf('@') + 1)..])
+                ? Result.Succeeded()
+                : Failure.From(
                     ServicesResultCodes.ByName("RecipientDomainNotAllowed"),
-                    ResultDetails.Create("domain", recipient[(recipient.LastIndexOf('@') + 1)..], "setting", "AllowedRecipientDomains")));
+                    ResultDetails.Create("domain", recipient[(recipient.AsSpan().LastIndexOf('@') + 1)..], "setting", "AllowedRecipientDomains")));
         return policy;
     }
 
@@ -62,7 +62,7 @@ public sealed class EscalationRecipientAdmissionTests
         return policy.Object;
     }
 
-    private static Task<IGenericResult> Admit(IEscalationPolicy policy, IOutboundAddressPolicy addresses, IRecipientDomainPolicy domains)
+    private static Task<Result> Admit(IEscalationPolicy policy, IOutboundAddressPolicy addresses, IRecipientDomainPolicy domains)
         => EscalationRecipientAdmission.Admit(policy, addresses, domains, NullLogger.Instance, TestContext.Current.CancellationToken);
 
     [Fact]

@@ -195,6 +195,14 @@ public partial class DataContainerConfiguration : IGenericConfiguration
     /// </summary>
     public string? PagingStyle { get; set; }
 
+    /// <summary>Gets or sets whether each row of the container is a configuration instance. Null means it is not.</summary>
+    /// <remarks>
+    /// Set in a host's <c>configurationSchema.json</c> only, so it is no column of <c>data.DataContainer</c>. Never set it on a container about a person,
+    /// such as users or sessions: the configuration instance routes list every row of a marked container.
+    /// </remarks>
+    [NotStored]
+    public bool? HoldsConfigurationInstances { get; set; }
+
     /// <summary>
     /// Gets or sets the fields (columns) within this container.
     /// </summary>

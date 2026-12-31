@@ -38,11 +38,13 @@ public abstract class ListTagsEndpointBase : CrudListEndpointBase<TagResponse>
         "query that reads the tags and their descriptions; ?match= says how the text is compared; ?id= keeps those ids.";
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<List<TagResponse>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<TagResponse>>> LoadItems(CancellationToken ct)
     {
         var tags = await _tags.ReadEvery(Search.Ids, Search.Search, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.Whole, ct).ConfigureAwait(false);
-        return tags.IsSuccess && tags.Value is { } all
-            ? GenericResult<List<TagResponse>>.Success([.. all.Select(TagResponseMapper.From).OrderBy(tag => tag.Name, System.StringComparer.OrdinalIgnoreCase)])
-            : tags.ToNewResult<List<TagResponse>>();
+        return tags.HasSucceeded(out var tagsValue) && tagsValue is { } all
+            ? Result<List<TagResponse>>.Succeeded([.. all.Select(TagResponseMapper.From).OrderBy(tag => tag.Name, System.StringComparer.OrdinalIgnoreCase)])
+            : tags.PassUp<List<TagResponse>>();
     }
 }

@@ -22,5 +22,7 @@ public interface IEvaluator<in TSubject> : IEvaluatorService
     /// <param name="subject">The subject, with its facts.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>The measured values, or that the subject could not be judged and why; a failure when what the evaluator reads could not be read.</returns>
-    Task<IGenericResult<Measurement>> Measure(TSubject subject, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<Measurement>> Measure(TSubject subject, CancellationToken cancellationToken = default);
 }

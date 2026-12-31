@@ -18,12 +18,14 @@ namespace Fdw.Data.DataSets.Abstractions;
 /// the caller's tenant; nothing assumes one.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDataSetStatuses
 {
     /// <summary>Reads what a status is judged by, once, for a request that works out the status of several data sets.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The view, or the failure that names what could not be read.</returns>
-    Task<IGenericResult<IDataSetStatusView>> Read(CancellationToken cancellationToken = default);
+    Task<Result<IDataSetStatusView>> Read(CancellationToken cancellationToken = default);
 
     /// <summary>Counts the data sets the caller may see by status.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -31,5 +33,5 @@ public interface IDataSetStatuses
     /// Every status of <c>DataSetStatuses</c>, highest rank first, with the number of data sets that have it, so a status nothing has reads 0, except a status a kind states (<c>NotApplicable</c>, FDW-5296), which is listed only when a data set has it. Variations are not counted. Or the
     /// failure that names what could not be read.
     /// </returns>
-    Task<IGenericResult<IReadOnlyList<DataSetStatusCount>>> Counts(CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<DataSetStatusCount>>> Counts(CancellationToken cancellationToken = default);
 }

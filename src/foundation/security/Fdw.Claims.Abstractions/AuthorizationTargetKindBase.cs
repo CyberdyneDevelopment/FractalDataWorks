@@ -15,5 +15,7 @@ public abstract class AuthorizationTargetKindBase : TypeOptionBase<Authorization
     protected AuthorizationTargetKindBase(string name) : base(name) { }
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<IReadOnlyList<string>>> Resolve(string value, IServiceProvider services, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IReadOnlyList<string>>> Resolve(string value, IServiceProvider services, CancellationToken cancellationToken = default);
 }

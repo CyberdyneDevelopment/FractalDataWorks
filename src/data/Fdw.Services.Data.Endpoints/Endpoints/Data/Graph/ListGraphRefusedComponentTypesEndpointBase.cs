@@ -40,9 +40,10 @@ public abstract class ListGraphRefusedComponentTypesEndpointBase : CrudListEndpo
         "Lists each component type a Graph data set refuses (destinations, actions and loops) with its family and the result code a save answers for it.";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<List<GraphRefusedComponentTypePayload>>> LoadItems(CancellationToken ct) =>
-        Task.FromResult(GenericResult<List<GraphRefusedComponentTypePayload>>.Success(
-            [.. GraphRefusedComponentKinds.All().SelectMany(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<GraphRefusedComponentTypePayload>>> LoadItems(CancellationToken ct) =>
+        Task.FromResult(Result<List<GraphRefusedComponentTypePayload>>.Succeeded([.. GraphRefusedComponentKinds.All().SelectMany(
                 family => family.ComponentTypeNames.Select(name => new GraphRefusedComponentTypePayload
                 {
                     Name = name, Family = family.Name, Code = DataServiceResultCodes.ByName(family.ResultCodeName).Code,

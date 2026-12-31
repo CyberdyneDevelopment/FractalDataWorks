@@ -19,9 +19,10 @@ public sealed class ForDurationHoldKind : HoldKindBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult<DateTimeOffset?> Until(DateTimeOffset from, int? minutes, ILogger logger)
+    [ReturnsResultCodes(20024)]
+    public override Result<DateTimeOffset?> Until(DateTimeOffset from, int? minutes, ILogger logger)
         => minutes is { } stated
-            ? GenericResult<DateTimeOffset?>.Success(from.AddMinutes(stated))
-            : GenericResult<DateTimeOffset?>.Failure(
+            ? Result<DateTimeOffset?>.Succeeded(from.AddMinutes(stated))
+            : Failure.From(
                 OperationsResultCodes.ByName("PolicyConfigurationInvalid"), logger, ResultDetails.Create().With("Kind", Name).With("Reason", "it states no minutes"));
 }

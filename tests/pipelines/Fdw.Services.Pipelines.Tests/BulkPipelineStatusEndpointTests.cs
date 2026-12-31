@@ -42,11 +42,11 @@ public class BulkPipelineStatusEndpointTests
     private static readonly Guid OrdersOfB = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000001");
     private static readonly Guid Idle = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
 
-    private static readonly IGenericResult<IReadOnlyList<IExecutionItem>> RunsUnreadable =
-        GenericResult<IReadOnlyList<IExecutionItem>>.Failure(new GenericMessage("the operational store could not be read"));
+    private static readonly Result<IReadOnlyList<IExecutionItem>> RunsUnreadable =
+        Failure.From(new GenericMessage("the operational store could not be read"));
 
-    private static IGenericResult<IReadOnlyList<IExecutionItem>> Runs(params (Guid? Pipeline, IExecutionStateType State)[] runs) =>
-        GenericResult<IReadOnlyList<IExecutionItem>>.Success([.. runs.Select(run =>
+    private static Result<IReadOnlyList<IExecutionItem>> Runs(params (Guid? Pipeline, IExecutionStateType State)[] runs) =>
+        Result<IReadOnlyList<IExecutionItem>>.Succeeded([.. runs.Select(run =>
         {
             var item = new Mock<IExecutionItem>();
             item.SetupGet(i => i.SubjectId).Returns(run.Pipeline);
@@ -85,7 +85,7 @@ public class BulkPipelineStatusEndpointTests
     public async Task A_pipelines_read_that_failed_answers_its_failure_and_no_list()
     {
         var answer = await Status.Ask(
-            GenericResult<IEnumerable<PipelineDomainConfiguration>>.Failure(new GenericMessage("the platform store could not be read")), Runs((OrdersOfA, ExecutionStateTypes.Running)));
+            Failure.From(new GenericMessage("the platform store could not be read")), Runs((OrdersOfA, ExecutionStateTypes.Running)));
 
         answer.Status.ShouldBeGreaterThanOrEqualTo(StatusCodes.Status400BadRequest);
         answer.Pipelines.ShouldBeEmpty();
@@ -95,7 +95,7 @@ public class BulkPipelineStatusEndpointTests
     public async Task A_pipeline_without_a_kind_is_a_failure()
     {
         var answer = await Status.Ask(
-            GenericResult<IEnumerable<PipelineDomainConfiguration>>.Success([new PipelineDomainConfiguration { Id = Idle, Name = "zzIdle", Domain = "Pipeline" }]), Runs());
+            Result<IEnumerable<PipelineDomainConfiguration>>.Succeeded([new PipelineDomainConfiguration { Id = Idle, Name = "zzIdle", Domain = "Pipeline" }]), Runs());
 
         answer.Status.ShouldBeGreaterThanOrEqualTo(StatusCodes.Status400BadRequest);
         answer.Pipelines.ShouldBeEmpty();
@@ -120,15 +120,15 @@ public class BulkPipelineStatusEndpointTests
         Status.RunsWereRead.ShouldBeFalse();
     }
 
-    private static IGenericResult<IEnumerable<PipelineDomainConfiguration>> Stored() =>
-        GenericResult<IEnumerable<PipelineDomainConfiguration>>.Success([Row(OrdersOfA, Orders), Row(OrdersOfB, Orders), Row(Idle, "zzIdle")]);
+    private static Result<IEnumerable<PipelineDomainConfiguration>> Stored() =>
+        Result<IEnumerable<PipelineDomainConfiguration>>.Succeeded([Row(OrdersOfA, Orders), Row(OrdersOfB, Orders), Row(Idle, "zzIdle")]);
 
     private static PipelineDomainConfiguration Row(Guid id, string name) =>
         new() { Id = id, Name = name, Domain = "Pipeline", Implementation = "Graph" };
 
     /// <summary>The endpoint over the real pipeline provider: the platform store answers with the rows given, the tracker with the runs given.</summary>
     private sealed class Status(IConfigurationGatewayProvider configurationGateways)
-        : BulkPipelineStatusEndpointBase(NullLogger.Instance, configurationGateways)
+        : BulkPipelineStatusEndpointBase(NullLogger<BulkPipelineStatusEndpointBase>.Instance, configurationGateways)
     {
         // The path and container of each read of the platform store.
         internal static List<(string? Path, string Container)> AskedTables { get; } = [];
@@ -136,11 +136,11 @@ public class BulkPipelineStatusEndpointTests
         internal static bool RunsWereRead { get; private set; }
 
         internal static Task<(int Status, List<(Guid Id, string Name, string Kind, bool Executing)> Pipelines)> Ask(
-            IGenericResult<IEnumerable<PipelineDomainConfiguration>> pipelines, IGenericResult<IReadOnlyList<IExecutionItem>> runs) =>
+            Result<IEnumerable<PipelineDomainConfiguration>> pipelines, Result<IReadOnlyList<IExecutionItem>> runs) =>
             Ask(pipelines, runs, ExecutionTenantScope.Everything);
 
         internal static async Task<(int Status, List<(Guid Id, string Name, string Kind, bool Executing)> Pipelines)> Ask(
-            IGenericResult<IEnumerable<PipelineDomainConfiguration>> pipelines, IGenericResult<IReadOnlyList<IExecutionItem>> runs, ExecutionTenantScope reach)
+            Result<IEnumerable<PipelineDomainConfiguration>> pipelines, Result<IReadOnlyList<IExecutionItem>> runs, ExecutionTenantScope reach)
         {
             AskedTables.Clear();
             RunsWereRead = false;
@@ -150,7 +150,7 @@ public class BulkPipelineStatusEndpointTests
                 .ReturnsAsync(runs);
             var scopes = new Mock<IExecutionTenantScopes>();
             scopes.Setup(s => s.ToReachRows(It.IsAny<IAuthenticationContext?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(GenericResult<ExecutionTenantScope>.Success(reach));
+                .ReturnsAsync(Result<ExecutionTenantScope>.Succeeded(reach));
             var platform = Platform(pipelines);
 
             using var body = new MemoryStream();
@@ -181,10 +181,11 @@ public class BulkPipelineStatusEndpointTests
         private static PipelineServiceConfigurationProvider Provider(IConfigurationGatewayProvider platform) => new(
             NullLogger<PipelineServiceConfigurationProvider>.Instance, platform, "PlatformConfiguration", "pipe", "Pipeline", new UnavailablePlacement(),
             new Mock<IDescriptionWriter>(MockBehavior.Strict).Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object,
-            new Mock<IDescriptionQueries>(MockBehavior.Strict).Object, [], new UnavailableAppLinks());
+            new Mock<IDescriptionQueries>(MockBehavior.Strict).Object, [], new UnavailableAppLinks(),
+            new Mock<IPipelineChangeRight>(MockBehavior.Strict).Object, new Mock<IRunContentSaveGate>(MockBehavior.Strict).Object);
 
         // The platform store: it declares the pipeline container with its key, which orders a page, and answers a read of it with the rows given.
-        private static IConfigurationGatewayProvider Platform(IGenericResult<IEnumerable<PipelineDomainConfiguration>> pipelines)
+        private static IConfigurationGatewayProvider Platform(Result<IEnumerable<PipelineDomainConfiguration>> pipelines)
         {
             var id = new Mock<IDataField>();
             id.SetupGet(f => f.Name).Returns("Id");
@@ -195,10 +196,10 @@ public class BulkPipelineStatusEndpointTests
             var container = new Mock<IDataContainer>();
             container.SetupGet(c => c.Keys).Returns([key.Object]);
             var path = new Mock<IDataNodePath>();
-            path.Setup(p => p.Container("Pipeline")).Returns(GenericResult<IDataContainer>.Success(container.Object));
+            path.Setup(p => p.Container("Pipeline")).Returns(Result<IDataContainer>.Succeeded(container.Object));
             var store = new Mock<IDataStore>();
             store.SetupGet(s => s.Name).Returns("PlatformConfiguration");
-            store.Setup(s => s.Path("pipe")).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+            store.Setup(s => s.Path("pipe")).Returns(Result<IDataNodePath>.Succeeded(path.Object));
 
             var gateway = new Mock<IConfigurationGateway>();
             gateway.SetupGet(g => g.DataStores).Returns([store.Object]);
@@ -206,7 +207,7 @@ public class BulkPipelineStatusEndpointTests
                 .Callback<IDataCommand, DataStoreTarget, CancellationToken>((_, target, _) => AskedTables.Add((target.Path, target.Container)))
                 .ReturnsAsync(pipelines);
             var provider = new Mock<IConfigurationGatewayProvider>();
-            provider.Setup(p => p.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+            provider.Setup(p => p.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
             return provider.Object;
         }
 

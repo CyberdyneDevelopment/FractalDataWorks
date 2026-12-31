@@ -19,17 +19,17 @@ namespace Fdw.Data.Abstractions;
 /// </remarks>
 public sealed class DetachedDataPath : IDataNodePath
 {
-    private readonly ILogger _logger;
+    private readonly ILogger<DataContainer> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DetachedDataPath"/> class.</summary>
     /// <param name="name">The path name (typically the schema name).</param>
     /// <param name="store">The owning detached store.</param>
     /// <param name="logger">Logger for navigation diagnostics. Defaults to a null logger.</param>
-    public DetachedDataPath(string name, IDataStore store, ILogger? logger = null)
+    public DetachedDataPath(string name, IDataStore store, ILogger<DataContainer>? logger = null)
     {
         Name = name;
         Store = store;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<DataContainer>.Instance;
     }
 
     /// <inheritdoc />
@@ -48,10 +48,12 @@ public sealed class DetachedDataPath : IDataNodePath
     public IReadOnlyList<IDataNode> Nodes => [];
 
     /// <inheritdoc />
-    public IGenericResult<IDataContainer> Container(string name)
-        => GenericResult<IDataContainer>.Failure(DataNodeTreeLog.RootNodeNotFound(_logger, name));
+    [ReturnsResultCodes(31038)]
+    public Result<IDataContainer> Container(string name)
+        => Failure.From(DataNodeTreeLog<DataContainer>.RootNodeNotFound(_logger, name));
 
     /// <inheritdoc />
-    public IGenericResult<IDataNode> Node(string name)
-        => GenericResult<IDataNode>.Failure(DataNodeTreeLog.RootNodeNotFound(_logger, name));
+    [ReturnsResultCodes(31038)]
+    public Result<IDataNode> Node(string name)
+        => Failure.From(DataNodeTreeLog<DataContainer>.RootNodeNotFound(_logger, name));
 }

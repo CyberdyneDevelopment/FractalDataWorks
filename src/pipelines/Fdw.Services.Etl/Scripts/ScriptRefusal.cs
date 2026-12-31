@@ -12,6 +12,7 @@ public static class ScriptRefusal
     /// <param name="reason">Why the script is refused.</param>
     /// <param name="logger">The logger the refusal writes its line to.</param>
     /// <returns>The failure.</returns>
-    public static IGenericResult<TValue> Of<TValue>(string reason, ILogger logger) =>
-        GenericResult<TValue>.Failure(EtlResultCodes.ByName("InvalidScript"), logger, ResultDetails.Create("Reason", reason));
+    [ReturnsResultCodes(20004)]
+    public static Result<TValue> Of<TValue>(string reason, ILogger logger) =>
+        Failure.From(EtlResultCodes.ByName("InvalidScript"), logger, ResultDetails.Create("Reason", reason));
 }

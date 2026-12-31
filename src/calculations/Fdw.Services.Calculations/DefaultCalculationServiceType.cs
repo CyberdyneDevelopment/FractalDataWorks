@@ -16,6 +16,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Workspaces;
 using Microsoft.Extensions.Options;
 using Fdw.Results;
 using Fdw.Services.Calculations.Logging;
@@ -49,20 +51,20 @@ public sealed class DefaultCalculationServiceType : CalculationServiceTypeBase
 
         // The calculation and version providers describe each thing in the unit of its write (FDW-6208): a host without the Descriptions service type
         // stops at Initialize with its own message, never given a provider that fails on its first save.
-        Requires<IDescriptionWriter>(CalculationRegistrationLog.DescriptionWriterNotRegistered);
+        Requires<IDescriptionWriter>(CalculationRegistrationLog<ServiceRequirement>.DescriptionWriterNotRegistered);
 
         Initialization((host, loggerFactory) =>
         {
             var services = host.Services;
             var domain = services.GetRequiredService<ICalculationConfigurationProvider>();
             var attached = domain.Register("Windowed", services.GetRequiredService<IWindowedCalculationConfigurationProvider>());
-            if (attached.IsFailure)
-                return attached.ToNewResult<IHost>();
+            if (!attached.IsSuccess)
+                return attached.PassUp<IHost>();
 
             // The calculation list searches the descriptions and reads each calculation's own in its one query (FDW-8145): a store that holds calculations and
             // declares no descriptions is refused here, not at the first list.
             var declared = services.GetRequiredService<IDescriptionQueries>().DeclaredBeside(CalculationServiceTypes.ConfigurationConnection, "CalculationEntity");
-            return declared.IsFailure ? declared.ToNewResult<IHost>() : GenericResult<IHost>.Success(host);
+            return !declared.IsSuccess ? declared.PassUp<IHost>() : Result<IHost>.Succeeded(host);
         });
 
         Registration((builder, loggerFactory) =>
@@ -77,6 +79,12 @@ public sealed class DefaultCalculationServiceType : CalculationServiceTypeBase
 
             builder.Services.AddSingleton<ICalculationConfigurationProvider, CalculationConfigurationProvider>(sp => new CalculationConfigurationProvider(sp.GetRequiredService<ILogger<CalculationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), CalculationServiceTypes.ConfigurationConnection, "calc", "CalculationEntity", ConfigurationPlacementSource.From(sp), sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>(), sp.GetRequiredService<IDescriptionQueries>()));
 
+            // What a workspace resource or note about a calculation calls its subject (FDW-11242).
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSubjectLabelSource, CalculationSubjectLabelSource>(
+                sp => new CalculationSubjectLabelSource(() => sp.GetRequiredService<ICalculationConfigurationProvider>(), sp.GetService<ILogger<CalculationSubjectLabelSource>>())));
+            CalculationRegistrationLog<CalculationSubjectLabelSource>.SubjectLabelRegistered(
+                loggerFactory?.CreateLogger<CalculationSubjectLabelSource>() ?? NullLogger<CalculationSubjectLabelSource>.Instance);
+
             builder.Services.AddSingleton<ICalculationVersionImplementationConfigurationProvider, CalculationVersionImplementationConfigurationProvider>(sp => new CalculationVersionImplementationConfigurationProvider(sp.GetRequiredService<ILogger<CalculationVersionImplementationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), CalculationServiceTypes.ConfigurationConnection, "calc", "CalculationVersionConfiguration"));
             builder.Services.TryAddSingleton<CalculationVersionConfigurationProvider>(sp =>
             {
@@ -90,7 +98,7 @@ public sealed class DefaultCalculationServiceType : CalculationServiceTypeBase
             builder.Services.TryAddSingleton<ICalculationVersionConfigurationProvider>(sp => sp.GetRequiredService<CalculationVersionConfigurationProvider>());
 
             builder.Services.AddSingleton<IWindowedCalculationConfigurationProvider, WindowedCalculationConfigurationProvider>(sp => new WindowedCalculationConfigurationProvider(sp.GetRequiredService<ILogger<WindowedCalculationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), CalculationServiceTypes.ConfigurationConnection, "calc", "WindowedCalculationConfiguration"));
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
     }

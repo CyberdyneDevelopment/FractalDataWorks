@@ -35,10 +35,10 @@ public abstract class GetUserEndpointBase : Endpoint<UserScopedRequest, UserResp
     /// <summary>
     /// Gets the logger instance.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetUserEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="GetUserEndpointBase"/> class.</summary>
-    protected GetUserEndpointBase(ILogger logger, IUserConfigurationProvider userProvider, ISignInLog signIns)
+    protected GetUserEndpointBase(ILogger<GetUserEndpointBase> logger, IUserConfigurationProvider userProvider, ISignInLog signIns)
     {
         EndpointLogger = logger;
         _userProvider = userProvider;
@@ -88,56 +88,62 @@ public abstract class GetUserEndpointBase : Endpoint<UserScopedRequest, UserResp
                 null, 0, 1, false, null),
             ct).ConfigureAwait(false);
 
-        if (page.IsFailure)
+        if (!page.HasSucceeded(out var pageValue))
         {
             var (statusCode, problem) = ResultHttpStatusMapper.Map(page, HttpContext);
             await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
             return;
         }
 
-        await foreach (var user in page.Value!.Items.WithCancellation(ct).ConfigureAwait(false))
+        await foreach (var user in pageValue!.Items.WithCancellation(ct).ConfigureAwait(false))
         {
             var signedIn = await _signIns.LastSignIns([user.Id], ct).ConfigureAwait(false);
-            if (signedIn.IsFailure)
+            if (!signedIn.HasSucceeded(out var signedInValue))
             {
                 var (signInStatus, signInProblem) = ResultHttpStatusMapper.Map(signedIn, HttpContext);
                 await Send.ResultAsync(TypedResults.Json(signInProblem, statusCode: signInStatus)).ConfigureAwait(false);
                 return;
             }
 
-            UserEndpointLog.ReadingUserAudience(EndpointLogger, req.IdOrName);
+            UserEndpointLog<GetUserEndpointBase>.ReadingUserAudience(EndpointLogger, req.IdOrName);
             var account = await _userProvider.GetUncached(user.Id, ct).ConfigureAwait(false);
-            if (account.IsFailure)
+            if (!account.HasSucceeded(out var accountValue))
             {
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(account, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
             // Gone between the two reads: it is not there, which is the answer a missing user gets.
-            if (account.Value is not { } stored)
+            if (accountValue is not { } stored)
             {
-                await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.GetUserUserNotFound(EndpointLogger, req.IdOrName)), HttpContext)).ConfigureAwait(false);
+                await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<GetUserEndpointBase>.GetUserUserNotFound(EndpointLogger, req.IdOrName)), HttpContext)).ConfigureAwait(false);
                 return;
             }
 
             var response = MapToResponse(user);
 
             // Absent from the log is "never signed in": the response carries no time, which a screen reads as never.
-            response.LastLoginAt = signedIn.Value!.TryGetValue(user.Id, out var at) ? at : null;
+            response.LastLoginAt = signedInValue!.TryGetValue(user.Id, out var at) ? at : null;
             response.Audience = new UserAudienceAnswer { TenantId = stored.AudienceTenantId };
             await Send.OkAsync(response, ct).ConfigureAwait(false);
             return;
         }
 
-        if (page.Value.Outcome.IsFailure)
+        if (pageValue.Outcome.IsCancelled)
         {
-            var (statusCode, problem) = ResultHttpStatusMapper.Map(page.Value.Outcome, HttpContext);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(pageValue.Outcome, HttpContext)).ConfigureAwait(false);
+            return;
+        }
+
+        if (pageValue.Outcome.IsFailure)
+        {
+            var (statusCode, problem) = ResultHttpStatusMapper.Map(pageValue.Outcome, HttpContext);
             await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);
             return;
         }
 
         // API-62: structured 404 envelope.
-        await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(UserEndpointLog.GetUserUserNotFound(EndpointLogger, req.IdOrName)), HttpContext)).ConfigureAwait(false);
+        await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(UserEndpointLog<GetUserEndpointBase>.GetUserUserNotFound(EndpointLogger, req.IdOrName)), HttpContext)).ConfigureAwait(false);
     }
 
     /// <summary>

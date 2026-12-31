@@ -28,7 +28,7 @@ internal sealed class WorkspaceDocumentsSteps
     private readonly List<Guid> _knownDataSets = [];
     private Guid? _tenantId = WorkspaceDocumentsRig.TenantId;
     private long _maxBytes;
-    private IGenericResult? _outcome;
+    private Result? _outcome;
     private Guid _lastDocument;
     private IWorkspaceImplementationConfiguration Workspace() => Workspace(_workspaceId, "Quakes");
 
@@ -136,7 +136,7 @@ internal sealed class WorkspaceDocumentsSteps
         _outcome = await _rig.Service(_maxBytes).Delete(Workspace(), Guid.CreateVersion7(), TestContext.Current.CancellationToken);
 
     [Then("the upload succeeds")]
-    public void ThenUploadSucceeds() => _outcome.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_outcome.CurrentMessage);
+    public void ThenUploadSucceeds() => _outcome.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_outcome?.CurrentMessage);
 
     [Then("the upload is refused with the code {string}")]
     [Then("the delete is refused with the code {string}")]
@@ -169,7 +169,7 @@ internal sealed class WorkspaceDocumentsSteps
     {
         var listed = await _rig.Service(_maxBytes).List([Named(workspace)], null, TestContext.Current.CancellationToken);
         listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
-        listed.Value.ShouldNotBeNull().Select(item => item.Title).ShouldBe(titles.Split(", "));
+        listed.ShouldHaveSucceeded().ShouldNotBeNull().Select(item => item.Title).ShouldBe(titles.Split(", "));
     }
 
     [Then("the listed content hash is the SHA-256 of {string}")]
@@ -180,8 +180,7 @@ internal sealed class WorkspaceDocumentsSteps
     public async Task ThenContent(string content)
     {
         var read = await _rig.Service(_maxBytes).Content(Workspace(), (await List(null)).Single().Id, null, TestContext.Current.CancellationToken);
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        using var opened = read.Value.ShouldNotBeNull();
+        using var opened = read.ShouldHaveSucceeded().ShouldNotBeNull();
         using var reader = new StreamReader(opened.Content, Encoding.UTF8);
         (await reader.ReadToEndAsync(TestContext.Current.CancellationToken)).ShouldBe(content);
         opened.TotalLength.ShouldBe(Encoding.UTF8.GetByteCount(content));
@@ -229,9 +228,7 @@ internal sealed class WorkspaceDocumentsSteps
     [Then("the last {int} bytes of a file of {int} bytes are read from offset {int} for {int} bytes")]
     public static void ThenLastBytes(int count, int total, int offset, int length)
     {
-        var range = WorkspaceDocumentRanges.OpenEnded("Quakes", null, count, total, NullLogger.Instance);
-        range.IsSuccess.ShouldBeTrue(range.CurrentMessage);
-        var read = range.Value.ShouldNotBeNull();
+        var read = WorkspaceDocumentRanges.OpenEnded("Quakes", null, count, total, NullLogger.Instance).ShouldHaveSucceeded().ShouldNotBeNull();
         read.Offset.ShouldBe(offset);
         read.Length.ShouldBe(length);
     }
@@ -240,8 +237,7 @@ internal sealed class WorkspaceDocumentsSteps
     public async Task ThenCount(int count)
     {
         var counted = await _rig.Service(_maxBytes).Count(Workspace(), TestContext.Current.CancellationToken);
-        counted.IsSuccess.ShouldBeTrue(counted.CurrentMessage);
-        counted.Value.ShouldBe(count);
+        counted.ShouldHaveSucceeded().ShouldBe(count);
     }
 
     [Then("no file is stored and nothing is written")]
@@ -277,33 +273,31 @@ internal sealed class WorkspaceDocumentsSteps
         _rig.Files.Deleted.ShouldHaveSingleItem();
     }
 
-    private Task<IGenericResult> Upload(string title, string content, Guid? subjectId) => Upload(title, content, subjectId, Workspace());
+    private Task<Result> Upload(string title, string content, Guid? subjectId) => Upload(title, content, subjectId, Workspace());
 
-    private async Task<IGenericResult> Upload(string title, string content, Guid? subjectId, IWorkspaceImplementationConfiguration workspace)
+    private async Task<Result> Upload(string title, string content, Guid? subjectId, IWorkspaceImplementationConfiguration workspace)
     {
         var bytes = Encoding.UTF8.GetBytes(content);
         using var stream = new MemoryStream(bytes);
         var subject = subjectId is { } id ? new WorkspaceDocumentSubject("DataSet", id) : null;
         var uploaded = await _rig.Service(_maxBytes).Upload(
             workspace, new WorkspaceDocumentUpload(title, "application/pdf", bytes.Length, stream, subject), TestContext.Current.CancellationToken);
-        if (uploaded.IsSuccess)
-            _lastDocument = uploaded.Value.ShouldNotBeNull().Id;
+        if (uploaded.HasSucceeded(out var document))
+            _lastDocument = document.ShouldNotBeNull().Id;
 
-        return uploaded;
+        return uploaded.WithoutValue();
     }
 
     private async Task<IReadOnlyList<WorkspaceDocumentItem>> ListBoth(WorkspaceDocumentSubject? subject)
     {
         var listed = await _rig.Service(_maxBytes).List([Workspace(), Named("Tremors")], subject, TestContext.Current.CancellationToken);
-        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
-        return listed.Value.ShouldNotBeNull();
+        return listed.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     private async Task<IReadOnlyList<WorkspaceDocumentItem>> List(WorkspaceDocumentSubject? subject)
     {
         var listed = await _rig.Service(_maxBytes).List([Workspace()], subject, TestContext.Current.CancellationToken);
-        listed.IsSuccess.ShouldBeTrue(listed.CurrentMessage);
-        return listed.Value.ShouldNotBeNull();
+        return listed.ShouldHaveSucceeded().ShouldNotBeNull();
     }
 
     private sealed record OtherTypeStage(IWorkflowStageDefinition Inner) : IWorkflowStageDefinition

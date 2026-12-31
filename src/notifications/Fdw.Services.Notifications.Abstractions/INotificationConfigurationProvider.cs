@@ -20,5 +20,7 @@ public interface INotificationConfigurationProvider
     /// The tenant's own channel, or the one the platform shares when the tenant has none, without the members another domain supplies, such as a description.
     /// A failure when there is neither, or when a read failed.
     /// </returns>
-    Task<IGenericResult<INotificationImplementationConfiguration>> GetInTenant(string name, Guid tenantId, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<INotificationImplementationConfiguration>> GetInTenant(string name, Guid tenantId, CancellationToken cancellationToken = default);
 }

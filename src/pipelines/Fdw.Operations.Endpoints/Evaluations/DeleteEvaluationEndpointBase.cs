@@ -33,22 +33,31 @@ public abstract class DeleteEvaluationEndpointBase : CrudDeleteEndpointBase<Eval
     protected override string GetResourceIdentifier(EvaluationNameRequest request) => request.Name;
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(EvaluationNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(EvaluationNameRequest request, CancellationToken ct)
     {
         var existing = await _evaluations.Get(request.Name, ct).ConfigureAwait(false);
-        if (existing.IsFailure || existing.Value is not { } evaluation)
+        if (!existing.HasSucceeded(out var existingValue))
         {
-            return existing.IsFailure ? existing.ToNewResult<bool>() : GenericResult<bool>.Success(false);
+            return existing.PassUp<bool>();
+        }
+
+        if (existingValue is not { } evaluation)
+        {
+            return Result<bool>.Succeeded(false);
         }
 
         var allowed = await EvaluationAccess.Require(HttpContext, evaluation.Implementation, EvaluationPermissions.Delete, Logger).ConfigureAwait(false);
-        return allowed.IsFailure ? allowed.ToNewResult<bool>() : GenericResult<bool>.Success(true);
+        return allowed.IsSuccess ? Result<bool>.Succeeded(true) : allowed.PassUp<bool>();
     }
 
     /// <inheritdoc />
-    protected override Task<IGenericResult> Delete(EvaluationNameRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result> Delete(EvaluationNameRequest request, CancellationToken ct)
     {
-        EvaluationEndpointLog.Deleting(Logger, request.Name);
+        EvaluationEndpointLog<CrudDeleteEndpointBase<EvaluationNameRequest>>.Deleting(Logger, request.Name);
         return _evaluations.Delete(request.Name, ct);
     }
 }

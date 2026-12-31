@@ -28,40 +28,40 @@ public sealed class AppEndpointTests
     {
         public string AskedPolicy => ReadPolicy;
 
-        public Task<IGenericResult<List<AppTypeResponse>>> Load(CancellationToken ct) => LoadItems(ct);
+        public Task<Result<List<AppTypeResponse>>> Load(CancellationToken ct) => LoadItems(ct);
     }
 
     private sealed class GetProbe(IAppConfigurationProvider apps) : GetAppEndpointBase(NullLogger<GetAppEndpointBase>.Instance, apps)
     {
         public string AskedPolicy => ReadPolicy;
 
-        public Task<IGenericResult<AppResponse?>> Find(string name, CancellationToken ct) => FindByIdentifier(new AppNameRequest { Name = name }, ct);
+        public Task<Result<AppResponse?>> Find(string name, CancellationToken ct) => FindByIdentifier(new AppNameRequest { Name = name }, ct);
     }
 
     private sealed class CreateProbe(IAppConfigurationProvider apps) : CreateAppEndpointBase(NullLogger<CreateAppEndpointBase>.Instance, apps)
     {
         public string AskedPolicy => WritePolicy;
 
-        public Task<IGenericResult> Validate(CreateAppRequest request, CancellationToken ct) => ValidateCreate(request, ct);
+        public Task<Result> Validate(CreateAppRequest request, CancellationToken ct) => ValidateCreate(request, ct);
 
-        public Task<IGenericResult<AppResponse>> Make(CreateAppRequest request, CancellationToken ct) => Create(request, ct);
+        public Task<Result<AppResponse>> Make(CreateAppRequest request, CancellationToken ct) => Create(request, ct);
     }
 
     private sealed class UpdateProbe(IAppConfigurationProvider apps) : UpdateAppEndpointBase(NullLogger<UpdateAppEndpointBase>.Instance, apps)
     {
         public string AskedPolicy => WritePolicy;
 
-        public async Task<IGenericResult<AppResponse>> Change(UpdateAppRequest request, CancellationToken ct)
-            => await Update(request, (await FindForUpdate(request, ct)).Value!, ct);
+        public async Task<Result<AppResponse>> Change(UpdateAppRequest request, CancellationToken ct)
+            => await Update(request, (await FindForUpdate(request, ct)).ShouldHaveSucceeded().ShouldNotBeNull(), ct);
     }
 
     private sealed class DeleteProbe(IAppConfigurationProvider apps) : DeleteAppEndpointBase(NullLogger<DeleteAppEndpointBase>.Instance, apps)
     {
         public string AskedPolicy => DeletePolicy;
 
-        public Task<IGenericResult<bool>> Exists(string name, CancellationToken ct) => CheckExistsForDelete(new AppNameRequest { Name = name }, ct);
+        public Task<Result<bool>> Exists(string name, CancellationToken ct) => CheckExistsForDelete(new AppNameRequest { Name = name }, ct);
 
-        public Task<IGenericResult> Remove(string name, CancellationToken ct) => Delete(new AppNameRequest { Name = name }, ct);
+        public Task<Result> Remove(string name, CancellationToken ct) => Delete(new AppNameRequest { Name = name }, ct);
     }
 
     private static AppImplementationConfiguration Portal() => new()
@@ -75,7 +75,7 @@ public sealed class AppEndpointTests
         Services = [new() { ServiceName = "DataSet", Ordinal = 1 }, new() { ServiceName = "Workspace", Ordinal = 0 }],
     };
 
-    private static Mock<IAppConfigurationProvider> Apps(IGenericResult<IAppImplementationConfiguration> answer)
+    private static Mock<IAppConfigurationProvider> Apps(Result<IAppImplementationConfiguration> answer)
     {
         var apps = new Mock<IAppConfigurationProvider>(MockBehavior.Strict);
         apps.Setup(provider => provider.Get(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(answer);
@@ -84,10 +84,10 @@ public sealed class AppEndpointTests
     }
 
     private static Mock<IAppConfigurationProvider> Holding(IAppImplementationConfiguration app)
-        => Apps(GenericResult<IAppImplementationConfiguration>.Success(app));
+        => Apps(Result<IAppImplementationConfiguration>.Succeeded(app));
 
     private static Mock<IAppConfigurationProvider> Empty()
-        => Apps(GenericResult<IAppImplementationConfiguration>.Success(null!));
+        => Apps(Result<IAppImplementationConfiguration>.NoValue());
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -112,7 +112,7 @@ public sealed class AppEndpointTests
         var types = await new TypesProbe().Load(TestContext.Current.CancellationToken);
 
         types.IsSuccess.ShouldBeTrue();
-        types.Value.ShouldNotBeNull().Single(type => string.Equals(type.Name, "DataPortal", StringComparison.Ordinal)).Services.ShouldBe(AppTypes.ByName("DataPortal").OfferedServices);
+        types.ShouldHaveSucceeded().ShouldNotBeNull().Single(type => string.Equals(type.Name, "DataPortal", StringComparison.Ordinal)).Services.ShouldBe(AppTypes.ByName("DataPortal").OfferedServices);
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class AppEndpointTests
     {
         var found = await new GetProbe(Holding(Portal()).Object).Find("data-portal", TestContext.Current.CancellationToken);
 
-        var app = found.Value.ShouldNotBeNull();
+        var app = found.ShouldHaveSucceeded().ShouldNotBeNull();
         app.Id.ShouldBe(PortalId);
         app.AppType.ShouldBe("DataPortal");
         app.Services.ShouldBe(["Workspace", "DataSet"]);
@@ -135,9 +135,8 @@ public sealed class AppEndpointTests
     {
         var found = await new GetProbe(Empty().Object).Find("nothing", TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue();
-        found.Value.ShouldBeNull();
-        (await new DeleteProbe(Empty().Object).Exists("nothing", TestContext.Current.CancellationToken)).Value.ShouldBeFalse();
+        found.IsNone.ShouldBeTrue(found.CurrentMessage);
+        (await new DeleteProbe(Empty().Object).Exists("nothing", TestContext.Current.CancellationToken)).ShouldHaveSucceeded().ShouldBeFalse();
     }
 
     [Fact]
@@ -145,7 +144,7 @@ public sealed class AppEndpointTests
     [Trait("Category", "Api")]
     public async Task ARefusedReadIsPassedUpAndNotAnsweredAsNotThere()
     {
-        var refused = GenericResult<IAppImplementationConfiguration>.Failure(new GenericMessage("two apps match"));
+        var refused = Failure.From(new GenericMessage("two apps match"));
 
         (await new GetProbe(Apps(refused).Object).Find("portal", TestContext.Current.CancellationToken)).CurrentMessage.ShouldBe("two apps match");
         (await new DeleteProbe(Apps(refused).Object).Exists("portal", TestContext.Current.CancellationToken)).CurrentMessage.ShouldBe("two apps match");
@@ -173,7 +172,7 @@ public sealed class AppEndpointTests
         var apps = Holding(Portal());
         apps.Setup(provider => provider.Create(It.IsAny<AppImplementationConfiguration>(), "App", "DataPortal", "Portal", It.IsAny<CancellationToken>()))
             .Callback((AppImplementationConfiguration app, string _, string _, string _, CancellationToken _) => written = app)
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var created = await new CreateProbe(apps.Object).Make(
             new CreateAppRequest { Name = "Portal", Slug = "data-portal", DisplayName = "Data Portal", AppType = "DataPortal", Services = ["Workspace", "DataSet"] },
@@ -191,12 +190,12 @@ public sealed class AppEndpointTests
         var stored = Portal();
         var apps = Holding(stored);
         apps.Setup(provider => provider.Update<IAppImplementationConfiguration>(stored, "App", "DataPortal", "Portal", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync(Result.Succeeded());
 
         var changed = await new UpdateProbe(apps.Object).Change(
             new UpdateAppRequest { Name = "data-portal", DisplayName = "The Portal" }, TestContext.Current.CancellationToken);
 
-        var app = changed.Value.ShouldNotBeNull();
+        var app = changed.ShouldHaveSucceeded().ShouldNotBeNull();
         app.Name.ShouldBe("Portal");
         app.Slug.ShouldBe("data-portal");
         app.DisplayName.ShouldBe("The Portal");
@@ -209,7 +208,7 @@ public sealed class AppEndpointTests
     public async Task AnAppFoundByTheSlugIsDeletedByItsId()
     {
         var apps = Holding(Portal());
-        apps.Setup(provider => provider.Delete(PortalId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+        apps.Setup(provider => provider.Delete(PortalId, It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         (await new DeleteProbe(apps.Object).Remove("data-portal", TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
 

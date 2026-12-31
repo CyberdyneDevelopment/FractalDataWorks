@@ -101,7 +101,7 @@ public sealed class DeclaredSettingsTests
     [Trait("Category", "CoreFramework")]
     public void ADeclaredSettingWithNoDataTypeIsNamedWhenTheHostStarts()
     {
-        var found = ComponentSettings.DataTypesNotDeclared([Kind, new UntypedSettingComponentType()], NullLogger.Instance).ShouldHaveSingleItem();
+        var found = ComponentSettings.DataTypesNotDeclared([Kind, new UntypedSettingComponentType()], NullLogger<DeclaredSettingsTests>.Instance).ShouldHaveSingleItem();
 
         found.Code.ShouldBe(DataTypeNotDeclared);
         found.Message.ShouldContain("Untyped");
@@ -113,12 +113,12 @@ public sealed class DeclaredSettingsTests
     [Trait("Category", "Etl")]
     public void TheBuilderGetsAStoredValueByNameAsItsDeclaredType()
     {
-        var setting = ComponentSettings.Declared(Component(Value("model", "large"), Value("temperature", "0.7")), Kind, "temperature", NullLogger.Instance);
+        var setting = ComponentSettings.Declared(Component(Value("model", "large"), Value("temperature", "0.7")), Kind, "temperature", NullLogger<DeclaredSettingsTests>.Instance);
 
-        setting.IsSuccess.ShouldBeTrue(setting.CurrentMessage);
-        var read = setting.Value.ShouldNotBeNull().Read(new FlowVariables(), NullLogger.Instance);
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBe(0.7d);
+        setting.HasSucceeded(out var settingValue).ShouldBeTrue(setting.CurrentMessage);
+        var read = settingValue.ShouldNotBeNull().Read(new FlowVariables(), NullLogger.Instance);
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldBe(0.7d);
     }
 
     [Fact]
@@ -126,16 +126,16 @@ public sealed class DeclaredSettingsTests
     [Trait("Category", "Etl")]
     public void TextThatNamesAVariableIsReadFromTheVariablesWhenTheStepRuns()
     {
-        var setting = ComponentSettings.Declared(Component(Value("model", "large"), Value("question", "{{Question}}")), Kind, "question", NullLogger.Instance);
+        var setting = ComponentSettings.Declared(Component(Value("model", "large"), Value("question", "{{Question}}")), Kind, "question", NullLogger<DeclaredSettingsTests>.Instance);
         var variables = new FlowVariables();
         variables.Declare("Question", "What is the plan?");
 
-        var value = setting.Value.ShouldNotBeNull();
+        var value = setting.ShouldHaveSucceeded().ShouldNotBeNull();
         var read = value.Read(variables, NullLogger.Instance);
 
         value.ReadsWhenStepRuns.ShouldBeTrue();
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value.ShouldBe("What is the plan?");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue.ShouldBe("What is the plan?");
     }
 
     [Fact]
@@ -143,9 +143,9 @@ public sealed class DeclaredSettingsTests
     [Trait("Category", "Etl")]
     public void AVariableThatIsNotThereWhenTheStepRunsIsRefusedAsComponentSettingVariableMissing()
     {
-        var setting = ComponentSettings.Declared(Component(Value("model", "large"), Value("question", "{{Question}}")), Kind, "question", NullLogger.Instance);
+        var setting = ComponentSettings.Declared(Component(Value("model", "large"), Value("question", "{{Question}}")), Kind, "question", NullLogger<DeclaredSettingsTests>.Instance);
 
-        var read = setting.Value.ShouldNotBeNull().Read(new FlowVariables(), NullLogger.Instance);
+        var read = setting.ShouldHaveSucceeded().ShouldNotBeNull().Read(new FlowVariables(), NullLogger.Instance);
 
         read.IsFailure.ShouldBeTrue();
         read.Messages.ShouldHaveSingleItem().Code.ShouldBe(VariableMissing);
@@ -159,7 +159,7 @@ public sealed class DeclaredSettingsTests
     [InlineData("stage", HeldOnComponent)]
     public void ABuilderThatAsksForASettingThatIsNotAStoredDeclaredSettingIsRefusedWithTheCodeOfWhy(string name, string code)
     {
-        var setting = ComponentSettings.Declared(Component(Value("model", "large")), Kind, name, NullLogger.Instance);
+        var setting = ComponentSettings.Declared(Component(Value("model", "large")), Kind, name, NullLogger<DeclaredSettingsTests>.Instance);
 
         setting.IsFailure.ShouldBeTrue();
         setting.Messages.ShouldHaveSingleItem().Code.ShouldBe(code);
@@ -173,7 +173,7 @@ public sealed class DeclaredSettingsTests
         var untyped = new UntypedSettingComponentType();
         var component = new PipelineComponentConfiguration { Name = "Feel", ComponentType = untyped.Name, DeclaredSettings = [Value("mood", "calm")] };
 
-        ComponentSettings.Declared(component, untyped, "mood", NullLogger.Instance).Messages.ShouldHaveSingleItem().Code.ShouldBe(DataTypeMissing);
+        ComponentSettings.Declared(component, untyped, "mood", NullLogger<DeclaredSettingsTests>.Instance).Messages.ShouldHaveSingleItem().Code.ShouldBe(DataTypeMissing);
     }
 
     [Fact]
@@ -181,7 +181,7 @@ public sealed class DeclaredSettingsTests
     [Trait("Category", "CoreFramework")]
     public void NoneOfFdwsOwnComponentTypesDeclaresASettingWithoutADataType()
     {
-        ComponentSettings.DataTypesNotDeclared(ComponentTypes.All(), NullLogger.Instance).ShouldBeEmpty();
+        ComponentSettings.DataTypesNotDeclared(ComponentTypes.All(), NullLogger<DeclaredSettingsTests>.Instance).ShouldBeEmpty();
     }
 
     [Fact]

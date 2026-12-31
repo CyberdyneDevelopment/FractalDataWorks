@@ -26,7 +26,7 @@ public abstract class GetPipelineDetailEndpointBase : Endpoint<GetPipelineReques
     /// <param name="logger">The logger.</param>
     /// <param name="pipelineProvider">Reads the pipeline.</param>
     protected GetPipelineDetailEndpointBase(
-        ILogger logger,
+        ILogger<GetPipelineDetailEndpointBase> logger,
         IPipelineConfigurationProvider pipelineProvider)
     {
         EndpointLogger = logger;
@@ -35,7 +35,7 @@ public abstract class GetPipelineDetailEndpointBase : Endpoint<GetPipelineReques
 
 
     /// <summary>Gets the logger instance. Resolved during HandleAsync.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<GetPipelineDetailEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -61,7 +61,7 @@ public abstract class GetPipelineDetailEndpointBase : Endpoint<GetPipelineReques
         var byName = !string.IsNullOrWhiteSpace(req.Name);
         if (byName == req.Id.HasValue)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(PipelinesAnswerLog.GetPipelineDetailNameExactlyOneOfId(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(PipelinesAnswerLog<GetPipelineDetailEndpointBase>.GetPipelineDetailNameExactlyOneOfId(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -71,14 +71,14 @@ public abstract class GetPipelineDetailEndpointBase : Endpoint<GetPipelineReques
         var result = byName
             ? await _pipelineProvider.Get(req.Name!, ct).ConfigureAwait(false)
             : await _pipelineProvider.Get(req.Id!.Value, ct).ConfigureAwait(false);
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
         {
             OnPipelineFetchFailed(asked, result.CurrentMessage);
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var pipeline = result.Value;
+        var pipeline = resultValue;
         if (pipeline is null)
         {
             OnPipelineNotFound(asked);

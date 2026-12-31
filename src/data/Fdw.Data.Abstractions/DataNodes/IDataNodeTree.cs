@@ -15,7 +15,9 @@ namespace Fdw.Data.Abstractions;
 /// caller dot-walks the uniform <see cref="IDataNode"/> child surface (<see cref="IDataNode.Nodes"/> /
 /// <see cref="IDataNode.Node(string)"/>) or the kind-typed views.
 /// </remarks>
-public interface IDataNodeTree<out TRoot>
+[ReturnsResultCodeRange(30000, 39999)]
+[ReturnsResultCodeRange(90000, 99999)]
+public interface IDataNodeTree<TRoot>
     where TRoot : IDataNode
 {
     /// <summary>
@@ -31,5 +33,5 @@ public interface IDataNodeTree<out TRoot>
     /// Success with the matching root, or Failure when no root with <paramref name="name"/> exists.
     /// Callers MUST check <c>IsSuccess</c> before using <c>.Value</c>.
     /// </returns>
-    IGenericResult<TRoot> Node(string name);
+    Result<TRoot> Node(string name);
 }

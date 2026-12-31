@@ -36,30 +36,31 @@ public class TypeOptionBaseTests
 
         option.Id.ShouldBe(1);
         option.Name.ShouldBe("Test");
-        option.Category.ShouldBe("NotCategorized");
-        option.ConfigurationKey.ShouldBe("TypeOptions:Test");
-        option.DisplayName.ShouldBe("Test");
-        option.Description.ShouldBe("Type option: Test");
+        // What the option does not state is empty; no text stands in for it (FDW-3499)
+        option.Category.ShouldBe(string.Empty);
+        option.ConfigurationKey.ShouldBe(string.Empty);
+        option.DisplayName.ShouldBe(string.Empty);
+        option.Description.ShouldBe(string.Empty);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void Constructor_WithNullCategory_ReturnsNotCategorized()
+    public void Constructor_WithNullCategory_ReturnsEmptyCategory()
     {
         var option = new TestOption(1, "Test", (string?)null);
 
-        option.Category.ShouldBe("NotCategorized");
+        option.Category.ShouldBe(string.Empty);
     }
 
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "CoreFramework")]
-    public void Constructor_WithEmptyCategory_ReturnsNotCategorized()
+    public void Constructor_WithEmptyCategory_ReturnsEmptyCategory()
     {
         var option = new TestOption(1, "Test", string.Empty);
 
-        option.Category.ShouldBe("NotCategorized");
+        option.Category.ShouldBe(string.Empty);
     }
 
     #endregion

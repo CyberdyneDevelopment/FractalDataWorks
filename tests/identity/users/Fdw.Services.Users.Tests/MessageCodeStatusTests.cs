@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using Fdw.Messages;
 using Fdw.Results;
@@ -17,11 +18,11 @@ public sealed class MessageCodeStatusTests
     private static int StatusOf(IGenericMessage message)
     {
         var code = message.Code.ShouldNotBeNull();
-        return ResultCategories.ById(int.Parse(code[(code.LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
+        return ResultCategories.ById(int.Parse(code[(code.AsSpan().LastIndexOf('-') + 1)..], NumberStyles.None, CultureInfo.InvariantCulture) / 10000).HttpStatus;
     }
 
     [Fact]
     [Trait("Priority", "P1")]
     public void AHostWithoutTheTenantServiceAnswersServerError()
-        => StatusOf(UnavailableWritersLog.TenantWriterUnavailable(NullLogger.Instance, "created")).ShouldBe(500);
+        => StatusOf(UnavailableWritersLog<MessageCodeStatusTests>.TenantWriterUnavailable(NullLogger<MessageCodeStatusTests>.Instance, "created")).ShouldBe(500);
 }

@@ -68,28 +68,28 @@ public abstract class GetSourceMappingsEndpointBase : Endpoint<GetSourceMappings
     /// </summary>
     public override async Task HandleAsync(GetSourceMappingsRequest req, CancellationToken ct)
     {
-        EndpointLog.GettingResource(_logger, "source mappings", req.Name);
+        EndpointLog<GetSourceMappingsEndpointBase>.GettingResource(_logger, "source mappings", req.Name);
 
         // Get(name) composes Sources and Fields onto the implementation record, so the data set and its
         // children are one read.
         var dataSetResult = await _dataSetProvider.Get(req.Name, ct).ConfigureAwait(false);
-        if (!dataSetResult.IsSuccess)
+        if (!dataSetResult.HasSucceeded(out var dataSetResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(dataSetResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (dataSetResult.Value is not { } dataSet)
+        if (dataSetResultValue is not { } dataSet)
         {
-            EndpointLog.ResourceNotFound(_logger, "DataSet", req.Name);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaAnswerLog.GetSourceMappingsNotFound(_logger)), HttpContext)).ConfigureAwait(false);
+            EndpointLog<GetSourceMappingsEndpointBase>.ResourceNotFound(_logger, "DataSet", req.Name);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaAnswerLog<GetSourceMappingsEndpointBase>.GetSourceMappingsNotFound(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         if (dataSet.Sources.FirstOrDefault(s => string.Equals(s.SourceName, req.SourceName, StringComparison.OrdinalIgnoreCase)) is not { } source)
         {
-            EndpointLog.ResourceNotFound(_logger, "DataSet source", req.SourceName);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SchemaAnswerLog.GetSourceMappingsNotFound2(_logger)), HttpContext)).ConfigureAwait(false);
+            EndpointLog<GetSourceMappingsEndpointBase>.ResourceNotFound(_logger, "DataSet source", req.SourceName);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SchemaAnswerLog<GetSourceMappingsEndpointBase>.GetSourceMappingsNotFound2(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 

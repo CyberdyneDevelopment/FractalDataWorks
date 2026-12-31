@@ -72,7 +72,7 @@ public sealed class InMemoryMcpEventBus : IMcpEventBus
             }
         }
 
-        McpBusLog.EventPublished(_logger, evt.EventId, evt.Topic);
+        McpBusLog<InMemoryMcpEventBus>.EventPublished(_logger, evt.EventId, evt.Topic);
         return ValueTask.FromResult(evt.EventId);
     }
 

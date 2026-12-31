@@ -27,5 +27,7 @@ public abstract class SettingReaderBase : TypeOptionBase<SettingReaderBase>, ISe
     public string Kind { get; }
 
     /// <inheritdoc />
-    public abstract IGenericResult Read(PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result Read(PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger);
 }

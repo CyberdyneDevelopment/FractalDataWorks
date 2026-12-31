@@ -82,7 +82,7 @@ public sealed class PipelineRunTimeAndStepLimitsTests
     [Trait("Priority", "P0")]
     public void AStoredValueAboveTheCeilingInForceIsRefusedNamingThePipelineTheValueAndTheCeiling()
     {
-        var judged = PipelineRunLimitCeilings.Judge("Turn", maxRunSeconds: 900, maxSteps: 10, new PipelineRunLimitCeilings(MaxRunSeconds: 600, MaxSteps: 50), NullLogger.Instance);
+        var judged = PipelineRunLimitCeilings.Judge("Turn", maxRunSeconds: 900, maxSteps: 10, new PipelineRunLimitCeilings(MaxRunSeconds: 600, MaxSteps: 50), NullLogger<PipelineRunTimeAndStepLimitsTests>.Instance);
 
         judged.IsFailure.ShouldBeTrue();
         var message = judged.Messages.ShouldHaveSingleItem();
@@ -95,5 +95,5 @@ public sealed class PipelineRunTimeAndStepLimitsTests
     [Fact]
     [Trait("Priority", "P0")]
     public void AValueAtOrBelowTheCeilingIsNotRefused()
-        => PipelineRunLimitCeilings.Judge("Turn", maxRunSeconds: 600, maxSteps: 50, new PipelineRunLimitCeilings(MaxRunSeconds: 600, MaxSteps: 50), NullLogger.Instance).IsSuccess.ShouldBeTrue();
+        => PipelineRunLimitCeilings.Judge("Turn", maxRunSeconds: 600, maxSteps: 50, new PipelineRunLimitCeilings(MaxRunSeconds: 600, MaxSteps: 50), NullLogger<PipelineRunTimeAndStepLimitsTests>.Instance).IsSuccess.ShouldBeTrue();
 }

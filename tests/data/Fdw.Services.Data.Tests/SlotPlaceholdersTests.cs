@@ -46,11 +46,11 @@ public sealed class SlotPlaceholdersTests : IDisposable
         return path;
     }
 
-    private static string Codes(IGenericResult result) => string.Join(" ", result.Messages.Select(message => message.Code));
+    private static string Codes(Result result) => string.Join(" ", result.Messages.Select(message => message.Code));
 
-    private static string Text(IGenericResult result) => string.Join(" | ", result.Messages.Select(message => message.Message));
+    private static string Text(Result result) => string.Join(" | ", result.Messages.Select(message => message.Message));
 
-    private static string? Resolve(string text) => SlotPlaceholders.Resolve(text, Owner, NullLogger.Instance).Value;
+    private static string? Resolve(string text) => SlotPlaceholders.Resolve(text, Owner, NullLogger<SlotPlaceholdersTests>.Instance).ShouldHaveSucceeded();
 
     [Theory]
     [Trait("Priority", "P0")]
@@ -60,10 +60,10 @@ public sealed class SlotPlaceholdersTests : IDisposable
     [InlineData("a $ {not} a placeholder and ${ also not and $KEY neither")]
     public void ALiteralIsReturnedAsItIs(string literal)
     {
-        var result = SlotPlaceholders.Resolve(literal, Owner, NullLogger.Instance);
+        var result = SlotPlaceholders.Resolve(literal, Owner, NullLogger<SlotPlaceholdersTests>.Instance);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe(literal);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe(literal);
     }
 
     [Fact]
@@ -73,10 +73,10 @@ public sealed class SlotPlaceholdersTests : IDisposable
     {
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, Path.Combine(_directory, "there-is-no-such-file.json"));
 
-        var result = SlotPlaceholders.Resolve("https://reference-ui.example.dev", Owner, NullLogger.Instance);
+        var result = SlotPlaceholders.Resolve("https://reference-ui.example.dev", Owner, NullLogger<SlotPlaceholdersTests>.Instance);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe("https://reference-ui.example.dev");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe("https://reference-ui.example.dev");
     }
 
     [Fact]
@@ -118,13 +118,13 @@ public sealed class SlotPlaceholdersTests : IDisposable
         var slot = OnSlot("""{ "SLOTROW_HOST": "from-file.example.dev" }""");
         Environment.SetEnvironmentVariable("SLOTROW_HOST", "from-environment.example.dev");
 
-        var result = SlotPlaceholders.Resolve("https://${SLOTROW_HOST}", Owner, NullLogger.Instance);
+        var result = SlotPlaceholders.Resolve("https://${SLOTROW_HOST}", Owner, NullLogger<SlotPlaceholdersTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("DATA-61159");
-        Text(result).ShouldContain(Owner);
-        Text(result).ShouldContain("SLOTROW_HOST");
-        Text(result).ShouldContain(slot);
+        Codes(result.WithoutValue()).ShouldContain("DATA-61159");
+        Text(result.WithoutValue()).ShouldContain(Owner);
+        Text(result.WithoutValue()).ShouldContain("SLOTROW_HOST");
+        Text(result.WithoutValue()).ShouldContain(slot);
     }
 
     [Fact]
@@ -134,13 +134,13 @@ public sealed class SlotPlaceholdersTests : IDisposable
     {
         var slot = OnSlot("""{ "hostnames": { "live": ["techcom.example.dev"] } }""");
 
-        var result = SlotPlaceholders.Resolve("https://${hostnames__standby__0}", Owner, NullLogger.Instance);
+        var result = SlotPlaceholders.Resolve("https://${hostnames__standby__0}", Owner, NullLogger<SlotPlaceholdersTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("DATA-61160");
-        Text(result).ShouldContain(Owner);
-        Text(result).ShouldContain("hostnames__standby__0");
-        Text(result).ShouldContain(slot);
+        Codes(result.WithoutValue()).ShouldContain("DATA-61160");
+        Text(result.WithoutValue()).ShouldContain(Owner);
+        Text(result.WithoutValue()).ShouldContain("hostnames__standby__0");
+        Text(result.WithoutValue()).ShouldContain(slot);
     }
 
     [Fact]
@@ -148,12 +148,12 @@ public sealed class SlotPlaceholdersTests : IDisposable
     [Trait("Category", "Configuration")]
     public void AKeyOnAHostThatIsNotOnASlotAndHasNoVariableIsRefusedNamingTheRowAndTheKey()
     {
-        var result = SlotPlaceholders.Resolve("https://${hostnames__live__0}", Owner, NullLogger.Instance);
+        var result = SlotPlaceholders.Resolve("https://${hostnames__live__0}", Owner, NullLogger<SlotPlaceholdersTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("DATA-61161");
-        Text(result).ShouldContain(Owner);
-        Text(result).ShouldContain("hostnames__live__0");
+        Codes(result.WithoutValue()).ShouldContain("DATA-61161");
+        Text(result.WithoutValue()).ShouldContain(Owner);
+        Text(result.WithoutValue()).ShouldContain("hostnames__live__0");
     }
 
     [Fact]
@@ -164,14 +164,14 @@ public sealed class SlotPlaceholdersTests : IDisposable
         var missing = Path.Combine(_directory, "nothing.json");
         Environment.SetEnvironmentVariable(SlotFile.EnvironmentVariableName, missing);
 
-        var result = SlotPlaceholders.Resolve("https://${hostnames__live__0}", Owner, NullLogger.Instance);
+        var result = SlotPlaceholders.Resolve("https://${hostnames__live__0}", Owner, NullLogger<SlotPlaceholdersTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Codes(result).ShouldContain("DATA-61110");
-        Codes(result).ShouldContain("DATA-61162");
-        Text(result).ShouldContain(missing);
-        Text(result).ShouldContain(Owner);
-        Text(result).ShouldContain("hostnames__live__0");
+        Codes(result.WithoutValue()).ShouldContain("DATA-61110");
+        Codes(result.WithoutValue()).ShouldContain("DATA-61162");
+        Text(result.WithoutValue()).ShouldContain(missing);
+        Text(result.WithoutValue()).ShouldContain(Owner);
+        Text(result.WithoutValue()).ShouldContain("hostnames__live__0");
     }
 
     [Fact]
@@ -181,10 +181,10 @@ public sealed class SlotPlaceholdersTests : IDisposable
     {
         OnSlot("""{ "present": "x" }""");
 
-        var result = SlotPlaceholders.Resolve("${absent_one} ${present} ${absent_two} ${absent_one}", Owner, NullLogger.Instance);
+        var result = SlotPlaceholders.Resolve("${absent_one} ${present} ${absent_two} ${absent_one}", Owner, NullLogger<SlotPlaceholdersTests>.Instance);
 
         result.IsFailure.ShouldBeTrue();
-        Text(result).ShouldContain("absent_one, absent_two");
+        Text(result.WithoutValue()).ShouldContain("absent_one, absent_two");
     }
 
     [Theory]

@@ -32,33 +32,39 @@ internal sealed class ConnectionDocumentDefinitions<T> : IDocumentDefinitions<T>
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<IReadOnlyList<T>>> Rows(Guid tenantId, Guid? organizationId, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IReadOnlyList<T>>> Rows(Guid tenantId, Guid? organizationId, CancellationToken cancellationToken = default) =>
         _runner.Run(tenantId, organizationId, _read(tenantId, organizationId), cancellationToken);
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Save(T definition, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Save(T definition, CancellationToken cancellationToken = default)
     {
         if (definition.TenantId is not { } tenantId)
         {
-            return _runner.Refused<bool>("SaveDocumentDefinition", $"the {_kind} '{definition.Code}' is the platform's, which no organization's store saves");
+            return _runner.Refused<bool>("SaveDocumentDefinition", $"the {_kind} '{definition.Code}' is the platform's, which no organization's store saves").WithoutValue();
         }
 
         var rows = await Rows(tenantId, definition.OrganizationId, cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure)
+        if (!rows.IsSuccess && !rows.IsNone)
         {
-            return rows;
+            return rows.WithoutValue();
         }
 
-        var allowed = ScopedDefinitions.MayDefine(rows.Value ?? [], definition.TenantId, definition.OrganizationId, definition.Code, definition.Locked, _runner.Logger);
-        if (allowed.IsFailure)
+        var allowed = ScopedDefinitions.MayDefine(rows.HasSucceeded(out var rowValues) && rowValues is not null ? rowValues : [], definition.TenantId, definition.OrganizationId, definition.Code, definition.Locked, _runner.Logger);
+        if (!allowed.IsSuccess)
         {
             return allowed;
         }
 
-        return await _runner.Run(tenantId, definition.OrganizationId, new SaveDocumentDefinitionCommand(_kind, definition), cancellationToken).ConfigureAwait(false);
+        return (await _runner.Run(tenantId, definition.OrganizationId, new SaveDocumentDefinitionCommand(_kind, definition), cancellationToken).ConfigureAwait(false)).WithoutValue();
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Remove(Guid tenantId, Guid? organizationId, Guid definitionId, CancellationToken cancellationToken = default) =>
-        await _runner.Run(tenantId, organizationId, new RemoveDocumentDefinitionCommand(_kind, tenantId, organizationId, definitionId), cancellationToken).ConfigureAwait(false);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Remove(Guid tenantId, Guid? organizationId, Guid definitionId, CancellationToken cancellationToken = default) =>
+        (await _runner.Run(tenantId, organizationId, new RemoveDocumentDefinitionCommand(_kind, tenantId, organizationId, definitionId), cancellationToken).ConfigureAwait(false)).WithoutValue();
 }

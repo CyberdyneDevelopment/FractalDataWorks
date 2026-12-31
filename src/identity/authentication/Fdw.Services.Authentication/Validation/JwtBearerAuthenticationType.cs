@@ -43,7 +43,7 @@ public sealed class JwtBearerAuthenticationType : AuthenticationServiceTypeBase
             // Transient for the same reason LocalKey's is: the handler holds the scheme and the
             // request it was initialised for in fields, so one instance per resolution is required.
             builder.Services.TryAddTransient<JwtBearerAuthenticationHandler>();
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
 
         // Initialize, because both providers have to be resolvable: the option is the only thing that
@@ -54,10 +54,10 @@ public sealed class JwtBearerAuthenticationType : AuthenticationServiceTypeBase
         {
             var attached = host.Services.GetRequiredService<IAuthenticationServiceConfigurationProvider>()
                 .Register(Name, host.Services.GetRequiredService<IJwtBearerAuthenticationConfigurationProvider>());
-            if (attached.IsFailure)
-                return attached.ToNewResult<IHost>();
+            if (!attached.IsSuccess)
+                return attached.PassUp<IHost>();
 
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         });
     }
 
@@ -83,7 +83,9 @@ public sealed class JwtBearerAuthenticationType : AuthenticationServiceTypeBase
     public override bool SupportsTokenCaching => false;
 
     /// <inheritdoc />
-    public override IGenericResult<AuthenticationSchemeBinding> TakeScheme(
+    [ReturnsResultCodeRange(61101, 61103)]
+    [ReturnsResultCodes(91010)]
+    public override Result<AuthenticationSchemeBinding> TakeScheme(
         IAuthenticationServiceImplementationConfiguration configuration,
         IAuthenticationSchemeProvider schemes,
         IServiceProvider services,
@@ -93,12 +95,10 @@ public sealed class JwtBearerAuthenticationType : AuthenticationServiceTypeBase
             ?? NullLogger<JwtBearerAuthenticationType>.Instance;
 
         if (configuration.Name is not { Length: > 0 } serviceName)
-            return GenericResult<AuthenticationSchemeBinding>.Failure(
-                AuthenticationValidationLog.EntryMissingName(log, "(unnamed)"));
+            return Failure.From(AuthenticationValidationLog<JwtBearerAuthenticationType>.EntryMissingName(log, "(unnamed)"));
 
         if (configuration.Authority is not { Length: > 0 })
-            return GenericResult<AuthenticationSchemeBinding>.Failure(
-                AuthenticationValidationLog.EntryMissingAuthority(log, serviceName));
+            return Failure.From(AuthenticationValidationLog<JwtBearerAuthenticationType>.EntryMissingAuthority(log, serviceName));
 
         // Through IssuerName, which the options bridge also reads its ValidIssuer through: the
         // selector matches the binding ordinally and the scheme checks ValidIssuer ordinally, so both
@@ -107,14 +107,13 @@ public sealed class JwtBearerAuthenticationType : AuthenticationServiceTypeBase
         // the kinds that validate an issuer, and not by the collection for every entry: a kind whose
         // credential names no issuer (ApiKey, Session) has no Authority to read (FDW-903).
         var read = IssuerName.Read(configuration.Authority, serviceName, log);
-        if (!read.IsSuccess || read.Value is not { } authority)
-            return read.ToNewResult<AuthenticationSchemeBinding>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } authority)
+            return read.PassUp<AuthenticationSchemeBinding>();
 
         schemes.AddScheme(new AuthenticationScheme(
             SchemeNameFor(serviceName), displayName: null, handlerType: typeof(JwtBearerAuthenticationHandler)));
 
-        return GenericResult<AuthenticationSchemeBinding>.Success(
-            new AuthenticationSchemeBinding(serviceName, authority, SchemeNameFor(serviceName)));
+        return Result<AuthenticationSchemeBinding>.Succeeded(new AuthenticationSchemeBinding(serviceName, authority, SchemeNameFor(serviceName)));
     }
 
     /// <summary>

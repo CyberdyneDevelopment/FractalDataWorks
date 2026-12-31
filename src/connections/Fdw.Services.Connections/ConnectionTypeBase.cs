@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -97,8 +98,7 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
         }
 
         if (declaration.UndeclaredDictionaries is { Count: > 0 } undeclared)
-            _endpointBehavior.Validate((_, logger) => GenericResult.Failure(
-                ConnectionEndpointBehaviorLog.AuthenticationNotDeclared(logger, Name, string.Join(", ", undeclared))));
+            _endpointBehavior.Validate((_, logger) => Failure.From(ConnectionEndpointBehaviorLog<ConnectionTypeBase<TService, TFactory, TConfiguration>>.AuthenticationNotDeclared(logger.ForOwner<ConnectionTypeBase<TService, TFactory, TConfiguration>>(), Name, string.Join(", ", undeclared))));
 
         return true;
     }
@@ -131,23 +131,22 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// calling the hook on it would be a <see cref="NullReferenceException"/> and not an answer. A factory that is not this kind's is refused naming both. The rest is the kind's own, in
     /// <see cref="BuildImplementationProvider"/>, which every kind states and none inherits.
     /// </remarks>
-    public IGenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> ImplementationProvider(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> ImplementationProvider(
         IConnectionFactory factory, ISecretManagerProvider secretManagers, ILoggerFactory? loggerFactory)
     {
         var logger = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger(GetType().Name);
         if (ReferenceEquals(this, ConnectionTypes.NotFound))
         {
-            return GenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>.Failure(
-                Results.ConnectionsResultCodes.ByName("ConnectionKindNotRegistered"),
-                logger,
+            return Failure.From(Results.ConnectionsResultCodes.ByName("ConnectionKindNotRegistered"), logger,
                 ResultDetails.Create("connectionType", Name));
         }
 
         if (factory is not TFactory typed)
         {
-            return GenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>.Failure(
-                Results.ConnectionsResultCodes.ByName("ConnectionFactoryOfAnotherKind"),
-                logger,
+            return Failure.From(Results.ConnectionsResultCodes.ByName("ConnectionFactoryOfAnotherKind"), logger,
                 ResultDetails.Create(
                     "connectionType", Name,
                     "expectedFactory", typeof(TFactory).Name,
@@ -165,7 +164,10 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// <param name="loggerFactory">Where the provider logs its refusals; nothing is logged when it is absent.</param>
     /// <returns>The provider, or the coded failure that says why this kind cannot build one.</returns>
     /// <remarks>Abstract so every kind states it: a kind that forgot cannot build a provider that reads no secret and is taken for one that does.</remarks>
-    protected abstract IGenericResult<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> BuildImplementationProvider(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected abstract Result<IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> BuildImplementationProvider(
         TFactory factory, ISecretManagerProvider secretManagers, ILoggerFactory? loggerFactory);
 
     /// <inheritdoc/>
@@ -174,10 +176,11 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// <c>DdlDialectNotOffered</c> naming the kind, not another engine's text (FDW-5959). A kind that has a generator for its
     /// engine overrides this and returns it, so the engine's text stays in the connection implementation.
     /// </remarks>
-    public virtual IGenericResult<IDdlGenerator> DdlGenerator(ILogger logger) =>
-        GenericResult<IDdlGenerator>.Failure(
-            Results.ConnectionsResultCodes.ByName("DdlDialectNotOffered"),
-            logger,
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public virtual Result<IDdlGenerator> DdlGenerator(ILogger logger) =>
+        Failure.From(Results.ConnectionsResultCodes.ByName("DdlDialectNotOffered"), logger,
             ResultDetails.Create("connectionType", Name));
 
     /// <inheritdoc/>
@@ -185,14 +188,15 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// Narrows to this kind's own configuration and asks <see cref="DecideHostIdentity"/>. A configuration of
     /// another kind cannot be answered for, so it is refused rather than read as "no".
     /// </remarks>
-    public IGenericResult<bool> UsesHostIdentity(IConnectionImplementationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<bool> UsesHostIdentity(IConnectionImplementationConfiguration configuration, ILogger logger)
     {
         if (configuration is TConfiguration typed)
             return DecideHostIdentity(typed, logger);
 
-        return GenericResult<bool>.Failure(
-            Results.ConnectionsResultCodes.ByName("HostIdentityUndetermined"),
-            logger,
+        return Failure.From(Results.ConnectionsResultCodes.ByName("HostIdentityUndetermined"), logger,
             ResultDetails.Create(
                 "name", configuration.Name,
                 "reason", $"its configuration is not a {typeof(TConfiguration).Name}, which connection type '{Name}' reads"));
@@ -203,12 +207,15 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// Narrows to this kind's own configuration and asks <see cref="DecideAddressesCalled"/>. A configuration of
     /// another kind cannot be answered for, so it is refused rather than read as "calls nothing".
     /// </remarks>
-    public IGenericResult<IReadOnlyList<Uri>> AddressesCalled(IConnectionImplementationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<IReadOnlyList<Uri>> AddressesCalled(IConnectionImplementationConfiguration configuration, ILogger logger)
     {
         if (configuration is TConfiguration typed)
             return DecideAddressesCalled(typed, logger);
 
-        return GenericResult<IReadOnlyList<Uri>>.Failure(
+        return Failure.From(
             Results.ConnectionsResultCodes.ByName("CalledAddressesUndetermined"),
             logger,
             ResultDetails.Create(
@@ -225,7 +232,10 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// <remarks>
     /// Abstract so every kind states it; a kind that calls no http or https address says so with an empty list (FDW-9221).
     /// </remarks>
-    protected abstract IGenericResult<IReadOnlyList<Uri>> DecideAddressesCalled(TConfiguration configuration, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected abstract Result<IReadOnlyList<Uri>> DecideAddressesCalled(TConfiguration configuration, ILogger logger);
 
     /// <summary>
     /// Decides whether a connection of this kind, configured as <paramref name="configuration"/>, presents the
@@ -238,21 +248,25 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// Abstract so every kind states it; there is no answer a kind inherits by saying nothing. A kind with
     /// authentication methods asks the method its configuration names; a kind with none states the fact itself.
     /// </remarks>
-    protected abstract IGenericResult<bool> DecideHostIdentity(TConfiguration configuration, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected abstract Result<bool> DecideHostIdentity(TConfiguration configuration, ILogger logger);
 
     /// <inheritdoc/>
     /// <remarks>
     /// Narrows to this kind's own configuration and asks <see cref="DescribeCredentials"/>. A configuration of another
     /// kind cannot be answered for, so it is refused rather than read as "no credentials".
     /// </remarks>
-    public IGenericResult<ConnectionCredentialSlots> CredentialSlots(IConnectionImplementationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<ConnectionCredentialSlots> CredentialSlots(IConnectionImplementationConfiguration configuration, ILogger logger)
     {
         if (configuration is TConfiguration typed)
             return DescribeCredentials(typed, logger);
 
-        return GenericResult<ConnectionCredentialSlots>.Failure(
-            Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
-            logger,
+        return Failure.From(Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"), logger,
             ResultDetails.Create(
                 "name", configuration.Name,
                 "reason", $"its configuration is not a {typeof(TConfiguration).Name}, which connection type '{Name}' reads"));
@@ -263,41 +277,41 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// Narrows to this kind's own configuration and asks <see cref="DecideReadsStoredSecret"/>. A configuration of another kind cannot be
     /// answered for, so it is refused rather than read as "reads none".
     /// </remarks>
-    public IGenericResult<bool> ReadsStoredSecret(IConnectionImplementationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result<bool> ReadsStoredSecret(IConnectionImplementationConfiguration configuration, ILogger logger)
     {
         if (configuration is TConfiguration typed)
             return DecideReadsStoredSecret(typed, logger);
 
-        return GenericResult<bool>.Failure(
-            Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
-            logger,
+        return Failure.From(Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"), logger,
             ResultDetails.Create(
                 "name", configuration.Name,
                 "reason", $"its configuration is not a {typeof(TConfiguration).Name}, which connection type '{Name}' reads"));
     }
 
     /// <inheritdoc/>
-    public IGenericResult RequireCredentials(IConnectionImplementationConfiguration configuration, ILogger logger)
+    [ReturnsResultCodes(120001)]
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result RequireCredentials(IConnectionImplementationConfiguration configuration, ILogger logger)
     {
         var reads = ReadsStoredSecret(configuration, logger);
-        if (reads.IsFailure)
-            return reads;
-        if (!reads.Value)
-            return GenericResult.Success();
+        if (!reads.HasSucceeded(out var readsSecret))
+            return reads.PassUp();
+        if (!readsSecret)
+            return Result.Succeeded();
 
         var slots = CredentialSlots(configuration, logger);
-        if (slots.IsFailure)
-            return slots;
+        if (!slots.HasSucceeded(out var stated) || stated is null)
+            return slots.PassUp();
 
-        var missingFields = slots.Value!.MissingRequiredFields;
-        if (missingFields.Count == 0)
-            return GenericResult.Success();
-
-        var missing = string.Join(", ", missingFields);
-        return GenericResult.Chain(
-            Results.ConnectionsResultCodes.ByName("CredentialNotSet"),
-            GenericResult.Failure(ConnectionCredentialLog.CredentialNotSet(logger, configuration.Name, slots.Value.Method, missing)),
-            ResultDetails.Create("name", configuration.Name, "method", slots.Value.Method, "missing", missing));
+        return stated.MissingRequiredFields.Count == 0
+            ? Result.Succeeded()
+            : Failure.From(Results.ConnectionsResultCodes.ByName("CredentialNotSet"), logger,
+                ResultDetails.Create("name", configuration.Name, "method", stated.Method, "missing", string.Join(", ", stated.MissingRequiredFields)));
     }
 
     /// <inheritdoc/>
@@ -305,7 +319,10 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// Narrows to this kind's own configuration and asks <see cref="BindCredentialReferences"/>; a configuration of
     /// another kind is refused.
     /// </remarks>
-    public IGenericResult BindCredentials(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Result BindCredentials(
         IConnectionImplementationConfiguration configuration,
         string secretManagerName,
         IReadOnlyDictionary<string, string> secretKeyByField,
@@ -314,9 +331,7 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
         if (configuration is TConfiguration typed)
             return BindCredentialReferences(typed, secretManagerName, secretKeyByField, logger);
 
-        return GenericResult.Failure(
-            Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"),
-            logger,
+        return Failure.From(Results.ConnectionsResultCodes.ByName("CredentialsUndetermined"), logger,
             ResultDetails.Create(
                 "name", configuration.Name,
                 "reason", $"its configuration is not a {typeof(TConfiguration).Name}, which connection type '{Name}' reads"));
@@ -333,7 +348,10 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// Abstract so every kind states it. A kind with authentication methods asks the method its configuration names
     /// for its <c>CredentialFields</c>; a kind with none answers <see cref="ConnectionCredentialSlots.None"/>.
     /// </remarks>
-    protected abstract IGenericResult<ConnectionCredentialSlots> DescribeCredentials(TConfiguration configuration, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected abstract Result<ConnectionCredentialSlots> DescribeCredentials(TConfiguration configuration, ILogger logger);
 
     /// <summary>
     /// Says whether a connection of this kind, configured as <paramref name="configuration"/>, reads a stored secret.
@@ -349,7 +367,10 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// Abstract so every kind states it, as it states <see cref="DecideHostIdentity"/>: a kind with no authentication methods answers
     /// <see langword="false"/>, and a kind with some asks the method its configuration names (FDW-6387).
     /// </remarks>
-    protected abstract IGenericResult<bool> DecideReadsStoredSecret(TConfiguration configuration, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected abstract Result<bool> DecideReadsStoredSecret(TConfiguration configuration, ILogger logger);
 
     /// <summary>
     /// Points a connection of this kind at the secrets the server stored for its credential fields.
@@ -359,7 +380,10 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// <param name="secretKeyByField">The secret stored for each credential field.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or a <c>CredentialsUndetermined</c> failure when this kind cannot take them.</returns>
-    protected abstract IGenericResult BindCredentialReferences(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected abstract Result BindCredentialReferences(
         TConfiguration configuration,
         string secretManagerName,
         IReadOnlyDictionary<string, string> secretKeyByField,
@@ -413,7 +437,7 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
     /// The default reads and writes <typeparamref name="TConfiguration"/> directly, so a kind with no
     /// endpoint code of its own can be created, read and updated. A kind adds what is genuinely its own
     /// from its constructor with <see cref="EndpointAlias"/>, <see cref="EndpointMask"/> and
-    /// <see cref="EndpointValidation(Func{TConfiguration, ILogger, IGenericResult})"/> or
+    /// <see cref="EndpointValidation(Func{TConfiguration, ILogger, Result})"/> or
     /// <see cref="EndpointValidation(FdwConfigurationValidator{TConfiguration})"/>; a kind that needs different handling altogether overrides this.
     /// </remarks>
     public virtual IConnectionEndpointBehavior<IConnectionImplementationConfiguration> EndpointBehavior
@@ -447,7 +471,7 @@ public abstract class ConnectionTypeBase<TService, TFactory, TConfiguration> :
 
     /// <summary>Adds a rule this kind's configuration must pass before it is created or updated.</summary>
     /// <param name="rule">Returns a failure, with its own logged message, to refuse the configuration.</param>
-    protected void EndpointValidation(Func<TConfiguration, ILogger, IGenericResult> rule)
+    protected void EndpointValidation(Func<TConfiguration, ILogger, Result> rule)
         => _endpointBehavior.Validate((configuration, logger) => rule((TConfiguration)(object)configuration, logger));
 
     /// <summary>

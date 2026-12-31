@@ -23,7 +23,7 @@ internal sealed class EvaluationTypesOfARunSteps
 {
     private IEvaluationType? _type;
     private ComponentRun? _run;
-    private IGenericResult<Measurement>? _measured;
+    private Result<Measurement>? _measured;
 
     private IEvaluationType Type() => Assert.IsAssignableFrom<IEvaluationType>(_type);
 
@@ -58,16 +58,16 @@ internal sealed class EvaluationTypesOfARunSteps
 
     [When("the ComponentIo evaluator measures it")]
     public async Task TheEvaluatorMeasures() =>
-        _measured = await new ComponentIoEvaluator(new ComponentIoEvaluationConfiguration { Name = "rows", Implementation = "ComponentIo" }, NullLogger.Instance)
+        _measured = await new ComponentIoEvaluator(new ComponentIoEvaluationConfiguration { Name = "rows", Implementation = "ComponentIo" }, NullLogger<ComponentIoEvaluator>.Instance)
             .Measure(Assert.IsType<ComponentRun>(_run), TestContext.Current.CancellationToken);
 
     [Then("it measured these values and no other:")]
     public void ItMeasuredTheseValues(DataTable values)
     {
-        var measured = Assert.IsAssignableFrom<IGenericResult<Measurement>>(_measured);
+        var measured = Assert.IsAssignableFrom<Result<Measurement>>(_measured);
         Assert.True(measured.IsSuccess, measured.CurrentMessage);
         Assert.Equal(
             values.Rows.Select(row => (row["field"], (object?)long.Parse(row["value"], CultureInfo.InvariantCulture))).OrderBy(pair => pair.Item1, StringComparer.Ordinal),
-            Assert.IsType<Measurement>(measured.Value).Values.Select(pair => (pair.Key, pair.Value)).OrderBy(pair => pair.Key, StringComparer.Ordinal));
+            Assert.IsType<Measurement>(measured.ShouldHaveSucceeded()).Values.Select(pair => (pair.Key, pair.Value)).OrderBy(pair => pair.Key, StringComparer.Ordinal));
     }
 }

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <RootNamespace>Fdw.Services.Etl</RootNamespace>
     <Description>ETL pipeline services for Fdw.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>

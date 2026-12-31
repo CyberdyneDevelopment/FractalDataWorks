@@ -55,46 +55,48 @@ public abstract class GetMapChildrenEndpointBase : MapEndpointBase<MapChildrenRe
     /// <inheritdoc />
     public override Task HandleAsync(MapChildrenRequest req, CancellationToken ct) => SendStream(token => Open(req, token), ct);
 
-    private async Task<IGenericResult<MapStream>> Open(MapChildrenRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<MapStream>> Open(MapChildrenRequest request, CancellationToken ct)
     {
         if (!MapNodeIds.TryParse(request.NodeId, out var kind, out var id))
             return Invalid<MapStream>($"'{request.NodeId}' is not an id of a node the map can explode");
 
         var query = MapChildrenQuery.Parse(request, kind, MapLogger);
-        if (query.IsFailure) return query.ToNewResult<MapStream>();
+        if (!query.HasSucceeded(out var queryValue)) return query.PassUp<MapStream>();
 
-        if (query.Value!.DataSetFields)
+        if (queryValue!.DataSetFields)
         {
             var refusal = await RefuseFields(request.NodeId, ct).ConfigureAwait(false);
-            if (refusal is not null) return refusal;
+            if (!refusal.IsSuccess) return refusal.PassUp<MapStream>();
         }
 
         // An explode has no workspace scope: only the objects it adds can be edited, never a workspace.
         var editing = await MapEditing.Resolve(
             _authorization, new ClaimsPrincipalAuthenticationContext(User), mayEditWorkspace: false, ct).ConfigureAwait(false);
-        if (editing.IsFailure) return editing.ToNewResult<MapStream>();
+        if (!editing.HasSucceeded(out var editingValue)) return editing.PassUp<MapStream>();
 
-        var opened = await ChildrenMapStream.Open(request.NodeId, kind, id, _sources, editing.Value!, query.Value!, MapLogger, ct).ConfigureAwait(false);
-        return opened.IsFailure
-            ? opened.ToNewResult<MapStream>()
-            : GenericResult<MapStream>.Success(opened.Value!);
+        var opened = await ChildrenMapStream.Open(request.NodeId, kind, id, _sources, editingValue!, queryValue!, MapLogger, ct).ConfigureAwait(false);
+        // Why the null check (FDW-8212): a None of a type that can hold null answers HasSucceeded with null, and PassUp keeps it a None.
+        return opened.HasSucceeded(out var openedValue) && openedValue is not null
+            ? Result<MapStream>.Succeeded(openedValue)
+            : opened.PassUp<MapStream>();
     }
 
     // The map's gate lets a caller see a data set; its fields are read under the data sets permission, which that gate does not imply.
-    private async Task<IGenericResult<MapStream>?> RefuseFields(string nodeId, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> RefuseFields(string nodeId, CancellationToken ct)
     {
         var answer = await _authorization.Authorize(
             new ClaimsPrincipalAuthenticationContext(User), FieldsResource, FieldsAction, ct).ConfigureAwait(false);
-        if (answer.IsFailure) return answer.ToNewResult<MapStream>();
+        // Only a yes lets the fields be read: a failure or a cancel passes up whole, and a no or an answer with no value is refused.
+        if (answer.HasSucceeded(out var answerValue) && answerValue) return Result.Succeeded();
+        if (answer.IsFailure || answer.IsCancelled) return answer.WithoutValue();
 
-        return answer.Value
-            ? null
-            : GenericResult<MapStream>.Failure(
-                WorkspacesResultCodes.ByName("MapExplodeNotPermitted"),
-                MapLogger,
-                ResultDetails.Create(
-                    "node", nodeId,
-                    "children", MapKinds.DataSetField,
-                    "reason", "reading a data set's fields needs the permission to read data sets"));
+        return Failure.From(WorkspacesResultCodes.ByName("MapExplodeNotPermitted"), MapLogger, ResultDetails.Create(
+            "node", nodeId,
+            "children", MapKinds.DataSetField,
+            "reason", "reading a data set's fields needs the permission to read data sets"));
     }
 }

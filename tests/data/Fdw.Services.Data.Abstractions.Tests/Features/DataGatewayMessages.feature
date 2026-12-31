@@ -18,7 +18,7 @@ Feature: Data gateway messages
 
     Examples:
       | property | value                                |
-      | id       | 1002                                 |
+      | id       | 1003                                 |
       | code     | DG_CONN_RETRIEVAL_FAILED             |
 
   Scenario Outline: The message that a container was not found in configuration carries its <property>

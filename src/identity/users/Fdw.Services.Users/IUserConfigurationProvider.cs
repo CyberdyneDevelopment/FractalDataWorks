@@ -9,6 +9,8 @@ using Fdw.Services.Users.Configuration;
 namespace Fdw.Services.Users;
 
 /// <summary>Supplies the configured Users members, and their list from the domain table alone.</summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IUserConfigurationProvider
     : IDomainConfigurationProvider<IUserImplementationConfiguration>,
       IDomainRecordProvider<UserDomainConfiguration>
@@ -22,13 +24,13 @@ public interface IUserConfigurationProvider
     /// <param name="change">Makes the change to the stored user, or refuses it; nothing is written when it refuses.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The user as it was written; otherwise why nothing was.</returns>
-    Task<IGenericResult<IUserImplementationConfiguration>> Change(
-        Guid id, Func<IUserImplementationConfiguration, IGenericResult> change, CancellationToken cancellationToken = default);
+    Task<Result<IUserImplementationConfiguration>> Change(
+        Guid id, Func<IUserImplementationConfiguration, Result> change, CancellationToken cancellationToken = default);
 
     /// <summary>Reads a user from the store and never from a cache (FDW-8366).</summary>
     /// <remarks>For a sign-in, which keeps what it reads until it ends. A failed read is a failure and is never answered from a cache.</remarks>
     /// <param name="id">The user's id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>The user; null when there is none; otherwise why it could not be read.</returns>
-    Task<IGenericResult<IUserImplementationConfiguration>> GetUncached(Guid id, CancellationToken cancellationToken = default);
+    Task<Result<IUserImplementationConfiguration>> GetUncached(Guid id, CancellationToken cancellationToken = default);
 }

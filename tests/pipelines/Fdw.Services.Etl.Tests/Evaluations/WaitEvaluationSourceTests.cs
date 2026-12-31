@@ -39,14 +39,14 @@ public sealed class WaitEvaluationSourceTests
         var gateway = new Mock<IConfigurationGateway>();
         gateway.Setup(g => g.Execute<IEnumerable<WaitEvaluationLevelRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(_levelsUnreadable
-                ? GenericResult<IEnumerable<WaitEvaluationLevelRecord>>.Failure(new GenericMessage("the table is not there"))
-                : GenericResult<IEnumerable<WaitEvaluationLevelRecord>>.Success(_levels));
+                ? Failure.From(new GenericMessage("the table is not there"))
+                : Result<IEnumerable<WaitEvaluationLevelRecord>>.Succeeded(_levels));
         gateway.Setup(g => g.Execute<IEnumerable<ScheduleNameRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<ScheduleNameRecord>>.Success(_schedules));
+            .ReturnsAsync(Result<IEnumerable<ScheduleNameRecord>>.Succeeded(_schedules));
         var gateways = new Mock<IConfigurationGatewayProvider>();
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         var pipelines = new Mock<IPipelineConfigurationProvider>();
-        pipelines.Setup(p => p.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IPipelineImplementationConfiguration>>.Success([.. _pipelines]));
+        pipelines.Setup(p => p.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<IPipelineImplementationConfiguration>>.Succeeded([.. _pipelines]));
         var accessor = new Mock<IAuthenticationContextAccessor>();
         accessor.SetupProperty(a => a.Current);
         var scopes = new ServiceCollection().AddSingleton(gateways.Object).AddSingleton(pipelines.Object).AddSingleton(accessor.Object).BuildServiceProvider()
@@ -68,13 +68,13 @@ public sealed class WaitEvaluationSourceTests
 
         var read = await Sut().Read(TestContext.Current.CancellationToken);
 
-        read.IsSuccess.ShouldBeTrue(read.CurrentMessage);
-        read.Value!.Server.Mode.Name.ShouldBe("Own");
-        read.Value.Pipelines["AfcPlayersLoad"].Mode.Name.ShouldBe("None");
-        read.Value.Pipelines["nflgames"].Mode.Name.ShouldBe("Inherit");
-        read.Value.Schedules["Nightly"].Mode.Name.ShouldBe("Own");
-        read.Value.Schedules["Hourly"].Mode.Name.ShouldBe("Inherit");
-        read.Value.Pipelines["AfcPlayersLoad"].Owner.ShouldBe("Pipeline:AfcPlayersLoad");
+        read.HasSucceeded(out var readValue).ShouldBeTrue(read.CurrentMessage);
+        readValue!.Server.Mode.Name.ShouldBe("Own");
+        readValue.Pipelines["AfcPlayersLoad"].Mode.Name.ShouldBe("None");
+        readValue.Pipelines["nflgames"].Mode.Name.ShouldBe("Inherit");
+        readValue.Schedules["Nightly"].Mode.Name.ShouldBe("Own");
+        readValue.Schedules["Hourly"].Mode.Name.ShouldBe("Inherit");
+        readValue.Pipelines["AfcPlayersLoad"].Owner.ShouldBe("Pipeline:AfcPlayersLoad");
     }
 
     [Fact]

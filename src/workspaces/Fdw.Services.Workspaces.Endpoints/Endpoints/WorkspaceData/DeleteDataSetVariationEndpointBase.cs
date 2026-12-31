@@ -76,60 +76,60 @@ public abstract class DeleteDataSetVariationEndpointBase : CrudDeleteEndpointBas
     /// A caller the workspace refuses is told "found" so that <see cref="Delete"/> answers with the policy's own refusal: an
     /// absent variation and a refused caller must not look different.
     /// </remarks>
-    protected override async Task<IGenericResult<bool>> CheckExistsForDelete(DeleteDataSetVariationRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<bool>> CheckExistsForDelete(DeleteDataSetVariationRequest request, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.WorkspaceName))
-            return GenericResult<bool>.Success(false);
+            return Result<bool>.Succeeded(false);
 
         var workspace = await _workspaces.Get(request.WorkspaceName, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace.ToNewResult<bool>();
-        if (workspace.Value is null) return GenericResult<bool>.Success(false);
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace.PassUp<bool>();
+        if (workspaceValue is null) return Result<bool>.Succeeded(false);
 
-        var permitted = await _access.MayManageItems(workspace.Value, "DataSet", ct).ConfigureAwait(false);
-        if (WorkspaceAccessRefusals.IsUndetermined(permitted)) return permitted.ToNewResult<bool>();
-        if (permitted.IsFailure) return GenericResult<bool>.Success(true);
+        var permitted = await _access.MayManageItems(workspaceValue, "DataSet", ct).ConfigureAwait(false);
+        if (WorkspaceAccessRefusals.IsRefusal(permitted)) return Result<bool>.Succeeded(true);
+        if (!permitted.IsSuccess) return permitted.PassUp<bool>();
 
-        var variation = await DataSetVariationQueries.Named(_variations, workspace.Value.Id, request.Name, ct).ConfigureAwait(false);
-        return variation.IsFailure
-            ? variation.ToNewResult<bool>()
-            : GenericResult<bool>.Success(variation.Value is not null);
+        var variation = await DataSetVariationQueries.Named(_variations, workspaceValue.Id, request.Name, ct).ConfigureAwait(false);
+        return !variation.HasSucceeded(out var variationValue)
+            ? variation.PassUp<bool>()
+            : Result<bool>.Succeeded(variationValue is not null);
     }
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult> Delete(DeleteDataSetVariationRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result> Delete(DeleteDataSetVariationRequest request, CancellationToken ct)
     {
         var workspace = await _workspaces.Get(request.WorkspaceName, ct).ConfigureAwait(false);
-        if (workspace.IsFailure) return workspace;
-        if (workspace.Value is null) return WorkspaceAccessRefusals.Absent<bool>(request.WorkspaceName, Logger);
+        if (!workspace.HasSucceeded(out var workspaceValue)) return workspace.PassUp();
+        if (workspaceValue is null) return WorkspaceAccessRefusals.Absent<bool>(request.WorkspaceName, Logger).WithoutValue();
 
-        var permitted = await _access.MayManageItems(workspace.Value, "DataSet", ct).ConfigureAwait(false);
-        if (permitted.IsFailure) return permitted;
+        var permitted = await _access.MayManageItems(workspaceValue, "DataSet", ct).ConfigureAwait(false);
+        if (!permitted.IsSuccess) return permitted;
 
-        var variation = await DataSetVariationQueries.Named(_variations, workspace.Value.Id, request.Name, ct).ConfigureAwait(false);
-        if (variation.IsFailure) return variation;
+        var variation = await DataSetVariationQueries.Named(_variations, workspaceValue.Id, request.Name, ct).ConfigureAwait(false);
+        if (!variation.HasSucceeded(out var variationValue)) return variation.PassUp();
 
         // The base already established existence, so a null here is an inconsistency, not a 404.
-        if (variation.Value is not { } found)
+        if (variationValue is not { } found)
         {
-            return GenericResult.Failure(
-                WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger,
-                ResultDetails.Create("name", request.Name));
+            return Failure.From(WorkspacesResultCodes.ByName("WorkspaceLoadReturnedNoValue"), Logger, ResultDetails.Create("name", request.Name));
         }
 
         var dependent = await DataViewStore.FirstDependent(_variations, found.Id, ct).ConfigureAwait(false);
-        if (dependent.IsFailure) return dependent;
-        if (dependent.Value is { } child)
+        if (!dependent.HasSucceeded(out var dependentValue)) return dependent.PassUp();
+        if (dependentValue is { } child)
         {
-            return GenericResult.Failure(
-                WorkspacesResultCodes.ByName("DataViewHasDependents"), Logger,
-                ResultDetails.Create("name", found.VariationName, "reason", $"the view '{child}' is built on it"));
+            return Failure.From(WorkspacesResultCodes.ByName("DataViewHasDependents"), Logger, ResultDetails.Create("name", found.VariationName, "reason", $"the view '{child}' is built on it"));
         }
 
-        DataSetVariationLog.DeletingVariation(Logger, found.VariationName, workspace.Value.Name);
+        DataSetVariationLog<CrudDeleteEndpointBase<DeleteDataSetVariationRequest>>.DeletingVariation(Logger, found.VariationName, workspaceValue.Name);
         var deleted = await _variations.Delete(found.Id, ct).ConfigureAwait(false);
         if (deleted.IsFailure) return deleted;
 
-        DataSetVariationLog.DeletedVariation(Logger, found.VariationName, workspace.Value.Name);
+        DataSetVariationLog<CrudDeleteEndpointBase<DeleteDataSetVariationRequest>>.DeletedVariation(Logger, found.VariationName, workspaceValue.Name);
         return deleted;
     }
 }

@@ -28,7 +28,7 @@ public abstract class ListLatestSubjectEvaluationRunsEndpointBase : Endpoint<Sub
     private IDataGateway Gateway => _dataGateways.ByName(DataGatewayNames.HostServices);
 
     /// <summary>Initializes a new instance of the <see cref="ListLatestSubjectEvaluationRunsEndpointBase"/> class.</summary>
-    protected ListLatestSubjectEvaluationRunsEndpointBase(ILogger logger, IQualityChecks checks, IDataGatewayProvider dataGateways)
+    protected ListLatestSubjectEvaluationRunsEndpointBase(ILogger<ListLatestSubjectEvaluationRunsEndpointBase> logger, IQualityChecks checks, IDataGatewayProvider dataGateways)
     {
         Logger = logger;
         _checks = checks;
@@ -39,7 +39,7 @@ public abstract class ListLatestSubjectEvaluationRunsEndpointBase : Endpoint<Sub
     protected virtual string ReadPolicy => "datasets:read";
 
     /// <summary>Gets the logger.</summary>
-    protected new ILogger Logger { get; }
+    protected new ILogger<ListLatestSubjectEvaluationRunsEndpointBase> Logger { get; }
 
     /// <inheritdoc/>
     public override void Configure()
@@ -62,19 +62,19 @@ public abstract class ListLatestSubjectEvaluationRunsEndpointBase : Endpoint<Sub
     {
         if (!string.Equals(req.Kind, "DataSet", StringComparison.Ordinal))
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(QualityCheckLog.KindNotRun(Logger, req.Kind)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(QualityCheckLog<ListLatestSubjectEvaluationRunsEndpointBase>.KindNotRun(Logger, req.Kind)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var tenant = EvaluationRuns.CallerTenant(User, Logger);
-        if (tenant.IsFailure)
+        if (!tenant.HasSucceeded(out var tenantValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(tenant, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var read = await _checks.OnDataSet(req.SubjectId, ct).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } targets)
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } targets)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(read, HttpContext)).ConfigureAwait(false);
             return;
@@ -86,8 +86,8 @@ public abstract class ListLatestSubjectEvaluationRunsEndpointBase : Endpoint<Sub
         foreach (var target in targets)
         {
             var runs = await EvaluationRuns.ForEvaluation(
-                Gateway, Resolve<IHostPipelineRuns>().OperationalConnection, tenant.Value, target.Configuration.Id, target.DataSetName, 1, Logger, ct).ConfigureAwait(false);
-            if (runs.IsFailure || runs.Value is not { } rows)
+                Gateway, Resolve<IHostPipelineRuns>().OperationalConnection, tenantValue, target.Configuration.Id, target.DataSetName, 1, Logger, ct).ConfigureAwait(false);
+            if (!runs.HasSucceeded(out var runsValue) || runsValue is not { } rows)
             {
                 var (statusCode, problem) = ResultHttpStatusMapper.Map(runs, HttpContext);
                 await Send.ResultAsync(TypedResults.Json(problem, statusCode: statusCode)).ConfigureAwait(false);

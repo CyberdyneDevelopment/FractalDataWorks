@@ -24,16 +24,16 @@ public sealed class GraphDescriberTests
         };
 
     private static DescribeContext Context() => new((name, _) =>
-        Task.FromResult<IGenericResult<IReadOnlyList<GraphField>>>(
+        Task.FromResult<Result<IReadOnlyList<GraphField>>>(
             DataSets.TryGetValue(name, out var fields)
-                ? GenericResult<IReadOnlyList<GraphField>>.Success(fields)
-                : GenericResult<IReadOnlyList<GraphField>>.Failure(new Fdw.Messages.GenericMessage($"no data set '{name}'"))));
+                ? Result<IReadOnlyList<GraphField>>.Succeeded(fields)
+                : Failure.From(new Fdw.Messages.GenericMessage($"no data set '{name}'"))));
 
     private static async Task<IReadOnlyList<GraphNodeFields>> Describe(GraphPipelineConfiguration graph)
     {
         var result = await GraphDescriber.Describe(graph, Context(), NullLogger.Instance, TestContext.Current.CancellationToken);
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        return result.Value!;
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        return resultValue!;
     }
 
     private static IReadOnlyList<GraphField>? At(IReadOnlyList<GraphNodeFields> nodes, string component, string node, bool input) =>

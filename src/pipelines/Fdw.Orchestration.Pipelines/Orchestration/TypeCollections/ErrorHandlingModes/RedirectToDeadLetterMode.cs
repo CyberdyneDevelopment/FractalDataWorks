@@ -36,13 +36,14 @@ public sealed class RedirectToDeadLetterMode : ErrorHandlingModeBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult> HandleError(
+    [ReturnsResultCodes]
+    public override Task<Result> HandleError(
         Exception error,
         IOrchestrationStepExecutionContext context,
         CancellationToken cancellationToken = default)
     {
-        ErrorHandlingLogger.RedirectedToDeadLetter(
-            NullLogger.Instance, context.StepId, error.Message);
-        return Task.FromResult<IGenericResult>(GenericResult.Success());
+        ErrorHandlingLogger<RedirectToDeadLetterMode>.RedirectedToDeadLetter(
+            NullLogger<RedirectToDeadLetterMode>.Instance, context.StepId, error.Message);
+        return Task.FromResult<Result>(Result.Succeeded());
     }
 }

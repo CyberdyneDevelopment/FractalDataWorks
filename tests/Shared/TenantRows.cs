@@ -32,25 +32,25 @@ internal sealed class TenantRows<TDomain>
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Found(command));
         transaction.Setup(t => t.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
-                GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(
+                Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(
                     Selected(command).Select(held => new Dictionary<string, object?>(Keys(held.Row.Id), StringComparer.Ordinal) { ["TenantId"] = held.Tenant }).ToList()));
         transaction.Setup(t => t.Execute<ConfigurationWriteResult>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => GenericResult<ConfigurationWriteResult>.Success(Written(command)));
-        transaction.Setup(t => t.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
-        transaction.Setup(t => t.Rollback(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult.Success());
+            .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Result<ConfigurationWriteResult>.Succeeded(Written(command)));
+        transaction.Setup(t => t.Commit(It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
+        transaction.Setup(t => t.Rollback(It.IsAny<CancellationToken>())).ReturnsAsync(Result.Succeeded());
 
         var gateway = new Mock<IConfigurationGateway>();
         gateway.SetupGet(g => g.DataStores).Returns([DataStore(table)]);
         gateway.SetupGet(g => g.SystemContextTenant).Returns(systemTenant);
         gateway.SetupGet(g => g.ActiveTenant).Returns(activeTenant);
         gateway.Setup(g => g.BeginTransaction(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataGatewayTransaction>.Success(transaction.Object));
+            .ReturnsAsync(Result<IDataGatewayTransaction>.Succeeded(transaction.Object));
         gateway.Setup(g => g.Execute<IEnumerable<TDomain>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IDataCommand command, DataStoreTarget _, CancellationToken _) => Found(command));
 
         var gateways = new Mock<IConfigurationGatewayProvider>();
         gateways.SetupGet(g => g.KeyChunkSize).Returns(1000);
-        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(GenericResult<IConfigurationGateway>.Success(gateway.Object));
+        gateways.Setup(g => g.Get(It.IsAny<string>())).Returns(Result<IConfigurationGateway>.Succeeded(gateway.Object));
         Gateways = gateways.Object;
     }
 
@@ -74,15 +74,15 @@ internal sealed class TenantRows<TDomain>
     private static IDataStore DataStore(string table)
     {
         var path = new Mock<IDataNodePath>();
-        path.Setup(p => p.Container(table)).Returns(GenericResult<IDataContainer>.Success(Mock.Of<IDataContainer>()));
+        path.Setup(p => p.Container(table)).Returns(Result<IDataContainer>.Succeeded(Mock.Of<IDataContainer>()));
         var store = new Mock<IDataStore>();
         store.SetupGet(s => s.Name).Returns(Store);
-        store.Setup(s => s.Path(Schema)).Returns(GenericResult<IDataNodePath>.Success(path.Object));
+        store.Setup(s => s.Path(Schema)).Returns(Result<IDataNodePath>.Succeeded(path.Object));
         return store.Object;
     }
 
-    private IGenericResult<IEnumerable<TDomain>> Found(IDataCommand command)
-        => GenericResult<IEnumerable<TDomain>>.Success(Selected(command).Select(held => held.Row).ToList());
+    private Result<IEnumerable<TDomain>> Found(IDataCommand command)
+        => Result<IEnumerable<TDomain>>.Succeeded(Selected(command).Select(held => held.Row).ToList());
 
     private List<(TDomain Row, Guid Tenant)> Selected(IDataCommand command)
         => _rows.Where(held => command is not IQueryCommand { Filter.Root: { } root } || Meets(root, held.Row, held.Tenant)).ToList();

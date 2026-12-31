@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Connections.MsSql.Logging;
 using Microsoft.Data.SqlClient;
@@ -78,5 +79,5 @@ public sealed class TenantRunSessionContext() : MsSqlSessionContextBase("TenantR
 
     /// <inheritdoc />
     public override void LogApplied(SessionContextPlan plan, SqlConnection connection, ILogger logger)
-        => MsSqlConnectionLogger.TraceTenantContextSet(logger, plan.TenantId!.Value.ToString());
+        => MsSqlConnectionLogger<TenantRunSessionContext>.TraceTenantContextSet(logger.ForOwner<TenantRunSessionContext>(), plan.TenantId!.Value.ToString());
 }

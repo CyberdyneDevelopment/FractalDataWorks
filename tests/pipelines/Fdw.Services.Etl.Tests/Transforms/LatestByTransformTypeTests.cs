@@ -73,8 +73,8 @@ public sealed class LatestByTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert: one row per key, in the order the keys first appeared
-        result.IsSuccess.ShouldBeTrue();
-        Labels(result.Value!).ShouldBe(new[] { "a3", "b5" });
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        Labels(resultValue!).ShouldBe(new[] { "a3", "b5" });
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class LatestByTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        Labels(result.Value!).ShouldBe(new[] { "a1", "b2" });
+        Labels(result.ShouldHaveSucceeded()!).ShouldBe(new[] { "a1", "b2" });
     }
 
     [Fact]
@@ -109,8 +109,8 @@ public sealed class LatestByTransformTypeTests
         var last = await _sut.TransformBatch(inputs, CreateConfig(["Key"], "Version", "Last"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        Labels(first.Value!).ShouldBe(new[] { "early" });
-        Labels(last.Value!).ShouldBe(new[] { "late" });
+        Labels(first.ShouldHaveSucceeded()!).ShouldBe(new[] { "early" });
+        Labels(last.ShouldHaveSucceeded()!).ShouldBe(new[] { "late" });
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class LatestByTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        Labels(result.Value!).ShouldBe(new[] { "mixed", "long" });
+        Labels(result.ShouldHaveSucceeded()!).ShouldBe(new[] { "mixed", "long" });
     }
 
     [Fact]
@@ -148,7 +148,7 @@ public sealed class LatestByTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert: (a,x) keeps version 3, (a,y) keeps its only row
-        result.Value!.Select(r => (r["Label"], r["Version"])).ShouldBe(new[] { ((object?)"x", (object?)3), ("y", 2) });
+        result.ShouldHaveSucceeded()!.Select(r => (r["Label"], r["Version"])).ShouldBe(new[] { ((object?)"x", (object?)3), ("y", 2) });
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed class LatestByTransformTypeTests
         var result = await _sut.TransformBatch(inputs, config, CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        Labels(result.Value!).ShouldBe(new[] { "n2", "a1" });
+        Labels(result.ShouldHaveSucceeded()!).ShouldBe(new[] { "n2", "a1" });
     }
 
     [Fact]
@@ -176,8 +176,8 @@ public sealed class LatestByTransformTypeTests
         var result = await _sut.TransformBatch([], CreateConfig(["Key"], "Version", "Last"), CreateContext(), TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.ShouldBeEmpty();
     }
 
     [Fact]

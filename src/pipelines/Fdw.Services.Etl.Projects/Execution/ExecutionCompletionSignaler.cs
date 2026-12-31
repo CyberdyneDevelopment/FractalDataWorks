@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.Services.Etl.Projects.Abstractions;
 using Fdw.Services.Etl.Projects.Logging;
 using Microsoft.Extensions.Logging;
@@ -16,8 +17,8 @@ namespace Fdw.Services.Etl.Projects.Execution;
 /// </summary>
 public sealed class ExecutionCompletionSignaler : IExecutionCompletionSignaler
 {
-    private readonly ConcurrentDictionary<Guid, TaskCompletionSource<bool>> _pending =
-        new ConcurrentDictionary<Guid, TaskCompletionSource<bool>>();
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource<Result>> _pending =
+        new ConcurrentDictionary<Guid, TaskCompletionSource<Result>>();
 
     private readonly ILogger<ExecutionCompletionSignaler> _logger;
 
@@ -30,39 +31,40 @@ public sealed class ExecutionCompletionSignaler : IExecutionCompletionSignaler
     /// <inheritdoc/>
     public void Register(Guid executionItemId)
     {
-        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tcs = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[executionItemId] = tcs;
     }
 
     /// <inheritdoc/>
-    public void Signal(Guid executionItemId, bool succeeded, string? resultMessage)
+    public void Signal(Guid executionItemId, Result outcome)
     {
-        ProjectOrchestratorLog.CompletionSignalReceived(_logger, executionItemId);
+        ProjectOrchestratorLog<ExecutionCompletionSignaler>.CompletionSignalReceived(_logger, executionItemId);
 
         if (_pending.TryGetValue(executionItemId, out var tcs))
         {
-            tcs.TrySetResult(succeeded);
+            tcs.TrySetResult(outcome);
         }
     }
 
     /// <inheritdoc/>
-    public async Task<bool> Await(Guid executionItemId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Await(Guid executionItemId, CancellationToken cancellationToken = default)
     {
         if (!_pending.TryGetValue(executionItemId, out var tcs))
         {
-            ProjectOrchestratorLog.CompletionSignalNotRegistered(_logger, executionItemId);
-            return false;
+            return Failure.From(ProjectOrchestratorLog<ExecutionCompletionSignaler>.CompletionSignalNotRegistered(_logger, executionItemId));
         }
 
         try
         {
             return await tcs.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException ex)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            ProjectOrchestratorLog.CompletionSignalTimeout(_logger, executionItemId);
-            tcs.TrySetCanceled(ex.CancellationToken);
-            return false;
+            // The waiter's own cancel is not a failure of the run it waits on (FDW-6065): the wait ends cancelled.
+            tcs.TrySetCanceled(cancellationToken);
+            return Cancelled.From(ProjectOrchestratorLog<ExecutionCompletionSignaler>.CompletionWaitCancelled(_logger, executionItemId));
         }
     }
 

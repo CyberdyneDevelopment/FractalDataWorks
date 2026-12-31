@@ -41,22 +41,27 @@ public abstract class PolicyBase<TConfiguration> : IPolicy<IEvaluationSubject>
     public bool IsAvailable => true;
 
     /// <inheritdoc/>
-    public abstract Task<IGenericResult> Act(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result> Act(PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>
-    public Task<IGenericResult<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<T>.Failure(ServiceTypeResultCodes.ByName("NoServiceToExecute"), Logger, Refused(command)));
+    [ReturnsResultCodes(61015)]
+    public Task<Result<T>> Execute<T>(IGenericCommand command, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result<T>>(Failure.From(ServiceTypeResultCodes.ByName("NoServiceToExecute"), Logger, Refused(command)));
 
     /// <inheritdoc/>
-    public Task<IGenericResult> Execute(IGenericCommand command, CancellationToken cancellationToken = default)
-        => Task.FromResult((IGenericResult)GenericResult.Failure(ServiceTypeResultCodes.ByName("NoServiceToExecute"), Logger, Refused(command)));
+    [ReturnsResultCodes(61015)]
+    public Task<Result> Execute(IGenericCommand command, CancellationToken cancellationToken = default)
+        => Task.FromResult<Result>(Failure.From(ServiceTypeResultCodes.ByName("NoServiceToExecute"), Logger, Refused(command)));
 
     /// <summary>The failure of a policy whose host registered no service it acts through (<c>PolicyServiceMissing</c>, logged at Error).</summary>
     /// <param name="firing">The rule that fired.</param>
     /// <param name="service">The service the policy needed.</param>
     /// <returns>The failure.</returns>
-    protected IGenericResult ServiceMissing(PolicyFiring<IEvaluationSubject> firing, string service)
-        => GenericResult.Failure(
+    [ReturnsResultCodes(60014)]
+    protected Result ServiceMissing(PolicyFiring<IEvaluationSubject> firing, string service)
+        => Failure.From(
             OperationsResultCodes.ByName("PolicyServiceMissing"),
             Logger,
             ResultDetails.Create().With("Service", service).With("PolicyType", Configuration.Implementation).With("Policy", Configuration.Name).With("Evaluation", firing.EvaluationName));
@@ -64,8 +69,9 @@ public abstract class PolicyBase<TConfiguration> : IPolicy<IEvaluationSubject>
     /// <summary>The failure of a policy that acts on a run, handed a subject that carries none (<c>EvaluationRunMissing</c>).</summary>
     /// <param name="firing">The rule that fired.</param>
     /// <returns>The failure.</returns>
-    protected IGenericResult RunMissing(PolicyFiring<IEvaluationSubject> firing)
-        => GenericResult.Failure(
+    [ReturnsResultCodes(20003)]
+    protected Result RunMissing(PolicyFiring<IEvaluationSubject> firing)
+        => Failure.From(
             OperationsResultCodes.ByName("EvaluationRunMissing"),
             Logger,
             ResultDetails.Create().With("PolicyType", Configuration.Implementation).With("Policy", Configuration.Name).With("Evaluation", firing.EvaluationName));

@@ -51,116 +51,123 @@ public sealed class DocumentStores : IDocumentStores
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IDocumentStore>> For(Guid organizationId, string purpose, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDocumentStore>> For(Guid organizationId, string purpose, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(purpose))
         {
-            return GenericResult<IDocumentStore>.Failure(DocumentStoreLog.PurposeRequired(_logger, organizationId));
+            return Failure.From(DocumentStoreLog<DocumentStores>.PurposeRequired(_logger, organizationId));
         }
 
         var assignment = await AssignmentsInForce.For(_assignments, organizationId, purpose, _logger, cancellationToken).ConfigureAwait(false);
-        if (assignment.IsFailure || assignment.Value is null)
+        if (!assignment.HasSucceeded(out var assignmentValue) || assignmentValue is null)
         {
-            return assignment.IsFailure
-                ? assignment.ToNewResult<IDocumentStore>()
-                : GenericResult<IDocumentStore>.Failure(DocumentStoreLog.NothingAssigned(_logger, organizationId, purpose));
+            return !assignment.IsNone
+                ? assignment.PassUp<IDocumentStore>()
+                : Failure.From(DocumentStoreLog<DocumentStores>.NothingAssigned(_logger, organizationId, purpose));
         }
 
-        var store = await Open(organizationId, assignment.Value, cancellationToken).ConfigureAwait(false);
-        if (store.IsFailure || store.Value is not { } opened)
+        var store = await Open(organizationId, assignmentValue, cancellationToken).ConfigureAwait(false);
+        if (!store.HasSucceeded(out var storeValue) || storeValue is not { } opened)
         {
-            return store.ToNewResult<IDocumentStore>();
+            return store.PassUp<IDocumentStore>();
         }
 
-        DocumentStoreLog.StoreFound(_logger, organizationId, opened.ConnectionName, purpose, opened.Root);
-        return GenericResult<IDocumentStore>.Success(opened.Store);
+        DocumentStoreLog<DocumentStores>.StoreFound(_logger, organizationId, opened.ConnectionName, purpose, opened.Root);
+        return Result<IDocumentStore>.Succeeded(opened.Store);
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IDocumentStore>> Stored(Guid organizationId, Guid storedUnder, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDocumentStore>> Stored(Guid organizationId, Guid storedUnder, CancellationToken cancellationToken = default)
     {
         // A failed read is passed up with its own code; only an assignment that is not there, or is deleted, answers StoredUnderNotFound (FDW-8952).
         var read = (await _assignments.Get(storedUnder, cancellationToken).ConfigureAwait(false)).WhenAbsent(
-            () => StoredUnderNotFound<IConnectionAssignmentImplementationConfiguration>(organizationId, storedUnder));
-        if (read.IsFailure)
+            () => StoredUnderNotFound(organizationId, storedUnder));
+        if (!read.HasSucceeded(out var assignment) || assignment is null)
         {
-            return read.ToNewResult<IDocumentStore>();
+            return read.PassUp<IDocumentStore>();
         }
 
-        var assignment = read.Value!;
         if (assignment.IsDeleted)
         {
-            return StoredUnderNotFound<IDocumentStore>(organizationId, storedUnder);
+            return StoredUnderNotFound(organizationId, storedUnder);
         }
 
         if (assignment.OrganizationId != organizationId)
         {
-            return GenericResult<IDocumentStore>.Failure(
-                DocumentStoreLog.StoredUnderOtherOrganization(_logger, organizationId, storedUnder, assignment.OrganizationId));
+            return Failure.From(DocumentStoreLog<DocumentStores>.StoredUnderOtherOrganization(_logger, organizationId, storedUnder, assignment.OrganizationId));
         }
 
         var store = await Open(organizationId, assignment, cancellationToken).ConfigureAwait(false);
-        if (store.IsFailure || store.Value is not { } opened)
+        if (!store.HasSucceeded(out var storeValue) || storeValue is not { } opened)
         {
-            return store.ToNewResult<IDocumentStore>();
+            return store.PassUp<IDocumentStore>();
         }
 
-        DocumentStoreLog.StoredUnderFound(_logger, organizationId, storedUnder, opened.ConnectionName, assignment.Purpose, opened.Root);
-        return GenericResult<IDocumentStore>.Success(opened.Store);
+        DocumentStoreLog<DocumentStores>.StoredUnderFound(_logger, organizationId, storedUnder, opened.ConnectionName, assignment.Purpose, opened.Root);
+        return Result<IDocumentStore>.Succeeded(opened.Store);
     }
 
-    private IGenericResult<T> StoredUnderNotFound<T>(Guid organizationId, Guid storedUnder) =>
-        GenericResult<T>.Failure(DocumentStoreLog.StoredUnderNotFound(_logger, organizationId, storedUnder));
+    [ReturnsResultCodes(32802)]
+    private Failure StoredUnderNotFound(Guid organizationId, Guid storedUnder) =>
+        Failure.From(DocumentStoreLog<DocumentStores>.StoredUnderNotFound(_logger, organizationId, storedUnder));
 
     // The store an assignment leads to: its grant's connection, narrowed to the grant's folder plus the assignment's base folder, and
     // named by the assignment so a file written through it can be read through it again.
-    private async Task<IGenericResult<OpenedStore>> Open(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<OpenedStore>> Open(
         Guid organizationId, IConnectionAssignmentImplementationConfiguration assignment, CancellationToken cancellationToken)
     {
         // A failed read is passed up with its own code; only a grant that is not there answers GrantMissing (FDW-8952).
         var read = (await _grants.Get(assignment.GrantId, cancellationToken).ConfigureAwait(false)).WhenAbsent(
-            () => GenericResult<IConnectionGrantImplementationConfiguration>.Failure(
-                DocumentStoreLog.GrantMissing(_logger, organizationId, assignment.Purpose, assignment.GrantId)));
-        if (read.IsFailure)
+            () => Failure.From(DocumentStoreLog<DocumentStores>.GrantMissing(_logger, organizationId, assignment.Purpose, assignment.GrantId)));
+        if (!read.HasSucceeded(out var grant) || grant is null)
         {
-            return read.ToNewResult<OpenedStore>();
+            return read.PassUp<OpenedStore>();
         }
 
-        var grant = read.Value!;
-
         var folder = Folder(organizationId, grant, assignment);
-        if (folder.IsFailure)
+        if (!folder.HasSucceeded(out var folderValue))
         {
-            return folder.ToNewResult<OpenedStore>();
+            return folder.PassUp<OpenedStore>();
         }
 
         var connection = await _connections.Get(grant.ConnectionName, cancellationToken).ConfigureAwait(false);
-        if (connection.IsFailure || connection.Value is null)
+        if (!connection.HasSucceeded(out var connectionValue))
         {
-            return GenericResult<OpenedStore>.Failure(
-                DocumentStoreLog.ConnectionNotOpened(_logger, grant.ConnectionName, assignment.Purpose, connection.CurrentMessage));
+            return connection.Caused(DocumentStoreLog<DocumentStores>.ConnectionNotOpened(_logger, grant.ConnectionName, assignment.Purpose, connection.CurrentMessage)).PassUp<OpenedStore>();
         }
 
-        return GenericResult<OpenedStore>.Success(new OpenedStore(
-            new NarrowedDocumentStore(connection.Value, folder.Value, assignment.Id, _loggerFactory?.CreateLogger<NarrowedDocumentStore>()),
+        if (connectionValue is null)
+        {
+            return Failure.From(DocumentStoreLog<DocumentStores>.ConnectionNotOpened(_logger, grant.ConnectionName, assignment.Purpose, connection.CurrentMessage));
+        }
+
+        return Result<OpenedStore>.Succeeded(new OpenedStore(
+            new NarrowedDocumentStore(connectionValue, folderValue, assignment.Id, _loggerFactory?.CreateLogger<NarrowedDocumentStore>()),
             grant.ConnectionName,
-            folder.Value.Value));
+            folderValue.Value));
     }
 
     // The grant's folder with the assignment's base folder inside it. Both are parsed as document paths, so a separator or a parent
     // segment that does not belong is refused here, and a missing folder is the root, which is a stated state: the whole connection
     // for a grant with no folder, the whole grant for an assignment with no base.
-    private IGenericResult<DocumentPath> Folder(Guid organizationId, IConnectionGrantImplementationConfiguration grant, IConnectionAssignmentImplementationConfiguration assignment)
+    [ReturnsResultCodes(22801, 20451, 91010)]
+    private Result<DocumentPath> Folder(Guid organizationId, IConnectionGrantImplementationConfiguration grant, IConnectionAssignmentImplementationConfiguration assignment)
     {
         var grantFolder = DocumentPath.Parse(grant.FolderPath, _logger);
-        if (grantFolder.IsFailure)
+        if (!grantFolder.HasSucceeded(out var grantFolderValue))
         {
-            return GenericResult<DocumentPath>.Failure(DocumentStoreLog.FolderInvalid(_logger, "grant", grant.FolderPath, organizationId, grantFolder.CurrentMessage));
+            return grantFolder.Caused(DocumentStoreLog<DocumentStores>.FolderInvalid(_logger, "grant", grant.FolderPath, organizationId, grantFolder.CurrentMessage)).WithoutValue().PassUp<DocumentPath>();
         }
 
         var baseFolder = DocumentPath.Parse(assignment.BaseFolder, _logger);
-        return baseFolder.IsFailure
-            ? GenericResult<DocumentPath>.Failure(DocumentStoreLog.FolderInvalid(_logger, "base", assignment.BaseFolder, organizationId, baseFolder.CurrentMessage))
-            : GenericResult<DocumentPath>.Success(grantFolder.Value.Combine(baseFolder.Value));
+        return !baseFolder.HasSucceeded(out var baseFolderValue)
+            ? baseFolder.Caused(DocumentStoreLog<DocumentStores>.FolderInvalid(_logger, "base", assignment.BaseFolder, organizationId, baseFolder.CurrentMessage)).WithoutValue().PassUp<DocumentPath>()
+            : Result<DocumentPath>.Succeeded(grantFolderValue.Combine(baseFolderValue));
     }
 }

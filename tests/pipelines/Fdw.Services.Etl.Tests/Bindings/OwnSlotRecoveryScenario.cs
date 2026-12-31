@@ -65,30 +65,29 @@ internal sealed class OwnSlotRecoveryScenario
         };
         var row = new EtlPipelineRunRequestRecord
         {
-            ExecutionId = request.ExecutionId, TenantId = Tenant, Request = PipelineRunRequestJson.Write(request, NullLogger.Instance).Value!, HostId = ThisHost,
+            ExecutionId = request.ExecutionId, TenantId = Tenant, Request = PipelineRunRequestJson.Write(request, NullLogger<PipelineRunRequestStore>.Instance).ShouldHaveSucceeded()!, HostId = ThisHost,
         };
         _gateway.Setup(g => g.Execute<IEnumerable<EtlPipelineRunRequestRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<EtlPipelineRunRequestRecord>>.Success([row]));
+            .ReturnsAsync(Result<IEnumerable<EtlPipelineRunRequestRecord>>.Succeeded([row]));
         _gateway.Setup(g => g.Execute<IEnumerable<EtlPipelineRunRequestKey>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<EtlPipelineRunRequestKey>>.Success([new EtlPipelineRunRequestKey { ExecutionId = row.ExecutionId, HostId = ThisHost }]));
+            .ReturnsAsync(Result<IEnumerable<EtlPipelineRunRequestKey>>.Succeeded([new EtlPipelineRunRequestKey { ExecutionId = row.ExecutionId, HostId = ThisHost }]));
         _gateway.Setup(g => g.Execute<IEnumerable<EtlPipelineExecutionRecord>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<EtlPipelineExecutionRecord>>.Success(
-                [new EtlPipelineExecutionRecord { Id = row.ExecutionId, PipelineName = pipeline, TenantId = Tenant, Status = state.Name, ExecutingSlot = acceptedSlot }]));
+            .ReturnsAsync(Result<IEnumerable<EtlPipelineExecutionRecord>>.Succeeded([new EtlPipelineExecutionRecord { Id = row.ExecutionId, PipelineName = pipeline, TenantId = Tenant, Status = state.Name, ExecutingSlot = acceptedSlot }]));
         _gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Returns(() =>
             {
                 Interlocked.Increment(ref _writes);
-                return Task.FromResult<IGenericResult<int>>(GenericResult<int>.Success(1));
+                return Task.FromResult<Result<int>>(Result<int>.Succeeded(1));
             });
         var item = new Mock<IExecutionItem>();
         item.SetupGet(i => i.Id).Returns(row.ExecutionId);
         item.SetupGet(i => i.State).Returns(state);
         item.SetupGet(i => i.CreatedAt).Returns(DateTimeOffset.UtcNow.AddMinutes(-5));
-        _tracker.Setup(t => t.GetItem(row.ExecutionId, It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IExecutionItem>.Success(item.Object));
-        _tracker.Setup(t => t.GetEvents(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<IReadOnlyList<IExecutionEvent>>.Success([]));
+        _tracker.Setup(t => t.GetItem(row.ExecutionId, It.IsAny<CancellationToken>())).ReturnsAsync(Result<IExecutionItem>.Succeeded(item.Object));
+        _tracker.Setup(t => t.GetEvents(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(Result<IReadOnlyList<IExecutionEvent>>.Succeeded([]));
         _tracker.Setup(t => t.ListExecutions(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<IExecutionItemType?>(), It.IsAny<IExecutionStateType?>(), It.IsAny<string?>(),
                 It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IPagedResponse<IExecutionItem>>.Success(new PagedResponse<IExecutionItem>([], 1, 100, 0)));
+            .ReturnsAsync(Result<IPagedResponse<IExecutionItem>>.Succeeded(new PagedResponse<IExecutionItem>([], 1, 100, 0)));
     }
 
     /// <summary>Recovers the stored runs as the host's start does, with the operational connection the store reads set for the scenario alone.</summary>
@@ -104,15 +103,15 @@ internal sealed class OwnSlotRecoveryScenario
         environment.SetupGet(e => e.ApplicationName).Returns(HostName);
         var hosts = new Mock<IHostConfigurationProvider>();
         hosts.Setup(h => h.Get(HostName, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IHostImplementationConfiguration>.Success(new HostImplementationConfiguration { Id = ThisHost, Name = HostName }));
+            .ReturnsAsync(Result<IHostImplementationConfiguration>.Succeeded(new HostImplementationConfiguration { Id = ThisHost, Name = HostName }));
         var services = new ServiceCollection().AddSingleton(gateways.Object).AddSingleton(_tracker.Object).AddSingleton(accessor.Object)
             .AddSingleton(environment.Object).AddSingleton(hosts.Object).AddSingleton<IPipelineRunOrigins>(TestRunOrigins.Create(HostName, Slot))
             .AddSingleton(TestRunOrigins.Role(Slot)).BuildServiceProvider();
         var store = new PipelineRunRequestStore(services.GetRequiredService<IServiceScopeFactory>(), new StatedPipelineRuns("Ops"), _logger);
 
         var recovered = await store.Recover(TestContext.Current.CancellationToken);
-        recovered.IsSuccess.ShouldBeTrue(string.Concat(recovered.CurrentMessage));
-        Recovered = recovered.Value;
+        recovered.HasSucceeded(out var recoveredValue).ShouldBeTrue(string.Concat(recovered.CurrentMessage));
+        Recovered = recoveredValue;
     }
 
     public IReadOnlyList<string> TakenUp => Recovered is not { } recovery

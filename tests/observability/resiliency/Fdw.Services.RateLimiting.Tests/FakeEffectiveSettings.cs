@@ -17,6 +17,7 @@ internal sealed class FakeEffectiveSettings : IEffectiveSettingsProvider
 {
     private readonly Dictionary<string, string> _values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _companyValues = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _cancelled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _locked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Sets a setting to a value for the server.</summary>
@@ -68,14 +69,27 @@ internal sealed class FakeEffectiveSettings : IEffectiveSettingsProvider
         return this;
     }
 
+    /// <summary>Makes the read of a setting answer a cancel.</summary>
+    /// <param name="name">The setting's name.</param>
+    /// <returns>These settings.</returns>
+    internal FakeEffectiveSettings Cancel(string name)
+    {
+        _cancelled.Add(name);
+        return this;
+    }
 
-    public Task<IGenericResult<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId, string? roleName, CancellationToken cancellationToken = default)
-        => Task.FromResult(Read<T>(settingName, tenantId, roleName));
+    /// <inheritdoc />
+    public Task<Result<StatedSetting<T>>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null, CancellationToken cancellationToken = default)
+    {
+        if (_cancelled.Contains(settingName))
+        {
+            return Task.FromResult(Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<StatedSetting<T>>());
+        }
 
-    public IGenericResult<StatedSetting<T>> Read<T>(string settingName, Guid? tenantId = null, string? roleName = null)
-        => TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
-            ? GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Of(value))
-            : GenericResult<StatedSetting<T>>.Success(StatedSetting<T>.Nothing);
+        return Task.FromResult(TryGetEffectiveValue<T>(settingName, out var value, tenantId, roleName)
+            ? Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Of(value))
+            : Result<StatedSetting<T>>.Succeeded(StatedSetting<T>.Nothing));
+    }
 
     /// <inheritdoc />
     public bool TryGetEffectiveValue<T>(string settingName, out T value, Guid? tenantId = null, string? roleName = null)

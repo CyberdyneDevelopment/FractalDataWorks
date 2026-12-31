@@ -24,10 +24,11 @@ public sealed class BufferedPipelineEventClient : IPipelineEventClient
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<PipelineEventResponse>> Relay(PipelineEventRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes]
+    public Task<Result<PipelineEventResponse>> Relay(PipelineEventRequest request, CancellationToken cancellationToken = default)
     {
         _buffer.Add(request);
-        return Task.FromResult<IGenericResult<PipelineEventResponse>>(
-            GenericResult<PipelineEventResponse>.Success(new PipelineEventResponse { Kind = request.Kind }));
+        return Task.FromResult<Result<PipelineEventResponse>>(
+            Result<PipelineEventResponse>.Succeeded(new PipelineEventResponse { Kind = request.Kind }));
     }
 }

@@ -35,11 +35,13 @@ public static class EvaluationPermissions
     };
 
     /// <summary>The permission a type states for a setting.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="type">The type.</param>
     /// <param name="setting"><see cref="Read"/>, <see cref="Write"/> or <see cref="Delete"/>.</param>
     /// <param name="logger">The logger.</param>
     /// <returns>The permission, or the refusal when the type states none.</returns>
-    public static IGenericResult<string> Of(IEvaluationType type, string setting, ILogger logger) => DeclaredSetting.Name(type, setting, logger);
+    [ReturnsResultCodes(61048)]
+    public static Result<string> Of<TOwner>(IEvaluationType type, string setting, ILogger<TOwner> logger) => DeclaredSetting.Name(type, setting, logger);
 
     /// <summary>
     /// The policy of a route that acts on evaluations of any of these types: a caller with any one of their permissions is admitted, and the route then holds the
@@ -53,9 +55,12 @@ public static class EvaluationPermissions
         var permissions = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var type in types)
         {
-            var stated = Of(type, setting, NullLogger.Instance);
-            if (stated.IsSuccess)
-                permissions.Add(stated.Value!);
+            var stated = Of(type, setting, NullLogger<EvaluationServiceProvider>.Instance);
+            if (stated.HasSucceeded(out var statedValue) && statedValue is not null)
+                permissions.Add(statedValue);
+            else
+                // A type that states no permission admits nobody. EvaluationTypes refuses it at Register, and logs it there.
+                stated.LogAndEnd(reason => reason);
         }
 
         return string.Join(PermissionPolicyName.Alternative, permissions);

@@ -19,7 +19,7 @@ public abstract class QueryCalculationEntitiesEndpointBase : QueryDomainEndpoint
     /// <summary>Initializes a new instance of the <see cref="QueryCalculationEntitiesEndpointBase"/> class.</summary>
     /// <param name="logger">The logger.</param>
     /// <param name="provider">Reads the page from the calculation entities domain table.</param>
-    protected QueryCalculationEntitiesEndpointBase(ILogger logger, ICalculationConfigurationProvider provider)
+    protected QueryCalculationEntitiesEndpointBase(ILogger<QueryCalculationEntitiesEndpointBase> logger, ICalculationConfigurationProvider provider)
         : base(logger, provider)
     {
     }

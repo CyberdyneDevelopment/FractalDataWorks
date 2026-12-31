@@ -21,7 +21,8 @@ public sealed class UnionAllFieldDeriver : ComponentFieldDeriverBase
     }
 
     /// <inheritdoc />
-    public override Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Derive(
+    [ReturnsResultCodes]
+    public override Task<Result<IReadOnlyDictionary<string, IReadOnlyList<GraphField>?>>> Derive(
         PipelineComponentConfiguration component,
         IReadOnlyDictionary<string, IReadOnlyList<GraphField>?> inputs,
         DescribeContext context,

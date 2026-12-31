@@ -47,47 +47,49 @@ public abstract class GetContainerEndpointBase : CrudGetEndpointBase<GetContaine
     /// composed (FDW-951). A store that does not exist fails as not found; a path or container that
     /// does not exist answers 404.
     /// </remarks>
-    protected override async Task<IGenericResult<DataStoreContainerDetailDto?>> FindByIdentifier(GetContainerRequest request, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<DataStoreContainerDetailDto?>> FindByIdentifier(GetContainerRequest request, CancellationToken ct)
     {
         var paths = await _dataStoreProvider.Get<DataPathConfiguration>(request.Name, ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
-        if (paths.IsFailure) return paths.ToNewResult<DataStoreContainerDetailDto?>();
+        if (!paths.HasSucceeded(out var pathsValue)) return paths.PassUp<DataStoreContainerDetailDto?>();
 
-        var path = paths.Value!.FirstOrDefault(p => string.Equals(p.Name, request.PathName, StringComparison.OrdinalIgnoreCase));
+        var path = pathsValue!.FirstOrDefault(p => string.Equals(p.Name, request.PathName, StringComparison.OrdinalIgnoreCase));
         if (path is null)
-            return GenericResult<DataStoreContainerDetailDto?>.Success(null);
+            return Result<DataStoreContainerDetailDto?>.NoValue();
 
         var containers = await _dataStoreProvider.Get<DataPathConfiguration, DataContainerConfiguration>(
             request.Name, path.Id, ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
-        if (containers.IsFailure) return containers.ToNewResult<DataStoreContainerDetailDto?>();
+        if (!containers.HasSucceeded(out var containersValue)) return containers.PassUp<DataStoreContainerDetailDto?>();
 
-        var container = containers.Value!.FirstOrDefault(c => string.Equals(c.Name, request.ContainerName, StringComparison.OrdinalIgnoreCase));
+        var container = containersValue!.FirstOrDefault(c => string.Equals(c.Name, request.ContainerName, StringComparison.OrdinalIgnoreCase));
         if (container is null)
-            return GenericResult<DataStoreContainerDetailDto?>.Success(null);
+            return Result<DataStoreContainerDetailDto?>.NoValue();
 
         var fields = await ContainerFields.Get(_dataStoreProvider, request.Name, container.Id, ct).ConfigureAwait(false);
-        if (fields.IsFailure)
-            return fields.ToNewResult<DataStoreContainerDetailDto?>();
+        if (!fields.HasSucceeded(out var fieldsValue))
+            return fields.PassUp<DataStoreContainerDetailDto?>();
 
         var store = await _dataStoreProvider.Get(request.Name, ConfigurationLevels.RecordOnly, ct).ConfigureAwait(false);
-        if (store.IsFailure || store.Value is null)
-            return store.ToNewResult<DataStoreContainerDetailDto?>();
+        if (!store.HasSucceeded(out var storeValue) || storeValue is null)
+            return store.PassUp<DataStoreContainerDetailDto?>();
 
-        var paging = await ContainerPagingBuilder.Detail(_dataStoreProvider, _connectionProvider, store.Value, container, Logger, ct).ConfigureAwait(false);
-        if (paging.IsFailure)
-            return paging.ToNewResult<DataStoreContainerDetailDto?>();
+        var paging = await ContainerPagingBuilder.Detail(_dataStoreProvider, _connectionProvider, storeValue, container, Logger, ct).ConfigureAwait(false);
+        if (!paging.HasSucceeded(out var pagingValue))
+            return paging.PassUp<DataStoreContainerDetailDto?>();
 
-        var detail = MapToDetail(container, fields.Value!);
-        detail.Paging = paging.Value;
+        var detail = MapToDetail(container, fieldsValue!);
+        detail.Paging = pagingValue;
         var shown = await DataStoreItemOwnerReads.Show(
             Resolve<IDataStoreItemOwnership>(),
-            [DataStoreItemOwnerReads.Container(store.Value.Id, request.Name, path.Id, path.Name, container.Id, container.Name, detail)], ct).ConfigureAwait(false);
-        if (shown.IsFailure) return shown.ToNewResult<DataStoreContainerDetailDto?>();
+            [DataStoreItemOwnerReads.Container(storeValue.Id, request.Name, path.Id, path.Name, container.Id, container.Name, detail)], ct).ConfigureAwait(false);
+        if (shown.IsFailure || shown.IsCancelled) return shown.PassUp<DataStoreContainerDetailDto?>();
 
         // Where it came from when it was promoted into its workspace (FDW-8984).
         var promoted = await PromotedFromReads.Show(Resolve<IPromotionSources>(), DataContainerItemType.KindName, detail, ct).ConfigureAwait(false);
-        return promoted.IsFailure
-            ? promoted.ToNewResult<DataStoreContainerDetailDto?>()
-            : GenericResult<DataStoreContainerDetailDto?>.Success(detail);
+        return !promoted.IsSuccess
+            ? promoted.PassUp<DataStoreContainerDetailDto?>()
+            : Result<DataStoreContainerDetailDto?>.Succeeded(detail);
     }
 
     /// <summary>Maps a container configuration and its fields to a detail DTO.</summary>

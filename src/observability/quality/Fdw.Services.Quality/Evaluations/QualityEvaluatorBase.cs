@@ -23,20 +23,22 @@ public abstract class QualityEvaluatorBase<TConfiguration> : EvaluatorBase<DataS
     /// <summary>Initializes a new instance of the <see cref="QualityEvaluatorBase{TConfiguration}"/> class.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger.</param>
-    protected QualityEvaluatorBase(TConfiguration configuration, ILogger logger)
+    protected QualityEvaluatorBase(TConfiguration configuration, ILogger<QualityEvaluatorBase<TConfiguration>> logger)
         : base(configuration, logger)
     {
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<Measurement>> Measure(DataSetRead subject, CancellationToken cancellationToken = default)
-        => Task.FromResult(GenericResult<Measurement>.Success(Check(subject).Measurement));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override Task<Result<Measurement>> Measure(DataSetRead subject, CancellationToken cancellationToken = default)
+        => Task.FromResult(Result<Measurement>.Succeeded(Check(subject).Measurement));
 
     /// <inheritdoc/>
     public QualityVerdict Check(DataSetRead subject)
     {
         var verdict = Judge(subject);
-        QualityEvaluationLog.Checked(Logger, Configuration.Name, verdict.Outcome.Name, verdict.PassCount, verdict.FailCount, verdict.SkipCount);
+        QualityEvaluationLog<EvaluatorBase<DataSetRead, TConfiguration>>.Checked(Logger, Configuration.Name, verdict.Outcome.Name, verdict.PassCount, verdict.FailCount, verdict.SkipCount);
         return verdict;
     }
 

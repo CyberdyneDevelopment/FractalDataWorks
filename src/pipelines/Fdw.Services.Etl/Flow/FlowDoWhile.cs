@@ -21,11 +21,11 @@ namespace Fdw.Services.Etl.Flow;
 /// </remarks>
 public sealed class FlowDoWhile : IFlowStep
 {
-    private readonly Func<FlowVariables, IGenericResult<bool>> _condition;
+    private readonly Func<FlowVariables, Result<bool>> _condition;
     private readonly bool _judgedOverRound;
     private readonly int _maximum;
     private readonly IReadOnlyList<IFlowStep> _body;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowDoWhile"/> class.</summary>
     /// <param name="name">The step's name.</param>
@@ -33,7 +33,7 @@ public sealed class FlowDoWhile : IFlowStep
     /// <param name="maximum">The most times the body may run; at least one.</param>
     /// <param name="body">The steps run each iteration; at least one.</param>
     /// <param name="logger">The logger.</param>
-    public FlowDoWhile(string name, Func<FlowVariables, IGenericResult<bool>> condition, int maximum, IReadOnlyList<IFlowStep> body, ILogger? logger = null)
+    public FlowDoWhile(string name, Func<FlowVariables, Result<bool>> condition, int maximum, IReadOnlyList<IFlowStep> body, ILogger<Graphs.Building.FlowBuildContext>? logger = null)
         : this(name, condition, false, maximum, body, logger)
     {
     }
@@ -45,7 +45,7 @@ public sealed class FlowDoWhile : IFlowStep
     /// <param name="maximum">The most times the body may run; at least one.</param>
     /// <param name="body">The steps run each iteration; at least one.</param>
     /// <param name="logger">The logger.</param>
-    public FlowDoWhile(string name, Func<FlowVariables, IGenericResult<bool>> condition, bool judgedOverRound, int maximum, IReadOnlyList<IFlowStep> body, ILogger? logger = null)
+    public FlowDoWhile(string name, Func<FlowVariables, Result<bool>> condition, bool judgedOverRound, int maximum, IReadOnlyList<IFlowStep> body, ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfLessThan(maximum, 1);
@@ -59,36 +59,38 @@ public sealed class FlowDoWhile : IFlowStep
         _judgedOverRound = judgedOverRound;
         _maximum = maximum;
         _body = body;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
     }
 
     /// <inheritdoc />
     public string Name { get; }
 
     /// <inheritdoc />
-    public async Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
         for (var run = 1; run <= _maximum; run++)
         {
             var round = context.CreateChild();
             var ran = await FlowSequence.RunRound(_body, round, run, cancellationToken).ConfigureAwait(false);
-            if (ran.IsFailure)
+            if (!ran.IsSuccess)
             {
                 return ran;
             }
 
             var again = _condition(_judgedOverRound ? round.Variables : context.Variables);
-            if (again.IsFailure)
+            if (!again.HasSucceeded(out var repeats))
             {
-                return again;
+                return again.PassUp();
             }
 
-            if (!again.Value)
+            if (!repeats)
             {
-                return GenericResult.Success();
+                return Result.Succeeded();
             }
         }
 
-        return GenericResult.Failure(FlowLog.LoopLimitExceeded(_logger, Name, _maximum));
+        return Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.LoopLimitExceeded(_logger, Name, _maximum));
     }
 }

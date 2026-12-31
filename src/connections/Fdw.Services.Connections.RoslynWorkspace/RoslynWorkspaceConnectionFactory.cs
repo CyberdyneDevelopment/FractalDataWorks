@@ -42,26 +42,25 @@ public sealed class RoslynWorkspaceConnectionFactory : IRoslynWorkspaceConnectio
     }
 
     /// <inheritdoc />
-    public IGenericResult<IGenericConnection> Create(IGenericConfiguration configuration)
+    [ReturnsResultCodes(21000)]
+    public Result<IGenericConnection> Create(IGenericConfiguration configuration)
     {
         if (configuration is not RoslynWorkspaceConnectionConfiguration config)
-            return GenericResult<IGenericConnection>.Failure(
-                RoslynWorkspaceConnectionLog.FactoryValidationFailed(
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnectionFactory>.FactoryValidationFailed(
                     _logger,
                     configuration?.GetType().Name ?? RoslynWorkspacePlaceholders.NoConfiguration,
                     $"Expected RoslynWorkspaceConnectionConfiguration but got {configuration?.GetType().Name ?? RoslynWorkspacePlaceholders.NoConfiguration}"));
 
-        return GenericResult<IGenericConnection>.Failure(
-            RoslynWorkspaceConnectionLog.FactoryValidationFailed(
+        return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnectionFactory>.FactoryValidationFailed(
                 _logger, config.Id.ToString(),
                 "RoslynWorkspaceConnection requires async creation (workspace loading is async). Use the async overload."));
     }
 
     /// <inheritdoc />
-    public IGenericResult<IGenericConnection> Create(RoslynWorkspaceConnectionConfiguration configuration)
+    [ReturnsResultCodes(21000)]
+    public Result<IGenericConnection> Create(RoslynWorkspaceConnectionConfiguration configuration)
     {
-        return GenericResult<IGenericConnection>.Failure(
-            RoslynWorkspaceConnectionLog.FactoryValidationFailed(
+        return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnectionFactory>.FactoryValidationFailed(
                 _logger, configuration.Id.ToString(),
                 "RoslynWorkspaceConnection requires async creation. Use the async overload."));
     }
@@ -81,38 +80,34 @@ public sealed class RoslynWorkspaceConnectionFactory : IRoslynWorkspaceConnectio
     /// declared on <see cref="IRoslynWorkspaceConnectionFactory"/> rather than the domain-wide
     /// contract, because a workspace is meaningful to this implementation and to nothing else.
     /// </remarks>
-    public IGenericResult<IGenericConnection> Create(
+    [ReturnsResultCodes(21000)]
+    public Result<IGenericConnection> Create(
         RoslynWorkspaceConnectionConfiguration configuration,
         IRoslynWorkspace? workspace)
     {
         if (string.IsNullOrWhiteSpace(configuration.Name))
-            return GenericResult<IGenericConnection>.Failure(
-                RoslynWorkspaceConnectionLog.FactoryValidationFailed(
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnectionFactory>.FactoryValidationFailed(
                     _logger, configuration.Id.ToString(),
                     "Name is required but was empty or whitespace; the domain provider stamps it from the domain row"));
 
         var connectionName = configuration.Name;
 
         if (string.IsNullOrWhiteSpace(configuration.SolutionPath))
-            return GenericResult<IGenericConnection>.Failure(
-                RoslynWorkspaceConnectionLog.FactoryValidationFailed(
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnectionFactory>.FactoryValidationFailed(
                     _logger, connectionName, "SolutionPath is required but was empty or whitespace"));
 
         if (!File.Exists(configuration.SolutionPath))
-            return GenericResult<IGenericConnection>.Failure(
-                RoslynWorkspaceConnectionLog.FactoryValidationFailed(
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnectionFactory>.FactoryValidationFailed(
                     _logger, connectionName,
                     $"Solution file not found: {configuration.SolutionPath}"));
 
         if (string.IsNullOrWhiteSpace(configuration.ModeName))
-            return GenericResult<IGenericConnection>.Failure(
-                RoslynWorkspaceConnectionLog.FactoryValidationFailed(
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnectionFactory>.FactoryValidationFailed(
                     _logger, connectionName, "ModeName is required but was empty or whitespace"));
 
         var modeOption = RoslynWorkspaceModes.ByName(configuration.ModeName);
         if (modeOption == RoslynWorkspaceModes.NotFound)
-            return GenericResult<IGenericConnection>.Failure(
-                RoslynWorkspaceConnectionLog.FactoryValidationFailed(
+            return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnectionFactory>.FactoryValidationFailed(
                     _logger, connectionName,
                     $"ModeName '{configuration.ModeName}' is not a valid RoslynWorkspace mode. Valid values: Live, Snapshot"));
 
@@ -124,13 +119,11 @@ public sealed class RoslynWorkspaceConnectionFactory : IRoslynWorkspaceConnectio
         {
             // Live mode cannot be built without one: the provider opens it before calling here.
             if (workspace is null)
-                return GenericResult<IGenericConnection>.Failure(
-                    RoslynWorkspaceConnectionLog.FactoryValidationFailed(
+                return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnectionFactory>.FactoryValidationFailed(
                         _logger, connectionName,
                         "Live mode requires an opened workspace, and none was supplied"));
 
-            return GenericResult<IGenericConnection>.Success(
-                new RoslynWorkspaceConnection(configuration, workspace, mode, connectionName, _connectionLogger));
+            return Result<IGenericConnection>.Succeeded(new RoslynWorkspaceConnection(configuration, workspace, mode, connectionName, _connectionLogger));
         }
 
         // Snapshot mode: return a connection with a lazy-loading client; no workspace yet.
@@ -141,34 +134,34 @@ public sealed class RoslynWorkspaceConnectionFactory : IRoslynWorkspaceConnectio
             connectionName,
             _connectionLogger);
 
-        return GenericResult<IGenericConnection>.Success(
-            new SnapshotRoslynWorkspaceConnection(configuration, snapshotClient, mode, connectionName, _connectionLogger));
+        return Result<IGenericConnection>.Succeeded(new SnapshotRoslynWorkspaceConnection(configuration, snapshotClient, mode, connectionName, _connectionLogger));
     }
 
     #region IServiceFactory Implementation
 
-    IGenericResult<T> IServiceFactory.Create<T>(IGenericConfiguration configuration)
+    [ReturnsResultCodes(21000, 91010)]
+    Result<T> IServiceFactory.Create<T>(IGenericConfiguration configuration)
     {
         var result = Create(configuration);
-        if (!result.IsSuccess || result.Value == null)
-            return result.ToNewResult<T>();
+        if (!result.HasSucceeded(out var resultValue) || resultValue == null)
+            return result.PassUp<T>();
 
-        if (result.Value is T typedResult)
-            return GenericResult<T>.Success(typedResult);
+        if (resultValue is T typedResult)
+            return Result<T>.Succeeded(typedResult);
 
-        return GenericResult<T>.Failure(
-            RoslynWorkspaceConnectionLog.FactoryValidationFailed(
+        return Failure.From(RoslynWorkspaceConnectionLog<RoslynWorkspaceConnectionFactory>.FactoryValidationFailed(
                 _logger, configuration?.GetType().Name ?? RoslynWorkspacePlaceholders.NoConfiguration,
                 $"Connection is not assignable to {typeof(T).Name}"));
     }
 
-    IGenericResult<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
+    [ReturnsResultCodes(21000, 91010)]
+    Result<IGenericService> IServiceFactory.Create(IGenericConfiguration configuration)
     {
         var result = Create(configuration);
-        if (!result.IsSuccess || result.Value == null)
-            return result.ToNewResult<IGenericService>();
+        if (!result.HasSucceeded(out var resultValue) || resultValue == null)
+            return result.PassUp<IGenericService>();
 
-        return GenericResult<IGenericService>.Success(result.Value);
+        return Result<IGenericService>.Succeeded(resultValue);
     }
 
     #endregion

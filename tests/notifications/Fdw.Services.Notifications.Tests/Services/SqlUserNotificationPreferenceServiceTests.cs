@@ -35,7 +35,7 @@ public sealed class SqlUserNotificationPreferenceServiceTests
 
     private static void SetupQuery(
         Mock<IConfigurationGateway> gateway,
-        IGenericResult<IEnumerable<UserNotificationPreferenceConfiguration>> result)
+        Result<IEnumerable<UserNotificationPreferenceConfiguration>> result)
     {
         gateway.Setup(g => g.Execute<IEnumerable<UserNotificationPreferenceConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
@@ -44,7 +44,7 @@ public sealed class SqlUserNotificationPreferenceServiceTests
 
     private static void SetupQuerySequence(
         Mock<IConfigurationGateway> gateway,
-        params IGenericResult<IEnumerable<UserNotificationPreferenceConfiguration>>[] results)
+        params Result<IEnumerable<UserNotificationPreferenceConfiguration>>[] results)
     {
         var sequence = gateway.SetupSequence(g => g.Execute<IEnumerable<UserNotificationPreferenceConfiguration>>(
             It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()));
@@ -54,13 +54,13 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         }
     }
 
-    private static void SetupWrite(Mock<IConfigurationGateway> gateway, IGenericResult<int> result)
+    private static void SetupWrite(Mock<IConfigurationGateway> gateway, Result<int> result)
     {
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(result);
     }
 
-    private static void SetupWriteCapturingCommandType(Mock<IConfigurationGateway> gateway, IGenericResult<int> result, List<string> capturedCommandTypes)
+    private static void SetupWriteCapturingCommandType(Mock<IConfigurationGateway> gateway, Result<int> result, List<string> capturedCommandTypes)
     {
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .Callback<IDataCommand, DataStoreTarget, CancellationToken>((cmd, _, _) => capturedCommandTypes.Add(cmd.CommandType))
@@ -75,13 +75,13 @@ public sealed class SqlUserNotificationPreferenceServiceTests
 
         public int KeyChunkSize => 1000;
 
-        public IGenericResult<IConfigurationGateway> Get(string connectionName)
+        public Result<IConfigurationGateway> Get(string connectionName)
         {
             Asked.Add(connectionName);
-            return GenericResult<IConfigurationGateway>.Success(gateway);
+            return Result<IConfigurationGateway>.Succeeded(gateway);
         }
 
-        public IGenericResult Register(IConfigurationGateway other) => throw new NotSupportedException();
+        public Result Register(IConfigurationGateway other) => throw new NotSupportedException();
     }
 
     private static StubGatewayProvider GatewayProviderFor(IConfigurationGateway gateway) =>
@@ -117,8 +117,7 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         // Arrange
         var userId = Guid.NewGuid();
         var gateway = new Mock<IConfigurationGateway>();
-        SetupQuery(gateway, GenericResult<IEnumerable<UserNotificationPreferenceConfiguration>>.Success(
-        [
+        SetupQuery(gateway, Result<IEnumerable<UserNotificationPreferenceConfiguration>>.Succeeded([
             Row(userId, "PipelineFailure", "Email", true),
             Row(userId, "ScheduleMissed", "InApp", false),
         ]));
@@ -128,11 +127,11 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         var result = await sut.GetPreferences(userId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(2);
-        result.Value.Any(p => p.NotificationType == "PipelineFailure" && p.Channel == "Email" && p.IsEnabled).ShouldBeTrue();
-        result.Value.Any(p => p.NotificationType == "ScheduleMissed" && p.Channel == "InApp" && !p.IsEnabled).ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(2);
+        resultValue.Any(p => p.NotificationType == "PipelineFailure" && p.Channel == "Email" && p.IsEnabled).ShouldBeTrue();
+        resultValue.Any(p => p.NotificationType == "ScheduleMissed" && p.Channel == "InApp" && !p.IsEnabled).ShouldBeTrue();
     }
 
     [Fact]
@@ -143,16 +142,15 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         // Arrange
         var userId = Guid.NewGuid();
         var gateway = new Mock<IConfigurationGateway>();
-        SetupQuery(gateway, GenericResult<IEnumerable<UserNotificationPreferenceConfiguration>>.Success(
-            Array.Empty<UserNotificationPreferenceConfiguration>()));
+        SetupQuery(gateway, Result<IEnumerable<UserNotificationPreferenceConfiguration>>.Succeeded(Array.Empty<UserNotificationPreferenceConfiguration>()));
         var sut = CreateService(gateway);
 
         // Act
         var result = await sut.GetPreferences(userId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeEmpty();
     }
 
     [Fact]
@@ -163,15 +161,14 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         // Arrange
         var userId = Guid.NewGuid();
         var gateway = new Mock<IConfigurationGateway>();
-        SetupQuery(gateway, GenericResult<IEnumerable<UserNotificationPreferenceConfiguration>>.Failure(
-            Mock.Of<Fdw.Messages.IGenericMessage>(m => m.Message == "connection lost")));
+        SetupQuery(gateway, Failure.From(Mock.Of<Fdw.Messages.IGenericMessage>(m => m.Message == "connection lost")));
         var sut = CreateService(gateway);
 
         // Act
         var result = await sut.GetPreferences(userId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("Failed to query notification preferences");
     }
@@ -193,27 +190,46 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         var result = await sut.GetPreferences(userId, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("Failed to query notification preferences");
     }
 
     [Fact]
-    [Trait("Priority", "P2")]
+    [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public async Task GetPreferencesRethrowsOperationCanceledExceptionWithoutWrappingIt()
+    public async Task GetPreferencesItsCallerCancelledComesBackCancelled()
     {
-        // Arrange
-        var userId = Guid.NewGuid();
-        var gateway = new Mock<IConfigurationGateway>();
+        // FDW-6066: a cancel of the caller's own token is returned as a cancel, not thrown at the caller.
+        using var caller = new CancellationTokenSource();
+        await caller.CancelAsync();
+        var gateway = new Mock<IConfigurationGateway>(MockBehavior.Strict);
         gateway.Setup(g => g.Execute<IEnumerable<UserNotificationPreferenceConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new OperationCanceledException());
-        var sut = CreateService(gateway);
+            .ThrowsAsync(new OperationCanceledException(caller.Token));
 
-        // Act & Assert
-        await Should.ThrowAsync<OperationCanceledException>(
-            () => sut.GetPreferences(userId, TestContext.Current.CancellationToken));
+        var result = await CreateService(gateway).GetPreferences(Guid.NewGuid(), caller.Token);
+
+        result.IsCancelled.ShouldBeTrue();
+        result.IsFailure.ShouldBeFalse();
+        result.ResultCode().ShouldBe(CancelledResult.ResultCode);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task GetPreferencesTreatsACancellationTheCallerDidNotAskForAsAFailedQuery()
+    {
+        var gateway = new Mock<IConfigurationGateway>(MockBehavior.Strict);
+        gateway.Setup(g => g.Execute<IEnumerable<UserNotificationPreferenceConfiguration>>(
+                It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException("gave up on its own"));
+
+        var result = await CreateService(gateway).GetPreferences(Guid.NewGuid(), TestContext.Current.CancellationToken);
+
+        result.IsCancelled.ShouldBeFalse();
+        result.IsFailure.ShouldBeTrue();
+        result.ResultCode().ShouldBe(71006);
     }
 
     // ─────────────────────────────────────────── SavePreferences ────────────────────────────────────────
@@ -226,8 +242,7 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         // Arrange
         var userId = Guid.NewGuid();
         var gateway = new Mock<IConfigurationGateway>();
-        SetupQuery(gateway, GenericResult<IEnumerable<UserNotificationPreferenceConfiguration>>.Failure(
-            Mock.Of<Fdw.Messages.IGenericMessage>(m => m.Message == "connection lost")));
+        SetupQuery(gateway, Failure.From(Mock.Of<Fdw.Messages.IGenericMessage>(m => m.Message == "connection lost")));
         var sut = CreateService(gateway);
         var preferences = new List<NotificationPreference>
         {
@@ -238,7 +253,7 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         var result = await sut.SavePreferences(userId, preferences, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("Failed to query notification preferences");
         gateway.Verify(
@@ -256,13 +271,12 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         var gateway = new Mock<IConfigurationGateway>();
         SetupQuerySequence(
             gateway,
-            GenericResult<IEnumerable<UserNotificationPreferenceConfiguration>>.Success(Array.Empty<UserNotificationPreferenceConfiguration>()),
-            GenericResult<IEnumerable<UserNotificationPreferenceConfiguration>>.Success(
-            [
+            Result<IEnumerable<UserNotificationPreferenceConfiguration>>.Succeeded(Array.Empty<UserNotificationPreferenceConfiguration>()),
+            Result<IEnumerable<UserNotificationPreferenceConfiguration>>.Succeeded([
                 Row(userId, "PipelineFailure", "Email", true),
             ]));
         var capturedCommandTypes = new List<string>();
-        SetupWriteCapturingCommandType(gateway, GenericResult<int>.Success(1), capturedCommandTypes);
+        SetupWriteCapturingCommandType(gateway, Result<int>.Succeeded(1), capturedCommandTypes);
         var sut = CreateService(gateway);
         var preferences = new List<NotificationPreference>
         {
@@ -273,10 +287,10 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         var result = await sut.SavePreferences(userId, preferences, TestContext.Current.CancellationToken);
 
         // Assert — round-tripped from the second query, not the echoed input.
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value.Count.ShouldBe(1);
-        result.Value[0].NotificationType.ShouldBe("PipelineFailure");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue.Count.ShouldBe(1);
+        resultValue[0].NotificationType.ShouldBe("PipelineFailure");
         capturedCommandTypes.ShouldHaveSingleItem();
         capturedCommandTypes[0].ShouldBe("Insert");
     }
@@ -291,16 +305,14 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         var gateway = new Mock<IConfigurationGateway>();
         SetupQuerySequence(
             gateway,
-            GenericResult<IEnumerable<UserNotificationPreferenceConfiguration>>.Success(
-            [
+            Result<IEnumerable<UserNotificationPreferenceConfiguration>>.Succeeded([
                 Row(userId, "PipelineFailure", "Email", false),
             ]),
-            GenericResult<IEnumerable<UserNotificationPreferenceConfiguration>>.Success(
-            [
+            Result<IEnumerable<UserNotificationPreferenceConfiguration>>.Succeeded([
                 Row(userId, "PipelineFailure", "Email", true),
             ]));
         var capturedCommandTypes = new List<string>();
-        SetupWriteCapturingCommandType(gateway, GenericResult<int>.Success(1), capturedCommandTypes);
+        SetupWriteCapturingCommandType(gateway, Result<int>.Succeeded(1), capturedCommandTypes);
         var sut = CreateService(gateway);
         var preferences = new List<NotificationPreference>
         {
@@ -311,9 +323,9 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         var result = await sut.SavePreferences(userId, preferences, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value[0].IsEnabled.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue[0].IsEnabled.ShouldBeTrue();
         capturedCommandTypes.ShouldHaveSingleItem();
         capturedCommandTypes[0].ShouldBe("Update");
     }
@@ -328,16 +340,14 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         var gateway = new Mock<IConfigurationGateway>();
         SetupQuerySequence(
             gateway,
-            GenericResult<IEnumerable<UserNotificationPreferenceConfiguration>>.Success(
-            [
+            Result<IEnumerable<UserNotificationPreferenceConfiguration>>.Succeeded([
                 Row(userId, "pipelinefailure", "email", false),
             ]),
-            GenericResult<IEnumerable<UserNotificationPreferenceConfiguration>>.Success(
-            [
+            Result<IEnumerable<UserNotificationPreferenceConfiguration>>.Succeeded([
                 Row(userId, "pipelinefailure", "email", true),
             ]));
         var capturedCommandTypes = new List<string>();
-        SetupWriteCapturingCommandType(gateway, GenericResult<int>.Success(1), capturedCommandTypes);
+        SetupWriteCapturingCommandType(gateway, Result<int>.Succeeded(1), capturedCommandTypes);
         var sut = CreateService(gateway);
         var preferences = new List<NotificationPreference>
         {
@@ -360,11 +370,10 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         // Arrange
         var userId = Guid.NewGuid();
         var gateway = new Mock<IConfigurationGateway>();
-        SetupQuery(gateway, GenericResult<IEnumerable<UserNotificationPreferenceConfiguration>>.Success(
-        [
+        SetupQuery(gateway, Result<IEnumerable<UserNotificationPreferenceConfiguration>>.Succeeded([
             Row(userId, "PipelineFailure", "Email", false),
         ]));
-        SetupWrite(gateway, GenericResult<int>.Failure(Mock.Of<Fdw.Messages.IGenericMessage>(m => m.Message == "write failed")));
+        SetupWrite(gateway, Failure.From(Mock.Of<Fdw.Messages.IGenericMessage>(m => m.Message == "write failed")));
         var sut = CreateService(gateway);
         var preferences = new List<NotificationPreference>
         {
@@ -375,9 +384,10 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         var result = await sut.SavePreferences(userId, preferences, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("Failed to persist notification preference");
+        result.Messages.ShouldContain(message => message.Message == "write failed");
     }
 
     [Fact]
@@ -388,9 +398,8 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         // Arrange
         var userId = Guid.NewGuid();
         var gateway = new Mock<IConfigurationGateway>();
-        SetupQuery(gateway, GenericResult<IEnumerable<UserNotificationPreferenceConfiguration>>.Success(
-            Array.Empty<UserNotificationPreferenceConfiguration>()));
-        SetupWrite(gateway, GenericResult<int>.Failure(Mock.Of<Fdw.Messages.IGenericMessage>(m => m.Message == "write failed")));
+        SetupQuery(gateway, Result<IEnumerable<UserNotificationPreferenceConfiguration>>.Succeeded(Array.Empty<UserNotificationPreferenceConfiguration>()));
+        SetupWrite(gateway, Failure.From(Mock.Of<Fdw.Messages.IGenericMessage>(m => m.Message == "write failed")));
         var sut = CreateService(gateway);
         var preferences = new List<NotificationPreference>
         {
@@ -401,9 +410,10 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         var result = await sut.SavePreferences(userId, preferences, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("Failed to persist notification preference");
+        result.Messages.ShouldContain(message => message.Message == "write failed");
     }
 
     [Fact]
@@ -414,8 +424,7 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         // Arrange
         var userId = Guid.NewGuid();
         var gateway = new Mock<IConfigurationGateway>();
-        SetupQuery(gateway, GenericResult<IEnumerable<UserNotificationPreferenceConfiguration>>.Success(
-            Array.Empty<UserNotificationPreferenceConfiguration>()));
+        SetupQuery(gateway, Result<IEnumerable<UserNotificationPreferenceConfiguration>>.Succeeded(Array.Empty<UserNotificationPreferenceConfiguration>()));
         gateway.Setup(g => g.Execute<int>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("write boom"));
         var sut = CreateService(gateway);
@@ -428,30 +437,69 @@ public sealed class SqlUserNotificationPreferenceServiceTests
         var result = await sut.SavePreferences(userId, preferences, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull();
         result.CurrentMessage.ShouldContain("Failed to query notification preferences");
     }
 
     [Fact]
-    [Trait("Priority", "P2")]
+    [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
-    public async Task SavePreferencesRethrowsOperationCanceledExceptionWithoutWrappingIt()
+    public async Task SavePreferencesItsCallerCancelledComesBackCancelled()
     {
-        // Arrange
-        var userId = Guid.NewGuid();
-        var gateway = new Mock<IConfigurationGateway>();
+        // FDW-6066: a cancel of the caller's own token is returned as a cancel, not thrown at the caller.
+        using var caller = new CancellationTokenSource();
+        await caller.CancelAsync();
+        var gateway = new Mock<IConfigurationGateway>(MockBehavior.Strict);
         gateway.Setup(g => g.Execute<IEnumerable<UserNotificationPreferenceConfiguration>>(
                 It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new OperationCanceledException());
-        var sut = CreateService(gateway);
+            .ThrowsAsync(new OperationCanceledException(caller.Token));
         var preferences = new List<NotificationPreference>
         {
             new() { NotificationType = "PipelineFailure", Channel = "Email", IsEnabled = true },
         };
 
-        // Act & Assert
-        await Should.ThrowAsync<OperationCanceledException>(
-            () => sut.SavePreferences(userId, preferences, TestContext.Current.CancellationToken));
+        var result = await CreateService(gateway).SavePreferences(Guid.NewGuid(), preferences, caller.Token);
+
+        result.IsCancelled.ShouldBeTrue();
+        result.IsFailure.ShouldBeFalse();
+        result.ResultCode().ShouldBe(CancelledResult.ResultCode);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task SavePreferencesTreatsACancellationTheCallerDidNotAskForAsAFailedQuery()
+    {
+        var gateway = new Mock<IConfigurationGateway>(MockBehavior.Strict);
+        gateway.Setup(g => g.Execute<IEnumerable<UserNotificationPreferenceConfiguration>>(
+                It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new OperationCanceledException("gave up on its own"));
+        var preferences = new List<NotificationPreference>
+        {
+            new() { NotificationType = "PipelineFailure", Channel = "Email", IsEnabled = true },
+        };
+
+        var result = await CreateService(gateway).SavePreferences(Guid.NewGuid(), preferences, TestContext.Current.CancellationToken);
+
+        result.IsCancelled.ShouldBeFalse();
+        result.IsFailure.ShouldBeTrue();
+        result.ResultCode().ShouldBe(71006);
+    }
+
+    [Fact]
+    [Trait("Priority", "P1")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ACancelledQueryPassesUpAsCancelledNotAsAFailedQuery()
+    {
+        // FDW-6830: a cancelled query is not QueryFailed.
+        var gateway = new Mock<IConfigurationGateway>();
+        SetupQuery(gateway, Cancelled.From(ResultsResultCodes.ByName("Cancelled")).ToResult<IEnumerable<UserNotificationPreferenceConfiguration>>());
+        var sut = CreateService(gateway);
+
+        var result = await sut.GetPreferences(Guid.NewGuid(), TestContext.Current.CancellationToken);
+
+        result.IsFailure.ShouldBeFalse();
+        result.ResultCode().ShouldBe(CancelledResult.ResultCode);
     }
 }

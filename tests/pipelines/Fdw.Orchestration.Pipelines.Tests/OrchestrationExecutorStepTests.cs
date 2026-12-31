@@ -1,3 +1,4 @@
+using Fdw.Messages;
 using Fdw.Orchestration.Abstractions;
 using Fdw.Orchestration.Abstractions.Resilience;
 using Fdw.Orchestration.Execution;
@@ -63,7 +64,7 @@ public class OrchestrationExecutorStepTests
         var stepExecutor = new Mock<IOrchestrationStepExecutor>();
         stepExecutor
             .Setup(e => e.Execute(It.IsAny<IOrchestrationStep>(), It.IsAny<IOrchestrationContext>(), It.IsAny<object?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IOrchestrationStepResult>.Success(output.Object));
+            .ReturnsAsync(Result<IOrchestrationStepResult>.Succeeded(output.Object));
 
         var services = ServicesHolding(stepExecutor.Object);
         var probe = new ProbeExecutor(services);
@@ -71,5 +72,32 @@ public class OrchestrationExecutorStepTests
         var result = await probe.Run(StepContext(services), TestContext.Current.CancellationToken);
 
         result.ShouldBe("42 rows");
+    }
+
+    [Fact]
+    public async Task ExecuteStepCore_StepExecutorFails_ThrowsTheFailureWhole()
+    {
+        var stepExecutor = new Mock<IOrchestrationStepExecutor>();
+        stepExecutor
+            .Setup(e => e.Execute(It.IsAny<IOrchestrationStep>(), It.IsAny<IOrchestrationContext>(), It.IsAny<object?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Failure.From(new GenericMessage(MessageSeverity.Error, "the source is closed", "SOURCE-71000")));
+
+        var services = ServicesHolding(stepExecutor.Object);
+        var probe = new ProbeExecutor(services);
+
+        var thrown = await Should.ThrowAsync<UnsuccessfulResultException>(() => probe.Run(StepContext(services), TestContext.Current.CancellationToken));
+
+        thrown.Message.ShouldBe("the source is closed");
+        thrown.Refusal.ShouldNotBeNull().Messages.ShouldHaveSingleItem().Code.ShouldBe("SOURCE-71000");
+    }
+
+    [Fact]
+    public void AStepResultMadeFromAFailureShowsItsReason()
+    {
+        var step = OrchestrationStepResult.Failure(
+            "load-customers", "Load customers", DateTimeOffset.UtcNow, Failure.From(new GenericMessage(MessageSeverity.Error, "the handler broke")));
+
+        step.Status.Name.ShouldBe("Failed");
+        step.ErrorMessage.ShouldBe("the handler broke");
     }
 }

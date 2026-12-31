@@ -80,7 +80,7 @@ public sealed class FilterOperatorTranslationTests
         // Assert — refused specifically as UnsupportedFilterOperator, never sent as "Name=Patriots".
         // A bare IsSuccess check isn't enough: the catch-all in Translate turns ANY exception into a
         // failure too, so that alone would also pass if this were crashing instead of refusing.
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldContain(m => IsUnsupportedFilterOperator(m));
     }
 
@@ -111,7 +111,7 @@ public sealed class FilterOperatorTranslationTests
             command.Object, Container().Object, Context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldContain(m => IsUnsupportedFilterOperator(m));
     }
 
@@ -139,9 +139,9 @@ public sealed class FilterOperatorTranslationTests
             command.Object, Container().Object, Context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        DecodedUri(result.Value!).ShouldContain("Name=Patriots");
-        DecodedUri(result.Value!).ShouldContain("Conference=AFC");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        DecodedUri(resultValue!).ShouldContain("Name=Patriots");
+        DecodedUri(resultValue!).ShouldContain("Conference=AFC");
     }
 
     [Fact]
@@ -159,8 +159,8 @@ public sealed class FilterOperatorTranslationTests
             command.Object, Container().Object, Context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.RequestUri!.ToString().ShouldContain("Name=Patriots");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.RequestUri!.ToString().ShouldContain("Name=Patriots");
     }
 
     [Theory]
@@ -231,8 +231,8 @@ public sealed class FilterOperatorTranslationTests
             command.Object, Container().Object, Context, TestContext.Current.CancellationToken);
 
         // Assert — OData genuinely supports every operator, so this must succeed, not refuse
-        result.IsSuccess.ShouldBeTrue();
-        DecodedUri(result.Value!).ShouldContain(expectedFragment);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        DecodedUri(resultValue!).ShouldContain(expectedFragment);
     }
 
     [Theory]
@@ -257,8 +257,8 @@ public sealed class FilterOperatorTranslationTests
             command.Object, Container().Object, Context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        DecodedUri(result.Value!).ShouldContain(expectedFragment);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        DecodedUri(resultValue!).ShouldContain(expectedFragment);
     }
 
     [Fact]
@@ -280,8 +280,8 @@ public sealed class FilterOperatorTranslationTests
             command.Object, Container().Object, Context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var decoded = DecodedUri(result.Value!);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var decoded = DecodedUri(resultValue!);
         decoded.ShouldContain($"Id eq {id}");
         decoded.ShouldNotContain("guid'");
     }
@@ -302,8 +302,8 @@ public sealed class FilterOperatorTranslationTests
             command.Object, Container().Object, Context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        DecodedUri(result.Value!).ShouldContain("Name eq 'O''Brien'");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        DecodedUri(resultValue!).ShouldContain("Name eq 'O''Brien'");
     }
 
     [Fact]
@@ -324,8 +324,8 @@ public sealed class FilterOperatorTranslationTests
             command.Object, Container().Object, Context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        DecodedUri(result.Value!).ShouldContain("Name eq null");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        DecodedUri(resultValue!).ShouldContain("Name eq null");
     }
 
     [Fact]
@@ -347,8 +347,8 @@ public sealed class FilterOperatorTranslationTests
             command.Object, Container().Object, Context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var decoded = DecodedUri(result.Value!);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var decoded = DecodedUri(resultValue!);
         decoded.ShouldContain("Name ne null");
         decoded.ShouldNotContain("Name eq null");
     }
@@ -395,7 +395,7 @@ public sealed class FilterOperatorTranslationTests
             command.Object, Container().Object, Context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldContain(m => IsUnsupportedFilterOperator(m));
     }
 
@@ -432,7 +432,7 @@ public sealed class FilterOperatorTranslationTests
             command.Object, Container().Object, Context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.Messages.ShouldContain(m => IsUnsupportedFilterOperator(m));
     }
 
@@ -460,8 +460,8 @@ public sealed class FilterOperatorTranslationTests
             command.Object, Container().Object, Context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var decoded = DecodedUri(result.Value!);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var decoded = DecodedUri(resultValue!);
         decoded.ShouldContain("filter[Name]=Patriots");
         decoded.ShouldContain("filter[Conference]=AFC");
     }
@@ -488,8 +488,8 @@ public sealed class FilterOperatorTranslationTests
             command.Object, Container().Object, Context, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        var decoded = DecodedUri(result.Value!);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        var decoded = DecodedUri(resultValue!);
         decoded.ShouldContain("Conference in ('AFC','NFC')");
         decoded.ShouldNotContain("System.Collections");
     }

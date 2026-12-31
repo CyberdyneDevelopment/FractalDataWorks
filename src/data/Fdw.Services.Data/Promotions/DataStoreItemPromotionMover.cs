@@ -28,11 +28,11 @@ namespace Fdw.Services.Data.Promotions;
 internal sealed class DataStoreItemPromotionMover : IWorkspaceResourceMover
 {
     private readonly string _kindName;
-    private readonly Func<Guid, CancellationToken, Task<IGenericResult<DataStoreItemLocation?>>> _find;
+    private readonly Func<Guid, CancellationToken, Task<Result<DataStoreItemLocation?>>> _find;
     private readonly Func<DataStoreItemLocation, PromotionDependency> _reaches;
     private readonly IConfigurationPlacement _placement;
     private readonly IDataStoreItemOwnership _ownership;
-    private readonly ILogger _logger;
+    private readonly ILogger<DataStoreItemPromotionMover> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="DataStoreItemPromotionMover"/> class.</summary>
     /// <param name="kindName">The kind it moves: <see cref="DataPathItemType.KindName"/> or <see cref="DataContainerItemType.KindName"/>.</param>
@@ -43,45 +43,50 @@ internal sealed class DataStoreItemPromotionMover : IWorkspaceResourceMover
     /// <param name="logger">The logger.</param>
     internal DataStoreItemPromotionMover(
         string kindName,
-        Func<Guid, CancellationToken, Task<IGenericResult<DataStoreItemLocation?>>> find,
+        Func<Guid, CancellationToken, Task<Result<DataStoreItemLocation?>>> find,
         Func<DataStoreItemLocation, PromotionDependency> reaches,
         IConfigurationPlacement placement,
         IDataStoreItemOwnership ownership,
-        ILogger? logger)
+        ILogger<DataStoreItemPromotionMover>? logger)
     {
         _kindName = kindName;
         _find = find;
         _reaches = reaches;
         _placement = placement;
         _ownership = ownership;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<DataStoreItemPromotionMover>.Instance;
     }
 
     /// <inheritdoc />
     public IWorkspaceItemType Kind => WorkspaceItemTypes.ByName(_kindName);
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IPreparedMove>> Prepare(PromotionMoveRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IPreparedMove>> Prepare(PromotionMoveRequest request, CancellationToken cancellationToken = default)
     {
-        WorkspacePromotionMoverLog.PreparingDataStoreItem(_logger, _kindName, request.ItemId, request.Target.Name);
+        WorkspacePromotionMoverLog<DataStoreItemPromotionMover>.PreparingDataStoreItem(_logger, _kindName, request.ItemId, request.Target.Name);
         var located = await _find(request.ItemId, cancellationToken).ConfigureAwait(false);
-        if (located.IsFailure)
-            return located.ToNewResult<IPreparedMove>();
+        if (located.IsFailure || located.IsCancelled)
+            return located.PassUp<IPreparedMove>();
 
-        if (located.Value is not { } location)
-            return GenericResult<IPreparedMove>.Failure(WorkspacePromotionMoverLog.ItemNotRead(_logger, _kindName, request.ItemId));
+        if (!located.HasSucceeded(out var locatedValue) || locatedValue is not { } location)
+            return Failure.From(WorkspacePromotionMoverLog<DataStoreItemPromotionMover>.ItemNotRead(_logger, _kindName, request.ItemId));
 
         var owners = await _ownership.Owners(location.Store.Id, cancellationToken).ConfigureAwait(false);
-        if (owners.IsFailure || owners.Value is not { } held)
-            return owners.ToNewResult<IPreparedMove>();
+        if (!owners.HasSucceeded(out var ownersValue) || ownersValue is not { } held)
+            return owners.PassUp<IPreparedMove>();
 
         var permitted = await _ownership.MayWrite(location.Store.Id, location.Address, held.Of(location.Path, location.Container), cancellationToken).ConfigureAwait(false);
+        if (permitted.IsCancelled)
+            return permitted.PassUp<IPreparedMove>();
+
         if (permitted.IsFailure && !FailureCategory.IsForbidden(permitted))
-            return permitted.ToNewResult<IPreparedMove>();
+            return permitted.PassUp<IPreparedMove>();
 
         // A refusal by the lend rule is the move's own refusal, judged with the others; the move then holds no permit, as PreparedDataStoreItemMove states.
-        IReadOnlyList<IGenericResult> refusals = permitted.IsFailure ? [permitted] : [];
-        return GenericResult<IPreparedMove>.Success(new PreparedDataStoreItemMove(
-            _kindName, _placement, _ownership, location, request, permitted.IsSuccess ? permitted.Value : null, [_reaches(location)], refusals, _logger));
+        IReadOnlyList<Result> refusals = permitted.HasSucceeded(out var permit) ? [] : [permitted.WithoutValue()];
+        return Result<IPreparedMove>.Succeeded(new PreparedDataStoreItemMove(
+            _kindName, _placement, _ownership, location, request, permit, [_reaches(location)], refusals, _logger));
     }
 }

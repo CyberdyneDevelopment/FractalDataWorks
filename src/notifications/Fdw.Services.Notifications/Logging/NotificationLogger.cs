@@ -9,8 +9,9 @@ namespace Fdw.Services.Notifications.Logging;
 /// Static logger class for notification service operations.
 /// Uses EventIds 7501-7600.
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("NOTIFICATION")]
-public static partial class NotificationLogger
+public static partial class NotificationLogger<T>
 {
     // ========================================
     // Dispatcher Operations (7501-7520)
@@ -24,7 +25,7 @@ public static partial class NotificationLogger
         Level = LogLevel.Debug,
         Message = "Sending notification via channel {channel} to {recipientCount} recipients")]
     public static partial IGenericMessage SendingNotification(
-        ILogger logger,
+        ILogger<T> logger,
         string channel,
         int recipientCount);
 
@@ -36,7 +37,7 @@ public static partial class NotificationLogger
         Level = LogLevel.Information,
         Message = "Notification {requestId} sent successfully via {channel}")]
     public static partial IGenericMessage NotificationSent(
-        ILogger logger,
+        ILogger<T> logger,
         string requestId,
         string channel);
 
@@ -48,7 +49,7 @@ public static partial class NotificationLogger
         Level = LogLevel.Error,
         Message = "Failed to send notification {requestId} via {channel}: {error}")]
     public static partial IGenericMessage NotificationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string requestId,
         string channel,
         string error);
@@ -61,7 +62,7 @@ public static partial class NotificationLogger
         Level = LogLevel.Error,
         Message = "Notification channel {channel} not found or not available")]
     public static partial IGenericMessage ChannelNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string channel);
 
     /// <summary>
@@ -72,7 +73,7 @@ public static partial class NotificationLogger
         Level = LogLevel.Debug,
         Message = "Sending batch of {count} notifications")]
     public static partial IGenericMessage SendingBatch(
-        ILogger logger,
+        ILogger<T> logger,
         int count);
 
     /// <summary>
@@ -83,9 +84,22 @@ public static partial class NotificationLogger
         Level = LogLevel.Information,
         Message = "Batch complete: {successCount} succeeded, {failCount} failed")]
     public static partial IGenericMessage BatchComplete(
-        ILogger logger,
+        ILogger<T> logger,
         int successCount,
         int failCount);
+
+    /// <summary>
+    /// Logs that the caller cancelled a batch before it was sent in full. A cancel is not a failure, so the line sits in band 1 and the batch
+    /// is returned through <c>Cancelled.From</c> (FDW-6066).
+    /// </summary>
+    [MessageLogging(
+        EventId = 11007,
+        Level = LogLevel.Information,
+        Message = "Batch cancelled by its caller after {sentCount} of {totalCount} notifications")]
+    public static partial IGenericMessage BatchCancelled(
+        ILogger<T> logger,
+        int sentCount,
+        int totalCount);
 
     // ========================================
     // Email Operations (7521-7540)
@@ -99,7 +113,7 @@ public static partial class NotificationLogger
         Level = LogLevel.Debug,
         Message = "Connecting to SMTP server {host}:{port}")]
     public static partial IGenericMessage ConnectingToSmtp(
-        ILogger logger,
+        ILogger<T> logger,
         string host,
         int port);
 
@@ -110,7 +124,7 @@ public static partial class NotificationLogger
         EventId = 11005,
         Level = LogLevel.Debug,
         Message = "Authenticating with SMTP server")]
-    public static partial IGenericMessage SmtpAuthenticating(ILogger logger);
+    public static partial IGenericMessage SmtpAuthenticating(ILogger<T> logger);
 
     /// <summary>
     /// Logs when email is sent.
@@ -120,7 +134,7 @@ public static partial class NotificationLogger
         Level = LogLevel.Debug,
         Message = "Email sent to {recipientCount} recipients")]
     public static partial IGenericMessage EmailSent(
-        ILogger logger,
+        ILogger<T> logger,
         int recipientCount);
 
     /// <summary>
@@ -131,7 +145,7 @@ public static partial class NotificationLogger
         Level = LogLevel.Error,
         Message = "Failed to connect to SMTP server: {error}")]
     public static partial IGenericMessage SmtpConnectionFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string error);
 
@@ -143,7 +157,7 @@ public static partial class NotificationLogger
         Level = LogLevel.Error,
         Message = "Failed to send email: {error}")]
     public static partial IGenericMessage EmailSendFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string error);
 
@@ -163,7 +177,7 @@ public static partial class NotificationLogger
         Level = LogLevel.Debug,
         Message = "Sending webhook notification to {url}")]
     public static partial IGenericMessage SendingWebhookNotification(
-        ILogger logger,
+        ILogger<T> logger,
         string url);
 
     /// <summary>
@@ -174,7 +188,7 @@ public static partial class NotificationLogger
         Level = LogLevel.Debug,
         Message = "Webhook notification sent, received status {statusCode}")]
     public static partial IGenericMessage WebhookSent(
-        ILogger logger,
+        ILogger<T> logger,
         int statusCode);
 
     /// <summary>
@@ -185,7 +199,7 @@ public static partial class NotificationLogger
         Level = LogLevel.Error,
         Message = "Webhook call failed: {error}")]
     public static partial IGenericMessage WebhookFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string error);
 
@@ -201,7 +215,7 @@ public static partial class NotificationLogger
         Level = LogLevel.Warning,
         Message = "Notification request validation failed: {reason}")]
     public static partial IGenericMessage ValidationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string reason);
 
     /// <summary>
@@ -211,7 +225,7 @@ public static partial class NotificationLogger
         EventId = 21000,
         Level = LogLevel.Warning,
         Message = "Notification request has no recipients")]
-    public static partial IGenericMessage NoRecipients(ILogger logger);
+    public static partial IGenericMessage NoRecipients(ILogger<T> logger);
 
     /// <summary>
     /// Logs when message is empty.
@@ -220,7 +234,7 @@ public static partial class NotificationLogger
         EventId = 20000,
         Level = LogLevel.Warning,
         Message = "Notification message cannot be empty")]
-    public static partial IGenericMessage EmptyMessage(ILogger logger);
+    public static partial IGenericMessage EmptyMessage(ILogger<T> logger);
 
     // ========================================
     // Configuration Operations (7591-7600)
@@ -233,7 +247,7 @@ public static partial class NotificationLogger
         EventId = 11011,
         Level = LogLevel.Debug,
         Message = "Registering notification services")]
-    public static partial IGenericMessage RegisteringServices(ILogger logger);
+    public static partial IGenericMessage RegisteringServices(ILogger<T> logger);
 
     /// <summary>
     /// Logs when a notification channel is registered.
@@ -243,7 +257,7 @@ public static partial class NotificationLogger
         Level = LogLevel.Debug,
         Message = "Registered notification channel: {channel}")]
     public static partial IGenericMessage ChannelRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string channel);
 
     /// <summary>
@@ -254,7 +268,7 @@ public static partial class NotificationLogger
         Level = LogLevel.Warning,
         Message = "Email configuration is not valid: {reason}")]
     public static partial IGenericMessage InvalidEmailConfiguration(
-        ILogger logger,
+        ILogger<T> logger,
         string reason);
 
 }

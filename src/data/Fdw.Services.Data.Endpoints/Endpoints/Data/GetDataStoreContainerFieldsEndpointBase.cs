@@ -37,13 +37,15 @@ public abstract class GetDataStoreContainerFieldsEndpointBase
 
     /// <summary>Reads the container's fields, marking which its own keys list.</summary>
     /// <remarks>A store that does not exist fails as not found; a container with no fields answers an empty list.</remarks>
-    protected override async Task<IGenericResult<List<DataStoreFieldResponse>?>> FindByIdentifier(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<DataStoreFieldResponse>?>> FindByIdentifier(
         DataStoreContainerRequest request, CancellationToken ct)
     {
         var fields = await ContainerFields.Get(_dataStoreProvider, request.Name, request.ContainerId, ct).ConfigureAwait(false);
-        return fields.IsFailure
-            ? fields.ToNewResult<List<DataStoreFieldResponse>?>()
-            : GenericResult<List<DataStoreFieldResponse>?>.Success(fields.Value);
+        return !fields.HasSucceeded(out var fieldsValue)
+            ? fields.PassUp<List<DataStoreFieldResponse>?>()
+            : fieldsValue is null ? Result<List<DataStoreFieldResponse>?>.NoValue() : Result<List<DataStoreFieldResponse>?>.Succeeded(fieldsValue);
     }
 
     /// <summary>

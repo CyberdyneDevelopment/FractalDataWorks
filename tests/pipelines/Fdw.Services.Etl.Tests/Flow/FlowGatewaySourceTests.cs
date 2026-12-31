@@ -39,15 +39,15 @@ public sealed class FlowGatewaySourceTests
                 rows.AddRange(batch.Rows);
             }
 
-            return Task.FromResult<IGenericResult>(GenericResult.Success());
+            return Task.FromResult<Result>(Result.Succeeded());
         });
         var graph = Graph(
-            [FlowGatewaySource.ForDataSet("src", fake.Provider.ByName("Main")!, "Orders", pageSize: 2), sink],
+            [FlowGatewaySource.ForDataSet<FlowGatewaySourceTests>("src", fake.Provider.ByName("Main")!, "Orders", pageSize: 2), sink],
             [Link("src", "dst")]);
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         Ids(rows).ShouldBe([0, 1, 2, 3, 4]);
         batches.ShouldBe([2, 2, 1]);
         events.ShouldBe(["open", "closed after 5"]);
@@ -65,17 +65,17 @@ public sealed class FlowGatewaySourceTests
             .Returns((IDataCommand command, DataStoreTarget _, CancellationToken _) =>
             {
                 asked = command;
-                return Task.FromResult<IGenericResult<IRecordSource<DataRecord>>>(
-                    GenericResult<IRecordSource<DataRecord>>.Success(new CountingRecordSource([.. PagedSourceGateway.Rows(3)], [])));
+                return Task.FromResult<Result<IRecordSource<DataRecord>>>(
+                    Result<IRecordSource<DataRecord>>.Succeeded(new CountingRecordSource([.. PagedSourceGateway.Rows(3)], [])));
             });
         var (sink, rows) = Sink("dst");
         var graph = Graph(
-            [FlowGatewaySource.ForContainer("src", gateway.Object, "Store", null, "Orders", pageSize: 2), sink],
+            [FlowGatewaySource.ForContainer<FlowGatewaySourceTests>("src", gateway.Object, "Store", null, "Orders", pageSize: 2), sink],
             [Link("src", "dst")]);
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         rows.Count.ShouldBe(3);
         var query = asked.ShouldBeAssignableTo<IQueryCommand>().ShouldNotBeNull();
         query.Paging.ShouldBeNull();
@@ -94,7 +94,7 @@ public sealed class FlowGatewaySourceTests
         var fake = new PagedSourceGateway(PagedSourceGateway.Rows(5), events, failReads: true);
         var (sink, rows) = Sink("dst");
         var graph = Graph(
-            [FlowGatewaySource.ForDataSet("src", fake.Provider.ByName("Main")!, "Orders", pageSize: 2), sink],
+            [FlowGatewaySource.ForDataSet<FlowGatewaySourceTests>("src", fake.Provider.ByName("Main")!, "Orders", pageSize: 2), sink],
             [Link("src", "dst")]);
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
@@ -115,10 +115,10 @@ public sealed class FlowGatewaySourceTests
         var gateway = new Mock<IDataGateway>();
         gateway
             .Setup(g => g.OpenRecordSource(It.IsAny<IDataCommand>(), It.IsAny<DataSetTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRecordSource<DataRecord>>.Success(new FailingAfter(2, events)));
+            .ReturnsAsync(Result<IRecordSource<DataRecord>>.Succeeded(new FailingAfter(2, events)));
         var (sink, _) = Sink("dst");
         var graph = Graph(
-            [FlowGatewaySource.ForDataSet("src", gateway.Object, "Orders", pageSize: 10), sink],
+            [FlowGatewaySource.ForDataSet<FlowGatewaySourceTests>("src", gateway.Object, "Orders", pageSize: 10), sink],
             [Link("src", "dst")]);
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
@@ -138,9 +138,9 @@ public sealed class FlowGatewaySourceTests
         var fake = new PagedSourceGateway([], []);
         var gateway = fake.Provider.ByName("Main")!;
 
-        Should.Throw<System.ArgumentException>(() => FlowGatewaySource.ForDataSet("src", gateway, " ", 10));
-        Should.Throw<System.ArgumentOutOfRangeException>(() => FlowGatewaySource.ForDataSet("src", gateway, "Orders", 0));
-        Should.Throw<System.ArgumentException>(() => FlowGatewaySource.ForContainer("src", gateway, "Store", null, "", 10));
+        Should.Throw<System.ArgumentException>(() => FlowGatewaySource.ForDataSet<FlowGatewaySourceTests>("src", gateway, " ", 10));
+        Should.Throw<System.ArgumentOutOfRangeException>(() => FlowGatewaySource.ForDataSet<FlowGatewaySourceTests>("src", gateway, "Orders", 0));
+        Should.Throw<System.ArgumentException>(() => FlowGatewaySource.ForContainer<FlowGatewaySourceTests>("src", gateway, "Store", null, "", 10));
     }
 
     // A read that hands out some rows and then fails, as a connection that drops part way does.
@@ -148,14 +148,17 @@ public sealed class FlowGatewaySourceTests
     {
         public RecordSchema Schema { get; } = CountingRecordSource.SchemaOf(["Id"]);
 
-        public IEnumerable<IGenericResult<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
+        public IEnumerable<Result<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
 
-        public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+        public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             for (var i = 0; i < good; i++)
-                yield return GenericResult<DataRecord>.Success(new DataRecord(Schema, [i]));
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return Result<DataRecord>.Succeeded(new DataRecord(Schema, [i]));
+            }
 
-            yield return GenericResult<DataRecord>.Failure(new GenericMessage("connection dropped"));
+            yield return Failure.From(new GenericMessage("connection dropped"));
             await Task.CompletedTask;
         }
 

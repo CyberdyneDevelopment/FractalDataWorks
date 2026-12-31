@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Results;
 using Fdw.Services.Quality;
@@ -55,22 +56,22 @@ public abstract class ResolveDataSetAnnotationEndpointBase : Endpoint<DataSetAnn
     {
         var getResult = await _provider.Get(req.AnnotationId, ct).ConfigureAwait(false);
 
-        if (!getResult.IsSuccess)
+        if (!getResult.HasSucceeded(out var getResultValue))
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(getResult, HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        if (getResult.Value is not { } annotation)
+        if (getResultValue is not { } annotation)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(DataSetAnnotationLog.ResolveDataSetAnnotationNotFound(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(DataSetAnnotationLog<ResolveDataSetAnnotationEndpointBase>.ResolveDataSetAnnotationNotFound(Logger.ForOwner<ResolveDataSetAnnotationEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var refusal = Refuse(annotation, req.AnnotationId.ToString());
         if (refusal is not null)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(refusal), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(refusal), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -88,26 +89,27 @@ public abstract class ResolveDataSetAnnotationEndpointBase : Endpoint<DataSetAnn
             return;
         }
 
-        var names = await DataSetAnnotationTags.Read(_tags, _dataSets, annotation.DataSetName, Logger, ct).ConfigureAwait(false);
-        if (names.IsFailure || names.Value is null)
+        var names = await DataSetAnnotationTags.Read(_tags, _dataSets, annotation.DataSetName, Logger.ForOwner<ResolveDataSetAnnotationEndpointBase>(), ct).ConfigureAwait(false);
+        if (!names.HasSucceeded(out var namesValue) || namesValue is null)
         {
             await Send.ResultAsync(ResultHttpStatusMapper.Answer(names, HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var dto = MapToDto(annotation);
-        dto.Tags = names.Value;
+        dto.Tags = namesValue;
         await Send.OkAsync(dto, ct).ConfigureAwait(false);
     }
 
+    [ReturnsResultCodes(22750, 42750)]
     private IGenericMessage? Refuse(IDataSetAnnotationImplementationConfiguration annotation, string annotationId)
     {
         if (annotation.IsResolved)
         {
-            return DataSetAnnotationLog.AlreadyResolved(Logger, annotationId);
+            return DataSetAnnotationLog<ResolveDataSetAnnotationEndpointBase>.AlreadyResolved(Logger.ForOwner<ResolveDataSetAnnotationEndpointBase>(), annotationId);
         }
 
-        return CallerId() is null ? DataSetAnnotationLog.ResolverUnknown(Logger, annotationId) : null;
+        return CallerId() is null ? DataSetAnnotationLog<ResolveDataSetAnnotationEndpointBase>.ResolverUnknown(Logger.ForOwner<ResolveDataSetAnnotationEndpointBase>(), annotationId) : null;
     }
 
     private Guid? CallerId()

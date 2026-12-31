@@ -44,7 +44,9 @@ public abstract class ListScriptsEndpointBase : CrudPageEndpointBase<ISqlScriptI
         "another page follows.";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConfigurationPage<ISqlScriptImplementationConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ConfigurationPage<ISqlScriptImplementationConfiguration>>> LoadPage(PaginatedListRequest paging, CancellationToken ct) =>
         _provider.Get(
             new DomainQuery(Search.IdFilter(nameof(DomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
             ConfigurationLevels.RecordOnly,
@@ -56,11 +58,13 @@ public abstract class ListScriptsEndpointBase : CrudPageEndpointBase<ISqlScriptI
         ValueTask.FromResult(!string.IsNullOrWhiteSpace(item.Name));
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ScriptSummaryPayload>> ToSummary(ISqlScriptImplementationConfiguration item, CancellationToken ct) =>
-        Task.FromResult<IGenericResult<ScriptSummaryPayload>>(item is SqlScriptConfiguration script
-            ? GenericResult<ScriptSummaryPayload>.Success(new ScriptSummaryPayload
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ScriptSummaryPayload>> ToSummary(ISqlScriptImplementationConfiguration item, CancellationToken ct) =>
+        Task.FromResult<Result<ScriptSummaryPayload>>(item is SqlScriptConfiguration script
+            ? Result<ScriptSummaryPayload>.Succeeded(new ScriptSummaryPayload
             {
                 Name = script.Name, Description = script.Description, Connection = script.DataStoreName, Kind = script.Kind,
             })
-            : GenericResult<ScriptSummaryPayload>.Failure(ScriptEndpointLog.NotASqlScript(Logger, item.Name, item.Implementation)));
+            : Failure.From(ScriptEndpointLog<CrudPageEndpointBase<ISqlScriptImplementationConfiguration, ScriptSummaryPayload>>.NotASqlScript(Logger, item.Name, item.Implementation)));
 }

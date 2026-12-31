@@ -2,6 +2,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Data.DataSets.Abstractions;
 using Fdw.Data.Transformations.Configuration;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Etl.Graphs;
@@ -40,7 +41,7 @@ public abstract class UpdateGraphEndpointBase : CrudUpdateEndpointBase<GraphPayl
         IDataSetConfigurationProvider dataSets) : base(logger)
     {
         _provider = provider;
-        _chains = new StageChainLookup(transformations, logger);
+        _chains = new StageChainLookup(transformations, logger.ForOwner<StageChainLookup>());
         _dataSets = dataSets;
     }
 
@@ -62,56 +63,60 @@ public abstract class UpdateGraphEndpointBase : CrudUpdateEndpointBase<GraphPayl
     protected override string GetResourceIdentifier(GraphPayload request) => request.Name;
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<GraphPayload?>> FindForUpdate(GraphPayload request, CancellationToken ct) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<GraphPayload?>> FindForUpdate(GraphPayload request, CancellationToken ct) =>
         GraphRead.Find(_provider, request.Name, Logger, ct);
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<GraphPayload>> Update(GraphPayload request, GraphPayload existing, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<GraphPayload>> Update(GraphPayload request, GraphPayload existing, CancellationToken ct)
     {
         // A failed read is passed up with its own code; only a pipeline that is not there answers ConfigurationNotFound (FDW-8952).
         var original = (await _provider.Get(request.Name, ct).ConfigureAwait(false)).WhenAbsent(
-            () => GenericResult<IPipelineImplementationConfiguration>.Failure(ServicesResultCodes.ByName("ConfigurationNotFound"), Logger));
-        if (original.IsFailure)
+            () => Failure.From(ServicesResultCodes.ByName("ConfigurationNotFound"), Logger));
+        if (!original.HasSucceeded(out var originalValue))
         {
-            return original.ToNewResult<GraphPayload>();
+            return original.PassUp<GraphPayload>();
         }
 
-        var stored = original.Value!;
+        var stored = originalValue!;
 
         // A pipeline's type does not change in an update: the request leaves it out (the stored one is kept) or states the stored one (FDW-6718).
         var type = GraphUpdateType.Choose(request.Implementation, stored.Implementation, Logger);
-        if (type.IsFailure || type.Value is null)
+        if (!type.HasSucceeded(out var typeValue) || typeValue is null)
         {
-            return type.ToNewResult<GraphPayload>();
+            return type.PassUp<GraphPayload>();
         }
 
-        request.Implementation = type.Value;
+        request.Implementation = typeValue;
         var graph = GraphPayloadReader.Read(request, stored.Id, await GraphChainLookup.Resolve(_chains, request, ct).ConfigureAwait(false), Logger);
-        if (graph.IsFailure || graph.Value is null)
+        if (!graph.HasSucceeded(out var graphValue) || graphValue is null)
         {
-            return graph.ToNewResult<GraphPayload>();
+            return graph.PassUp<GraphPayload>();
         }
 
-        var limits = await GraphRunLimitJudgment.Judge(graph.Value, Resolve<IEffectiveSettingsProvider>(), RunTenant.Of(new ClaimsPrincipalAuthenticationContext(User)), Logger, ct).ConfigureAwait(false);
-        if (limits.IsFailure)
+        var limits = await GraphRunLimitJudgment.Judge(graphValue, Resolve<IEffectiveSettingsProvider>(), RunTenant.Of(new ClaimsPrincipalAuthenticationContext(User)), Logger, ct).ConfigureAwait(false);
+        if (!limits.IsSuccess)
         {
-            return limits.ToNewResult<GraphPayload>();
+            return limits.PassUp<GraphPayload>();
         }
 
         // Why the stored organization is carried over (FDW-4362): the payload never states which organization owns the pipeline (a caller cannot assign one), and the graph is
         // rebuilt from the payload alone, so without this every save through the API cleared the owner that the run events and the organization's map are keyed on.
-        graph.Value.OrganizationId = stored.OrganizationId;
+        graphValue.OrganizationId = stored.OrganizationId;
 
         // Why: a graph write states no component id, so a component that stays takes the stored one by its name, and what refers to it stays on it (FDW-8120).
-        GraphComponentIdentity.Keep(stored, graph.Value);
+        GraphComponentIdentity.Keep(stored, graphValue);
 
         // An update cannot move a pipeline to another organization (FDW-4573): naming the one it already belongs to, or none, is fine.
         var unchanged = PipelineOwner.OrganizationUnchanged(Logger, request.Name, stored.OrganizationId, request.OrgId);
-        if (unchanged.IsFailure)
+        if (!unchanged.IsSuccess)
         {
-            return unchanged.ToNewResult<GraphPayload>();
+            return unchanged.PassUp<GraphPayload>();
         }
 
-        return await GraphSave.Update(_provider, graph.Value, _dataSets, Resolve<IDataStoreConfigurationProvider>(), GraphScriptPermission.For(HttpContext), GraphHostStorePermission.For(HttpContext), Logger, ct).ConfigureAwait(false);
+        return await GraphSave.Update(_provider, graphValue, _dataSets, Resolve<IDataStoreConfigurationProvider>(), GraphScriptPermission.For(HttpContext), GraphHostStorePermission.For(HttpContext), Logger, ct).ConfigureAwait(false);
     }
 }

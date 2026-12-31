@@ -42,7 +42,9 @@ public abstract class CalculationOperationBase : TypeOptionBase<CalculationOpera
     }
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<object>> Calculate(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Task<Result<object>> Calculate(
         IReadOnlyDictionary<string, object?> parameters,
         CancellationToken cancellationToken = default);
 }

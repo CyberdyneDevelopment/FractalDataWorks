@@ -15,8 +15,8 @@ public sealed class ConfigurationInstanceSummaryPayload
     public string ServiceType { get; set; } = string.Empty;
     /// <summary>Gets or sets the category.</summary>
     public string Category { get; set; } = string.Empty;
-    /// <summary>Gets or sets the creation timestamp.</summary>
-    public DateTime CreatedAt { get; set; }
+    /// <summary>Gets or sets the creation timestamp, or null when none is stored.</summary>
+    public DateTime? CreatedAt { get; set; }
     /// <summary>Gets or sets the last modification timestamp.</summary>
     public DateTime? ModifiedAt { get; set; }
 }

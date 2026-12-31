@@ -25,7 +25,7 @@ public sealed class HttpProtocolTranslatorAdapterTests
         var protocol = new Mock<IHttpProtocol>();
         protocol
             .Setup(p => p.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<HttpProtocolContext>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<HttpRequestMessage>.Success(new HttpRequestMessage(HttpMethod.Delete, "/customers")));
+            .ReturnsAsync(Result<HttpRequestMessage>.Succeeded(new HttpRequestMessage(HttpMethod.Delete, "/customers")));
         return (new HttpProtocolTranslatorAdapter(protocol.Object, default), protocol);
     }
 
@@ -45,7 +45,7 @@ public sealed class HttpProtocolTranslatorAdapterTests
 
         var result = await adapter.Translate(new DeleteCommand(), Container(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeFalse();
+        result.HasSucceeded(out _).ShouldBeFalse();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("AllRows()");
         protocol.Verify(
             p => p.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<HttpProtocolContext>(), It.IsAny<CancellationToken>()),
@@ -81,7 +81,7 @@ public sealed class HttpProtocolTranslatorAdapterTests
 
         var result = await adapter.Translate(new DeleteCommand { AllRows = true }, Container(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         protocol.Verify(
             p => p.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<HttpProtocolContext>(), It.IsAny<CancellationToken>()),
             Times.Once);
@@ -96,7 +96,7 @@ public sealed class HttpProtocolTranslatorAdapterTests
 
         var result = await adapter.Translate(new QueryCommand<object>(), Container(), NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
         protocol.Verify(
             p => p.Translate(It.IsAny<IDataCommand>(), It.IsAny<IStorageContainer>(), It.IsAny<HttpProtocolContext>(), It.IsAny<CancellationToken>()),
             Times.Once);

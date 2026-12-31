@@ -30,62 +30,60 @@ public sealed class AuditImplementationTranslator
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<AuditImplementationData>>> Translate(
+    [ReturnsResultCodes(21024, 21026, 31015, 90003, 91004, 91010)]
+    [ReturnsResultCodeRange(31035, 31037)]
+    public override async Task<Result<QueryResult<AuditImplementationData>>> Translate(
         AuditImplementationCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(command.GuidesPath))
         {
-            return GenericResult<QueryResult<AuditImplementationData>>.Failure(
-                RoslynResultCodes.ByName("GuidesPathRequired"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("GuidesPathRequired"), Logger);
         }
 
         if (string.IsNullOrEmpty(command.ProjectName))
         {
-            return GenericResult<QueryResult<AuditImplementationData>>.Failure(
-                RoslynResultCodes.ByName("ProjectNameRequired"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("ProjectNameRequired"), Logger);
         }
 
-        AuditImplementationTranslatorLog.Auditing(Logger, command.ProjectName, command.GuidesPath);
+        AuditImplementationTranslatorLog<RoslynCommandTranslatorBase>.Auditing(Logger, command.ProjectName, command.GuidesPath);
 
         var catalog = await ImplementationGuideLoader.Load(command.GuidesPath, Logger, cancellationToken).ConfigureAwait(false);
-        if (!catalog.IsSuccess)
-            return catalog.ToNewResult<QueryResult<AuditImplementationData>>();
+        if (!catalog.HasSucceeded(out var catalogValue))
+            return catalog.PassUp<QueryResult<AuditImplementationData>>();
 
         var target = await GuideTargetResolver
             .Resolve(solution, command.TypeName, command.ProjectName, Logger, cancellationToken)
             .ConfigureAwait(false);
-        if (!target.IsSuccess)
-            return target.ToNewResult<QueryResult<AuditImplementationData>>();
+        if (!target.HasSucceeded(out var targetValue))
+            return target.PassUp<QueryResult<AuditImplementationData>>();
 
-        var compilation = await target.Value!.Project!.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
+        var compilation = await targetValue!.Project!.GetCompilationAsync(cancellationToken).ConfigureAwait(false);
         var referenced = compilation!.ReferencedAssemblyNames.Select(a => a.Name).ToList();
 
         var findings = new List<AuditFindingInfo>();
         var manual = new List<GuideRuleInfo>();
         var applied = 0;
 
-        foreach (var page in catalog.Value!.Pages)
+        foreach (var page in catalogValue!.Pages)
         {
-            var abstractions = target.Value.Matches(page.Guide!);
+            var abstractions = targetValue.Matches(page.Guide!);
             if (abstractions.Count == 0) continue;
 
             applied++;
             findings.AddRange(GuideReferenceAuditor.Audit(page.Id, page.Guide!, command.ProjectName, referenced));
-            findings.AddRange(MemberFindings(page.Id, target.Value, abstractions));
+            findings.AddRange(MemberFindings(page.Id, targetValue, abstractions));
             manual.AddRange(page.Guide!.Must.Concat(page.Guide.MustNot).Select(ImplementationGuideAssembler.Rule));
         }
 
         if (applied == 0)
         {
-            return GenericResult<QueryResult<AuditImplementationData>>.Failure(
-                RoslynResultCodes.ByName("NoImplementationGuide"),
-                Logger,
-                ResultDetails.Create().With("Target", target.Value.Label));
+            return Failure.From(RoslynResultCodes.ByName("NoImplementationGuide"),
+                Logger, ResultDetails.Create().With("Target", targetValue.Label));
         }
 
-        AuditImplementationTranslatorLog.Audited(Logger, findings.Count, applied, command.ProjectName);
+        AuditImplementationTranslatorLog<RoslynCommandTranslatorBase>.Audited(Logger, findings.Count, applied, command.ProjectName);
 
         var data = new AuditImplementationData
         {
@@ -95,8 +93,7 @@ public sealed class AuditImplementationTranslator
             ManualChecks = manual
         };
 
-        return GenericResult<QueryResult<AuditImplementationData>>.Success(
-            new QueryResult<AuditImplementationData>(
+        return Result<QueryResult<AuditImplementationData>>.Succeeded(new QueryResult<AuditImplementationData>(
                 $"{findings.Count} finding(s) for project '{command.ProjectName}' across {applied} guide(s); {manual.Count} rule(s) need review",
                 data));
     }

@@ -37,7 +37,7 @@ public sealed class BulkDeleteCommand<T> : DataCommandBase<int, IEnumerable<T>>,
         : base("BulkDelete", data)
     {
         Options = options;
-        BulkDeleteCommandLog.CommandCreated(NullLogger<BulkDeleteCommand<T>>.Instance, typeof(T).Name);
+        BulkDeleteCommandLog<BulkDeleteCommand<T>>.CommandCreated(NullLogger<BulkDeleteCommand<T>>.Instance, typeof(T).Name);
     }
 
     /// <summary>Gets the key columns that select the row each source row deletes.</summary>
@@ -60,19 +60,20 @@ public sealed class BulkDeleteCommand<T> : DataCommandBase<int, IEnumerable<T>>,
     public int RowCount => Data.Count();
 
     /// <inheritdoc/>
-    public IGenericResult<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container)
+    [ReturnsResultCodes(20000, 91010)]
+    public Result<IReadOnlyList<ExpandedCommand>> Expand(IStorageContainer container)
     {
         var commands = new List<ExpandedCommand>();
         foreach (var row in Data)
         {
             var filter = KeyFilters.ForRow(CommandType, Options.KeyColumns, row);
-            if (filter.IsFailure)
-                return filter.ToNewResult<IReadOnlyList<ExpandedCommand>>();
+            if (!filter.HasSucceeded(out var filterValue))
+                return filter.PassUp<IReadOnlyList<ExpandedCommand>>();
 
-            commands.Add(new ExpandedCommand(new DeleteCommand { Filter = filter.Value, SoftDelete = SoftDelete }));
+            commands.Add(new ExpandedCommand(new DeleteCommand { Filter = filterValue, SoftDelete = SoftDelete }));
         }
 
-        CommandExpansionLog.Expanded(NullLogger<BulkDeleteCommand<T>>.Instance, CommandType, commands.Count);
-        return GenericResult<IReadOnlyList<ExpandedCommand>>.Success(commands);
+        CommandExpansionLog<BulkDeleteCommand<T>>.Expanded(NullLogger<BulkDeleteCommand<T>>.Instance, CommandType, commands.Count);
+        return Result<IReadOnlyList<ExpandedCommand>>.Succeeded(commands);
     }
 }

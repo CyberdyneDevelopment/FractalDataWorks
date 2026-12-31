@@ -35,11 +35,11 @@ public sealed class AlertPolicyLevelRecipientConfigurationValidator : FdwConfigu
             {
                 if (string.IsNullOrWhiteSpace(recipientType))
                 {
-                    Refuse(context, EscalationValidationLog.RecipientTypeNotStated(NullLogger.Instance));
+                    Refuse(context, EscalationValidationLog<AlertPolicyLevelRecipientConfigurationValidator>.RecipientTypeNotStated(NullLogger<AlertPolicyLevelRecipientConfigurationValidator>.Instance));
                 }
                 else if (ReferenceEquals(EscalationRecipientTypes.ByName(recipientType), EscalationRecipientTypes.NotFound))
                 {
-                    Refuse(context, EscalationValidationLog.RecipientTypeUnknown(NullLogger.Instance, recipientType, string.Join(", ", EscalationRecipientTypes.All().Select(option => option.Name).OrderBy(name => name, StringComparer.Ordinal))));
+                    Refuse(context, EscalationValidationLog<AlertPolicyLevelRecipientConfigurationValidator>.RecipientTypeUnknown(NullLogger<AlertPolicyLevelRecipientConfigurationValidator>.Instance, recipientType, string.Join(", ", EscalationRecipientTypes.All().Select(option => option.Name).OrderBy(name => name, StringComparer.Ordinal))));
                 }
             });
     }

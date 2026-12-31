@@ -46,9 +46,9 @@ internal sealed class UnrecordedStores
     /// <summary>Gets the number of reads made as the system.</summary>
     public int SystemReads { get; private set; }
 
-    public IGenericResult<IDataStoreImplementationConfiguration>? CallerAnswer { get; set; }
+    public Result<IDataStoreImplementationConfiguration>? CallerAnswer { get; set; }
 
-    public IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>? ListAnswer { get; set; }
+    public Result<IReadOnlyList<IDataStoreImplementationConfiguration>>? ListAnswer { get; set; }
 
     public void CallerSees(string name, Guid connectionId, params (string Path, string PathValue, string[] Containers)[] paths)
         => _caller[name] = () => Store(name, connectionId, paths);
@@ -73,37 +73,37 @@ internal sealed class UnrecordedStores
         })],
     };
 
-    private IGenericResult<IDataStoreImplementationConfiguration> Read(string name, ChildNarrowing narrowing)
+    private Result<IDataStoreImplementationConfiguration> Read(string name, ChildNarrowing narrowing)
         => CallerAnswer ?? (_caller.TryGetValue(name, out var make)
             ? Narrowed(make(), narrowing)
-            : GenericResult<IDataStoreImplementationConfiguration>.Success(default!));
+            : Result<IDataStoreImplementationConfiguration>.NoValue());
 
     // A listed store, which only the system reads.
-    private IGenericResult<IDataStoreImplementationConfiguration> ReadListed(Guid id, ChildNarrowing narrowing)
+    private Result<IDataStoreImplementationConfiguration> ReadListed(Guid id, ChildNarrowing narrowing)
     {
         SystemReadAsSystem &= Accessor.Current is { IsSystemContext: true };
         SystemReads++;
         var listed = _system.Single(store => store.Id == id);
         return listed.IsGone
-            ? GenericResult<IDataStoreImplementationConfiguration>.Failure(
-                DefaultConfigurationProviderLog.ConfigurationNotFound(NullLogger.Instance, nameof(DataStoreImplementationConfiguration), id.ToString()))
+            ? Failure.From(
+                DefaultConfigurationProviderLog<UnrecordedStores>.ConfigurationNotFound(NullLogger<UnrecordedStores>.Instance, nameof(DataStoreImplementationConfiguration), id.ToString()))
             : Narrowed(listed.Row(), narrowing);
     }
 
-    private IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>> AllForTheSystem()
+    private Result<IReadOnlyList<IDataStoreImplementationConfiguration>> AllForTheSystem()
     {
         SystemReadAsSystem &= Accessor.Current is { IsSystemContext: true };
-        return ListAnswer ?? GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success(
+        return ListAnswer ?? Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded(
             [.. _system.Select(store => (IDataStoreImplementationConfiguration)store.Row())]);
     }
 
     // A read narrowed on container names keeps the paths and only the containers of those names, compared as the database's usual collation does.
-    private static IGenericResult<IDataStoreImplementationConfiguration> Narrowed(DataStoreImplementationConfiguration store, ChildNarrowing narrowing)
+    private static Result<IDataStoreImplementationConfiguration> Narrowed(DataStoreImplementationConfiguration store, ChildNarrowing narrowing)
     {
         foreach (var path in store.Paths)
             path.Containers = [.. path.Containers.Where(container => narrowing.Values.Contains(container.Name, StringComparer.OrdinalIgnoreCase))];
 
-        return GenericResult<IDataStoreImplementationConfiguration>.Success(store);
+        return Result<IDataStoreImplementationConfiguration>.Succeeded(store);
     }
 
     private sealed record SystemStore(Guid Id, Func<DataStoreImplementationConfiguration> Make, bool IsGone)

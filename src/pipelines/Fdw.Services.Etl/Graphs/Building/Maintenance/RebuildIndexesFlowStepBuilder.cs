@@ -16,10 +16,11 @@ public sealed class RebuildIndexesFlowStepBuilder : MaintenanceFlowStepBuilderBa
     }
 
     /// <inheritdoc />
-    protected override IGenericResult<IMaintenanceCommand> Make(
-        PipelineComponentConfiguration component, string? destination, MaintenanceTimeout timeout, ILogger logger) =>
+    [ReturnsResultCodes(20954)]
+    protected override Result<IMaintenanceCommand> Make(
+        PipelineComponentConfiguration component, string? destination, MaintenanceTimeout timeout, ILogger<FlowBuildContext> logger) =>
         component is { ReorganizePercent: { } reorganize, RebuildPercent: { } rebuild, MinimumPages: { } pages }
-            ? GenericResult<IMaintenanceCommand>.Success(
+            ? Result<IMaintenanceCommand>.Succeeded(
                 new RebuildIndexesCommand(component.AllTables is true, TablesOf(component), reorganize, rebuild, pages, timeout))
             : NotStated(component, logger);
 }

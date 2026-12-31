@@ -40,7 +40,9 @@ public abstract class ListDatumTypesEndpointBase : CrudListEndpointBase<DatumTyp
         "Returns every datum type, NotYetTyped first, with the DatumTypeId to send when typing a field and what the type means for a column.";
 
     /// <summary>Loads the types from the DatumTypes type collection.</summary>
-    protected override Task<IGenericResult<List<DatumTypeResponse>>> LoadItems(CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<DatumTypeResponse>>> LoadItems(CancellationToken ct)
     {
         var items = DatumTypes.All()
             .OrderBy(type => type.Id != DatumTypes.NotYetTyped.Id)
@@ -65,6 +67,6 @@ public abstract class ListDatumTypesEndpointBase : CrudListEndpointBase<DatumTyp
             })
             .ToList();
 
-        return Task.FromResult(GenericResult<List<DatumTypeResponse>>.Success(items));
+        return Task.FromResult(Result<List<DatumTypeResponse>>.Succeeded(items));
     }
 }

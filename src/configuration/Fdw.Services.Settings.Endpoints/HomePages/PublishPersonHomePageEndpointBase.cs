@@ -19,10 +19,10 @@ public abstract class PublishPersonHomePageEndpointBase : EndpointWithoutRequest
     private readonly IAdministrativeAudit _audit;
 
     /// <summary>Gets the logger instance.</summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<PublishPersonHomePageEndpointBase> EndpointLogger { get; }
 
     /// <summary>Initializes a new instance of the <see cref="PublishPersonHomePageEndpointBase"/> class.</summary>
-    protected PublishPersonHomePageEndpointBase(IHomePages pages, IAuthenticationContextAccessor authContext, IAdministrativeAudit audit, ILogger logger)
+    protected PublishPersonHomePageEndpointBase(IHomePages pages, IAuthenticationContextAccessor authContext, IAdministrativeAudit audit, ILogger<PublishPersonHomePageEndpointBase> logger)
     {
         _pages = pages;
         _authContext = authContext;
@@ -45,14 +45,14 @@ public abstract class PublishPersonHomePageEndpointBase : EndpointWithoutRequest
     {
         if (PersonHomePageAccess.Of(_authContext) is not { } held)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(SettingsAnswerLog.PublishPersonHomePageNotSignedIn(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(SettingsAnswerLog<PublishPersonHomePageEndpointBase>.PublishPersonHomePageNotSignedIn(EndpointLogger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
         var published = await HomePageChange.Publish(_pages, _audit, EndpointLogger, held, ct).ConfigureAwait(false);
-        if (published.IsFailure || published.Value is not { } response)
+        if (!published.HasSucceeded(out var publishedValue) || publishedValue is not { } response)
         {
-            await Send.ResultAsync(InheritedSettingProblem.Of(published, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(InheritedSettingProblem.Of(published.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

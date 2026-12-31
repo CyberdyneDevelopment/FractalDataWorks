@@ -51,7 +51,7 @@ public sealed class RunStream : IRunStream
     private readonly IHostPipelineRuns _pipelineRuns;
     private readonly RunTenantReach _reach;
     private readonly RunStreamSweeps? _sweeps;
-    private readonly ILogger _logger;
+    private readonly ILogger<RunStream> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="RunStream"/> class.</summary>
     /// <param name="gateways">Gives the data gateway the operational store is reached through.</param>
@@ -84,59 +84,65 @@ public sealed class RunStream : IRunStream
 
     // How long a piece is kept: what the run read once when it started and carries on its identity (FDW-9639), or, for an identity made outside a graph run, which
     // carries none, the setting read for this piece.
-    private async Task<IGenericResult<int>> RetentionOf(FlowRunIdentity identity, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<int>> RetentionOf(FlowRunIdentity identity, CancellationToken cancellationToken)
     {
         if (identity.StreamRetention is { } carried)
         {
-            return GenericResult<int>.Success((int)carried.TotalSeconds);
+            return Result<int>.Succeeded((int)carried.TotalSeconds);
         }
 
         var kept = await _settings.Read<int>(SettingDefinitions.RunStreamRetentionSeconds, identity.TenantId, null, cancellationToken).ConfigureAwait(false);
-        if (kept.IsFailure || kept.Value is not { } keptStated)
+        if (!kept.HasSucceeded(out var keptValue))
         {
-            return kept.ToNewResult<int>();
+            return kept.PassUp<int>();
         }
 
-        return keptStated.TryGetValue(out var retention) && retention > 0
-            ? GenericResult<int>.Success(retention)
-            : GenericResult<int>.Failure(RunStreamLog.SettingNotSet(_logger, SettingDefinitions.RunStreamRetentionSeconds, "written"));
+        return keptValue is { } keptStated && keptStated.TryGetValue(out var retention) && retention > 0
+            ? Result<int>.Succeeded(retention)
+            : Failure.From(RunStreamLog<RunStream>.SettingNotSet(_logger, SettingDefinitions.RunStreamRetentionSeconds, "written"));
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Write(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Write(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default) =>
         Keep(new RunPieceToWrite(identity, kind, step, text), cancellationToken);
 
     /// <inheritdoc />
-    public Task<IGenericResult> WriteForPersonAlone(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default) =>
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> WriteForPersonAlone(FlowRunIdentity identity, string kind, string? step, string? text, CancellationToken cancellationToken = default) =>
         Keep(new RunPieceToWrite(identity, kind, step, text, ForPersonAlone: true), cancellationToken);
 
-    private async Task<IGenericResult> Keep(RunPieceToWrite toWrite, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Keep(RunPieceToWrite toWrite, CancellationToken cancellationToken)
     {
         var (identity, kind, step, text, forPersonAlone) = toWrite;
         if (identity.PersonId is not { } person)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         var store = _pipelineRuns.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
         {
-            return GenericResult.Failure(RunStreamLog.NoStore(_logger));
+            return Failure.From(RunStreamLog<RunStream>.NoStore(_logger));
         }
 
         var reached = await _reach.ToChange(identity.TenantId, "the write of a run's stream", cancellationToken).ConfigureAwait(false);
-        if (reached.IsFailure)
+        if (!reached.IsSuccess)
         {
             return reached;
         }
 
         var retained = await RetentionOf(identity, cancellationToken).ConfigureAwait(false);
-        if (retained.IsFailure)
+        if (!retained.HasSucceeded(out var retention))
         {
-            return retained;
+            return retained.PassUp();
         }
-
-        var retention = retained.Value;
 
         var gateway = _gateways.ByName(DataGatewayNames.HostServices);
         var now = _time.GetUtcNow();
@@ -147,10 +153,16 @@ public sealed class RunStream : IRunStream
             var swept = await gateway.Execute<int>(
                 Delete.From(ContainerName).DataStore(store).Path(PathName)
                     .Where("TenantId", identity.TenantId).Where("CreatedAt", FilterOperators.ByName("LessThan"), now.AddSeconds(-retention)).Build(), cancellationToken).ConfigureAwait(false);
+            if (swept.IsCancelled)
+            {
+                _sweeps?.GiveBack(identity.TenantId);
+                return swept.WithoutValue();
+            }
+
             if (swept.IsFailure)
             {
                 _sweeps?.GiveBack(identity.TenantId);
-                return GenericResult.Failure(RunStreamLog.NotWritten(_logger, kind, identity.ExecutionId, LoadFailureText.Of(swept)));
+                return Failure.From(RunStreamLog<RunStream>.NotWritten(_logger, kind, identity.ExecutionId, LoadFailureText.Of(swept.WithoutValue())));
             }
         }
 
@@ -166,21 +178,39 @@ public sealed class RunStream : IRunStream
             Text = text,
             CreatedAt = now,
         };
+        return await Stored(gateway, store, piece, forPersonAlone, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The piece in the store and, when the host pushes pieces, on its way to who follows the run.
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result> Stored(IDataGateway gateway, string store, EtlPipelineRunStreamRecord piece, bool forPersonAlone, CancellationToken cancellationToken)
+    {
         if (_broadcaster is not { } broadcaster)
         {
             var kept = await gateway.Execute<int>(Inserting(store, piece, forPersonAlone, []), cancellationToken).ConfigureAwait(false);
-            return kept.IsFailure ? NotWritten(kept, piece) : GenericResult.Success();
+            if (kept.IsCancelled)
+            {
+                return kept.WithoutValue();
+            }
+
+            return kept.IsFailure ? NotWritten(kept.WithoutValue(), piece) : Result.Succeeded();
         }
 
         var inserted = await gateway.Execute<IReadOnlyList<IReadOnlyDictionary<string, object?>>>(
             Inserting(store, piece, forPersonAlone, [nameof(EtlPipelineRunStreamRecord.RowId)]), cancellationToken).ConfigureAwait(false);
-        if (inserted.IsFailure)
+        if (inserted.IsCancelled)
         {
-            return NotWritten(inserted, piece);
+            return inserted.WithoutValue();
         }
 
-        await Push(broadcaster, piece, forPersonAlone, inserted.Value, cancellationToken).ConfigureAwait(false);
-        return GenericResult.Success();
+        if (!inserted.HasSucceeded(out var returned))
+        {
+            return NotWritten(inserted.WithoutValue(), piece);
+        }
+
+        await Push(broadcaster, piece, forPersonAlone, returned, cancellationToken).ConfigureAwait(false);
+        return Result.Succeeded();
     }
 
     // The insert of a piece. The column that keeps a piece for the person alone is written only for such a piece, so a store whose table does not have the column yet keeps every other piece.
@@ -209,8 +239,9 @@ public sealed class RunStream : IRunStream
         return (returned.Length > 0 ? alone.Returning(returned) : alone).Value(values);
     }
 
-    private IGenericResult NotWritten(IGenericResult written, EtlPipelineRunStreamRecord piece) =>
-        GenericResult.Failure(RunStreamLog.NotWritten(_logger, piece.Kind, piece.ExecutionId, LoadFailureText.Of(written)));
+    [ReturnsResultCodes(70853)]
+    private Result NotWritten(Result written, EtlPipelineRunStreamRecord piece) =>
+        Failure.From(RunStreamLog<RunStream>.NotWritten(_logger, piece.Kind, piece.ExecutionId, LoadFailureText.Of(written)));
 
     // The piece is kept; telling the person is best effort and never fails the step: what is not pushed is read from the stream after the last sequence the person holds. The sequence is the one
     // the table gave the row, which the insert answered.
@@ -220,7 +251,7 @@ public sealed class RunStream : IRunStream
     {
         if (answered is not [{ } row] || !row.TryGetValue(nameof(EtlPipelineRunStreamRecord.RowId), out var given) || given is null)
         {
-            _ = RunStreamLog.NotPushed(_logger, piece.PieceId, piece.ExecutionId, "the insert answered no sequence");
+            _ = RunStreamLog<RunStream>.NotPushed(_logger, piece.PieceId, piece.ExecutionId, "the insert answered no sequence");
             return;
         }
 
@@ -245,13 +276,14 @@ public sealed class RunStream : IRunStream
         foreach (var audience in _audiences)
         {
             var answer = await audience.Followers(piece.TenantId, piece.ClaimRootId, cancellationToken).ConfigureAwait(false);
-            if (answer.IsFailure || answer.Value is not { } named)
+            if (answer.HasSucceeded(out var followers) && followers is not null)
             {
-                _ = RunStreamLog.AudienceNotRead(_logger, piece.ClaimRootId, answer.CurrentMessage);
+                people.UnionWith(followers);
                 continue;
             }
 
-            people.UnionWith(named);
+            // The piece still goes to its person and to who the other audiences name.
+            answer.LogAndEnd(reason => RunStreamLog<RunStream>.AudienceNotRead(_logger, piece.ClaimRootId, reason.Message));
         }
 
         people.Remove(piece.PersonId);
@@ -259,42 +291,44 @@ public sealed class RunStream : IRunStream
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<IReadOnlyList<RunStreamPiece>>> ReadAfter(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<RunStreamPiece>>> ReadAfter(
         Guid tenantId, Guid person, Guid executionId, long afterSequence, int? take, CancellationToken cancellationToken = default)
     {
         var store = _pipelineRuns.OperationalConnection;
         if (string.IsNullOrWhiteSpace(store))
         {
-            return GenericResult<IReadOnlyList<RunStreamPiece>>.Failure(RunStreamLog.NoStore(_logger));
+            return Failure.From(RunStreamLog<RunStream>.NoStore(_logger));
         }
 
         var reached = await _reach.ToRead(tenantId, "the read of a run's stream", cancellationToken).ConfigureAwait(false);
-        if (reached.IsFailure)
+        if (!reached.IsSuccess)
         {
-            return reached.ToNewResult<IReadOnlyList<RunStreamPiece>>();
+            return reached.PassUp<IReadOnlyList<RunStreamPiece>>();
         }
 
         var sized = await PageSize(tenantId, take, cancellationToken).ConfigureAwait(false);
-        if (sized.IsFailure)
+        if (!sized.HasSucceeded(out var pageSize))
         {
-            return sized.ToNewResult<IReadOnlyList<RunStreamPiece>>();
+            return sized.PassUp<IReadOnlyList<RunStreamPiece>>();
         }
 
         var first = await FirstOfChain(tenantId, executionId, cancellationToken).ConfigureAwait(false);
-        if (first.IsFailure)
+        if (!first.HasSucceeded(out var firstValue))
         {
-            return first.ToNewResult<IReadOnlyList<RunStreamPiece>>();
+            return first.PassUp<IReadOnlyList<RunStreamPiece>>();
         }
 
-        var claimRootId = first.Value;
+        var claimRootId = firstValue;
         var asked = Query.From<EtlPipelineRunStreamRecord>(store, PathName, ContainerName)
             .Where(r => r.TenantId).Equal(tenantId)
             .Where(r => r.ClaimRootId).Equal(claimRootId)
             .Where(r => r.RowId).GreaterThan(afterSequence);
-        var read = await Rows(claimRootId, asked.OrderBy(r => r.RowId).Paging(0, sized.Value).Build(), cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure || read.Value is not { } rows)
+        var read = await Rows(claimRootId, asked.OrderBy(r => r.RowId).Paging(0, pageSize).Build(), cancellationToken).ConfigureAwait(false);
+        if (!read.HasSucceeded(out var rows) || rows is null)
         {
-            return read.ToNewResult<IReadOnlyList<RunStreamPiece>>();
+            return read.PassUp<IReadOnlyList<RunStreamPiece>>();
         }
 
         if (rows.Count > 0 && rows.Any(row => row.PersonId != person))
@@ -302,7 +336,7 @@ public sealed class RunStream : IRunStream
             var allowed = await MayFollow(person, tenantId, claimRootId, cancellationToken).ConfigureAwait(false);
             if (!allowed)
             {
-                return GenericResult<IReadOnlyList<RunStreamPiece>>.Failure(RunStreamLog.NotYours(_logger, person, claimRootId));
+                return Failure.From(RunStreamLog<RunStream>.NotYours(_logger, person, claimRootId));
             }
 
             // Why read again and not filtered here: a page of pieces that are all the person's own would answer none, which says the stream has no more.
@@ -310,78 +344,88 @@ public sealed class RunStream : IRunStream
                 claimRootId,
                 Query.From<EtlPipelineRunStreamRecord>(store, PathName, ContainerName)
                     .Where("TenantId", tenantId).Where("ClaimRootId", claimRootId).Where("RowId", FilterOperators.ByName("GreaterThan"), afterSequence).Where(ForPersonAloneColumn, false)
-                    .OrderBy(r => r.RowId).Paging(0, sized.Value).Build(),
+                    .OrderBy(r => r.RowId).Paging(0, pageSize).Build(),
                 cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is not { } shared)
+            if (!read.HasSucceeded(out var shared) || shared is null)
             {
-                return read.ToNewResult<IReadOnlyList<RunStreamPiece>>();
+                return read.PassUp<IReadOnlyList<RunStreamPiece>>();
             }
 
             rows = shared;
         }
 
-        return GenericResult<IReadOnlyList<RunStreamPiece>>.Success(
-            [.. rows.Select(row => new RunStreamPiece(row.RowId, row.ExecutionId, row.Kind, row.StepName, row.Text, row.CreatedAt))]);
+        return Result<IReadOnlyList<RunStreamPiece>>.Succeeded([.. rows.Select(row => new RunStreamPiece(row.RowId, row.ExecutionId, row.Kind, row.StepName, row.Text, row.CreatedAt))]);
     }
 
-    private async Task<IGenericResult<IReadOnlyList<EtlPipelineRunStreamRecord>>> Rows(Guid claimRootId, DataGatewayCall query, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<IReadOnlyList<EtlPipelineRunStreamRecord>>> Rows(Guid claimRootId, DataGatewayCall query, CancellationToken cancellationToken)
     {
         var read = await _gateways.ByName(DataGatewayNames.HostServices).Execute<IEnumerable<EtlPipelineRunStreamRecord>>(query, cancellationToken).ConfigureAwait(false);
-        return read.IsFailure || read.Value is null
-            ? GenericResult<IReadOnlyList<EtlPipelineRunStreamRecord>>.Failure(RunStreamLog.NotRead(_logger, claimRootId, LoadFailureText.Of(read)))
-            : GenericResult<IReadOnlyList<EtlPipelineRunStreamRecord>>.Success([.. read.Value]);
+        if (read.IsCancelled)
+        {
+            return read.PassUp<IReadOnlyList<EtlPipelineRunStreamRecord>>();
+        }
+
+        return !read.HasSucceeded(out var rows) || rows is null
+            ? Failure.From(RunStreamLog<RunStream>.NotRead(_logger, claimRootId, LoadFailureText.Of(read.WithoutValue())))
+            : Result<IReadOnlyList<EtlPipelineRunStreamRecord>>.Succeeded([.. rows]);
     }
 
     // How many pieces one read gives: the tenant's page size, or fewer when the caller asks for fewer.
-    private async Task<IGenericResult<int>> PageSize(Guid tenantId, int? take, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<int>> PageSize(Guid tenantId, int? take, CancellationToken cancellationToken)
     {
         var sized = await _settings.Read<int>(SettingDefinitions.RunStreamPageSize, tenantId, null, cancellationToken).ConfigureAwait(false);
-        if (sized.IsFailure || sized.Value is not { } stated)
+        if (!sized.HasSucceeded(out var sizedValue) || sizedValue is not { } stated)
         {
-            return sized.ToNewResult<int>();
+            return sized.PassUp<int>();
         }
 
         if (!stated.TryGetValue(out var page) || page <= 0)
         {
-            return GenericResult<int>.Failure(RunStreamLog.SettingNotSet(_logger, SettingDefinitions.RunStreamPageSize, "read"));
+            return Failure.From(RunStreamLog<RunStream>.SettingNotSet(_logger, SettingDefinitions.RunStreamPageSize, "read"));
         }
 
-        return GenericResult<int>.Success(take is { } asked && asked > 0 && asked < page ? asked : page);
+        return Result<int>.Succeeded(take is { } asked && asked > 0 && asked < page ? asked : page);
     }
 
     // Each restart's execution item states the run it restarts, so the walk goes back until an item states none. A run of another tenant answers the not-found of an unknown one, also to a caller whose tracker
     // reaches every tenant, because the pieces are read in the caller's tenant.
-    private async Task<IGenericResult<Guid>> FirstOfChain(Guid tenantId, Guid executionId, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private async Task<Result<Guid>> FirstOfChain(Guid tenantId, Guid executionId, CancellationToken cancellationToken)
     {
         var walked = new HashSet<Guid>();
         var current = executionId;
         while (walked.Add(current))
         {
             var read = await _tracker.GetItem(current, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is not { } item)
+            if (!read.HasSucceeded(out var readValue) || readValue is not { } item)
             {
-                return read.ToNewResult<Guid>();
+                return read.PassUp<Guid>();
             }
 
             if (item.TenantId != tenantId)
             {
-                return GenericResult<Guid>.Failure(OperationsLog.ExecutionItemNotFound(_logger, current));
+                return Failure.From(OperationsLog<RunStream>.ExecutionItemNotFound(_logger, current));
             }
 
             if (!item.Parameters.TryGetValue(PipelineRunRequestStore.ContinuesRunParameter, out var stated))
             {
-                return GenericResult<Guid>.Success(current);
+                return Result<Guid>.Succeeded(current);
             }
 
             if (!Guid.TryParse(Convert.ToString(stated, CultureInfo.InvariantCulture), out var before))
             {
-                return GenericResult<Guid>.Failure(RunStreamLog.ChainNotFollowed(_logger, executionId, $"run {current} states a run it restarts that is not an id"));
+                return Failure.From(RunStreamLog<RunStream>.ChainNotFollowed(_logger, executionId, $"run {current} states a run it restarts that is not an id"));
             }
 
             current = before;
         }
 
-        return GenericResult<Guid>.Failure(RunStreamLog.ChainNotFollowed(_logger, executionId, $"run {current} is restarted from itself"));
+        return Failure.From(RunStreamLog<RunStream>.ChainNotFollowed(_logger, executionId, $"run {current} is restarted from itself"));
     }
 
     // An audience that cannot answer is not a yes: a person is followed only when one says so.
@@ -390,10 +434,13 @@ public sealed class RunStream : IRunStream
         foreach (var audience in _audiences)
         {
             var answer = await audience.MayFollow(person, tenantId, claimRootId, cancellationToken).ConfigureAwait(false);
-            if (answer.IsSuccess && answer.Value)
+            if (answer.HasSucceeded(out var answerValue) && answerValue)
             {
                 return true;
             }
+
+            // Another audience may still say yes, and one that cannot answer refuses nobody.
+            answer.LogAndEnd(reason => RunStreamLog<RunStream>.AudienceNotAsked(_logger, claimRootId, reason.Message));
         }
 
         return false;

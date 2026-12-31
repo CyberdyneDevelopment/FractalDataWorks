@@ -28,16 +28,17 @@ public sealed class NullToEmptyFieldTransformer : FieldTransformationBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<object?>> Transform(
+    [ReturnsResultCodes]
+    public override Task<Result<object?>> Transform(
         object? input,
         TransformationContext context,
         CancellationToken cancellationToken = default)
     {
         if (input is null)
         {
-            return Task.FromResult(GenericResult<object?>.Success(string.Empty));
+            return Task.FromResult(Result<object?>.Succeeded(string.Empty));
         }
 
-        return Task.FromResult(GenericResult<object?>.Success(input));
+        return Task.FromResult(Result<object?>.Succeeded(input));
     }
 }

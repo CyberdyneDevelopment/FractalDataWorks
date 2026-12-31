@@ -19,7 +19,7 @@ public abstract class ConnectionMessage : MessageTemplate<MessageSeverity>, ISer
     /// <param name="severity">The severity level of the message.</param>
     /// <param name="message">The human-readable message text.</param>
     /// <param name="code">The unique error code for this message.</param>
-    protected ConnectionMessage(int id, string name, MessageSeverity severity, string message, string? code = null)
+    protected ConnectionMessage([Fdw.Collections.Attributes.TypeOptionId] int id, string name, MessageSeverity severity, string message, string? code = null)
         : base(id, name, severity, message, code, "Connections", null, null)
     {
     }

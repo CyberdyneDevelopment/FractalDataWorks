@@ -8,6 +8,8 @@ using Fdw.Results;
 using Fdw.Services.Etl.Abstractions.Flow;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Flow;
+using Fdw.Services.Etl.Tests.Bindings;
+using Microsoft.Extensions.Logging;
 using static Fdw.Services.Etl.Tests.Flow.FlowTestKit;
 
 namespace Fdw.Services.Etl.Tests.Flow;
@@ -20,7 +22,7 @@ public sealed class FlowExecutorTests
 {
     private readonly FlowExecutor _sut = new();
 
-    private static Task<IGenericResult> Done() => Task.FromResult<IGenericResult>(GenericResult.Success());
+    private static Task<Result> Done() => Task.FromResult<Result>(Result.Succeeded());
 
     [Fact]
     [Trait("Priority", "P0")]
@@ -38,10 +40,10 @@ public sealed class FlowExecutorTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
         rows.Select(r => (int)r["Key"]!).ShouldBe(Enumerable.Range(1, 10));
         rows.ShouldAllBe(r => (string)r["Origin"]! == "test" && !r.ContainsKey("Id"));
-        result.Value!.Links.Select(l => l.Rows).ShouldBe(new long[] { 10, 10 });
+        resultValue!.Links.Select(l => l.Rows).ShouldBe(new long[] { 10, 10 });
     }
 
     [Fact]
@@ -55,8 +57,8 @@ public sealed class FlowExecutorTests
         var split = new FlowConditionalSplit(
             "split",
             [
-                new FlowSplitOutput("regionA", r => GenericResult<bool>.Success((string)r["Region"]! == "A")),
-                new FlowSplitOutput("big", r => GenericResult<bool>.Success((int)r["Id"]! > 4))
+                new FlowSplitOutput("regionA", r => Result<bool>.Succeeded((string)r["Region"]! == "A")),
+                new FlowSplitOutput("big", r => Result<bool>.Succeeded((int)r["Id"]! > 4))
             ],
             SplitRoutings.ByName("FirstMatch"),
             FlowUnmatched.SendTo("rest"));
@@ -66,7 +68,7 @@ public sealed class FlowExecutorTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         Ids(aRows).OrderBy(i => i).ShouldBe(new[] { 2, 4, 6, 8, 10 });
         Ids(bigRows).OrderBy(i => i).ShouldBe(new[] { 5, 7, 9 });
         Ids(restRows).OrderBy(i => i).ShouldBe(new[] { 1, 3 });
@@ -82,8 +84,8 @@ public sealed class FlowExecutorTests
         var split = new FlowConditionalSplit(
             "split",
             [
-                new FlowSplitOutput("low", r => GenericResult<bool>.Success((int)r["Id"]! <= 3)),
-                new FlowSplitOutput("even", r => GenericResult<bool>.Success((int)r["Id"]! % 2 == 0))
+                new FlowSplitOutput("low", r => Result<bool>.Succeeded((int)r["Id"]! <= 3)),
+                new FlowSplitOutput("even", r => Result<bool>.Succeeded((int)r["Id"]! % 2 == 0))
             ],
             SplitRoutings.ByName("AllMatches"),
             FlowUnmatched.SendTo("other"));
@@ -94,10 +96,10 @@ public sealed class FlowExecutorTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
         Ids(lowRows).OrderBy(i => i).ShouldBe(new[] { 1, 2, 3 });
         Ids(evenRows).OrderBy(i => i).ShouldBe(new[] { 2, 4, 6 });
-        result.Value!.Links.Single(l => l.Link.FromOutput == "other").Rows.ShouldBe(1);
+        resultValue!.Links.Single(l => l.Link.FromOutput == "other").Rows.ShouldBe(1);
     }
 
     [Fact]
@@ -107,7 +109,7 @@ public sealed class FlowExecutorTests
     {
         var (sink, _) = Sink("dst");
         var split = new FlowConditionalSplit(
-            "split", [new FlowSplitOutput("only", r => GenericResult<bool>.Success((int)r["Id"]! < 3))], SplitRoutings.ByName("FirstMatch"), FlowUnmatched.Fail);
+            "split", [new FlowSplitOutput("only", r => Result<bool>.Succeeded((int)r["Id"]! < 3))], SplitRoutings.ByName("FirstMatch"), FlowUnmatched.Fail);
         var graph = Graph([Source("src", 10), split, sink], [Link("src", "split"), Link("split", "dst", output: "only")]);
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
@@ -135,7 +137,7 @@ public sealed class FlowExecutorTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         Ids(firstRows).OrderBy(i => i).ShouldBe(Enumerable.Range(1, 6));
     }
 
@@ -151,7 +153,7 @@ public sealed class FlowExecutorTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         rows.Count.ShouldBe(10);
         Ids(rows.Where(r => (string)r["Region"]! == "one")).ShouldBe(Enumerable.Range(1, 5));
         Ids(rows.Where(r => (string)r["Region"]! == "two")).ShouldBe(Enumerable.Range(1, 5));
@@ -176,7 +178,7 @@ public sealed class FlowExecutorTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         rows.Count(r => (string)r["Side"]! == "L").ShouldBe(3);
         rows.Count(r => (string)r["Side"]! == "R").ShouldBe(2);
         rows.ShouldAllBe(r => r.ContainsKey("Key") && !r.ContainsKey("Id"));
@@ -192,7 +194,7 @@ public sealed class FlowExecutorTests
         var writes = 0;
         var failing = new FlowDestination("dst", (_, _) =>
             Interlocked.Increment(ref writes) >= 2
-                ? Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("the table refused the batch")))
+                ? Task.FromResult<Result>(Failure.From(new GenericMessage("the table refused the batch")))
                 : Done());
         var graph = Graph([source, failing], [Link("src", "dst")]);
 
@@ -219,7 +221,57 @@ public sealed class FlowExecutorTests
         result.IsFailure.ShouldBeTrue();
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("boom");
         result.CurrentMessage.ShouldContain("InvalidOperationException");
-        result.CurrentMessage.ShouldContain("kaput");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task TheMessageOfAnExceptionIsInNoLineAboveDebugAndNotInTheFailureOfTheRun()
+    {
+        var log = new FlowReportLog();
+        var thrower = new ScriptedComponent(
+            "boom", ["input"], ["output"], (_, _) => throw new InvalidOperationException("cannot read 'what peaked on the 14th'"));
+        var (sink, _) = Sink("dst");
+        var graph = Graph([Source("src", 100), thrower, sink], [Link("src", "boom"), Link("boom", "dst")]);
+
+        var result = await new FlowExecutor(new ExecutorLog(log)).Run(graph, Options(), TestContext.Current.CancellationToken);
+
+        result.Messages.ShouldAllBe(message => !message.Message.Contains("the 14th", StringComparison.Ordinal));
+        log.Lines.Where(line => line.Level > LogLevel.Debug).ShouldAllBe(line => !line.Text.Contains("the 14th", StringComparison.Ordinal));
+        log.Of(20904).ShouldHaveSingleItem().Text.ShouldBe("Flow component 'boom' threw InvalidOperationException");
+        log.Of(20924).ShouldHaveSingleItem().Text.ShouldContain(nameof(FlowExecutorTests));
+        log.Of(20929).ShouldHaveSingleItem().Text.ShouldContain("the 14th");
+    }
+
+    [Theory]
+    [InlineData("MSSQL-70001", "MSSQL-70001")]
+    [InlineData(null, "no code")]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Etl")]
+    public async Task AFailedComponentIsLoggedByItsCodeAndTheRunKeepsTheWords(string? code, string logged)
+    {
+        var log = new FlowReportLog();
+        var failure = Failure.From(new GenericMessage(MessageSeverity.Error, "the value 'what peaked' was refused", code));
+        var failing = new ScriptedComponent("boom", ["input"], ["output"], (_, _) => Task.FromResult<Result>(failure));
+        var (sink, _) = Sink("dst");
+        var graph = Graph([Source("src", 100), failing, sink], [Link("src", "boom"), Link("boom", "dst")]);
+
+        var result = await new FlowExecutor(new ExecutorLog(log)).Run(graph, Options(), TestContext.Current.CancellationToken);
+
+        result.CurrentMessage.ShouldNotBeNull().ShouldContain("what peaked");
+        log.Lines.Where(line => line.Level > LogLevel.Debug).ShouldAllBe(line => !line.Text.Contains("what peaked", StringComparison.Ordinal));
+        log.Of(20918).ShouldHaveSingleItem().Text.ShouldBe($"Flow component 'boom' failed with {logged}");
+    }
+
+    private sealed class ExecutorLog(FlowReportLog lines) : ILogger<FlowExecutor>
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => lines.Log(logLevel, eventId, state, exception, formatter);
     }
 
     [Fact]
@@ -227,7 +279,7 @@ public sealed class FlowExecutorTests
     [Trait("Category", "Etl")]
     public async Task AMappingRefusalThatCarriesItsFailureIsClassifiedByTheCauseAndKeepsTheSentence()
     {
-        var cause = GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "the transformation said no", "ETL-20001"));
+        var cause = Failure.From(new GenericMessage(MessageSeverity.Error, "the transformation said no", "ETL-20001"));
         var thrower = new ScriptedComponent(
             "boom", ["input"], ["output"], (_, _) => throw new FlowMappingRefusedException("the field 'x' was refused", cause));
         var (sink, _) = Sink("dst");
@@ -235,7 +287,7 @@ public sealed class FlowExecutorTests
 
         var result = await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
 
-        RunFailureClassification.Of(result).Code.ShouldBe("ETL-20001");
+        RunFailureClassification.Of(result.WithoutValue()).Code.ShouldBe("ETL-20001");
         result.CurrentMessage.ShouldNotBeNull().ShouldContain("FlowMappingRefusedException");
         result.CurrentMessage.ShouldContain("the field 'x' was refused");
     }
@@ -258,13 +310,13 @@ public sealed class FlowExecutorTests
 
     // A component that fails with a coded message ends the run with that message first (FDW-4197): what classifies the run is what failed in the component,
     // and the sentence the run reports is still the flow's own.
-    private async Task<IGenericResult> RunFailingWith(IGenericResult failure)
+    private async Task<Result> RunFailingWith(Result failure)
     {
         var failing = new ScriptedComponent("boom", ["input"], ["output"], (_, _) => Task.FromResult(failure));
         var (sink, _) = Sink("dst");
         var graph = Graph([Source("src", 100), failing, sink], [Link("src", "boom"), Link("boom", "dst")]);
 
-        return await _sut.Run(graph, Options(), TestContext.Current.CancellationToken);
+        return (await _sut.Run(graph, Options(), TestContext.Current.CancellationToken)).WithoutValue();
     }
 
     [Theory]
@@ -276,7 +328,7 @@ public sealed class FlowExecutorTests
     [Trait("Category", "Etl")]
     public async Task ARunThatAComponentEndedIsClassifiedByWhatFailedInTheComponentAndNotByTheFlow(string code, string category, bool transient)
     {
-        var result = await RunFailingWith(GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "the connection said no", code)));
+        var result = await RunFailingWith(Failure.From(new GenericMessage(MessageSeverity.Error, "the connection said no", code)));
 
         var kind = RunFailureClassification.Of(result);
 
@@ -291,7 +343,7 @@ public sealed class FlowExecutorTests
     [Trait("Category", "Etl")]
     public async Task TheSentenceTheRunReportsIsStillTheFlowsOwnAndNamesTheComponentAndTheCause()
     {
-        var result = await RunFailingWith(GenericResult.Failure(new GenericMessage(MessageSeverity.Error, "the connection said no", "MSSQL-70001")));
+        var result = await RunFailingWith(Failure.From(new GenericMessage(MessageSeverity.Error, "the connection said no", "MSSQL-70001")));
 
         result.IsFailure.ShouldBeTrue();
         result.FailureReason().Message.ShouldContain("boom");
@@ -310,7 +362,7 @@ public sealed class FlowExecutorTests
             new GenericMessage(MessageSeverity.Information, "Success"),
         ];
 
-        var result = await RunFailingWith(GenericResult.Failure(messages));
+        var result = await RunFailingWith(Failure.From(messages));
 
         result.FailureReason().Message.ShouldContain("the connection said no");
         RunFailureClassification.Of(result).Category.ShouldBe("Dependency");
@@ -321,7 +373,7 @@ public sealed class FlowExecutorTests
     [Trait("Category", "Etl")]
     public async Task ACauseThatCarriesNoCodedFailureMessageLeavesTheRunUnclassified()
     {
-        var result = await RunFailingWith(GenericResult.Failure(new GenericMessage("a record failed")));
+        var result = await RunFailingWith(Failure.From(new GenericMessage("a record failed")));
 
         var kind = RunFailureClassification.Of(result);
 
@@ -336,7 +388,7 @@ public sealed class FlowExecutorTests
     public async Task AFailedRunStillHandsBackItsReportNamingTheComponentThatFailed()
     {
         var failing = new ScriptedComponent(
-            "boom", ["input"], ["output"], (_, _) => Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("a record failed"))));
+            "boom", ["input"], ["output"], (_, _) => Task.FromResult<Result>(Failure.From(new GenericMessage("a record failed"))));
         var (sink, _) = Sink("dst");
         var graph = Graph([Source("src", 100), failing, sink], [Link("src", "boom"), Link("boom", "dst")]);
 
@@ -391,7 +443,10 @@ public sealed class FlowExecutorTests
         var finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
         finished.ShouldBe(run);
-        (await run).IsFailure.ShouldBeTrue();
+
+        // A cancel is not a failure (FDW-6065): the run ends cancelled, with the band 1 line FLOW-11017.
+        (await run).IsCancelled.ShouldBeTrue();
+        (await run).IsFailure.ShouldBeFalse();
         (await run).CurrentMessage.ShouldNotBeNull().ShouldContain("cancelled");
     }
 
@@ -406,7 +461,7 @@ public sealed class FlowExecutorTests
             // Why WhenAny: the cancel ends the wait without throwing, and the component answers it with a failure below.
             await Task.WhenAny(Task.Delay(Timeout.Infinite, ct));
 
-            return GenericResult.Failure(new GenericMessage("stopped by the cancel"));
+            return Failure.From(new GenericMessage("stopped by the cancel"));
         });
         var (sink, _) = Sink("dst");
         using var cancel = new CancellationTokenSource();
@@ -416,7 +471,7 @@ public sealed class FlowExecutorTests
         cancel.Cancel();
         var outcome = await run;
 
-        outcome.Result.IsFailure.ShouldBeTrue();
+        outcome.Result.IsCancelled.ShouldBeTrue();
         outcome.Result.CurrentMessage.ShouldNotBeNull().ShouldContain("cancelled");
         var report = outcome.Report.ShouldNotBeNull();
         report.FailedComponent.ShouldBeNull();
@@ -428,7 +483,7 @@ public sealed class FlowExecutorTests
     [Trait("Category", "Etl")]
     public async Task AComponentThatFailsWithoutACancelIsStillNamedAsTheFailedOne()
     {
-        var failing = new ScriptedComponent("src", [], ["output"], (_, _) => Task.FromResult<IGenericResult>(GenericResult.Failure(new GenericMessage("no"))));
+        var failing = new ScriptedComponent("src", [], ["output"], (_, _) => Task.FromResult<Result>(Failure.From(new GenericMessage("no"))));
         var (sink, _) = Sink("dst");
 
         var outcome = await _sut.Execute(Graph([failing, sink], [Link("src", "dst")]), Options(), TestContext.Current.CancellationToken);
@@ -456,12 +511,12 @@ public sealed class FlowExecutorTests
                 seen = Volatile.Read(ref maxLead);
             }
 
-            return GenericResult.Success();
+            return Result.Succeeded();
         });
 
         var result = await _sut.Run(Graph([source, slow], [Link("src", "dst")]), Options(capacity: 2), TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         consumed.ShouldBe(200);
         // capacity 2 batches of 1 row, plus the row in the writer's hand and the one being read: a handful, never the 200.
         maxLead.ShouldBeLessThanOrEqualTo(6);
@@ -530,7 +585,7 @@ public sealed class FlowExecutorTests
 
         gate.Resume().ShouldBeTrue();
         var result = await running;
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
+        result.HasSucceeded(out _).ShouldBeTrue(result.CurrentMessage);
         rows.Count.ShouldBe(10);
     }
 
@@ -550,6 +605,9 @@ public sealed class FlowExecutorTests
         await cancel.CancelAsync();
 
         var result = await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-        result.IsFailure.ShouldBeTrue();
+
+        // A cancel is not a failure (FDW-6067): the paused run the caller cancelled ends cancelled.
+        result.IsCancelled.ShouldBeTrue();
+        result.IsFailure.ShouldBeFalse();
     }
 }

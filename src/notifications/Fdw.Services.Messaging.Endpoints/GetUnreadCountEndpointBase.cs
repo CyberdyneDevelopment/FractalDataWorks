@@ -17,7 +17,7 @@ namespace Fdw.Services.Messaging.Endpoints;
 public abstract class GetUnreadCountEndpointBase : EndpointWithoutRequest<UnreadCountResponse>
 {
     private readonly IMessageService _messageService;
-    private readonly ILogger _logger;
+    private readonly ILogger<GetUnreadCountEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GetUnreadCountEndpointBase"/> class.
@@ -26,7 +26,7 @@ public abstract class GetUnreadCountEndpointBase : EndpointWithoutRequest<Unread
     /// <param name="logger">The logger.</param>
     protected GetUnreadCountEndpointBase(
         IMessageService messageService,
-        ILogger logger)
+        ILogger<GetUnreadCountEndpointBase> logger)
     {
         _messageService = messageService;
         _logger = logger;
@@ -63,26 +63,26 @@ public abstract class GetUnreadCountEndpointBase : EndpointWithoutRequest<Unread
     {
                 if (!CallerClaims.TryGetUserId(HttpContext.User, out var userId))
         {
-            MessagingEndpointLog.UserClaimNotFound(_logger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.GetUnreadCountNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<GetUnreadCountEndpointBase>.UserClaimNotFound(_logger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<GetUnreadCountEndpointBase>.GetUnreadCountNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        MessagingEndpointLog.GettingUnreadCount(_logger, userId.ToString());
+        MessagingEndpointLog<GetUnreadCountEndpointBase>.GettingUnreadCount(_logger, userId.ToString());
 
         try
         {
             var result = await _messageService.GetUnreadCount(userId, ct).ConfigureAwait(false);
 
-            if (!result.IsSuccess)
+            if (!result.HasSucceeded(out var resultValue))
             {
-                MessagingEndpointLog.UnreadCountFailed(_logger, userId.ToString(), result.CurrentMessage!);
+                MessagingEndpointLog<GetUnreadCountEndpointBase>.UnreadCountFailed(_logger, userId.ToString(), result.CurrentMessage!);
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            MessagingEndpointLog.UnreadCountRetrieved(_logger, userId.ToString(), result.Value);
-            await Send.OkAsync(new UnreadCountResponse { Count = result.Value }, ct).ConfigureAwait(false);
+            MessagingEndpointLog<GetUnreadCountEndpointBase>.UnreadCountRetrieved(_logger, userId.ToString(), resultValue);
+            await Send.OkAsync(new UnreadCountResponse { Count = resultValue }, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -90,8 +90,8 @@ public abstract class GetUnreadCountEndpointBase : EndpointWithoutRequest<Unread
         }
         catch (Exception ex)
         {
-            MessagingEndpointLog.MessagingException(_logger, ex, "get-unread-count");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.GetUnreadCountFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<GetUnreadCountEndpointBase>.MessagingException(_logger, ex, "get-unread-count");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<GetUnreadCountEndpointBase>.GetUnreadCountFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

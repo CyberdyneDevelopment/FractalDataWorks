@@ -19,7 +19,7 @@ namespace Fdw.Services.Messaging.Endpoints;
 public abstract class ListMessagesEndpointBase : Endpoint<ListMessagesRequest, PaginatedResponse<MessagePayload>>
 {
     private readonly IMessageService _messageService;
-    private readonly ILogger _logger;
+    private readonly ILogger<ListMessagesEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ListMessagesEndpointBase"/> class.
@@ -28,7 +28,7 @@ public abstract class ListMessagesEndpointBase : Endpoint<ListMessagesRequest, P
     /// <param name="logger">The logger.</param>
     protected ListMessagesEndpointBase(
         IMessageService messageService,
-        ILogger logger)
+        ILogger<ListMessagesEndpointBase> logger)
     {
         _messageService = messageService;
         _logger = logger;
@@ -61,14 +61,15 @@ public abstract class ListMessagesEndpointBase : Endpoint<ListMessagesRequest, P
     }
 
     // The order of an offset window; absent keeps the oldest-first order the list has always had, anything else but the two names is refused.
-    private IGenericResult<bool> NewestFirst(string? order)
+    [ReturnsResultCodes(21022)]
+    private Result<bool> NewestFirst(string? order)
     {
         if (string.IsNullOrEmpty(order) || string.Equals(order, "oldest", StringComparison.OrdinalIgnoreCase))
-            return GenericResult<bool>.Success(false);
+            return Result<bool>.Succeeded(false);
 
         return string.Equals(order, "newest", StringComparison.OrdinalIgnoreCase)
-            ? GenericResult<bool>.Success(true)
-            : GenericResult<bool>.Failure(MessagingEndpointLog.OrderUnknown(_logger, order));
+            ? Result<bool>.Succeeded(true)
+            : Failure.From(MessagingEndpointLog<ListMessagesEndpointBase>.OrderUnknown(_logger, order));
     }
 
     /// <inheritdoc/>
@@ -76,17 +77,17 @@ public abstract class ListMessagesEndpointBase : Endpoint<ListMessagesRequest, P
     {
                 if (!CallerClaims.TryGetUserId(HttpContext.User, out var userId))
         {
-            MessagingEndpointLog.UserClaimNotFound(_logger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.ListMessagesNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<ListMessagesEndpointBase>.UserClaimNotFound(_logger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<ListMessagesEndpointBase>.ListMessagesNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        MessagingEndpointLog.ListingMessages(_logger, userId.ToString());
+        MessagingEndpointLog<ListMessagesEndpointBase>.ListingMessages(_logger, userId.ToString());
 
         var order = NewestFirst(req.Order);
-        if (!order.IsSuccess)
+        if (!order.HasSucceeded(out var orderValue))
         {
-            await Send.ResultAsync(MessagingFailures.Of(order, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(MessagingFailures.Of(order.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 
@@ -101,7 +102,7 @@ public abstract class ListMessagesEndpointBase : Endpoint<ListMessagesRequest, P
             Before = req.Before,
             Skip = req.Skip,
             Take = req.Take > 0 ? req.Take : 50,
-            NewestFirst = order.Value
+            NewestFirst = orderValue
         };
 
         await SendPage(query, ct).ConfigureAwait(false);
@@ -116,18 +117,18 @@ public abstract class ListMessagesEndpointBase : Endpoint<ListMessagesRequest, P
             var result = await _messageService.GetMessages(query, ct).ConfigureAwait(false);
             var counted = result.IsSuccess
                 ? await _messageService.CountMessages(query, ct).ConfigureAwait(false)
-                : result.ToNewResult<int>();
+                : result.PassUp<int>();
 
-            if (!result.IsSuccess || !counted.IsSuccess || result.Value is not { } page)
+            if (!result.HasSucceeded(out var resultValue) || !counted.HasSucceeded(out var countedValue) || resultValue is not { } page)
             {
-                IGenericResult failed = result.IsSuccess ? counted : result;
-                MessagingEndpointLog.MessageListFailed(_logger, userId, failed.CurrentMessage);
+                Result failed = result.IsSuccess ? counted.PassUp() : result.PassUp();
+                MessagingEndpointLog<ListMessagesEndpointBase>.MessageListFailed(_logger, userId, failed.CurrentMessage);
                 await Send.ResultAsync(MessagingFailures.Of(failed, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            MessagingEndpointLog.MessagesListed(_logger, page.Count, userId);
-            await Send.OkAsync(PaginatedResponse<MessagePayload>.Create(page, query.Skip, query.Take, counted.Value), ct).ConfigureAwait(false);
+            MessagingEndpointLog<ListMessagesEndpointBase>.MessagesListed(_logger, page.Count, userId);
+            await Send.OkAsync(PaginatedResponse<MessagePayload>.Create(page, query.Skip, query.Take, countedValue), ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -135,8 +136,8 @@ public abstract class ListMessagesEndpointBase : Endpoint<ListMessagesRequest, P
         }
         catch (Exception ex)
         {
-            MessagingEndpointLog.MessagingException(_logger, ex, "list-messages");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.ListMessagesFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<ListMessagesEndpointBase>.MessagingException(_logger, ex, "list-messages");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<ListMessagesEndpointBase>.ListMessagesFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

@@ -17,7 +17,8 @@ internal static class StoredRow
     /// <param name="row">The row, keyed by field name in any case.</param>
     /// <param name="logger">The logger a failure is written to.</param>
     /// <returns>The row, or the failure naming the first field it could not read.</returns>
-    internal static IGenericResult<DataOptionRow> Read(Dictionary<string, object?> row, ILogger logger)
+    [ReturnsResultCodes(91670)]
+    internal static Result<DataOptionRow> Read(Dictionary<string, object?> row, ILogger<DataOptionRowService> logger)
     {
         if (Field(row, DataOptionRowFields.Id) is not Guid id)
             return Unreadable(logger, DataOptionRowFields.Id);
@@ -35,7 +36,7 @@ internal static class StoredRow
             text[name] = value;
         }
 
-        return GenericResult<DataOptionRow>.Success(new DataOptionRow
+        return Result<DataOptionRow>.Succeeded(new DataOptionRow
         {
             Id = id,
             DataStore = text[DataOptionRowFields.DataStore],
@@ -51,6 +52,7 @@ internal static class StoredRow
     private static object? Field(Dictionary<string, object?> row, string name)
         => row.FirstOrDefault(entry => string.Equals(entry.Key, name, StringComparison.OrdinalIgnoreCase)).Value;
 
-    private static IGenericResult<DataOptionRow> Unreadable(ILogger logger, string field)
-        => GenericResult<DataOptionRow>.Failure(DataOptionRowsLog.StoredRowUnreadable(logger, field));
+    [ReturnsResultCodes(91670)]
+    private static Result<DataOptionRow> Unreadable(ILogger<DataOptionRowService> logger, string field)
+        => Failure.From(DataOptionRowsLog<DataOptionRowService>.StoredRowUnreadable(logger, field));
 }

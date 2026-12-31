@@ -27,25 +27,29 @@ public sealed class AskFlowStepBuilder : FlowStepBuilderBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
+    [ReturnsResultCodes(20954, 20962, 21440, 91010)]
+    [ReturnsResultCodeRange(21434, 21436)]
+    public override Result<IFlowStep> Create(PipelineComponentConfiguration component, IReadOnlyList<IFlowStep> body, FlowBuildContext context)
     {
         if (context.Test is not null)
-            return GenericResult<IFlowStep>.Success(new FlowAskTestStep(component.Name, context.Logger));
+            return Result<IFlowStep>.Succeeded(new FlowAskTestStep(component.Name, context.Logger));
 
         var settings = SettingsOf(component, context);
-        if (settings.IsFailure || settings.Value is not { } stated)
-            return settings.ToNewResult<IFlowStep>();
+        if (!settings.HasSucceeded(out var settingsValue) || settingsValue is not { } stated)
+            return settings.PassUp<IFlowStep>();
 
         if (context.AskServices is not { } services)
-            return GenericResult<IFlowStep>.Failure(GraphLog.RunDependencyMissing(context.Logger, context.PipelineName, "the answer requests"));
+            return Failure.From(GraphLog<FlowBuildContext>.RunDependencyMissing(context.Logger, context.PipelineName, "the answer requests"));
 
         return context.Notifier is { } notifier
-            ? GenericResult<IFlowStep>.Success(new FlowAskStep(
-                component.Name, stated, services, notifier, new FlowNotifyRun(context.PipelineId, context.PipelineName, context.ExecutionId, context.StartedAt), context.Logger))
-            : GenericResult<IFlowStep>.Failure(GraphLog.RunDependencyMissing(context.Logger, context.PipelineName, "the notification service"));
+            ? Result<IFlowStep>.Succeeded(new FlowAskStep(
+                component.Name, stated, services, notifier, new FlowNotifyRun(context.PipelineId, context.PipelineName, context.ExecutionId, context.StartedAt) { TenantId = context.TenantId }, context.Logger))
+            : Failure.From(GraphLog<FlowBuildContext>.RunDependencyMissing(context.Logger, context.PipelineName, "the notification service"));
     }
 
-    private static IGenericResult<AskStepSettings> SettingsOf(PipelineComponentConfiguration component, FlowBuildContext context)
+    [ReturnsResultCodes(20954, 21440, 91010)]
+    [ReturnsResultCodeRange(21434, 21436)]
+    private static Result<AskStepSettings> SettingsOf(PipelineComponentConfiguration component, FlowBuildContext context)
     {
         if (component.NotificationRuleName is not { } rule
             || DecisionTests.StatedText(component, AskComponentType.PolicySetting) is not { } policy
@@ -56,50 +60,52 @@ public sealed class AskFlowStepBuilder : FlowStepBuilderBase
             || DecisionTests.StatedText(component, AskComponentType.TitleSetting) is not { } title
             || DecisionTests.StatedText(component, AskComponentType.BodySetting) is not { } text)
         {
-            return GenericResult<AskStepSettings>.Failure(GraphLog.StepInvalid(context.Logger, component.Name, component.ComponentType, "a setting its kind requires is not stated"));
+            return Failure.From(GraphLog<FlowBuildContext>.StepInvalid(context.Logger, component.Name, component.ComponentType, "a setting its kind requires is not stated"));
         }
 
         var found = AnswerRequestKinds.ByName(kind);
         if (ReferenceEquals(found, AnswerRequestKinds.NotFound))
-            return GenericResult<AskStepSettings>.Failure(AnswerRequestLog.KindUnknown(context.Logger, component.Name, kind));
+            return Failure.From(AnswerRequestLog<FlowBuildContext>.KindUnknown(context.Logger, component.Name, kind));
 
         var options = OptionsOf(component, found, context);
-        if (options.IsFailure || options.Value is not { } offered)
-            return options.ToNewResult<AskStepSettings>();
+        if (!options.HasSucceeded(out var optionsValue) || optionsValue is not { } offered)
+            return options.PassUp<AskStepSettings>();
 
         var arguments = ArgumentsOf(component, answerParameter, context);
-        if (arguments.IsFailure || arguments.Value is not { } given)
-            return arguments.ToNewResult<AskStepSettings>();
+        if (!arguments.HasSucceeded(out var argumentsValue) || argumentsValue is not { } given)
+            return arguments.PassUp<AskStepSettings>();
 
-        return GenericResult<AskStepSettings>.Success(new AskStepSettings(
+        return Result<AskStepSettings>.Succeeded(new AskStepSettings(
             policy, call, found.Name, continuation, answerParameter, rule, title, text, offered, DecisionTests.StatedText(component, AskComponentType.GrantVariableSetting), given));
     }
 
     // A choice states its options and a question states none.
-    private static IGenericResult<IReadOnlyList<string>> OptionsOf(PipelineComponentConfiguration component, IAnswerRequestKind kind, FlowBuildContext context)
+    [ReturnsResultCodeRange(21434, 21435)]
+    private static Result<IReadOnlyList<string>> OptionsOf(PipelineComponentConfiguration component, IAnswerRequestKind kind, FlowBuildContext context)
     {
         IReadOnlyList<string> options = DecisionTests.StatedText(component, AskComponentType.OptionsSetting) is { } listed ? AskComponentType.OptionsOf(listed) : [];
         if (kind.AnswerMustBeAnOption && options.Count == 0)
-            return GenericResult<IReadOnlyList<string>>.Failure(AnswerRequestLog.ChoiceNeedsOptions(context.Logger, component.Name));
+            return Failure.From(AnswerRequestLog<FlowBuildContext>.ChoiceNeedsOptions(context.Logger, component.Name));
 
         return !kind.AnswerMustBeAnOption && options.Count > 0
-            ? GenericResult<IReadOnlyList<string>>.Failure(AnswerRequestLog.QuestionTakesNoOptions(context.Logger, component.Name))
-            : GenericResult<IReadOnlyList<string>>.Success(options);
+            ? Failure.From(AnswerRequestLog<FlowBuildContext>.QuestionTakesNoOptions(context.Logger, component.Name))
+            : Result<IReadOnlyList<string>>.Succeeded(options);
     }
 
     // The arguments the continuation is started with, none of them the parameter the answer goes to.
-    private static IGenericResult<IReadOnlyList<FlowStepParameter>> ArgumentsOf(PipelineComponentConfiguration component, string answerParameter, FlowBuildContext context)
+    [ReturnsResultCodes(21436)]
+    private static Result<IReadOnlyList<FlowStepParameter>> ArgumentsOf(PipelineComponentConfiguration component, string answerParameter, FlowBuildContext context)
     {
         List<FlowStepParameter> arguments = [];
         foreach (var parameter in component.Parameters)
         {
             if (string.Equals(parameter.ParameterName, answerParameter, StringComparison.OrdinalIgnoreCase))
-                return GenericResult<IReadOnlyList<FlowStepParameter>>.Failure(AnswerRequestLog.ArgumentNamedLikeTheAnswer(context.Logger, component.Name, parameter.ParameterName));
+                return Failure.From(AnswerRequestLog<FlowBuildContext>.ArgumentNamedLikeTheAnswer(context.Logger, component.Name, parameter.ParameterName));
 
             var value = parameter.ValueText;
             arguments.Add(new FlowStepParameter(parameter.ParameterName, variables => VariableText.Render(value, variables)));
         }
 
-        return GenericResult<IReadOnlyList<FlowStepParameter>>.Success(arguments);
+        return Result<IReadOnlyList<FlowStepParameter>>.Succeeded(arguments);
     }
 }

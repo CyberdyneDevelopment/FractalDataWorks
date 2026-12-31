@@ -16,7 +16,7 @@ internal sealed class PreparedDataStoreMove : IPreparedMove
     private readonly DataStoreConfigurationProvider _stores;
     private readonly IDataStoreImplementationConfiguration _store;
     private readonly PromotionMoveRequest _request;
-    private readonly ILogger _logger;
+    private readonly ILogger<DataStorePromotionMover> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="PreparedDataStoreMove"/> class.</summary>
     /// <param name="stores">Holds the placement that owns the store.</param>
@@ -24,7 +24,7 @@ internal sealed class PreparedDataStoreMove : IPreparedMove
     /// <param name="request">The item and the two workspaces.</param>
     /// <param name="logger">The logger.</param>
     internal PreparedDataStoreMove(
-        DataStoreConfigurationProvider stores, IDataStoreImplementationConfiguration store, PromotionMoveRequest request, ILogger logger)
+        DataStoreConfigurationProvider stores, IDataStoreImplementationConfiguration store, PromotionMoveRequest request, ILogger<DataStorePromotionMover> logger)
     {
         _stores = stores;
         _store = store;
@@ -39,12 +39,14 @@ internal sealed class PreparedDataStoreMove : IPreparedMove
     public IReadOnlyList<PromotionDependency> Reaches { get; } = [];
 
     /// <inheritdoc />
-    public IReadOnlyList<IGenericResult> Refusals { get; } = [];
+    public IReadOnlyList<Result> Refusals { get; } = [];
 
     /// <inheritdoc />
-    public Task<IGenericResult> Move(ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Move(ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
     {
-        WorkspacePromotionMoverLog.MovingDataStore(_logger, _store.Name, _request.Target.Name);
+        WorkspacePromotionMoverLog<DataStorePromotionMover>.MovingDataStore(_logger, _store.Name, _request.Target.Name);
         return _stores.Placement.Reown(new PlacementRequest(_stores.PlacementKind, _store.Id, _store.Name), _request.Target.Id, unit, cancellationToken);
     }
 }

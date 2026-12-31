@@ -31,27 +31,25 @@ public sealed class FindBaseTypesTranslator : RoslynCommandTranslatorBase<FindBa
     }
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>> Translate(
+    [ReturnsResultCodes(21021, 31001, 91003, 91009)]
+    public override async Task<Result<QueryResult<IReadOnlyList<TypeInfoResult>>>> Translate(
         FindBaseTypesCommand command,
         Solution solution,
         CancellationToken cancellationToken = default)
     {
-        FindBaseTypesTranslatorLog.Finding(Logger, command.FilePath, command.Line, command.Column);
+        FindBaseTypesTranslatorLog<RoslynCommandTranslatorBase>.Finding(Logger, command.FilePath, command.Line, command.Column);
 
         var documentId = solution.GetDocumentIdsWithFilePath(command.FilePath).FirstOrDefault();
         if (documentId is null)
         {
-            return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("DocumentNotFound"),
-                Logger,
+            return Failure.From(RoslynResultCodes.ByName("DocumentNotFound"), Logger,
                 ResultDetails.Create().With("FilePath", command.FilePath));
         }
 
         var document = solution.GetDocument(documentId);
         if (document is null)
         {
-            return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToLoadDocument"), Logger);
         }
 
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
@@ -60,8 +58,7 @@ public sealed class FindBaseTypesTranslator : RoslynCommandTranslatorBase<FindBa
 
         if (semanticModel is null || syntaxRoot is null)
         {
-            return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("FailedToAnalyzeDocument"), Logger);
         }
 
         var position = text.Lines.GetPosition(new LinePosition(command.Line - 1, command.Column - 1));
@@ -70,8 +67,7 @@ public sealed class FindBaseTypesTranslator : RoslynCommandTranslatorBase<FindBa
 
         if (symbol is not INamedTypeSymbol typeSymbol)
         {
-            return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Failure(
-                RoslynResultCodes.ByName("SymbolNotType"), Logger);
+            return Failure.From(RoslynResultCodes.ByName("SymbolNotType"), Logger);
         }
 
         var baseTypes = new List<TypeInfoResult>();
@@ -95,9 +91,9 @@ public sealed class FindBaseTypesTranslator : RoslynCommandTranslatorBase<FindBa
             $"Found {baseTypes.Count} base type(s) for '{typeSymbol.Name}'",
             baseTypes);
 
-        FindBaseTypesTranslatorLog.Found(Logger, typeSymbol.Name, baseTypes.Count);
+        FindBaseTypesTranslatorLog<RoslynCommandTranslatorBase>.Found(Logger, typeSymbol.Name, baseTypes.Count);
 
-        return GenericResult<QueryResult<IReadOnlyList<TypeInfoResult>>>.Success(result);
+        return Result<QueryResult<IReadOnlyList<TypeInfoResult>>>.Succeeded(result);
     }
 
     private static TypeInfoResult CreateTypeInfo(INamedTypeSymbol type, string relationship)

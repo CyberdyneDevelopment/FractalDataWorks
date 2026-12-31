@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using FastEndpoints;
+using Fdw.MessageLogging;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Multitenancy.Abstractions;
@@ -57,14 +58,14 @@ public abstract class ListGlossaryTermVersionsEndpointBase : Endpoint<GlossaryTe
     {
         if (CallerPlaces.Of(_authContext, req.WorkspaceId) is not { } origin)
         {
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CatalogAnswerLog.ListGlossaryTermVersionsNotSignedIn(Logger)), HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(CatalogAnswerLog<ListGlossaryTermVersionsEndpointBase>.ListGlossaryTermVersionsNotSignedIn(Logger.ForOwner<ListGlossaryTermVersionsEndpointBase>())), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        var listed = await GlossaryTermVersionList.Run(_services, _names, req.Id, origin, ReadPolicy, Resolve<PlaceVersionLimits>().MaxVersions, Logger, ct).ConfigureAwait(false);
-        if (listed.IsFailure || listed.Value is not { } response)
+        var listed = await GlossaryTermVersionList.Run(_services, _names, req.Id, origin, ReadPolicy, Resolve<PlaceVersionLimits>().MaxVersions, Logger.ForOwner<ListGlossaryTermVersionsEndpointBase>(), ct).ConfigureAwait(false);
+        if (!listed.HasSucceeded(out var listedValue) || listedValue is not { } response)
         {
-            await Send.ResultAsync(GlossaryCategoryLinks.Failure(listed, HttpContext)).ConfigureAwait(false);
+            await Send.ResultAsync(GlossaryCategoryLinks.Failure(listed.PassUp(), HttpContext)).ConfigureAwait(false);
             return;
         }
 

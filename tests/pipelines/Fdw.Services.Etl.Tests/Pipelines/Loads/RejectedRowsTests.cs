@@ -24,8 +24,8 @@ public sealed class RejectedRowsTests
         var rows = RejectedRows.Of("copy", [record], NullLogger.Instance);
 
         // Assert
-        rows.IsSuccess.ShouldBeTrue(rows.CurrentMessage);
-        var row = rows.Value!.ShouldHaveSingleItem();
+        rows.HasSucceeded(out var rowsValue).ShouldBeTrue(rows.CurrentMessage);
+        var row = rowsValue!.ShouldHaveSingleItem();
         row["Id"].ShouldBe(7);
         row[RejectedRecordColumns.Reason].ShouldBe("failed check 'Positive'");
         row[RejectedRecordColumns.Component].ShouldBe("Clean");

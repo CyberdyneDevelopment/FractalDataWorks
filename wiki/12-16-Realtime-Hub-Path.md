@@ -87,6 +87,10 @@ public sealed class InventoryHub : RealTimeHubBase<IInventoryHubClient>
     // Optional: auto-join a per-user group on connect (skips + logs when unauthenticated).
     protected override Task OnJoin() => JoinAuthenticatedUserScope();
 
+    // The scopes a client may ask for. A key the hub does not name is refused.
+    protected override bool CanJoin(string scopeKey)
+        => scopeKey.StartsWith("item:", StringComparison.Ordinal) || base.CanJoin(scopeKey);
+
     // Domain verbs are thin key-builders over the inherited Subscribe/Unsubscribe contract.
     public Task SubscribeToItem(string sku) => Subscribe($"item:{sku}");
     public Task UnsubscribeFromItem(string sku) => Unsubscribe($"item:{sku}");
@@ -129,7 +133,8 @@ through the collection.
 | `Subscribe(scopeKey)` | Validates the key is non-empty, checks `CanJoin(scopeKey)`, joins the group, logs the join. Empty or unauthorized requests are logged and ignored — never a silent malformed join. |
 | `Unsubscribe(scopeKey)` | Validates non-empty, leaves the group, logs the leave. |
 | `OnJoin()` (override) | Auto-join on connect. Default is a no-op — the base never joins a global firehose by default. |
-| `CanJoin(scopeKey)` (override) | Authorize a subscribe against the caller. Default permits any non-empty key; override to add tenant/org scoping. |
+| `CanJoin(scopeKey)` (override) | Authorize a subscribe against the caller. The default allows the caller's own `user:` and `org:` scopes and refuses every other key; override it to name the hub's own scopes. |
+| `AuthorizeJoin(scopeKey, ct)` (override) | The same, for a rule that has to look something up, such as whose run an `execution:{id}` is. Answer `CanJoin(scopeKey)` for every other key. |
 | `JoinAuthenticatedUserScope()` | Joins `user:{userId}` from the authenticated identity; when there is no identity it logs `HubIdentityMissing` and **skips** — it never substitutes a placeholder identity (no `?? "anonymous"`). |
 
 Group-key conventions are `{domain}:{id}` (e.g. `execution:{id}`, `pipeline:{name}`, `calc:{id}`,
@@ -155,8 +160,8 @@ is replaced by `org:{orgId}:pipeline-updates`, scoped to a pipeline's owning org
 (`pipe.Pipeline.OrgId` → `PipelineConfiguration.OrgId`). `PipelineStatusHub.OnJoin` joins the group
 for the caller's `orgId` claim (no claim ⇒ no firehose, logged); the background executor resolves the
 pipeline's owning `OrgId` and the broadcaster targets that group (null org ⇒ no firehose — there is no
-global group). Task/edge/pause/resume stay execution-scoped (`execution:{id}`). `CanJoin` still permits
-any non-empty scope key — org-authorized subscription (per-execution/pipeline) is a follow-up.
+global group). Task/edge/pause/resume stay execution-scoped (`execution:{id}`). A client
+joins `execution:{id}` only for a run of its own tenant, and every key a hub does not name is refused.
 
 ## Logging
 

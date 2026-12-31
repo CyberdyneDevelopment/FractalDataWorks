@@ -81,9 +81,9 @@ public sealed class ContainerDescriptionSearchSqliteTests : IAsyncLifetime
     {
         var matched = await Queries(reach).MatchingWithRows(
             "Id", "DataContainer", Contained, new DomainSearch("premium", FilterOperators.ByName("Contains")), TestContext.Current.CancellationToken);
-        matched.IsSuccess.ShouldBeTrue(matched.CurrentMessage);
+        matched.HasSucceeded(out var matchedValue).ShouldBeTrue(matched.CurrentMessage);
 
-        var names = matched.Value!.Count == 0 ? [] : await Names(new FilterGroup { Operator = LogicalOperator.Or, Nodes = [.. matched.Value!] }, 0, 10);
+        var names = matchedValue!.Count == 0 ? [] : await Names(new FilterGroup { Operator = LogicalOperator.Or, Nodes = [.. matchedValue!] }, 0, 10);
 
         string.Join(",", names).ShouldBe(found);
     }
@@ -95,7 +95,7 @@ public sealed class ContainerDescriptionSearchSqliteTests : IAsyncLifetime
         var matched = await Queries("Everything").MatchingWithRows(
             "Id", "DataContainer", Contained, new DomainSearch("premium", FilterOperators.ByName("Contains")), TestContext.Current.CancellationToken);
 
-        var names = await Names(new FilterGroup { Operator = LogicalOperator.Or, Nodes = [.. matched.Value!] }, 1, 1);
+        var names = await Names(new FilterGroup { Operator = LogicalOperator.Or, Nodes = [.. matched.ShouldHaveSucceeded()!] }, 1, 1);
 
         names.ShouldBe(["beta"]);
     }
@@ -108,10 +108,10 @@ public sealed class ContainerDescriptionSearchSqliteTests : IAsyncLifetime
             Ordering = new OrderingExpression { OrderedFields = [new OrderedField { PropertyName = "Name", Direction = SortDirections.ByName("Ascending") }] },
             Paging = new PagingExpression { Skip = skip, Take = take },
         };
-        var translated = await new SqliteQueryTranslator().Translate(query, Containers(), NullLogger.Instance, TestContext.Current.CancellationToken);
-        translated.IsSuccess.ShouldBeTrue(translated.CurrentMessage);
+        var translated = await new SqliteQueryTranslator().Translate(query, Containers(), NullLogger<SqliteQueryTranslator>.Instance, TestContext.Current.CancellationToken);
+        translated.HasSucceeded(out var translatedValue).ShouldBeTrue(translated.CurrentMessage);
 
-        await using var command = translated.Value.ShouldNotBeNull();
+        await using var command = translatedValue.ShouldNotBeNull();
         command.Connection = _connection;
         await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
         var names = new List<string>();
@@ -124,12 +124,11 @@ public sealed class ContainerDescriptionSearchSqliteTests : IAsyncLifetime
     private static DescriptionQueries Queries(string reach)
     {
         var writer = new Mock<IDescriptionWriter>(MockBehavior.Strict);
-        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(GenericResult<string>.Success(Language));
+        writer.Setup(w => w.Language(It.IsAny<CancellationToken>())).ReturnsAsync(Result<string>.Succeeded(Language));
         var settings = new Mock<IInheritedSettings>(MockBehavior.Strict);
         settings
             .Setup(s => s.InForce(It.IsAny<SettingScope>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<EffectiveSetting>>.Success(
-                [new EffectiveSetting(SettingDefinitions.DescriptionSearchReach, "String", null, reach, SettingScope.PlatformLevel, null)]));
+            .ReturnsAsync(Result<IReadOnlyList<EffectiveSetting>>.Succeeded([new EffectiveSetting(SettingDefinitions.DescriptionSearchReach, "String", null, reach, SettingScope.PlatformLevel, null)]));
         var scopes = new ServiceCollection().AddScoped(_ => settings.Object).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
         return new DescriptionQueries(
             writer.Object, new Mock<IDescriptionReader>(MockBehavior.Strict).Object, new Mock<IConfigurationGatewayProvider>(MockBehavior.Strict).Object,
@@ -162,7 +161,7 @@ public sealed class ContainerDescriptionSearchSqliteTests : IAsyncLifetime
         }).ToArray();
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var container = new Mock<IDataContainer>();
         container.Setup(c => c.Name).Returns(name);

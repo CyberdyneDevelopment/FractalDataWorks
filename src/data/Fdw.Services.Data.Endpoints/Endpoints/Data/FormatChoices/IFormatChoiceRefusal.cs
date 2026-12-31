@@ -6,6 +6,8 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Services.Data.Endpoints;
 
 /// <summary>How a stream answers one kind of refusal of a format's choices, found by the number of the message that refused them.</summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IFormatChoiceRefusal : ITypeOption<int, FormatChoiceRefusalBase>
 {
     /// <summary>Gets the number of the row source message this refusal answers.</summary>
@@ -17,5 +19,5 @@ public interface IFormatChoiceRefusal : ITypeOption<int, FormatChoiceRefusalBase
     /// <param name="format">The format whose choices were refused.</param>
     /// <param name="reason">Why the choices were refused.</param>
     /// <returns>The failed result.</returns>
-    IGenericResult<RowWriterOptions> Refuse(ILogger logger, string resource, string format, string reason);
+    Result<RowWriterOptions> Refuse(ILogger logger, string resource, string format, string reason);
 }

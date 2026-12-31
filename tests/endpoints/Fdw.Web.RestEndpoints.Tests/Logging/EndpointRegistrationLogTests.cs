@@ -1,3 +1,4 @@
+using Fdw.MessageLogging;
 using Fdw.Messages;
 using Fdw.Web.RestEndpoints.EndpointTypeOptions;
 using Microsoft.Extensions.Logging;
@@ -45,7 +46,7 @@ public sealed class EndpointRegistrationLogTests
     {
         var logger = new RecordingLogger();
 
-        var message = EndpointRegistrationLog.NoEndpointGroups(logger, phase);
+        var message = EndpointRegistrationLog<EndpointRegistrationLogTests>.NoEndpointGroups(logger.ForOwner<EndpointRegistrationLogTests>(), phase);
 
         message.Code.ShouldBe("ENDPOINTREG-11023");
         message.Message.ShouldBe(expected);
@@ -53,7 +54,7 @@ public sealed class EndpointRegistrationLogTests
         var entry = logger.Entries.ShouldHaveSingleItem();
         entry.Level.ShouldBe(LogLevel.Debug);
         entry.EventId.Id.ShouldBe(11023);
-        entry.EventId.Name.ShouldBe(nameof(EndpointRegistrationLog.NoEndpointGroups));
+        entry.EventId.Name.ShouldBe(nameof(EndpointRegistrationLog<>.NoEndpointGroups));
         entry.Message.ShouldBe(expected);
     }
 
@@ -66,7 +67,7 @@ public sealed class EndpointRegistrationLogTests
     [Fact]
     public void NoEndpointGroupsIsNotAFailureSeverity()
     {
-        EndpointRegistrationLog.NoEndpointGroups(NullLogger.Instance, "registration")
+        EndpointRegistrationLog<EndpointRegistrationLogTests>.NoEndpointGroups(NullLogger<EndpointRegistrationLogTests>.Instance, "registration")
             .ShouldBeOfType<GenericMessage>()
             .Severity.ShouldBe(MessageSeverity.Debug);
     }
@@ -77,7 +78,7 @@ public sealed class EndpointRegistrationLogTests
     {
         var logger = new RecordingLogger();
 
-        var message = EndpointRegistrationLog.EndpointGroupsJoined(logger, 3);
+        var message = EndpointRegistrationLog<EndpointRegistrationLogTests>.EndpointGroupsJoined(logger.ForOwner<EndpointRegistrationLogTests>(), 3);
 
         message.Code.ShouldBe("ENDPOINTREG-11024");
         message.Message.ShouldBe("Endpoint registration starting over 3 joined group(s)");
@@ -85,7 +86,7 @@ public sealed class EndpointRegistrationLogTests
         var entry = logger.Entries.ShouldHaveSingleItem();
         entry.Level.ShouldBe(LogLevel.Trace);
         entry.EventId.Id.ShouldBe(11024);
-        entry.EventId.Name.ShouldBe(nameof(EndpointRegistrationLog.EndpointGroupsJoined));
+        entry.EventId.Name.ShouldBe(nameof(EndpointRegistrationLog<>.EndpointGroupsJoined));
         entry.Message.ShouldBe(message.Message);
     }
 
@@ -95,7 +96,7 @@ public sealed class EndpointRegistrationLogTests
     {
         var logger = new RecordingLogger();
 
-        var message = EndpointRegistrationLog.EndpointGroupRegistering(logger, "ScheduleEndpoints", 7);
+        var message = EndpointRegistrationLog<EndpointRegistrationLogTests>.EndpointGroupRegistering(logger.ForOwner<EndpointRegistrationLogTests>(), "ScheduleEndpoints", 7);
 
         message.Code.ShouldBe("ENDPOINTREG-11025");
         message.Message.ShouldBe("Registering endpoint group ScheduleEndpoints holding 7 option(s)");
@@ -103,7 +104,7 @@ public sealed class EndpointRegistrationLogTests
         var entry = logger.Entries.ShouldHaveSingleItem();
         entry.Level.ShouldBe(LogLevel.Trace);
         entry.EventId.Id.ShouldBe(11025);
-        entry.EventId.Name.ShouldBe(nameof(EndpointRegistrationLog.EndpointGroupRegistering));
+        entry.EventId.Name.ShouldBe(nameof(EndpointRegistrationLog<>.EndpointGroupRegistering));
         entry.Message.ShouldBe(message.Message);
     }
 
@@ -118,7 +119,7 @@ public sealed class EndpointRegistrationLogTests
     {
         var logger = new RecordingLogger();
 
-        var message = EndpointRegistrationLog.EndpointGroupContributed(logger, "ScheduleEndpoints", 7, 19);
+        var message = EndpointRegistrationLog<EndpointRegistrationLogTests>.EndpointGroupContributed(logger.ForOwner<EndpointRegistrationLogTests>(), "ScheduleEndpoints", 7, 19);
 
         message.Code.ShouldBe("ENDPOINTREG-11026");
         message.Message.ShouldBe("Endpoint group ScheduleEndpoints contributed 7 endpoint type(s); 19 declared so far");
@@ -126,7 +127,7 @@ public sealed class EndpointRegistrationLogTests
         var entry = logger.Entries.ShouldHaveSingleItem();
         entry.Level.ShouldBe(LogLevel.Debug);
         entry.EventId.Id.ShouldBe(11026);
-        entry.EventId.Name.ShouldBe(nameof(EndpointRegistrationLog.EndpointGroupContributed));
+        entry.EventId.Name.ShouldBe(nameof(EndpointRegistrationLog<>.EndpointGroupContributed));
         entry.Message.ShouldBe(message.Message);
     }
 
@@ -141,7 +142,7 @@ public sealed class EndpointRegistrationLogTests
     {
         var logger = new RecordingLogger();
 
-        var message = EndpointRegistrationLog.NoEndpointsDeclared(logger);
+        var message = EndpointRegistrationLog<EndpointRegistrationLogTests>.NoEndpointsDeclared(logger.ForOwner<EndpointRegistrationLogTests>());
 
         message.Code.ShouldBe("ENDPOINTREG-91014");
         message.ShouldBeOfType<GenericMessage>().Severity.ShouldBe(MessageSeverity.Error);
@@ -149,7 +150,7 @@ public sealed class EndpointRegistrationLogTests
         var entry = logger.Entries.ShouldHaveSingleItem();
         entry.Level.ShouldBe(LogLevel.Error);
         entry.EventId.Id.ShouldBe(91014);
-        entry.EventId.Name.ShouldBe(nameof(EndpointRegistrationLog.NoEndpointsDeclared));
+        entry.EventId.Name.ShouldBe(nameof(EndpointRegistrationLog<>.NoEndpointsDeclared));
     }
 
     /// <summary>Every group line carries its own code.</summary>
@@ -164,11 +165,11 @@ public sealed class EndpointRegistrationLogTests
 
         new[]
         {
-            EndpointRegistrationLog.NoEndpointGroups(logger, "registration").Code,
-            EndpointRegistrationLog.EndpointGroupsJoined(logger, 0).Code,
-            EndpointRegistrationLog.EndpointGroupRegistering(logger, "Any", 0).Code,
-            EndpointRegistrationLog.EndpointGroupContributed(logger, "Any", 0, 0).Code,
-            EndpointRegistrationLog.NoEndpointsDeclared(logger).Code,
+            EndpointRegistrationLog<EndpointRegistrationLogTests>.NoEndpointGroups(logger.ForOwner<EndpointRegistrationLogTests>(), "registration").Code,
+            EndpointRegistrationLog<EndpointRegistrationLogTests>.EndpointGroupsJoined(logger.ForOwner<EndpointRegistrationLogTests>(), 0).Code,
+            EndpointRegistrationLog<EndpointRegistrationLogTests>.EndpointGroupRegistering(logger.ForOwner<EndpointRegistrationLogTests>(), "Any", 0).Code,
+            EndpointRegistrationLog<EndpointRegistrationLogTests>.EndpointGroupContributed(logger.ForOwner<EndpointRegistrationLogTests>(), "Any", 0, 0).Code,
+            EndpointRegistrationLog<EndpointRegistrationLogTests>.NoEndpointsDeclared(logger.ForOwner<EndpointRegistrationLogTests>()).Code,
         }.ShouldBeUnique();
     }
 }

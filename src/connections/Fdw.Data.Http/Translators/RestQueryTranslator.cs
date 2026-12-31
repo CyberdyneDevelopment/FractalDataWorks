@@ -7,6 +7,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
 using Fdw.Data.Http.Results;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
@@ -52,7 +53,9 @@ public sealed class RestQueryTranslator : IDataCommandTranslator<HttpRequestMess
     /// <summary>
     /// Translates a QueryCommand to an HttpRequestMessage with container metadata.
     /// </summary>
-    public Task<IGenericResult<HttpRequestMessage>> Translate(
+    [ReturnsResultCodeRange(90002, 90003)]
+    [ReturnsResultCodes(20001, 62040, 91010)]
+    public Task<Result<HttpRequestMessage>> Translate(
         IDataCommand command,
         IStorageContainer container,
         ILogger logger,
@@ -61,23 +64,19 @@ public sealed class RestQueryTranslator : IDataCommandTranslator<HttpRequestMess
         try
         {
             // A claim (FDW-9487) needs a query that holds the rows it reads until its unit ends, which this kind does not have: refused, never read plainly.
-            var claim = QueryClaims.Refused(command, container.Name, "REST", logger);
-            if (claim.IsFailure)
-                return Task.FromResult(claim.ToNewResult<HttpRequestMessage>());
+            var claim = QueryClaims.Refused(command, container.Name, "REST", logger.ForOwner<RestQueryTranslator>());
+            if (claim.IsFailure || claim.IsCancelled)
+                return Task.FromResult(claim.PassUp<HttpRequestMessage>());
 
             if (command is IQueryCommand read && OtherContainerReads.First(read.Filter, read.Joins) is { } other)
             {
-                return Task.FromResult(GenericResult<HttpRequestMessage>.Failure(
-                    DataHttpResultCodes.ByName("UnsupportedRelatedRead"), logger,
-                    ResultDetails.Create("ContainerName", container.Name, "RelatedContainer", other)));
+                return Task.FromResult<Result<HttpRequestMessage>>(Failure.From(DataHttpResultCodes.ByName("UnsupportedRelatedRead"), logger, ResultDetails.Create("ContainerName", container.Name, "RelatedContainer", other)));
             }
 
             // Why a failure and not the container's name: the path is the resource's address (FDW-3580).
             if (container.Path?.PathValue is not { Length: > 0 } path)
             {
-                return Task.FromResult(GenericResult<HttpRequestMessage>.Failure(
-                    DataHttpResultCodes.ByName("ContainerPathMissing"), logger,
-                    ResultDetails.Create().With("ContainerName", container.Name)));
+                return Task.FromResult<Result<HttpRequestMessage>>(Failure.From(DataHttpResultCodes.ByName("ContainerPathMissing"), logger, ResultDetails.Create().With("ContainerName", container.Name)));
             }
 
             var request = new HttpRequestMessage(HttpMethod.Get, path);
@@ -85,13 +84,11 @@ public sealed class RestQueryTranslator : IDataCommandTranslator<HttpRequestMess
             // Add headers if needed
             request.Headers.Add("Accept", "application/json");
 
-            return Task.FromResult(GenericResult<HttpRequestMessage>.Success(request));
+            return Task.FromResult(Result<HttpRequestMessage>.Succeeded(request));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<HttpRequestMessage>.Failure(
-                DataHttpResultCodes.ByName("QueryTranslationFailed"), logger,
-                ResultDetails.Create().With("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<HttpRequestMessage>>(Failure.From(DataHttpResultCodes.ByName("QueryTranslationFailed"), logger, ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }
 }

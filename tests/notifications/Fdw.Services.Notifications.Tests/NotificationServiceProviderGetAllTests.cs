@@ -31,8 +31,8 @@ public sealed class NotificationServiceProviderGetAllTests
 
         var result = await provider.Get(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBe([first, second]);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBe([first, second]);
     }
 
     [Fact]
@@ -59,14 +59,14 @@ public sealed class NotificationServiceProviderGetAllTests
 
         var store = new Mock<IDomainConfigurationProvider<INotificationImplementationConfiguration>>();
         store.Setup(s => s.Get(ConfigurationLevels.WholeAggregate, It.Is<ConfigurationReadOptions>(o => !o.FillsMembers), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<INotificationImplementationConfiguration>>.Success(configurations));
+            .ReturnsAsync(Result<IReadOnlyList<INotificationImplementationConfiguration>>.Succeeded(configurations));
 
         var implementation = new Mock<IImplementationServiceProvider<IPlatformNotification, INotificationImplementationConfiguration>>();
         implementation.Setup(i => i.Create(It.IsAny<INotificationImplementationConfiguration>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((INotificationImplementationConfiguration configuration, CancellationToken _) =>
                 members.Single(m => string.Equals(m.Name, configuration.Name, StringComparison.Ordinal)).Service is { } service
-                    ? GenericResult<IPlatformNotification>.Success(service)
-                    : GenericResult<IPlatformNotification>.Failure(new Fdw.Messages.GenericMessage("cannot build")));
+                    ? Result<IPlatformNotification>.Succeeded(service)
+                    : Failure.From(new Fdw.Messages.GenericMessage("cannot build")));
 
         var provider = new NotificationServiceProvider(NullLogger<NotificationServiceProvider>.Instance);
         provider.Register(store.Object).IsSuccess.ShouldBeTrue();

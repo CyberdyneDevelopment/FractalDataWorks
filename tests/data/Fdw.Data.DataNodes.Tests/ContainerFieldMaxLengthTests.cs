@@ -29,6 +29,7 @@ public sealed class ContainerFieldMaxLengthTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "data",
+                    PathValue = "data",
                     Containers = [new DataContainerConfiguration { Id = Guid.NewGuid(), Name = "DataConfigurationRule", TypeId = "Endpoint", Fields = [.. fields] }],
                 },
             ],
@@ -37,8 +38,8 @@ public sealed class ContainerFieldMaxLengthTests
         var builder = new GenericDataStoreBuilder(FormatTypes.NotFound);
         builder.Configure(store).IsSuccess.ShouldBeTrue();
         var built = await builder.Build(TestContext.Current.CancellationToken);
-        built.IsSuccess.ShouldBeTrue(built.CurrentMessage);
-        return built.Value!.Paths.Single().Containers.Single();
+        built.HasSucceeded(out var builtValue).ShouldBeTrue(built.CurrentMessage);
+        return builtValue!.Paths.Single().Containers.Single();
     }
 
     [Fact]

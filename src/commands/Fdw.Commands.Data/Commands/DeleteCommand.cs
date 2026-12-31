@@ -50,7 +50,7 @@ public sealed class DeleteCommand : DataCommandBase<int>, IDeleteScopeCommand, I
     public DeleteCommand()
         : base("Delete")
     {
-        DeleteCommandLog.CommandCreated(NullLogger<DeleteCommand>.Instance);
+        DeleteCommandLog<DeleteCommand>.CommandCreated(NullLogger<DeleteCommand>.Instance);
     }
 
     /// <summary>

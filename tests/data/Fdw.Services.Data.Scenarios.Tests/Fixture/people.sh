@@ -51,7 +51,7 @@ mk() { MK=$(mktemp) || exit 3; TMPS+=("$MK"); }  # sets MK; not called in $(...)
 
 # PEOPLE: <person> is the token file's name; the scenarios read FDW_SCENARIO_TOKEN_<PERSON> (upper case, - as _). A story that needs another person
 # or permission adds it here and says so in its README section.
-PEOPLE=(read write containers none settings lists configuration promotion console secrets tenant-admin other-tenant other-tenant-lists evaluations-read glossary glossary-global operator viewer datareader maintenance maintenance-global)
+PEOPLE=(read write containers none settings lists configuration promotion console secrets tenant-admin other-tenant other-tenant-lists evaluations-read glossary glossary-global operator viewer datareader maintenance maintenance-global pipeline-manager pipeline-writer pipelines-read)
 # A username is letters, digits and underscores, starting with a letter (CreateUserRequestValidator); a role name may hold hyphens.
 user_of() { echo "scenario_${1//-/_}"; }
 place_of() { case $1 in settings|secrets|glossary-global|maintenance-global) echo admin;; other-tenant*) echo other;; *) echo home;; esac; }
@@ -91,6 +91,9 @@ perms_of() {
     other-tenant)       echo "datasets:read datastores:read datastore-containers:read data-views:read" # FDW-8143, FDW-8144
                         echo "connections:read evaluations:read" ;;                    # FDW-8146
     evaluations-read)   echo "evaluations:read" ;;
+    pipeline-manager)   echo "pipelines:read pipelines:write workspaces:write" ;;       # FDW-11040: changes what it holds no run role of
+    pipeline-writer)    echo "pipelines:read pipelines:write" ;;                        # FDW-11040: manages no workspace
+    pipelines-read)     echo "pipelines:read" ;;                                       # FDW-11119: reads a run and writes nothing
     glossary)           echo "categories:read categories:write categories:delete" ;;     # FDW-9615: the scenarios' tenant's own Glossary category
     glossary-global)    echo "categories:read categories:write categories:delete"        # FDW-9615: a shared category, and new terms filed as the global tenant
                         echo "datastores:read datastores:write" ;;                                     # FDW-9589: the ETL scenarios' same-tenant reader, refused PUT /evaluations/{Id}/enabled

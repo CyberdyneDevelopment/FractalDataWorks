@@ -20,7 +20,7 @@ public abstract class FactoryMessage : MessageTemplate<MessageSeverity>, IServic
     /// <param name="severity">The message severity.</param>
     /// <param name="message">The message text.</param>
     /// <param name="code">The optional error code.</param>
-    protected FactoryMessage(int id, string name, MessageSeverity severity,
+    protected FactoryMessage([Fdw.Collections.Attributes.TypeOptionId] int id, string name, MessageSeverity severity,
                                 string message, string? code = null)
         : base(id, name, severity, message, code, "Services", null, null) { }
 }

@@ -31,7 +31,7 @@ public sealed class WorkspaceItemRightsTests
     private static async Task<string> May(WorkspaceAccessPolicy policy, WorkspaceConfiguration workspace, string itemType)
     {
         var ct = TestContext.Current.CancellationToken;
-        var asked = new List<(string Right, IGenericResult Answer)>
+        var asked = new List<(string Right, Result Answer)>
         {
             ("view", await policy.MayViewItems(workspace, itemType, ct)),
             ("read", await policy.MayReadItems(workspace, itemType, ct)),

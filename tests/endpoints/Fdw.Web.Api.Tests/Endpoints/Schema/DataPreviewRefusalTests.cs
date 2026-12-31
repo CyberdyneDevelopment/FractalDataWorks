@@ -17,7 +17,7 @@ public sealed class DataPreviewRefusalTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Api")]
-    public async Task ARefusedContainerPreviewIsTheGatewaysFailureAndAnswers400WithTheReason()
+    public async Task ARefusedContainerPreviewIsTheGatewaysFailureAndAnswers403WithTheReason()
     {
         var gateway = new Mock<IDataGateway>();
         gateway
@@ -28,7 +28,7 @@ public sealed class DataPreviewRefusalTests
 
         preview.IsFailure.ShouldBeTrue();
         var (status, problem) = ResultHttpStatusMapper.Map(preview, new DefaultHttpContext());
-        status.ShouldBe(400);
+        status.ShouldBe(403);
         problem.Detail.ShouldNotBeNull();
         problem.Detail.ShouldContain("PlatformConfiguration");
         gateway.Verify(
@@ -40,7 +40,7 @@ public sealed class DataPreviewRefusalTests
     [Fact]
     [Trait("Priority", "P1")]
     [Trait("Category", "Api")]
-    public async Task ARefusedDataSetPreviewIsTheGatewaysFailureAndAnswers400WithTheReason()
+    public async Task ARefusedDataSetPreviewIsTheGatewaysFailureAndAnswers403WithTheReason()
     {
         var gateway = new Mock<IDataGateway>();
         gateway
@@ -51,7 +51,7 @@ public sealed class DataPreviewRefusalTests
 
         preview.IsFailure.ShouldBeTrue();
         var (status, problem) = ResultHttpStatusMapper.Map(preview, new DefaultHttpContext());
-        status.ShouldBe(400);
+        status.ShouldBe(403);
         problem.Detail.ShouldNotBeNull();
         problem.Detail.ShouldContain("PlatformConfiguration");
     }
@@ -69,12 +69,12 @@ public sealed class DataPreviewRefusalTests
         var gateway = new Mock<IDataGateway>();
         gateway
             .Setup(g => g.Execute<IEnumerable<Dictionary<string, object?>>>(It.IsAny<IDataCommand>(), It.IsAny<DataStoreTarget>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IEnumerable<Dictionary<string, object?>>>.Success(rows));
+            .ReturnsAsync(Result<IEnumerable<Dictionary<string, object?>>>.Succeeded(rows));
 
         var preview = await new Probe(Provider(gateway)).Container("NflDb", "NflData", "Team", TestContext.Current.CancellationToken);
 
-        preview.IsSuccess.ShouldBeTrue();
-        var response = preview.Value;
+        preview.HasSucceeded(out var previewValue).ShouldBeTrue();
+        var response = previewValue;
         response.ShouldNotBeNull();
         response.Source.ShouldBe("Container: NflDb/NflData/Team");
         response.RowCount.ShouldBe(2);
@@ -83,10 +83,8 @@ public sealed class DataPreviewRefusalTests
     }
 
     // The refusal the main data gateway returns for a store the host declares for itself (FDW-1068).
-    private static IGenericResult<IEnumerable<Dictionary<string, object?>>> Refused()
-        => GenericResult<IEnumerable<Dictionary<string, object?>>>.Failure(
-            DataServiceResultCodes.ByName("HostDeclaredStoreRefused"),
-            ResultDetails.Create("dataStore", "PlatformConfiguration", "container", "Secret"));
+    private static Result<IEnumerable<Dictionary<string, object?>>> Refused()
+        => Failure.From(DataServiceResultCodes.ByName("HostDeclaredStoreRefused"), ResultDetails.Create("dataStore", "PlatformConfiguration", "container", "Secret"));
 
     private static IDataGatewayProvider Provider(Mock<IDataGateway> gateway)
     {
@@ -98,10 +96,10 @@ public sealed class DataPreviewRefusalTests
     // Opens the two reads to the tests; the endpoint itself answers through HTTP.
     private sealed class Probe(IDataGatewayProvider dataGateways) : DataPreviewEndpointBase(dataGateways)
     {
-        public Task<IGenericResult<DataPreviewResponse>> Container(string dataStore, string path, string container, CancellationToken cancellationToken)
+        public Task<Result<DataPreviewResponse>> Container(string dataStore, string path, string container, CancellationToken cancellationToken)
             => PreviewFromContainer(dataStore, path, container, 10, null, cancellationToken);
 
-        public Task<IGenericResult<DataPreviewResponse>> DataSet(string dataSet, CancellationToken cancellationToken)
+        public Task<Result<DataPreviewResponse>> DataSet(string dataSet, CancellationToken cancellationToken)
             => PreviewFromDataSet(dataSet, 10, null, cancellationToken);
     }
 }

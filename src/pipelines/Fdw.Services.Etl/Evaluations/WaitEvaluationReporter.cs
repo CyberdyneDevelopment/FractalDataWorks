@@ -44,7 +44,7 @@ public sealed class WaitEvaluationReporter
 {
     private readonly IServiceScopeFactory _scopes;
     private readonly TimeProvider _time;
-    private readonly ILogger _logger;
+    private readonly ILogger<WaitEvaluationReporter> _logger;
     private Dictionary<WaitSubject, Guid> _reportedQueues = [];
     private HashSet<Guid> _reportedServers = [];
 
@@ -104,7 +104,7 @@ public sealed class WaitEvaluationReporter
         {
             if (run.TenantId is not { } tenantId)
             {
-                WaitEvaluationLog.WaitingRunHasNoTenant(_logger, run.PipelineName);
+                WaitEvaluationLog<WaitEvaluationReporter>.WaitingRunHasNoTenant(_logger, run.PipelineName);
                 continue;
             }
 
@@ -123,7 +123,7 @@ public sealed class WaitEvaluationReporter
 
             if (run.ScheduleId is not { } scheduleId)
             {
-                WaitEvaluationLog.WaitingRunHasNoScheduleId(_logger, run.PipelineName, schedule);
+                WaitEvaluationLog<WaitEvaluationReporter>.WaitingRunHasNoScheduleId(_logger, run.PipelineName, schedule);
                 continue;
             }
 
@@ -143,12 +143,13 @@ public sealed class WaitEvaluationReporter
             var report = await scope.ServiceProvider.GetRequiredService<IEvaluations<RunQueue>>().Judge(subject, cancellationToken).ConfigureAwait(false);
             if (report.IsFailure)
             {
-                WaitEvaluationLog.WaitingRunsNotJudged(_logger, subject.Name, report.CurrentMessage);
+                // A report has no caller, and one subject that is not judged must not stop the others.
+                report.LogAndEnd(reason => WaitEvaluationLog<WaitEvaluationReporter>.WaitingRunsNotJudged(_logger, subject.Name, reason.Message));
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            WaitEvaluationLog.WaitingRunsReportFailed(_logger, ex, subject.Name);
+            WaitEvaluationLog<WaitEvaluationReporter>.WaitingRunsReportFailed(_logger, ex, subject.Name);
         }
     }
 }

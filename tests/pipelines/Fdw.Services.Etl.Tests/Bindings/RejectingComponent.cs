@@ -18,7 +18,7 @@ internal sealed class RejectingComponent(int rejected) : IFlowComponent, IFlowEr
 
     public IReadOnlyList<string> ErrorOutputs { get; } = ["error"];
 
-    public async Task<IGenericResult> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
+    public async Task<Result> Run(IFlowPorts ports, CancellationToken cancellationToken = default)
     {
         var input = ports.Input("input");
         while (await input.Read(cancellationToken) is { } batch)
@@ -27,6 +27,6 @@ internal sealed class RejectingComponent(int rejected) : IFlowComponent, IFlowEr
             await ports.Output("error").Write(new FlowBatch([.. batch.Rows.TakeLast(rejected)]), cancellationToken);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 }

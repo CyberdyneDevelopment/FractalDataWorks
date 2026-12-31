@@ -17,19 +17,11 @@ internal static class MsSqlLoadColumns
     internal static IField? Find(IStorageContainer container, string name) =>
         container.Schema.Fields.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Describes the first name that is unsafe or not a column of the container, or returns <see langword="null"/>.</summary>
-    internal static string? UnknownOrUnsafe(IStorageContainer container, IEnumerable<string> names)
-    {
-        foreach (var name in names)
-        {
-            if (!MsSqlIdentifiers.IsSafe(name))
-                return $"'{name}' is not a safe column name (letters, digits and underscores only)";
-            if (Find(container, name) is null)
-                return $"column '{name}' does not exist in '{container.Name}'";
-        }
+    /// <summary>Finds the first name that is not safe to quote (letters, digits and underscores only), or <see langword="null"/>.</summary>
+    internal static string? FirstUnsafe(IEnumerable<string> names) => names.FirstOrDefault(name => !MsSqlIdentifiers.IsSafe(name));
 
-        return null;
-    }
+    /// <summary>Finds the first name that is not a column of the container, or <see langword="null"/>.</summary>
+    internal static string? FirstUndeclared(IStorageContainer container, IEnumerable<string> names) => names.FirstOrDefault(name => Find(container, name) is null);
 
     /// <summary>Returns whether the container's column <paramref name="name"/> is an identity column.</summary>
     internal static bool IsIdentity(IStorageContainer container, string name) => Find(container, name)?.IsIdentity == true;

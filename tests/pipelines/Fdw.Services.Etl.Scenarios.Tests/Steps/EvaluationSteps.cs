@@ -173,7 +173,7 @@ internal sealed class EvaluationSteps(ScenarioState state)
     {
         var alert = await HostCalls.WaitForAlert(state, Alerted(alias), state.Evaluation(alias), _ => true, "found", Cancel).ConfigureAwait(false);
 
-        // A result code is a domain and a number, such as SERVICES-31000.
+        // A result code is a domain and a number, such as SERVICES-61096.
         alert.Message.ShouldMatch(@"resultCode = \S+-\d+");
     }
 

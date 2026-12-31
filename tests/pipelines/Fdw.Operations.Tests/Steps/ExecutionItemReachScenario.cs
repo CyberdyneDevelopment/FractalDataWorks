@@ -30,7 +30,10 @@ internal sealed class ExecutionItemReachScenario
     public IAuthenticationContext? Caller { get; set; }
 
     /// <summary>Gets or sets the answer of the last call.</summary>
-    public IGenericResult? Last { get; set; }
+    public Result? Last { get; set; }
+
+    /// <summary>Gets or sets the events the last read of an item's events gave, with their value; <see cref="Last"/> holds its outcome.</summary>
+    public Result<IReadOnlyList<Fdw.Operations.Abstractions.Execution.IExecutionEvent>>? Events { get; set; }
 
     /// <summary>Gets or sets how many items the store held before the last call.</summary>
     public int ItemsBefore { get; set; }

@@ -29,5 +29,7 @@ public interface IApprovalPolicyEvaluator
     /// cannot be read. A well-formed but unapproved request is still a <em>successful</em> evaluation —
     /// its <see cref="Verdict"/> just carries a non-approving disposition.
     /// </returns>
-    Task<IGenericResult<Verdict>> Evaluate(ApprovalRequest request, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    Task<Result<Verdict>> Evaluate(ApprovalRequest request, CancellationToken cancellationToken = default);
 }

@@ -262,21 +262,21 @@ public sealed class DatabaseResetWatcherTests
 
         public Task<string> Read(CancellationToken cancellationToken)
         {
-            if (cache.TryGet<string>(connectionName, out var cached) && cached is { IsSuccess: true, Value: { } hit })
+            if (cache.TryGet<string>(connectionName, out var cached) && cached.HasSucceeded(out var hitRead) && hitRead is { } hit)
                 return Task.FromResult(hit);
 
-            cache.Set(connectionName, GenericResult<string>.Success(database.Row), [Tag], TimeSpan.FromMinutes(5));
+            cache.Set(connectionName, Result<string>.Succeeded(database.Row), [Tag], TimeSpan.FromMinutes(5));
             return Task.FromResult(database.Row);
         }
 
-        public Task<IGenericResult<DatabaseGenerationReading>> DatabaseGeneration(CancellationToken cancellationToken = default)
+        public Task<Result<DatabaseGenerationReading>> DatabaseGeneration(CancellationToken cancellationToken = default)
         {
             if (ThrowOnAsk)
                 throw new InvalidOperationException("the connection threw");
 
-            return Task.FromResult<IGenericResult<DatabaseGenerationReading>>(database.Down
-                ? GenericResult<DatabaseGenerationReading>.Failure(new GenericMessage("the database is not there"))
-                : GenericResult<DatabaseGenerationReading>.Success(DatabaseGenerationReading.Of(database.Generation)));
+            return Task.FromResult<Result<DatabaseGenerationReading>>(database.Down
+                ? Failure.From(new GenericMessage("the database is not there"))
+                : Result<DatabaseGenerationReading>.Succeeded(DatabaseGenerationReading.Of(database.Generation)));
         }
     }
 
@@ -284,8 +284,8 @@ public sealed class DatabaseResetWatcherTests
     {
         public string ConnectionName => connectionName;
 
-        public Task<IGenericResult<DatabaseGenerationReading>> DatabaseGeneration(CancellationToken cancellationToken = default)
-            => Task.FromResult<IGenericResult<DatabaseGenerationReading>>(
-                GenericResult<DatabaseGenerationReading>.Success(DatabaseGenerationReading.CannotTell));
+        public Task<Result<DatabaseGenerationReading>> DatabaseGeneration(CancellationToken cancellationToken = default)
+            => Task.FromResult<Result<DatabaseGenerationReading>>(
+                Result<DatabaseGenerationReading>.Succeeded(DatabaseGenerationReading.CannotTell));
     }
 }

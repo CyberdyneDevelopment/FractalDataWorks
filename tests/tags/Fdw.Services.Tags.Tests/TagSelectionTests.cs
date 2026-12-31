@@ -28,15 +28,14 @@ public sealed class TagSelectionTests
         var tags = new Mock<ITagService>();
         tags
             .Setup(t => t.ThingsOf(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<Guid>>.Success(things));
+            .ReturnsAsync(Result<IReadOnlyList<Guid>>.Succeeded(things));
         return tags;
     }
 
-    private static Task<IGenericResult<ConfigurationPage<Guid>>> AllOf(int skip, int take, CancellationToken token)
+    private static Task<Result<ConfigurationPage<Guid>>> AllOf(int skip, int take, CancellationToken token)
     {
         var rows = new[] { A, B, C }.Skip(skip).Take(take).ToList();
-        return Task.FromResult<IGenericResult<ConfigurationPage<Guid>>>(GenericResult<ConfigurationPage<Guid>>.Success(
-            new ConfigurationPage<Guid>(skip, take, skip + rows.Count < 3, _ => ToStream(rows))));
+        return Task.FromResult<Result<ConfigurationPage<Guid>>>(Result<ConfigurationPage<Guid>>.Succeeded(new ConfigurationPage<Guid>(skip, take, skip + rows.Count < 3, _ => ToStream(rows))));
     }
 
     private static async IAsyncEnumerable<Guid> ToStream(IReadOnlyList<Guid> rows)
@@ -66,9 +65,9 @@ public sealed class TagSelectionTests
     {
         var selection = await TagSelection.Read([], null, "Pipeline", NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        selection.IsSuccess.ShouldBeTrue();
-        selection.Value!.Applies.ShouldBeFalse();
-        selection.Value.Keeps(A).ShouldBeTrue();
+        selection.HasSucceeded(out var selectionValue).ShouldBeTrue();
+        selectionValue!.Applies.ShouldBeFalse();
+        selectionValue.Keeps(A).ShouldBeTrue();
     }
 
     [Fact]
@@ -88,9 +87,9 @@ public sealed class TagSelectionTests
 
         var selection = await TagSelection.Read(["finance", "q3"], tags.Object, "DataSet", NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        selection.Value!.Applies.ShouldBeTrue();
-        selection.Value.Keeps(B).ShouldBeTrue();
-        selection.Value.Keeps(A).ShouldBeFalse();
+        selection.ShouldHaveSucceeded()!.Applies.ShouldBeTrue();
+        selection.ShouldHaveSucceeded().Keeps(B).ShouldBeTrue();
+        selection.ShouldHaveSucceeded().Keeps(A).ShouldBeFalse();
         tags.Verify(t => t.ThingsOf("DataSet", It.Is<IReadOnlyList<string>>(names => names.SequenceEqual(new[] { "finance", "q3" })), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -101,7 +100,7 @@ public sealed class TagSelectionTests
         var tags = new Mock<ITagService>();
         tags
             .Setup(t => t.ThingsOf(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<Guid>>.Failure(TagsResultCodes.ByName("TagNotFound"), NullLogger.Instance, ResultDetails.Create("name", "nope")));
+            .ReturnsAsync(Failure.From(TagsResultCodes.ByName("TagNotFound"), NullLogger.Instance, ResultDetails.Create("name", "nope")));
 
         var selection = await TagSelection.Read(["nope"], tags.Object, "DataSet", NullLogger.Instance, TestContext.Current.CancellationToken);
 
@@ -114,9 +113,9 @@ public sealed class TagSelectionTests
     {
         var page = await TagSelection.None.Read(AllOf, id => id, 1, 1, TestContext.Current.CancellationToken);
 
-        page.IsSuccess.ShouldBeTrue();
-        (await Items(page.Value!)).ShouldBe([B]);
-        page.Value!.HasMore.ShouldBeTrue();
+        page.HasSucceeded(out var pageValue).ShouldBeTrue();
+        (await Items(pageValue!)).ShouldBe([B]);
+        pageValue!.HasMore.ShouldBeTrue();
     }
 
     [Fact]
@@ -125,14 +124,14 @@ public sealed class TagSelectionTests
     {
         var selection = await TagSelection.Read(["finance"], ServiceFinding(A, C).Object, "Pipeline", NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        var first = await selection.Value!.Read(AllOf, id => id, 0, 1, TestContext.Current.CancellationToken);
-        var second = await selection.Value.Read(AllOf, id => id, 1, 1, TestContext.Current.CancellationToken);
+        var first = await selection.ShouldHaveSucceeded()!.Read(AllOf, id => id, 0, 1, TestContext.Current.CancellationToken);
+        var second = await selection.ShouldHaveSucceeded().Read(AllOf, id => id, 1, 1, TestContext.Current.CancellationToken);
 
-        (await Items(first.Value!)).ShouldBe([A]);
-        first.Value!.HasMore.ShouldBeTrue();
-        first.Value.Total.ShouldBe(2);
-        (await Items(second.Value!)).ShouldBe([C]);
-        second.Value!.HasMore.ShouldBeFalse();
+        (await Items(first.ShouldHaveSucceeded()!)).ShouldBe([A]);
+        first.ShouldHaveSucceeded()!.HasMore.ShouldBeTrue();
+        first.ShouldHaveSucceeded().Total.ShouldBe(2);
+        (await Items(second.ShouldHaveSucceeded()!)).ShouldBe([C]);
+        second.ShouldHaveSucceeded()!.HasMore.ShouldBeFalse();
     }
 
     [Fact]
@@ -141,11 +140,11 @@ public sealed class TagSelectionTests
     {
         var selection = await TagSelection.Read(["finance"], ServiceFinding().Object, "Pipeline", NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        var page = await selection.Value!.Read(AllOf, id => id, 0, 10, TestContext.Current.CancellationToken);
+        var page = await selection.ShouldHaveSucceeded()!.Read(AllOf, id => id, 0, 10, TestContext.Current.CancellationToken);
 
-        (await Items(page.Value!)).ShouldBeEmpty();
-        page.Value!.HasMore.ShouldBeFalse();
-        page.Value.Total.ShouldBe(0);
+        (await Items(page.ShouldHaveSucceeded()!)).ShouldBeEmpty();
+        page.ShouldHaveSucceeded()!.HasMore.ShouldBeFalse();
+        page.ShouldHaveSucceeded().Total.ShouldBe(0);
     }
 
     [Fact]
@@ -165,7 +164,7 @@ public sealed class TagSelectionTests
         var selection = await TagSelection.Read(["finance"], ServiceFinding(A, C).Object, "Pipeline", NullLogger.Instance, TestContext.Current.CancellationToken);
         var asked = new FilterExpression { Root = new FilterCondition { PropertyName = "Name", Operator = FilterOperators.ByName("Equal"), Value = "x" } };
 
-        var narrowed = selection.Value!.Narrow(asked, "Id").ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>();
+        var narrowed = selection.ShouldHaveSucceeded()!.Narrow(asked, "Id").ShouldNotBeNull().Root.ShouldBeOfType<FilterGroup>();
 
         narrowed.Operator.ShouldBe(LogicalOperator.And);
         narrowed.Nodes[0].ShouldBeSameAs(asked.Root);
@@ -181,7 +180,7 @@ public sealed class TagSelectionTests
     {
         var selection = await TagSelection.Read(["finance"], ServiceFinding().Object, "Pipeline", NullLogger.Instance, TestContext.Current.CancellationToken);
 
-        var carried = selection.Value!.Narrow(null, "Id").ShouldNotBeNull().Root.ShouldBeOfType<FilterCondition>();
+        var carried = selection.ShouldHaveSucceeded()!.Narrow(null, "Id").ShouldNotBeNull().Root.ShouldBeOfType<FilterCondition>();
 
         carried.Value.ShouldBeAssignableTo<IEnumerable<object?>>()!.ShouldBeEmpty();
     }

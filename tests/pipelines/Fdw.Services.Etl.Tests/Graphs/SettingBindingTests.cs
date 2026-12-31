@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using Fdw.MessageLogging;
 using Fdw.Services.Etl.Graphs;
 using Fdw.Services.Etl.Graphs.Building;
 
@@ -92,9 +93,9 @@ public sealed class SettingBindingTests
 
         var applied = BoundSettings.Apply(stored, context);
 
-        applied.IsSuccess.ShouldBeTrue(applied.CurrentMessage);
-        applied.Value!.DataSetName.ShouldBe("Breweries");
-        applied.Value.BatchSize.ShouldBe(25);
+        applied.HasSucceeded(out var appliedValue).ShouldBeTrue(applied.CurrentMessage);
+        appliedValue!.DataSetName.ShouldBe("Breweries");
+        appliedValue.BatchSize.ShouldBe(25);
         stored.DataSetName.ShouldBeNull();
         stored.BatchSize.ShouldBeNull();
     }
@@ -127,7 +128,7 @@ public sealed class SettingBindingTests
 
         var applied = BoundSettings.Apply(stored, context);
 
-        applied.Value!.EndValue.ShouldBe(7);
+        applied.ShouldHaveSucceeded()!.EndValue.ShouldBe(7);
         stored.EndValue.ShouldBeNull();
     }
 
@@ -164,7 +165,7 @@ public sealed class SettingBindingTests
         var set = SetVariable();
         set.SettingBindings = [Bind("variable", "Target")];
 
-        var problems = GraphComponentValidator.Problems(WithComponents(set), [], Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        var problems = GraphComponentValidator.Problems(WithComponents(set), [], Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingBindingTests>.Instance);
 
         problems.ShouldNotContain(problem => problem.Reason.Contains("not a variable in scope"));
     }
@@ -174,7 +175,7 @@ public sealed class SettingBindingTests
     [Trait("Category", "Etl")]
     public void AVariableNameLeftUnboundAndUnknownIsStillRefusedAtSave()
     {
-        var problems = GraphComponentValidator.Problems(WithComponents(SetVariable("Nope")), [], Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        var problems = GraphComponentValidator.Problems(WithComponents(SetVariable("Nope")), [], Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingBindingTests>.Instance);
 
         problems.ShouldContain(problem => problem.Reason.Contains("'Nope'") && problem.Reason.Contains("not a variable in scope"));
     }
@@ -187,10 +188,10 @@ public sealed class SettingBindingTests
         var graph = WithComponents(SetVariable("Total"));
         var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
 
-        GraphComponentValidator.ComponentProblems(graph, SetVariable("Total"), logger).ShouldBeEmpty();
-        GraphComponentValidator.ComponentProblems(graph, SetVariable("Missing"), logger)
+        GraphComponentValidator.ComponentProblems(graph, SetVariable("Total"), logger.ForOwner<SettingBindingTests>()).ShouldBeEmpty();
+        GraphComponentValidator.ComponentProblems(graph, SetVariable("Missing"), logger.ForOwner<SettingBindingTests>())
             .ShouldContain(problem => problem.Reason.Contains("'Missing'") && problem.Reason.Contains("not a variable in scope"));
-        GraphComponentValidator.ComponentProblems(graph, SetVariable("Fixed"), logger)
+        GraphComponentValidator.ComponentProblems(graph, SetVariable("Fixed"), logger.ForOwner<SettingBindingTests>())
             .ShouldContain(problem => problem.Reason.Contains("'Fixed'") && problem.Reason.Contains("read-only parameter"));
     }
 
@@ -204,7 +205,7 @@ public sealed class SettingBindingTests
         var inner = SetVariable("Counter");
         inner.ParentComponent = "loop";
 
-        var problems = GraphComponentValidator.Problems(WithComponents(loop, inner), [], Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        var problems = GraphComponentValidator.Problems(WithComponents(loop, inner), [], Microsoft.Extensions.Logging.Abstractions.NullLogger<SettingBindingTests>.Instance);
 
         problems.ShouldNotContain(problem => problem.Reason.Contains("'Counter'"));
     }

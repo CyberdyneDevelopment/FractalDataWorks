@@ -33,7 +33,7 @@ internal static class ServerSettingStore
         var settings = new Mock<IServerSettingConfigurationProvider>(MockBehavior.Strict);
         settings.Setup(s => s.Get(AskingForTheSetting(), It.IsAny<CancellationToken>())).ReturnsAsync(Records(Record()));
         settings.Setup(s => s.Get(SettingDefinitions.InMemoryJoinIgnoresCase, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IServerSettingImplementationConfiguration>.Success(row!));
+            .ReturnsAsync((row is null ? Result<IServerSettingImplementationConfiguration>.NoValue() : Result<IServerSettingImplementationConfiguration>.Succeeded(row)));
         return settings;
     }
 
@@ -43,7 +43,7 @@ internal static class ServerSettingStore
     {
         var settings = new Mock<IServerSettingConfigurationProvider>(MockBehavior.Strict);
         settings.Setup(s => s.Get(AskingForTheSetting(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Failure(Refusal()));
+            .ReturnsAsync(Failure.From(Refusal()));
         return settings;
     }
 
@@ -51,18 +51,18 @@ internal static class ServerSettingStore
     /// <param name="settings">The mock.</param>
     /// <param name="rows">Every row the server holds, or the failure of the read.</param>
     public static void AnswersTogether(
-        this Mock<IServerSettingConfigurationProvider> settings, Func<IGenericResult<IReadOnlyList<IServerSettingImplementationConfiguration>>> rows) =>
+        this Mock<IServerSettingConfigurationProvider> settings, Func<Result<IReadOnlyList<IServerSettingImplementationConfiguration>>> rows) =>
         settings.Setup(s => s.Get(It.IsAny<DomainQuery>(), It.IsAny<int>(), It.IsAny<ConfigurationReadOptions>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DomainQuery query, int _, ConfigurationReadOptions _, CancellationToken _) =>
             {
                 var held = rows();
-                if (held.IsFailure)
-                    return held.ToNewResult<ConfigurationPage<IServerSettingImplementationConfiguration>>();
+                if (!held.HasSucceeded(out var all) || all is null)
+                    return held.PassUp<ConfigurationPage<IServerSettingImplementationConfiguration>>();
 
                 var asked = ((FilterCondition)query.Filter!.Root!).Value;
                 var names = (asked is IEnumerable<object?> many ? many : [asked]).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
-                IServerSettingImplementationConfiguration[] found = [.. held.Value!.Where(row => names.Contains(row.Name))];
-                return GenericResult<ConfigurationPage<IServerSettingImplementationConfiguration>>.Success(
+                IServerSettingImplementationConfiguration[] found = [.. all.Where(row => names.Contains(row.Name))];
+                return Result<ConfigurationPage<IServerSettingImplementationConfiguration>>.Succeeded(
                     new ConfigurationPage<IServerSettingImplementationConfiguration>(0, int.MaxValue, false, _ => found.ToAsyncEnumerable()));
             });
 
@@ -85,9 +85,8 @@ internal static class ServerSettingStore
     /// <summary>A page of these domain records.</summary>
     /// <param name="records">The records.</param>
     /// <returns>The successful read of the page.</returns>
-    public static IGenericResult<ConfigurationPage<DomainConfiguration>> Records(params DomainConfiguration[] records) =>
-        GenericResult<ConfigurationPage<DomainConfiguration>>.Success(
-            new ConfigurationPage<DomainConfiguration>(0, 1, false, _ => records.ToAsyncEnumerable()));
+    public static Result<ConfigurationPage<DomainConfiguration>> Records(params DomainConfiguration[] records) =>
+        Result<ConfigurationPage<DomainConfiguration>>.Succeeded(new ConfigurationPage<DomainConfiguration>(0, 1, false, _ => records.ToAsyncEnumerable()));
 
     /// <summary>The refusal a store that does not answer gives.</summary>
     /// <returns>The message.</returns>

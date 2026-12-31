@@ -29,7 +29,8 @@ public sealed class PipelineWaitEvaluationOwnerKind : WaitEvaluationOwnerKindBas
 
     /// <inheritdoc />
     /// <remarks>The run's pipeline, with the runs of it in the run's tenant that wait.</remarks>
-    public override IGenericResult<RunQueue> Queue(PipelineExecutionRequest request, Guid tenantId, IReadOnlyList<PipelineRunIdentity> waiting, DateTimeOffset at, ILogger logger) => GenericResult<RunQueue>.Success(new RunQueue(
+    [ReturnsResultCodes]
+    public override Result<RunQueue> Queue(PipelineExecutionRequest request, Guid tenantId, IReadOnlyList<PipelineRunIdentity> waiting, DateTimeOffset at, ILogger logger) => Result<RunQueue>.Succeeded(new RunQueue(
         EvaluationSubjectKinds.ByName(Name), request.PipelineId, request.PipelineName, tenantId, at,
         waiting.Count(run => run.PipelineId == request.PipelineId && run.TenantId == tenantId)));
 }

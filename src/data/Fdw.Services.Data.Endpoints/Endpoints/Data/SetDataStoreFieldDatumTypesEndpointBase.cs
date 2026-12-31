@@ -55,21 +55,25 @@ public abstract class SetDataStoreFieldDatumTypesEndpointBase
     protected override string GetResourceIdentifier(SetDataStoreFieldDatumTypesRequest request) => request.Name;
 
     /// <summary>Finds the named fields; a store that does not exist answers 404, a field it lacks refuses the request.</summary>
-    protected override async Task<IGenericResult<List<DatumTypedFieldResponse>?>> FindForUpdate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<DatumTypedFieldResponse>?>> FindForUpdate(
         SetDataStoreFieldDatumTypesRequest request, CancellationToken ct)
     {
         var store = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
-        if (store.IsFailure) return store.ToNewResult<List<DatumTypedFieldResponse>?>();
-        if (store.Value is null) return GenericResult<List<DatumTypedFieldResponse>?>.Success(null);
+        if (!store.HasSucceeded(out var storeValue)) return store.PassUp<List<DatumTypedFieldResponse>?>();
+        if (storeValue is null) return Result<List<DatumTypedFieldResponse>?>.NoValue();
 
-        var fields = Find(store.Value, request);
-        return fields.IsFailure
-            ? fields.ToNewResult<List<DatumTypedFieldResponse>?>()
-            : GenericResult<List<DatumTypedFieldResponse>?>.Success(fields.Value!.Select(Describe).ToList());
+        var fields = Find(storeValue, request);
+        return !fields.HasSucceeded(out var fieldsValue)
+            ? fields.PassUp<List<DatumTypedFieldResponse>?>()
+            : Result<List<DatumTypedFieldResponse>?>.Succeeded(fieldsValue!.Select(Describe).ToList());
     }
 
     /// <summary>Refuses a datum type the DatumTypes collection does not declare.</summary>
-    protected override Task<IGenericResult> ValidateUpdate(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result> ValidateUpdate(
         SetDataStoreFieldDatumTypesRequest request, List<DatumTypedFieldResponse> existing, CancellationToken ct)
         => Task.FromResult(DatumTypeValidator.Validate(request.DatumTypeId, Logger));
 
@@ -78,41 +82,42 @@ public abstract class SetDataStoreFieldDatumTypesEndpointBase
     /// The fields are changed on the composed store before the save, and the composed rows may be the
     /// gateway's cached ones. A save that fails puts every old value back.
     /// </remarks>
-    protected override async Task<IGenericResult<List<DatumTypedFieldResponse>>> Update(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<List<DatumTypedFieldResponse>>> Update(
         SetDataStoreFieldDatumTypesRequest request, List<DatumTypedFieldResponse> existing, CancellationToken ct)
     {
         var store = await PermittedDataStore.Find(_dataStoreProvider, request.Name, ct).ConfigureAwait(false);
-        if (store.IsFailure) return store.ToNewResult<List<DatumTypedFieldResponse>>();
-        if (store.Value is not { } current)
-            return GenericResult<List<DatumTypedFieldResponse>>.Failure(
-                DataStoreEndpointLog.DataStoreNotFound(Logger, request.Name));
+        if (!store.HasSucceeded(out var storeValue)) return store.PassUp<List<DatumTypedFieldResponse>>();
+        if (storeValue is not { } current)
+            return Failure.From(DataStoreEndpointLog<CrudUpdateEndpointBase<SetDataStoreFieldDatumTypesRequest, List<DatumTypedFieldResponse>>>.DataStoreNotFound(Logger, request.Name));
 
         var fields = Find(current, request);
-        if (fields.IsFailure) return fields.ToNewResult<List<DatumTypedFieldResponse>>();
+        if (!fields.HasSucceeded(out var fieldsValue)) return fields.PassUp<List<DatumTypedFieldResponse>>();
 
-        var previous = fields.Value!.Select(field => (field, field.DatumTypeId)).ToList();
-        foreach (var field in fields.Value!)
+        var previous = fieldsValue!.Select(field => (field, field.DatumTypeId)).ToList();
+        foreach (var field in fieldsValue!)
             field.DatumTypeId = request.DatumTypeId;
 
         var saved = await Resolve<IDataStoreWrites>().UpdateStore(current, ct).ConfigureAwait(false);
-        if (saved.IsFailure)
+        if (!saved.IsSuccess)
         {
             foreach (var (field, datumTypeId) in previous)
                 field.DatumTypeId = datumTypeId;
-            return saved.ToNewResult<List<DatumTypedFieldResponse>>();
+            return saved.PassUp<List<DatumTypedFieldResponse>>();
         }
 
-        return GenericResult<List<DatumTypedFieldResponse>>.Success(fields.Value!.Select(Describe).ToList());
+        return Result<List<DatumTypedFieldResponse>>.Succeeded(fieldsValue!.Select(Describe).ToList());
     }
 
     // Every field the request names, or the failure naming the ones the store does not have. Field ids are
     // unique across the store's containers; a repeated id is one field.
-    private IGenericResult<IReadOnlyList<DataContainerFieldConfiguration>> Find(IDataStoreImplementationConfiguration store, SetDataStoreFieldDatumTypesRequest request)
+    [ReturnsResultCodes(20000, 31008)]
+    private Result<IReadOnlyList<DataContainerFieldConfiguration>> Find(IDataStoreImplementationConfiguration store, SetDataStoreFieldDatumTypesRequest request)
     {
         var wanted = request.FieldIds.Distinct().ToList();
         if (wanted.Count == 0)
-            return GenericResult<IReadOnlyList<DataContainerFieldConfiguration>>.Failure(
-                DataStoreEndpointLog.BulkTargetsMissing(Logger, "type", "field", store.Name));
+            return Failure.From(DataStoreEndpointLog<CrudUpdateEndpointBase<SetDataStoreFieldDatumTypesRequest, List<DatumTypedFieldResponse>>>.BulkTargetsMissing(Logger, "type", "field", store.Name));
 
         var byId = store.Paths
             .SelectMany(path => path.Containers)
@@ -120,10 +125,9 @@ public abstract class SetDataStoreFieldDatumTypesEndpointBase
             .ToDictionary(field => field.Id);
         var missing = wanted.Where(id => !byId.ContainsKey(id)).ToList();
         if (missing.Count > 0)
-            return GenericResult<IReadOnlyList<DataContainerFieldConfiguration>>.Failure(
-                DataStoreEndpointLog.BulkTargetsNotFound(Logger, "type", store.Name, "field", string.Join(", ", missing)));
+            return Failure.From(DataStoreEndpointLog<CrudUpdateEndpointBase<SetDataStoreFieldDatumTypesRequest, List<DatumTypedFieldResponse>>>.BulkTargetsNotFound(Logger, "type", store.Name, "field", string.Join(", ", missing)));
 
-        return GenericResult<IReadOnlyList<DataContainerFieldConfiguration>>.Success(wanted.Select(id => byId[id]).ToList());
+        return Result<IReadOnlyList<DataContainerFieldConfiguration>>.Succeeded(wanted.Select(id => byId[id]).ToList());
     }
 
     private static DatumTypedFieldResponse Describe(DataContainerFieldConfiguration field) => new()

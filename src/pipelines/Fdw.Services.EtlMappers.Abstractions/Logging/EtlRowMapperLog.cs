@@ -8,8 +8,9 @@ namespace Fdw.Services.EtlMappers.Abstractions.Logging;
 /// MessageLogging for ETL row mapper operations.
 /// EventId range: 8300-8399
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("ABSTRACTIONS7")]
-public static partial class EtlRowMapperLog
+public static partial class EtlRowMapperLog<T>
 {
     #region Initialization (8300-8309)
 
@@ -21,7 +22,7 @@ public static partial class EtlRowMapperLog
         Level = LogLevel.Debug,
         Message = "Initializing mapper '{mapperType}' for schema with {fieldCount} fields")]
     public static partial IGenericMessage MapperInitializing(
-        ILogger logger,
+        ILogger<T> logger,
         string mapperType,
         int fieldCount);
 
@@ -33,7 +34,7 @@ public static partial class EtlRowMapperLog
         Level = LogLevel.Debug,
         Message = "Mapper '{mapperType}' compiled in {elapsedMs}ms")]
     public static partial IGenericMessage MapperCompiled(
-        ILogger logger,
+        ILogger<T> logger,
         string mapperType,
         double elapsedMs);
 
@@ -43,9 +44,9 @@ public static partial class EtlRowMapperLog
     [MessageLogging(
         EventId = 91000,
         Level = LogLevel.Warning,
-        Message = "Mapper '{mapperType}' fallback: {reason}")]
+        Message = "Mapper '{mapperType}' fallback: {reason}", ClientMessage = "Mapper '{mapperType}' fallback")]
     public static partial IGenericMessage MapperFallback(
-        ILogger logger,
+        ILogger<T> logger,
         string mapperType,
         string reason);
 
@@ -55,9 +56,9 @@ public static partial class EtlRowMapperLog
     [MessageLogging(
         EventId = 11002,
         Level = LogLevel.Error,
-        Message = "Field '{fieldName}' not found in result set during mapper initialization; ordinal set to -1")]
+        Message = "Field '{fieldName}' not found in result set during mapper initialization; ordinal set to -1", ClientMessage = "Field '{fieldName}' not found in result set during mapper initialization; ordinal set to -1")]
     public static partial IGenericMessage FieldOrdinalNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string fieldName);
 
     #endregion
@@ -70,9 +71,9 @@ public static partial class EtlRowMapperLog
     [MessageLogging(
         EventId = 91001,
         Level = LogLevel.Error,
-        Message = "Mapper initialization failed: {error}")]
+        Message = "Mapper initialization failed: {error}", ClientMessage = "Mapper initialization failed")]
     public static partial IGenericMessage MapperInitializationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string error);
 
     /// <summary>
@@ -81,9 +82,9 @@ public static partial class EtlRowMapperLog
     [MessageLogging(
         EventId = 91002,
         Level = LogLevel.Error,
-        Message = "Failed to create mapper '{mapperType}': {error}")]
+        Message = "Failed to create mapper '{mapperType}': {error}", ClientMessage = "Failed to create mapper '{mapperType}'")]
     public static partial IGenericMessage MapperCreationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string mapperType,
         string error);
 
@@ -93,9 +94,9 @@ public static partial class EtlRowMapperLog
     [MessageLogging(
         EventId = 91003,
         Level = LogLevel.Error,
-        Message = "Failed to map row: {error}")]
+        Message = "Failed to map row: {error}", ClientMessage = "Failed to map row")]
     public static partial IGenericMessage RowMappingFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string error);
 
     #endregion
@@ -110,7 +111,7 @@ public static partial class EtlRowMapperLog
         Level = LogLevel.Debug,
         Message = "Registered mapper type '{mapperType}' with factory '{factoryType}'")]
     public static partial IGenericMessage MapperTypeRegistered(
-        ILogger logger,
+        ILogger<T> logger,
         string mapperType,
         string factoryType);
 
@@ -122,7 +123,7 @@ public static partial class EtlRowMapperLog
         Level = LogLevel.Information,
         Message = "ETL row mapper provider initialized with {mapperCount} mapper types")]
     public static partial IGenericMessage ProviderInitialized(
-        ILogger logger,
+        ILogger<T> logger,
         int mapperCount);
 
     #endregion
@@ -133,9 +134,9 @@ public static partial class EtlRowMapperLog
     [MessageLogging(
         EventId = 91004,
         Level = LogLevel.Error,
-        Message = "Mapper '{mapperType}' configuration states no {field}, and the mapper type declares none")]
+        Message = "Mapper '{mapperType}' configuration states no {field}, and the mapper type declares none", ClientMessage = "Mapper '{mapperType}' configuration states no {field}, and the mapper type declares none")]
     public static partial IGenericMessage MapperValueNotStated(
-        ILogger logger,
+        ILogger<T> logger,
         string mapperType,
         string field);
 }

@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using FluentValidation;
 using Fdw.Services.Scheduling.Abstractions.OptionTypes;
-using Fdw.Validation;
 using Fdw.Validation.FastEndpoints;
 
 namespace Fdw.Services.Scheduling.Endpoints.Validators;
@@ -67,14 +66,13 @@ public abstract class CreateScheduleRequestValidator : FdwEndpointValidator<Crea
 
         When(x => string.Equals(x.SchedulerType, "Cron", StringComparison.OrdinalIgnoreCase), () =>
         {
-            // Stop at the first failure: the shared cron rule repeats the not-empty check, and an empty expression should answer once.
+            // Stop at the first failure, so an empty expression answers once. The expression itself is read by the endpoint (CronTimetable).
             RuleFor(x => x.CronExpression!)
                 .Cascade(CascadeMode.Stop)
                 .NotEmpty()
                 .WithMessage("Cron expression is required for Cron scheduler type")
                 .MaximumLength(255)
-                .WithMessage("Cron expression cannot exceed 255 characters")
-                .IsValidCronExpression();
+                .WithMessage("Cron expression cannot exceed 255 characters");
         });
 
         When(x => string.Equals(x.SchedulerType, "Interval", StringComparison.OrdinalIgnoreCase), () =>

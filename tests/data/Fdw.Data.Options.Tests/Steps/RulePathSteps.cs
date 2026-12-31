@@ -24,7 +24,7 @@ internal sealed class RulePathSteps
         var resolved = RulePaths.Resolve(NullLogger.Instance, _scenario.RulePath, method);
 
         _scenario.Resolved = resolved;
-        _scenario.Results.Add(resolved);
+        _scenario.Results.Add(resolved.WithoutValue());
     }
 
     [Then("the path resolves")]
@@ -35,15 +35,15 @@ internal sealed class RulePathSteps
     {
         var resolved = _scenario.Resolved.ShouldNotBeNull();
 
-        resolved.IsSuccess.ShouldBeTrue();
-        resolved.Value.ShouldBeOfType<InComparison>();
-        resolved.Value!.Method.ShouldBe(method);
+        resolved.HasSucceeded(out var resolvedValue).ShouldBeTrue();
+        resolvedValue.ShouldBeOfType<InComparison>();
+        resolvedValue!.Method.ShouldBe(method);
     }
 
     [Then("the kind takes from {int} to {word} values")]
     public void TheKindTakesFromTo(int minimum, string maximum)
     {
-        var kind = _scenario.Resolved.ShouldNotBeNull().Value!;
+        var kind = _scenario.Resolved.ShouldNotBeNull().ShouldHaveSucceeded()!;
         int? expectedMaximum = null;
         if (!string.Equals(maximum, "any", System.StringComparison.Ordinal))
             expectedMaximum = int.Parse(maximum, System.Globalization.CultureInfo.InvariantCulture);

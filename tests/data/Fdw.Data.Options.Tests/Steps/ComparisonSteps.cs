@@ -83,13 +83,13 @@ internal sealed class ComparisonSteps
     public void TheFilterHoldsNoCondition() => _scenario.Filter.Root.ShouldBeNull();
 
     private static IRuleKind<FilterExpression> Kind(string name) =>
-        (IRuleKind<FilterExpression>)RulePaths.Resolve(NullLogger.Instance, ["DataConfigurationRules", "Comparison", name], "To").Value!;
+        (IRuleKind<FilterExpression>)RulePaths.Resolve(NullLogger.Instance, ["DataConfigurationRules", "Comparison", name], "To").ShouldHaveSucceeded()!;
 
     /// <summary>Keeps the result, and when the kind accepted the request, makes the filter it answered the one the next step adds to.</summary>
-    private void Keep(IGenericResult<FilterExpression> result)
+    private void Keep(Result<FilterExpression> result)
     {
-        _scenario.Results.Add(result);
-        if (result.IsSuccess)
-            _scenario.Filter = result.Value!;
+        _scenario.Results.Add(result.WithoutValue());
+        if (result.HasSucceeded(out var resultValue))
+            _scenario.Filter = resultValue!;
     }
 }

@@ -12,6 +12,8 @@ namespace Fdw.Services.Abstractions.Health;
 /// Services that implement this interface can report their health status,
 /// enabling monitoring, alerting, and diagnostics.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IHealthCheckable
 {
     /// <summary>
@@ -35,7 +37,7 @@ public interface IHealthCheckable
     /// <item><description>External resource connectivity (databases, APIs, etc.)</description></item>
     /// </list>
     /// </remarks>
-    Task<IGenericResult<IHealthCheckResult>> CheckHealth(
+    Task<Result<IHealthCheckResult>> CheckHealth(
         IServiceProvider serviceProvider,
         CancellationToken cancellationToken = default);
 }

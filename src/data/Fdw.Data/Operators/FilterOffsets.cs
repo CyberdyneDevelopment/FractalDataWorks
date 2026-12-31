@@ -17,11 +17,12 @@ public static class FilterOffsets
     /// <param name="actual">The row's value of the condition's field.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success; or the refusal, with the field and the operator.</returns>
-    public static IGenericResult Check(IFilterCondition condition, object? actual, ILogger logger)
+    [ReturnsResultCodes(21005)]
+    public static Result Check(IFilterCondition condition, object? actual, ILogger logger)
     {
         return condition.Operator is FilterOperatorBase op && op.MixesOffsets(actual, condition.Value)
             ? Refused(condition.PropertyName, op.Name, logger)
-            : GenericResult.Success();
+            : Result.Succeeded();
     }
 
     /// <summary>The refusal of a comparison of dates that mixes the two.</summary>
@@ -29,6 +30,7 @@ public static class FilterOffsets
     /// <param name="comparison">What was to compare them: an operator, a sort or a join.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>The refusal.</returns>
-    public static IGenericResult Refused(string field, string comparison, ILogger logger) =>
-        GenericResult.Failure(DataStoresResultCodes.ByName("DateOffsetsDiffer"), logger, ResultDetails.Create("Field", field, "Comparison", comparison));
+    [ReturnsResultCodes(21005)]
+    public static Result Refused(string field, string comparison, ILogger logger) =>
+        Failure.From(DataStoresResultCodes.ByName("DateOffsetsDiffer"), logger, ResultDetails.Create("Field", field, "Comparison", comparison));
 }

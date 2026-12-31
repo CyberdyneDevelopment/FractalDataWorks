@@ -24,6 +24,7 @@ public sealed class GraphScriptProblemsAcrossDataStoresTests
             .Select(p => new DataPathConfiguration
             {
                 Name = p.Path,
+                PathValue = p.Path,
                 Containers = p.Containers.Select(table => new DataContainerConfiguration { Name = table }).ToList(),
             })
             .ToList());
@@ -37,9 +38,9 @@ public sealed class GraphScriptProblemsAcrossDataStoresTests
                 Name = "sales",
                 Components = [new PipelineComponentConfiguration { Name = "load", ComponentType = "ExecuteSql", DataStoreName = store.Name, ScriptText = script, Stage = 1 }],
             },
-            (_, _) => Task.FromResult<IGenericResult<IDataStoreImplementationConfiguration>>(GenericResult<IDataStoreImplementationConfiguration>.Success(store)),
-            (_, _) => Task.FromResult<IGenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>>(GenericResult<IReadOnlyList<IDataStoreImplementationConfiguration>>.Success(others)),
-            NullLogger.Instance,
+            (_, _) => Task.FromResult(Result<IDataStoreImplementationConfiguration>.Succeeded(store)),
+            (_, _) => Task.FromResult(Result<IReadOnlyList<IDataStoreImplementationConfiguration>>.Succeeded(others)),
+            NullLogger<GraphScriptProblemsAcrossDataStoresTests>.Instance,
             TestContext.Current.CancellationToken);
 
     [Fact]

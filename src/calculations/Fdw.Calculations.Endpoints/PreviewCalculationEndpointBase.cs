@@ -19,7 +19,7 @@ namespace Fdw.Calculations.Endpoints;
 public abstract class PreviewCalculationEndpointBase : Endpoint<PreviewCalculationRequest, PreviewCalculationResponse>
 {
     /// <summary>Initializes a new instance of the <see cref="PreviewCalculationEndpointBase"/> class.</summary>
-    protected PreviewCalculationEndpointBase(ILogger logger)
+    protected PreviewCalculationEndpointBase(ILogger<PreviewCalculationEndpointBase> logger)
     {
         EndpointLogger = logger;
     }
@@ -27,7 +27,7 @@ public abstract class PreviewCalculationEndpointBase : Endpoint<PreviewCalculati
     /// <summary>
     /// Gets the logger instance. Resolved during HandleAsync.
     /// </summary>
-    protected ILogger EndpointLogger { get; }
+    protected ILogger<PreviewCalculationEndpointBase> EndpointLogger { get; }
 
     /// <inheritdoc />
     public override void Configure()
@@ -53,12 +53,12 @@ public abstract class PreviewCalculationEndpointBase : Endpoint<PreviewCalculati
         var calculationType = CalculationTypes.ByName(req.CalculationType);
         if (calculationType.Id == 0)
         {
-            CalculationEndpointLog.UnknownCalculationType(EndpointLogger, req.CalculationType);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CalculationsAnswerLog.PreviewCalculationUnknownCalculationType(EndpointLogger, req.CalculationType)), HttpContext)).ConfigureAwait(false);
+            CalculationEndpointLog<PreviewCalculationEndpointBase>.UnknownCalculationType(EndpointLogger, req.CalculationType);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(CalculationsAnswerLog<PreviewCalculationEndpointBase>.PreviewCalculationUnknownCalculationType(EndpointLogger, req.CalculationType)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        CalculationEndpointLog.PreviewingCalculation(EndpointLogger, req.CalculationType);
+        CalculationEndpointLog<PreviewCalculationEndpointBase>.PreviewingCalculation(EndpointLogger, req.CalculationType);
 
         var sampleSize = req.SampleSize > 0 ? req.SampleSize : 10;
         var sampleValues = GenerateSampleData(sampleSize);
@@ -69,7 +69,7 @@ public abstract class PreviewCalculationEndpointBase : Endpoint<PreviewCalculati
             foreach (var v in sampleValues)
                 sampleRows.Add(DataRow.SingleField("value", v));
             var result = calculationType.Calculate(sampleRows, "value");
-            CalculationEndpointLog.CalculationPreviewCompleted(EndpointLogger, req.CalculationType);
+            CalculationEndpointLog<PreviewCalculationEndpointBase>.CalculationPreviewCompleted(EndpointLogger, req.CalculationType);
 
             await Send.OkAsync(new PreviewCalculationResponse
             {
@@ -81,8 +81,8 @@ public abstract class PreviewCalculationEndpointBase : Endpoint<PreviewCalculati
         }
         catch (Exception ex)
         {
-            CalculationEndpointLog.CalculationPreviewFailed(EndpointLogger, ex, req.CalculationType);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(CalculationEndpointLog.PreviewCalculationFaulted(EndpointLogger)), HttpContext)).ConfigureAwait(false);
+            CalculationEndpointLog<PreviewCalculationEndpointBase>.CalculationPreviewFailed(EndpointLogger, ex, req.CalculationType);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(CalculationEndpointLog<PreviewCalculationEndpointBase>.PreviewCalculationFaulted(EndpointLogger)), HttpContext)).ConfigureAwait(false);
         }
     }
 

@@ -19,7 +19,7 @@ public class LineageScriptEndsAcrossDataStoresTests
         var store = new Mock<IDataStoreImplementationConfiguration>();
         store.SetupGet(s => s.Name).Returns(name);
         store.SetupGet(s => s.Implementation).Returns("MsSql");
-        store.SetupGet(s => s.Paths).Returns([new DataPathConfiguration { Name = path, Containers = [new DataContainerConfiguration { Name = container }] }]);
+        store.SetupGet(s => s.Paths).Returns([new DataPathConfiguration { Name = path, PathValue = path, Containers = [new DataContainerConfiguration { Name = container }] }]);
         return store.Object;
     }
 
@@ -33,7 +33,7 @@ public class LineageScriptEndsAcrossDataStoresTests
             new GraphScript("load", "Sales", "INSERT INTO sales.Orders (Id) SELECT Id FROM ref.Region"),
             Store("Sales", "sales", "Orders"),
             [Store("Reference", "ref", "Region")],
-            NullLogger.Instance);
+            NullLogger<LineageScriptEndsAcrossDataStoresTests>.Instance);
 
         ends.ShouldBe(
         [
@@ -52,7 +52,7 @@ public class LineageScriptEndsAcrossDataStoresTests
             new GraphScript("load", "Sales", "SELECT Id FROM ref.Region"),
             Store("Sales", "ref", "Region"),
             [Store("Reference", "ref", "Region")],
-            NullLogger.Instance);
+            NullLogger<LineageScriptEndsAcrossDataStoresTests>.Instance);
 
         ends.ShouldBe([(new PipelineContainerRef("Sales", "ref", "Region"), true)]);
     }

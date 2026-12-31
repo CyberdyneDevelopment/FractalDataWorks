@@ -33,7 +33,7 @@ public sealed class ApiReferencePageAgreementTests
         var links = await PolicyTestPages.Page.Links(caller, PolicyTestPages.Request(configuration), TestContext.Current.CancellationToken);
         var document = new PolicyTestDocumentEndpoint("PolicyTestPage").Check(caller, configuration);
 
-        (links.Value!.Count > 0).ShouldBe(document.IsSuccess);
+        (links.ShouldHaveSucceeded()!.Count > 0).ShouldBe(document.IsSuccess);
     }
 
     [Fact]

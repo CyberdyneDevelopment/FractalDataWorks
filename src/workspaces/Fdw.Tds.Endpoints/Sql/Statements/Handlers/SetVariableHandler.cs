@@ -23,12 +23,14 @@ public sealed class SetVariableHandler : SqlStatementHandlerBase<SetVariableStat
     }
 
     /// <inheritdoc/>
-    protected override Task<IGenericResult<SqlStatementOutcome>> Run(SetVariableStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    protected override Task<Result<SqlStatementOutcome>> Run(SetVariableStatement statement, SqlExecutionContext context, CancellationToken cancellationToken)
     {
         if (statement.AssignmentKind != AssignmentKind.Equals || statement.CursorDefinition is not null || statement.Expression is null)
             return Refuse(SqlServerErrors.NotSupported(SqlText.Of(statement), statement.StartLine), context);
 
         var assigned = SqlAssignment.Assign(statement.Variable, statement.Expression, SqlScope.Of(context));
-        return assigned.IsFailure ? Task.FromResult(assigned.ToNewResult<SqlStatementOutcome>()) : Ran();
+        return !assigned.IsSuccess ? Task.FromResult(assigned.PassUp<SqlStatementOutcome>()) : Ran();
     }
 }

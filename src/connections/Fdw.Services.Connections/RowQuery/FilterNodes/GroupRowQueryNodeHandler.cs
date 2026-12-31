@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using Fdw.Collections.Attributes;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Microsoft.Extensions.Logging;
 
@@ -20,16 +21,20 @@ public sealed class GroupRowQueryNodeHandler : RowQueryNodeHandlerBase
     }
 
     /// <inheritdoc/>
-    public override IGenericResult ValidateOperators(IFilterNode node, ILogger logger) =>
-        node is FilterGroup typed ? RecordQueryValidator.ValidateGroupOperators(typed, logger) : throw NotOfKind(node);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result ValidateOperators(IFilterNode node, ILogger logger) =>
+        node is FilterGroup typed ? RecordQueryValidator.ValidateGroupOperators(typed, logger.ForOwner<GroupRowQueryNodeHandler>()) : throw NotOfKind(node);
 
     /// <inheritdoc/>
-    public override IGenericResult ValidateColumns(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public override Result ValidateColumns(
         IFilterNode node,
         IDataContainer primaryContainer,
         IReadOnlyDictionary<string, IDataContainer> joinedContainers,
         ILogger logger) =>
-        node is FilterGroup typed ? RecordColumnValidator.ValidateGroupColumns(typed, primaryContainer, joinedContainers, logger) : throw NotOfKind(node);
+        node is FilterGroup typed ? RecordColumnValidator.ValidateGroupColumns(typed, primaryContainer, joinedContainers, logger.ForOwner<GroupRowQueryNodeHandler>()) : throw NotOfKind(node);
 
     /// <inheritdoc/>
     public override bool Matches(

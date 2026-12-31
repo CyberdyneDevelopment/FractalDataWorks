@@ -35,7 +35,7 @@ internal sealed class RunsHeldAtAdmissionSteps
     private readonly Policies _policies;
     private readonly RunQueueRunner _runner = new();
     private bool _real;
-    private IGenericResult<PipelineRunStopCheck>? _check;
+    private Result<PipelineRunStopCheck>? _check;
 
     public RunsHeldAtAdmissionSteps()
     {
@@ -53,33 +53,33 @@ internal sealed class RunsHeldAtAdmissionSteps
     // Evaluations of the run queue whose matching rules the scenario states: they remember each subject asked about, and fail when the scenario says they cannot be read.
     private sealed class Evaluations(List<EvaluationMatch> held) : IEvaluations<RunQueue>
     {
-        public Task<IGenericResult<IReadOnlyCollection<Guid>>> AttachedAmong(
+        public Task<Result<IReadOnlyCollection<Guid>>> AttachedAmong(
             IEvaluationSubjectKind attachedAt, IReadOnlyCollection<Guid> subjectIds, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IGenericResult<IReadOnlyCollection<Guid>>>(GenericResult<IReadOnlyCollection<Guid>>.Success(subjectIds));
+            Task.FromResult<Result<IReadOnlyCollection<Guid>>>(Result<IReadOnlyCollection<Guid>>.Succeeded(subjectIds));
 
         public List<RunQueue> Asked { get; } = [];
 
         public bool Fails { get; set; }
 
-        public Task<IGenericResult<EvaluationReport>> Judge(RunQueue subject, CancellationToken cancellationToken = default) =>
+        public Task<Result<EvaluationReport>> Judge(RunQueue subject, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("The gate never judges.");
 
-        public Task<IGenericResult<EvaluationReport>> Judge(RunQueue subject, IReadOnlyList<Evaluation<RunQueue>> evaluations, CancellationToken cancellationToken = default) =>
+        public Task<Result<EvaluationReport>> Judge(RunQueue subject, IReadOnlyList<Evaluation<RunQueue>> evaluations, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("The gate never judges.");
 
-        public Task<IGenericResult<IReadOnlyList<Evaluation<RunQueue>>>> Attached(
+        public Task<Result<IReadOnlyList<Evaluation<RunQueue>>>> Attached(
             RunQueue subject, IEvaluationSubjectKind attachedAt, Guid attachedTo, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("The gate reads no evaluations attached elsewhere.");
 
-        public Task<IGenericResult<IReadOnlyList<EvaluationMatch>>> Holds(RunQueue subject, CancellationToken cancellationToken = default)
+        public Task<Result<IReadOnlyList<EvaluationMatch>>> Holds(RunQueue subject, CancellationToken cancellationToken = default)
         {
             Asked.Add(subject);
             return Task.FromResult(Fails
-                ? GenericResult<IReadOnlyList<EvaluationMatch>>.Failure(new GenericMessage("the evaluations cannot be read"))
-                : GenericResult<IReadOnlyList<EvaluationMatch>>.Success([.. held]));
+                ? Failure.From(new GenericMessage("the evaluations cannot be read"))
+                : Result<IReadOnlyList<EvaluationMatch>>.Succeeded([.. held]));
         }
 
-        public Task<IGenericResult<IReadOnlyList<EvaluationMatch>>> Holds(RunQueue subject, IReadOnlyList<Evaluation<RunQueue>> evaluations, CancellationToken cancellationToken = default) =>
+        public Task<Result<IReadOnlyList<EvaluationMatch>>> Holds(RunQueue subject, IReadOnlyList<Evaluation<RunQueue>> evaluations, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("The gate holds no evaluations of its own.");
     }
 
@@ -91,30 +91,30 @@ internal sealed class RunsHeldAtAdmissionSteps
 
         public HashSet<string> Refusing { get; } = new(StringComparer.Ordinal);
 
-        public Task<IGenericResult> Act(Guid policyId, PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
+        public Task<Result> Act(Guid policyId, PolicyFiring<IEvaluationSubject> firing, CancellationToken cancellationToken = default)
         {
             if (Refusing.Contains(firing.EvaluationName))
             {
-                return Task.FromResult(GenericResult.Failure(new GenericMessage($"the policy of '{firing.EvaluationName}' did not act")));
+                return Task.FromResult<Result>(Failure.From(new GenericMessage(MessageSeverity.Error, $"the policy of '{firing.EvaluationName}' did not act", "POLICY-71000")));
             }
 
             Acted.Add(firing.EvaluationName);
-            return Task.FromResult(GenericResult.Success());
+            return Task.FromResult(Result.Succeeded());
         }
 
         // The real runner reads the policy of a rule whose criteria hold, to see whether it holds at admission: every rule of these scenarios fires a HoldNewRuns policy.
-        public Task<IGenericResult<Policy>> Get(Guid policyId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<Policy>.Success(new Policy(policyId, "Hold new runs", PolicyTypes.ByName("HoldNewRuns"), PolicyTypes.ByName("HoldNewRuns").NewConfiguration())));
+        public Task<Result<Policy>> Get(Guid policyId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<Policy>.Succeeded(new Policy(policyId, "Hold new runs", PolicyTypes.ByName("HoldNewRuns"), PolicyTypes.ByName("HoldNewRuns").NewConfiguration())));
 
-        public Task<IGenericResult<IReadOnlyList<PolicyHold>>> HoldsAt(IEvaluationSubjectKind subjectKind, Guid subjectId, Guid tenantId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult<IReadOnlyList<PolicyHold>>.Success([.. Open.Where(hold =>
+        public Task<Result<IReadOnlyList<PolicyHold>>> HoldsAt(IEvaluationSubjectKind subjectKind, Guid subjectId, Guid tenantId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result<IReadOnlyList<PolicyHold>>.Succeeded([.. Open.Where(hold =>
                 hold.SubjectId == subjectId
                 && string.Equals(hold.SubjectKind, subjectKind.Name, StringComparison.Ordinal)
                 && hold.ReleasedAt is null
                 && (hold.HeldUntil is not { } until || until > at))]));
 
-        public Task<IGenericResult> CheckRules(IEvaluationType type, string evaluationName, IReadOnlyList<Guid> rulePolicies, CancellationToken cancellationToken = default) =>
-            Task.FromResult(GenericResult.Success());
+        public Task<Result> CheckRules(IEvaluationType type, string evaluationName, IReadOnlyList<Guid> rulePolicies, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Result.Succeeded());
 
         public void Release(DateTimeOffset at)
         {
@@ -216,17 +216,17 @@ internal sealed class RunsHeldAtAdmissionSteps
     [Then("the run is taken")]
     public void TheRunIsTaken()
     {
-        var check = Assert.IsAssignableFrom<IGenericResult<PipelineRunStopCheck>>(_check);
+        var check = Assert.IsAssignableFrom<Result<PipelineRunStopCheck>>(_check);
         Assert.True(check.IsSuccess, check.CurrentMessage);
-        Assert.False(Assert.IsType<PipelineRunStopCheck>(check.Value).IsStopped);
+        Assert.False(Assert.IsType<PipelineRunStopCheck>(check.ShouldHaveSucceeded()).IsStopped);
     }
 
     [Then("the run is refused, naming {string}")]
     public void TheRunIsRefused(string evaluation)
     {
-        var check = Assert.IsAssignableFrom<IGenericResult<PipelineRunStopCheck>>(_check);
+        var check = Assert.IsAssignableFrom<Result<PipelineRunStopCheck>>(_check);
         Assert.True(check.IsSuccess, check.CurrentMessage);
-        var stopped = Assert.IsType<PipelineRunStopCheck>(check.Value);
+        var stopped = Assert.IsType<PipelineRunStopCheck>(check.ShouldHaveSucceeded());
         Assert.True(stopped.IsStopped);
         Assert.Equal(evaluation, stopped.Evaluation);
         Assert.Contains(evaluation, stopped.Reason, StringComparison.Ordinal);
@@ -252,7 +252,7 @@ internal sealed class RunsHeldAtAdmissionSteps
     [Then("the check fails with the code {string}")]
     public void TheCheckFailsWithTheCode(string code)
     {
-        var check = Assert.IsAssignableFrom<IGenericResult<PipelineRunStopCheck>>(_check);
+        var check = Assert.IsAssignableFrom<Result<PipelineRunStopCheck>>(_check);
         Assert.True(check.IsFailure);
         Assert.Equal(code, check.FirstFailureMessage()?.Code);
     }
@@ -260,7 +260,7 @@ internal sealed class RunsHeldAtAdmissionSteps
     [Then("the check fails, naming {string}")]
     public void TheCheckFailsNaming(string named)
     {
-        var check = Assert.IsAssignableFrom<IGenericResult<PipelineRunStopCheck>>(_check);
+        var check = Assert.IsAssignableFrom<Result<PipelineRunStopCheck>>(_check);
         Assert.True(check.IsFailure);
         Assert.Contains(named, check.CurrentMessage ?? string.Empty, StringComparison.Ordinal);
     }

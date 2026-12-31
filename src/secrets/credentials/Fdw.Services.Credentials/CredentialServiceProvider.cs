@@ -46,11 +46,13 @@ public sealed class CredentialServiceProvider
     }
 
     /// <inheritdoc />
-    public Task<IGenericResult<ICredentialService>> Get(CredentialServiceRequest request, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<ICredentialService>> Get(CredentialServiceRequest request, CancellationToken cancellationToken = default)
     {
         if (request is null || (request.Id is null && string.IsNullOrWhiteSpace(request.Name)))
-            return Task.FromResult<IGenericResult<ICredentialService>>(
-                GenericResult<ICredentialService>.Failure(CredentialServiceLog.EmptyCredentialServiceRequest(_logger)));
+            return Task.FromResult<Result<ICredentialService>>(
+                Failure.From(CredentialServiceLog<CredentialServiceProvider>.EmptyCredentialServiceRequest(_logger)));
 
         if (request.Id.HasValue)
             return Get(request.Id.Value, cancellationToken);

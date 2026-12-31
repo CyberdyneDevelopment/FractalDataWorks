@@ -61,15 +61,15 @@ public sealed class FieldSearchTests
 
         var found = await search.Search("amount", 10, TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        found.Value!.Hits.Select(hit => (hit.Key, hit.Rank, hit.ParentTable)).ToList().ShouldBe(
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        foundValue!.Hits.Select(hit => (hit.Key, hit.Rank, hit.ParentTable)).ToList().ShouldBe(
         [
             (1L, 0, "SimpleDataSetConfiguration"),
             (2L, 0, "CompoundDataSetConfiguration"),
             (3L, 1, "FederatedDataSetConfiguration"),
             (5L, 3, "SimpleDataSetConfiguration"),
         ]);
-        found.Value.Matches.ShouldBe(4);
+        foundValue.Matches.ShouldBe(4);
     }
 
     [Fact]
@@ -79,10 +79,10 @@ public sealed class FieldSearchTests
 
         var found = await search.Search("lost", 10, TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        var hit = found.Value!.Hits.ShouldHaveSingleItem();
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        var hit = foundValue!.Hits.ShouldHaveSingleItem();
         (hit.Key, hit.Rank, hit.Description).ShouldBe((5L, 3, "amount lost"));
-        found.Value.Matches.ShouldBe(1);
+        foundValue.Matches.ShouldBe(1);
     }
 
     [Fact]
@@ -92,9 +92,9 @@ public sealed class FieldSearchTests
 
         var found = await search.Search("name", 10, TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        found.Value!.Hits.Select(hit => hit.Key).ShouldBe([4L]);
-        found.Value.Matches.ShouldBe(1);
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        foundValue!.Hits.Select(hit => hit.Key).ShouldBe([4L]);
+        foundValue.Matches.ShouldBe(1);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class FieldSearchTests
 
         var found = await search.Search("amount", 10, TestContext.Current.CancellationToken);
 
-        found.Value!.Hits.Select(hit => (hit.Key, hit.Description)).ToList().ShouldBe(
+        found.ShouldHaveSucceeded()!.Hits.Select(hit => (hit.Key, hit.Description)).ToList().ShouldBe(
             [(1L, "order amount"), (2L, null), (3L, null), (5L, "amount lost")]);
     }
 
@@ -114,10 +114,10 @@ public sealed class FieldSearchTests
         var (search, _) = DataSets();
         var found = await search.Search("amount", 3, TestContext.Current.CancellationToken);
 
-        var placed = await search.Place(found.Value!.Hits, TestContext.Current.CancellationToken);
+        var placed = await search.Place(found.ShouldHaveSucceeded()!.Hits, TestContext.Current.CancellationToken);
 
         placed.IsSuccess.ShouldBeTrue(placed.CurrentMessage);
-        placed.Value!.Select(hit => (hit.Key, Parent: string.Join("/", hit.Parents))).ToList().ShouldBe(
+        placed.ShouldHaveSucceeded().Select(hit => (hit.Key, Parent: string.Join("/", hit.Parents))).ToList().ShouldBe(
             [(1L, "Orders"), (2L, "Customers"), (3L, "Sales")]);
     }
 
@@ -127,9 +127,9 @@ public sealed class FieldSearchTests
         var (search, _) = DataSets();
         var found = await search.Search("amount", 10, TestContext.Current.CancellationToken);
 
-        var placed = await search.Place(found.Value!.Hits, TestContext.Current.CancellationToken);
+        var placed = await search.Place(found.ShouldHaveSucceeded()!.Hits, TestContext.Current.CancellationToken);
 
-        placed.Value!.Select(hit => hit.Key).ShouldBe([1L, 2L, 3L]);
+        placed.ShouldHaveSucceeded().Select(hit => hit.Key).ShouldBe([1L, 2L, 3L]);
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public sealed class FieldSearchTests
         var found = await search.Search("name", 1, TestContext.Current.CancellationToken);
         var before = store.Queries.Count;
 
-        await search.Place(found.Value!.Hits, TestContext.Current.CancellationToken);
+        await search.Place(found.ShouldHaveSucceeded()!.Hits, TestContext.Current.CancellationToken);
 
         // One field of the Compound kind: its implementation row, then its data set. Nothing else is read.
         store.Queries.Skip(before).ToList().ShouldBe(["CompoundDataSetConfiguration", "DataSet"]);
@@ -184,10 +184,10 @@ public sealed class FieldSearchTests
         var search = new ContainerFieldSearch(store.Gateways, "PlatformConfiguration", "data", new DescriptionsOfRows([]));
 
         var found = await search.Search("orderid", 5, TestContext.Current.CancellationToken);
-        var placed = await search.Place(found.Value!.Hits, TestContext.Current.CancellationToken);
+        var placed = await search.Place(found.ShouldHaveSucceeded()!.Hits, TestContext.Current.CancellationToken);
 
-        found.Value.Hits.ShouldHaveSingleItem().ParentTable.ShouldBe("DataContainer");
-        placed.Value!.ShouldHaveSingleItem().Parents.ShouldBe(["Warehouse", "dbo", "Orders"]);
+        found.ShouldHaveSucceeded().Hits.ShouldHaveSingleItem().ParentTable.ShouldBe("DataContainer");
+        placed.ShouldHaveSucceeded().ShouldHaveSingleItem().Parents.ShouldBe(["Warehouse", "dbo", "Orders"]);
     }
 
     [Fact]
@@ -218,8 +218,8 @@ public sealed class FieldSearchTests
 
         var found = await search.Search("when the order", 5, TestContext.Current.CancellationToken);
 
-        found.IsSuccess.ShouldBeTrue(found.CurrentMessage);
-        var hit = found.Value!.Hits.ShouldHaveSingleItem();
+        found.HasSucceeded(out var foundValue).ShouldBeTrue(found.CurrentMessage);
+        var hit = foundValue!.Hits.ShouldHaveSingleItem();
         (hit.Key, hit.Description, hit.ParentTable).ShouldBe((2L, "when the order was placed", "DataContainer"));
         described.Asked.ShouldBe(1);
     }

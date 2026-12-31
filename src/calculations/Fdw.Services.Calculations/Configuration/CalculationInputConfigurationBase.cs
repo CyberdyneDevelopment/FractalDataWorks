@@ -27,23 +27,11 @@ public abstract class CalculationInputConfigurationBase : IGenericConfiguration
     /// <summary>Gets or sets the alias used to reference this input in expressions.</summary>
     public string InputAlias { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the input kind (e.g. "Scalar", "DataSet", "Container").</summary>
+    /// <summary>Gets or sets the input kind ("DataSet").</summary>
     public string InputKind { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the source DataSet name, if input kind is DataSet.</summary>
     public string? DataSetName { get; set; }
-
-    /// <summary>Gets or sets the source connection name, if input kind is Container.</summary>
-    public string? ConnectionName { get; set; }
-
-    /// <summary>Gets or sets the container path within the connection.</summary>
-    public string? ContainerPath { get; set; }
-
-    /// <summary>Gets or sets the scalar value type name (e.g. "Decimal", "Int32").</summary>
-    public string? ScalarValueTypeName { get; set; }
-
-    /// <summary>Gets or sets the serialized scalar value.</summary>
-    public string? ScalarValue { get; set; }
 
     /// <summary>Gets or sets the ordinal position of this input.</summary>
     public int Ordinal { get; set; }
@@ -78,10 +66,6 @@ public abstract class CalculationInputConfigurationBase : IGenericConfiguration
             InputAlias = input.InputAlias,
             InputKind = input.Kind.Name,
             DataSetName = input.DataSetName,
-            ConnectionName = input.ConnectionName,
-            ContainerPath = input.ContainerPath,
-            ScalarValueTypeName = input.ScalarValue?.ValueType?.Name,
-            ScalarValue = input.ScalarValue?.SerializedValue,
             Ordinal = ordinal,
             IsCurrent = true,
             IsDeleted = false,

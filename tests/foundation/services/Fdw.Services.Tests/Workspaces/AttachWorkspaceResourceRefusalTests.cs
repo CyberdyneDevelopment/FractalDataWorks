@@ -47,10 +47,10 @@ public class AttachWorkspaceResourceRefusalTests
         {
         }
 
-        public Task<IGenericResult<WorkspaceMapNodeDto>> Attach(string workspace, string kind)
+        public Task<Result<WorkspaceMapNodeDto>> Attach(string workspace, string kind)
             => Create(new AttachWorkspaceResourceRequest { Name = workspace, ResourceType = kind, ResourceId = Guid.NewGuid(), Relationship = "Uses" }, CancellationToken.None);
 
-        public Task<IGenericResult<string>> Label(string workspace, string kind)
+        public Task<Result<string>> Label(string workspace, string kind)
             => ResolveResourceLabel(workspace, kind, Guid.NewGuid(), CancellationToken.None);
     }
 }

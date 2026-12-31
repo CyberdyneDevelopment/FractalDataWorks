@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Fdw.Results;
 using Fdw.VsCodeShell.Logging;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -80,7 +81,7 @@ internal sealed class VsCodeShellMiddleware
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             await WriteJson(
                 context,
-                new { error = "unknown_command", commandId, message = VsCodeShellLog.UnknownCommand(_logger, commandId).Message },
+                new { error = "unknown_command", commandId, message = VsCodeShellLog<VsCodeShellMiddleware>.UnknownCommand(_logger, commandId).Message },
                 cancellationToken).ConfigureAwait(false);
             return;
         }
@@ -91,7 +92,7 @@ internal sealed class VsCodeShellMiddleware
             context.Response.StatusCode = StatusCodes.Status501NotImplemented;
             await WriteJson(
                 context,
-                new { error = "no_handler_registered", commandId, message = VsCodeShellLog.HandlerNotRegistered(_logger, commandId).Message },
+                new { error = "no_handler_registered", commandId, message = VsCodeShellLog<VsCodeShellMiddleware>.HandlerNotRegistered(_logger, commandId).Message },
                 cancellationToken).ConfigureAwait(false);
             return;
         }
@@ -111,15 +112,21 @@ internal sealed class VsCodeShellMiddleware
 
         var result = await handler.Invoke(editor, cancellationToken).ConfigureAwait(false);
 
-        if (!result.IsSuccess)
+        if (!result.HasSucceeded(out var resultValue))
         {
-            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-            VsCodeShellLog.HandlerFailed(_logger, commandId);
-            await WriteJson(context, new { error = "handler_failed", commandId, message = result.CurrentMessage }, cancellationToken).ConfigureAwait(false);
+            await WriteRefusal(context, commandId, result.WithoutValue(), cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        await WriteJson(context, new { ok = true, value = result.Value }, cancellationToken).ConfigureAwait(false);
+        await WriteJson(context, new { ok = true, value = resultValue }, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The status is the result's own type's: a cancel answers 499, a failure its category's status, and one no type handles 500 (FDW-6830).
+    private Task WriteRefusal(HttpContext context, string commandId, Result refusal, CancellationToken cancellationToken)
+    {
+        context.Response.StatusCode = ResultTypes.ByCode(refusal.ResultCode()).HttpStatus;
+        VsCodeShellLog<VsCodeShellMiddleware>.HandlerFailed(_logger, commandId);
+        return WriteJson(context, new { error = "handler_failed", commandId, message = refusal.CurrentMessage }, cancellationToken);
     }
 
     private static Task WriteJson<T>(HttpContext context, T payload, CancellationToken cancellationToken)

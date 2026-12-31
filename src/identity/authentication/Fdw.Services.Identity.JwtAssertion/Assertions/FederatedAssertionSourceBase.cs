@@ -30,5 +30,8 @@ public abstract class FederatedAssertionSourceBase : TypeOptionBase<FederatedAss
     /// configured to federate has no other credential to fall back to, and continuing without one
     /// would produce an unauthenticated request whose rejection is harder to diagnose than this.
     /// </returns>
-    public abstract IGenericResult<string> Read(string configurationName, string location, ILogger logger);
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 79999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Result<string> Read(string configurationName, string location, ILogger logger);
 }

@@ -18,7 +18,7 @@ public abstract class ContainerMessage : MessageTemplate<MessageSeverity>
     /// <param name="severity">The message severity level.</param>
     /// <param name="message">The message text.</param>
     /// <param name="code">The optional message code.</param>
-    protected ContainerMessage(int id, string name, MessageSeverity severity,
+    protected ContainerMessage([Fdw.Collections.Attributes.TypeOptionId] int id, string name, MessageSeverity severity,
         string message, string? code = null)
         : base(id, name, severity, message, code, "Container", null, null) { }
 }

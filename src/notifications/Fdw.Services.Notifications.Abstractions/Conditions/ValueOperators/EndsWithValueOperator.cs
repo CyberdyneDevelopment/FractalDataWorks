@@ -22,6 +22,7 @@ public sealed class EndsWithValueOperator : NotificationValueOperatorBase
     }
 
     /// <inheritdoc />
-    public override IGenericResult<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger) =>
-        GenericResult<bool>.Success(actualValue.EndsWith(comparisonValue, StringComparison.Ordinal));
+    [ReturnsResultCodes]
+    public override Result<bool> Compare(string ruleName, string actualValue, string comparisonValue, ILogger logger) =>
+        Result<bool>.Succeeded(actualValue.EndsWith(comparisonValue, StringComparison.Ordinal));
 }

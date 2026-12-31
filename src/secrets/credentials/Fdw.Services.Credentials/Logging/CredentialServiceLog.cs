@@ -9,8 +9,9 @@ namespace Fdw.Services.Credentials.Logging;
 /// MessageLogging for CredentialService operations.
 /// EventId range: 4547-4599
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("CREDENTIALS")]
-public static partial class CredentialServiceLog
+public static partial class CredentialServiceLog<T>
 {
     /// <summary>
     /// Logs that execution of a vault command has started on a credential service.
@@ -21,7 +22,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11000, Level = LogLevel.Trace,
         Message = "Executing vault command '{commandType}' on credential service '{serviceName}'")]
-    public static partial IGenericMessage ExecuteStarted(ILogger logger, string commandType, string serviceName);
+    public static partial IGenericMessage ExecuteStarted(ILogger<T> logger, string commandType, string serviceName);
 
     /// <summary>
     /// Logs that a vault command succeeded on a credential service.
@@ -32,7 +33,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11001, Level = LogLevel.Debug,
         Message = "Vault command '{commandType}' succeeded on credential service '{serviceName}'")]
-    public static partial IGenericMessage ExecuteSucceeded(ILogger logger, string commandType, string serviceName);
+    public static partial IGenericMessage ExecuteSucceeded(ILogger<T> logger, string commandType, string serviceName);
 
     /// <summary>
     /// Logs that a vault command failed on a credential service.
@@ -44,7 +45,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71000, Level = LogLevel.Error,
         Message = "Vault command '{commandType}' failed on credential service '{serviceName}'")]
-    public static partial IGenericMessage ExecuteFailed(ILogger logger, Exception exception, string commandType, string serviceName);
+    public static partial IGenericMessage ExecuteFailed(ILogger<T> logger, Exception exception, string commandType, string serviceName);
 
     /// <summary>
     /// Logs that the credential service command is null and cannot be executed.
@@ -53,7 +54,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 21000, Level = LogLevel.Error,
         Message = "Credential service command is null — a null command cannot be executed")]
-    public static partial IGenericMessage CommandNull(ILogger logger);
+    public static partial IGenericMessage CommandNull(ILogger<T> logger);
 
     /// <summary>
     /// Logs that the credential service request is empty and must supply either an Id or a Name.
@@ -62,7 +63,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 21001, Level = LogLevel.Error,
         Message = "Empty credential service request — request must supply either Id or Name")]
-    public static partial IGenericMessage EmptyCredentialServiceRequest(ILogger logger);
+    public static partial IGenericMessage EmptyCredentialServiceRequest(ILogger<T> logger);
 
     /// <summary>
     /// Logs that the configured credential service name is missing and no default is applied.
@@ -71,7 +72,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61000, Level = LogLevel.Error,
         Message = "Configured credential service name is missing — a credential service name is required, no default is applied")]
-    public static partial IGenericMessage CredentialServiceNameMissing(ILogger logger);
+    public static partial IGenericMessage CredentialServiceNameMissing(ILogger<T> logger);
 
     /// <summary>
     /// Logs that resolving a credential service by name failed.
@@ -81,7 +82,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 31000, Level = LogLevel.Error,
         Message = "Failed to resolve credential service '{serviceName}'")]
-    public static partial IGenericMessage CredentialServiceResolveFailed(ILogger logger, string serviceName);
+    public static partial IGenericMessage CredentialServiceResolveFailed(ILogger<T> logger, string serviceName);
 
     /// <summary>
     /// Logs that the typed credential service body is missing even though the Implementation resolved.
@@ -91,7 +92,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61001, Level = LogLevel.Error,
         Message = "Typed credential service body is missing for service '{serviceName}' — Implementation resolved but the typed configuration was not populated")]
-    public static partial IGenericMessage TypedBodyMissing(ILogger logger, string serviceName);
+    public static partial IGenericMessage TypedBodyMissing(ILogger<T> logger, string serviceName);
 
     /// <summary>
     /// Logs that the CredentialVaultName is empty on a credential service's typed configuration.
@@ -101,7 +102,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61002, Level = LogLevel.Error,
         Message = "CredentialVaultName is empty on credential service '{serviceName}' — the typed configuration has no vault name")]
-    public static partial IGenericMessage CredentialVaultNameMissing(ILogger logger, string serviceName);
+    public static partial IGenericMessage CredentialVaultNameMissing(ILogger<T> logger, string serviceName);
 
     /// <summary>
     /// Logs that resolving a credential vault for a credential service failed.
@@ -112,7 +113,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 31001, Level = LogLevel.Error,
         Message = "Failed to resolve credential vault '{vaultName}' for credential service '{serviceName}'")]
-    public static partial IGenericMessage CredentialVaultResolveFailed(ILogger logger, string vaultName, string serviceName);
+    public static partial IGenericMessage CredentialVaultResolveFailed(ILogger<T> logger, string vaultName, string serviceName);
 
     /// <summary>
     /// Logs that a credential vault was resolved for a credential service.
@@ -123,7 +124,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11002, Level = LogLevel.Debug,
         Message = "Credential vault '{vaultName}' resolved for credential service '{serviceName}'")]
-    public static partial IGenericMessage CredentialVaultResolved(ILogger logger, string vaultName, string serviceName);
+    public static partial IGenericMessage CredentialVaultResolved(ILogger<T> logger, string vaultName, string serviceName);
 
     /// <summary>
     /// Logs that a typed cache was registered for a credential service Implementation.
@@ -133,7 +134,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11003, Level = LogLevel.Debug,
         Message = "Registered typed cache for credential service Implementation '{implementation}'")]
-    public static partial IGenericMessage TypedCacheRegistered(ILogger logger, string implementation);
+    public static partial IGenericMessage TypedCacheRegistered(ILogger<T> logger, string implementation);
 
     /// <summary>
     /// Logs that a credential service has no Implementation, so its typed configuration cannot be resolved.
@@ -143,7 +144,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61003, Level = LogLevel.Warning,
         Message = "Credential service '{serviceName}' has no Implementation — cannot resolve typed configuration")]
-    public static partial IGenericMessage NoImplementation(ILogger logger, string serviceName);
+    public static partial IGenericMessage NoImplementation(ILogger<T> logger, string serviceName);
 
     /// <summary>
     /// Logs that no typed credential service provider is registered for the requested service option type.
@@ -154,7 +155,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61004, Level = LogLevel.Error,
         Message = "No typed credential service provider registered for service option type '{implementation}' (service '{serviceName}')")]
-    public static partial IGenericMessage NoTypedProviderForImplementation(ILogger logger, string implementation, string serviceName);
+    public static partial IGenericMessage NoTypedProviderForImplementation(ILogger<T> logger, string implementation, string serviceName);
 
     /// <summary>
     /// Logs that loading the typed credential service body failed.
@@ -166,7 +167,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 71001, Level = LogLevel.Error,
         Message = "Failed to load typed credential service body for '{serviceName}' (service option type '{implementation}')")]
-    public static partial IGenericMessage TypedBodyLoadFailed(ILogger logger, Exception exception, string serviceName, string implementation);
+    public static partial IGenericMessage TypedBodyLoadFailed(ILogger<T> logger, Exception exception, string serviceName, string implementation);
 
     /// <summary>
     /// Logs that the typed credential service body was successfully loaded.
@@ -177,7 +178,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11004, Level = LogLevel.Trace,
         Message = "Typed credential service body loaded for '{serviceName}' (service option type '{implementation}')")]
-    public static partial IGenericMessage TypedBodyLoaded(ILogger logger, string serviceName, string implementation);
+    public static partial IGenericMessage TypedBodyLoaded(ILogger<T> logger, string serviceName, string implementation);
 
     /// <summary>
     /// Logs that lookup of the typed configuration for a credential service has started.
@@ -187,7 +188,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 11005, Level = LogLevel.Trace,
         Message = "Looking up typed configuration for credential service '{serviceName}'")]
-    public static partial IGenericMessage TypedLookupStarted(ILogger logger, string serviceName);
+    public static partial IGenericMessage TypedLookupStarted(ILogger<T> logger, string serviceName);
 
     /// <summary>
     /// Logs that the credential service factory configuration is invalid because the typed body is missing or the wrong type.
@@ -197,7 +198,7 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 61005, Level = LogLevel.Error,
         Message = "Credential service factory configuration is invalid for '{serviceName}' — typed body is missing or wrong type")]
-    public static partial IGenericMessage FactoryConfigurationInvalid(ILogger logger, string serviceName);
+    public static partial IGenericMessage FactoryConfigurationInvalid(ILogger<T> logger, string serviceName);
 
     /// <summary>
     /// Logs that the resolved vault for a credential service is not an ICredentialVault (the configured vault is the wrong type).
@@ -208,5 +209,5 @@ public static partial class CredentialServiceLog
     /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
     [MessageLogging(EventId = 41000, Level = LogLevel.Error,
         Message = "Resolved vault '{vaultName}' for credential service '{serviceName}' is not an ICredentialVault — the configured vault is the wrong type")]
-    public static partial IGenericMessage VaultNotCredentialVault(ILogger logger, string vaultName, string serviceName);
+    public static partial IGenericMessage VaultNotCredentialVault(ILogger<T> logger, string vaultName, string serviceName);
 }

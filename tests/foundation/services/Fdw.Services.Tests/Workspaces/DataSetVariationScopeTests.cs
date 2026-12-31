@@ -32,8 +32,8 @@ public class DataSetVariationScopeTests
     {
         var result = await ScopeOf(Leaf(null, null));
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldBeNull();
     }
 
     [Fact]
@@ -41,9 +41,9 @@ public class DataSetVariationScopeTests
     {
         var result = await ScopeOf(Leaf(null, Grade));
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Field.ShouldBe("grade");
-        result.Value.Nodes.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Field.ShouldBe("grade");
+        resultValue.Nodes.ShouldBeNull();
     }
 
     [Fact]
@@ -56,9 +56,9 @@ public class DataSetVariationScopeTests
 
         var result = await ScopeOf(Leaf(mid, Week));
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Logic.ShouldBe("And");
-        result.Value.Nodes!.Select(n => n!.Field).ToArray().ShouldBe(new[] { "grade", "campus", "week" });
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Logic.ShouldBe("And");
+        resultValue.Nodes!.Select(n => n!.Field).ToArray().ShouldBe(new[] { "grade", "campus", "week" });
     }
 
     [Fact]
@@ -71,8 +71,8 @@ public class DataSetVariationScopeTests
 
         var result = await ScopeOf(Leaf(mid, "  "));
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Field.ShouldBe("grade");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Field.ShouldBe("grade");
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public class DataSetVariationScopeTests
         var gone = Guid.NewGuid();
         _variations
             .Setup(v => v.Get(gone, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetVariationImplementationConfiguration>.Success(null!));
+            .ReturnsAsync(Result<IDataSetVariationImplementationConfiguration?>.NoValue());
 
         var result = await ScopeOf(Leaf(gone, null));
 
@@ -125,23 +125,22 @@ public class DataSetVariationScopeTests
 
         var result = await ScopeOf(Leaf(parent, null));
 
-        result.IsSuccess.ShouldBeTrue();
+        result.HasSucceeded(out _).ShouldBeTrue();
     }
 
     // The chain is walked by DataSetVariationChain and each stored filter read by DataSetVariationScope; a view's scope is both.
-    private async Task<IGenericResult<QueryFilterNode?>> ScopeOf(DataSetVariationDomainConfiguration view)
+    private async Task<Result<QueryFilterNode?>> ScopeOf(DataSetVariationDomainConfiguration view)
     {
         var stored = await DataSetVariationChain.StoredFilters(_variations.Object, view, NullLogger.Instance, TestContext.Current.CancellationToken);
-        return stored.IsFailure
-            ? stored.ToNewResult<QueryFilterNode?>()
-            : DataSetVariationScope.Of(stored.Value!, view.VariationName, NullLogger.Instance);
+        return !stored.HasSucceeded(out var filters)
+            ? stored.PassUp<QueryFilterNode?>()
+            : DataSetVariationScope.Of(filters!, view.VariationName, NullLogger.Instance);
     }
 
     private void Stored(Guid id, Guid? parent, string? filters)
         => _variations
             .Setup(v => v.Get(id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IDataSetVariationImplementationConfiguration?>.Success(
-                new VariationDataSetConfiguration { Id = id, VariationName = $"view-{id:N}", OwnerWorkspaceId = Guid.NewGuid(), ParentVariationId = parent, StoredFilters = filters }));
+            .ReturnsAsync(Result<IDataSetVariationImplementationConfiguration?>.Succeeded(new VariationDataSetConfiguration { Id = id, VariationName = $"view-{id:N}", OwnerWorkspaceId = Guid.NewGuid(), ParentVariationId = parent, StoredFilters = filters }));
 
     private static DataSetVariationDomainConfiguration Leaf(Guid? parent, string? filters)
         => new() { VariationName = "leaf", ParentVariationId = parent, StoredFilters = filters };

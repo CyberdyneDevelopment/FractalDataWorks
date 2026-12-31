@@ -39,10 +39,10 @@ public sealed class ScheduleHttpClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/schedules");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Count.ShouldBe(1);
-        result.Value[0].Name.ShouldBe("daily-etl");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Count.ShouldBe(1);
+        resultValue[0].Name.ShouldBe("daily-etl");
     }
 
     [Fact]
@@ -79,10 +79,10 @@ public sealed class ScheduleHttpClientTests
         handler.LastRequest.ShouldNotBeNull();
         handler.LastRequest.RequestUri!.PathAndQuery.ShouldBe("/schedules/daily-etl");
         handler.LastRequest.Method.ShouldBe(HttpMethod.Get);
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
-        result.Value!.Name.ShouldBe("daily-etl");
-        result.Value.IsEnabled.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
+        resultValue!.Name.ShouldBe("daily-etl");
+        resultValue.IsEnabled.ShouldBeTrue();
     }
 
     [Fact]
@@ -117,8 +117,8 @@ public sealed class ScheduleHttpClientTests
 
         var result = await sut.Get("daily-etl", TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Id.ShouldBe(Guid.Parse("01a1c408-9853-79c1-8ad2-355676f6ccb0"));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Id.ShouldBe(Guid.Parse("01a1c408-9853-79c1-8ad2-355676f6ccb0"));
     }
 
     [Fact]
@@ -134,8 +134,8 @@ public sealed class ScheduleHttpClientTests
 
         var result = await sut.List(TestContext.Current.CancellationToken);
 
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.Single().Id.ShouldBe(Guid.Parse("01a1c408-9853-79c1-8ad2-355676f6ccb0"));
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.Single().Id.ShouldBe(Guid.Parse("01a1c408-9853-79c1-8ad2-355676f6ccb0"));
     }
 
     [Fact]

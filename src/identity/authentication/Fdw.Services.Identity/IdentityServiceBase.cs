@@ -36,21 +36,27 @@ public abstract class IdentityServiceBase<TConfiguration, TService>
     public Guid IdentityId => Configuration.Id;
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<IssuedIdentityToken>> Acquire(IdentityTokenRequest request, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IssuedIdentityToken>> Acquire(IdentityTokenRequest request, CancellationToken cancellationToken = default);
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult> Execute(IdentityTokenCommand command, CancellationToken cancellationToken = default)
-        => await Acquire(command.Request, cancellationToken).ConfigureAwait(false);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Execute(IdentityTokenCommand command, CancellationToken cancellationToken = default)
+        => (await Acquire(command.Request, cancellationToken).ConfigureAwait(false)).WithoutValue();
 
     /// <inheritdoc/>
-    public override async Task<IGenericResult<T>> Execute<T>(IdentityTokenCommand command, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result<T>> Execute<T>(IdentityTokenCommand command, CancellationToken cancellationToken = default)
     {
         var acquired = await Acquire(command.Request, cancellationToken).ConfigureAwait(false);
-        if (acquired.IsFailure)
-            return acquired.ToNewResult<T>();
+        if (!acquired.HasSucceeded(out var acquiredValue))
+            return acquired.PassUp<T>();
 
-        return acquired.Value is T typed
-            ? GenericResult<T>.Success(typed)
-            : GenericResult<T>.Failure(IdentityLog.ResultTypeMismatch(Logger, typeof(T).Name, nameof(IssuedIdentityToken)));
+        return acquiredValue is T typed
+            ? Result<T>.Succeeded(typed)
+            : Failure.From(IdentityLog<TService>.ResultTypeMismatch(Logger, typeof(T).Name, nameof(IssuedIdentityToken)));
     }
 }

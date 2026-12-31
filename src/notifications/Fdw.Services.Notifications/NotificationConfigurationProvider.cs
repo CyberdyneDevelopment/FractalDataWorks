@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Fdw.Configuration;
 using Fdw.Data.Abstractions;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Configuration;
@@ -44,7 +45,7 @@ public sealed class NotificationConfigurationProvider
     private readonly IDescriptionReader _reader;
     private readonly IDescriptionQueries _queries;
     private readonly ConfigurationRowReader _rows;
-    private readonly ILogger _logger;
+    private readonly ILogger<NotificationConfigurationProvider> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="NotificationConfigurationProvider"/> class.</summary>
     /// <param name="logger">Logger for this provider instance.</param>
@@ -70,23 +71,25 @@ public sealed class NotificationConfigurationProvider
         _reader = reader;
         _queries = queries;
         _logger = logger ?? NullLogger<NotificationConfigurationProvider>.Instance;
-        _rows = new ConfigurationRowReader(gatewayProvider, dataStoreName, pathName, containerName, _logger);
+        _rows = new ConfigurationRowReader(gatewayProvider, dataStoreName, pathName, containerName, _logger.ForOwner<ConfigurationRowReader>());
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<INotificationImplementationConfiguration>> GetInTenant(string name, Guid tenantId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<INotificationImplementationConfiguration>> GetInTenant(string name, Guid tenantId, CancellationToken cancellationToken = default)
     {
         var rows = await _rows.All(NotificationChannelChoice.Candidates(name, tenantId), cancellationToken).ConfigureAwait(false);
-        if (rows.IsFailure)
+        if (!rows.HasSucceeded(out var candidates) || candidates is null)
         {
-            return rows.ToNewResult<INotificationImplementationConfiguration>();
+            return rows.PassUp<INotificationImplementationConfiguration>();
         }
 
-        var chosen = NotificationChannelChoice.Choose(rows.Value!, name, tenantId, _logger);
-        return chosen.IsFailure
-            ? chosen.ToNewResult<INotificationImplementationConfiguration>()
-            : (await Get(chosen.Value, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false))
-                .WhenAbsent(() => NotificationChannelChoice.NotInTenant<INotificationImplementationConfiguration>(name, tenantId, _logger));
+        var chosen = NotificationChannelChoice.Choose(candidates, name, tenantId, _logger);
+        return !chosen.HasSucceeded(out var id)
+            ? chosen.PassUp<INotificationImplementationConfiguration>()
+            : (await Get(id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false))
+                .WhenAbsent(() => NotificationChannelChoice.NotInTenant<INotificationImplementationConfiguration, NotificationConfigurationProvider>(name, tenantId, _logger));
     }
 
     /// <inheritdoc />
@@ -106,14 +109,18 @@ public sealed class NotificationConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>A notification of a kind that keeps a description, saved with no text, removes the one it had; nothing invents one. A kind that keeps none writes nothing.</remarks>
-    public Task<IGenericResult> Written(INotificationImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Written(INotificationImplementationConfiguration record, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => record is IDescribedConfiguration described
             ? _writer.Describe(OwnType, DescriptionSubType, record.Id, record.Name, described.Description, unit, cancellationToken)
-            : Task.FromResult<IGenericResult>(GenericResult.Success());
+            : Task.FromResult(Result.Succeeded());
 
     /// <inheritdoc />
     /// <remarks>A notification with no description row keeps an empty description; no other language's text and no column stands in for it.</remarks>
-    public Task<IGenericResult> Read(IReadOnlyList<INotificationImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> Read(IReadOnlyList<INotificationImplementationConfiguration> records, DateTimeOffset? asOf, CancellationToken cancellationToken = default)
         => _reader.Fill(OwnType, DescriptionSubType, records, notification => notification.Id, Describe, cancellationToken);
 
     private static void Describe(INotificationImplementationConfiguration notification, string text)
@@ -124,6 +131,8 @@ public sealed class NotificationConfigurationProvider
 
     /// <inheritdoc />
     /// <remarks>A notification's descriptions name it, so they go with it, in every language, before it is retired.</remarks>
-    public Task<IGenericResult> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result> RemoveReferences(Guid memberId, ConfigurationWriteScope unit, CancellationToken cancellationToken = default)
         => _writer.DeleteAbout(OwnType, memberId, unit, cancellationToken);
 }

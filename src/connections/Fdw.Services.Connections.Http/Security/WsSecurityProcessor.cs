@@ -52,7 +52,9 @@ public sealed class WsSecurityProcessor : SoapSecurityProcessorBase
     }
 
     /// <inheritdoc/>
-    public override Task<IGenericResult<XDocument>> Process(
+    [ReturnsResultCodes(60000)]
+    [ReturnsResultCodeRange(91011, 91012)]
+    public override Task<Result<XDocument>> Process(
         XDocument envelope,
         SoapVersion soapVersion,
         HttpProtocolContext context,
@@ -63,8 +65,7 @@ public sealed class WsSecurityProcessor : SoapSecurityProcessorBase
             var certificate = context.ResolvedCertificate;
             if (certificate is null)
             {
-                return Task.FromResult(GenericResult<XDocument>.Failure(
-                    HttpResultCodes.ByName("WsSecurityMissingCertificate"), context.LoggerFactory.CreateLogger<WsSecurityProcessor>()));
+                return Task.FromResult<Result<XDocument>>(Failure.From(HttpResultCodes.ByName("WsSecurityMissingCertificate"), context.LoggerFactory.CreateLogger<WsSecurityProcessor>()));
             }
 
             var bodyId = $"Body-{Guid.NewGuid():N}";
@@ -74,21 +75,18 @@ public sealed class WsSecurityProcessor : SoapSecurityProcessorBase
             var body = envelope.Root?.Element(soapVersion.EnvelopeNamespace + "Body");
             if (body is null)
             {
-                return Task.FromResult(GenericResult<XDocument>.Failure(
-                    HttpResultCodes.ByName("WsSecurityMissingBody"), context.LoggerFactory.CreateLogger<WsSecurityProcessor>()));
+                return Task.FromResult<Result<XDocument>>(Failure.From(HttpResultCodes.ByName("WsSecurityMissingBody"), context.LoggerFactory.CreateLogger<WsSecurityProcessor>()));
             }
             body.SetAttributeValue(WsuNamespace + "Id", bodyId);
 
             AddSecurityHeader(envelope, soapVersion, context, certificate, bodyId, timestampId, bstId);
             var result = SignAndConvert(envelope, certificate, bodyId, timestampId, bstId);
 
-            return Task.FromResult(GenericResult<XDocument>.Success(result));
+            return Task.FromResult(Result<XDocument>.Succeeded(result));
         }
         catch (Exception ex)
         {
-            return Task.FromResult(GenericResult<XDocument>.Failure(
-                HttpResultCodes.ByName("WsSecurityProcessingFailed"), context.LoggerFactory.CreateLogger<WsSecurityProcessor>(),
-                ResultDetails.Create().With("ErrorMessage", ex.Message)));
+            return Task.FromResult<Result<XDocument>>(Failure.From(HttpResultCodes.ByName("WsSecurityProcessingFailed"), context.LoggerFactory.CreateLogger<WsSecurityProcessor>(), ResultDetails.Create().With("ErrorMessage", ex.Message)));
         }
     }
 

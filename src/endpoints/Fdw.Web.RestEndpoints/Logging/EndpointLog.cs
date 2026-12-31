@@ -20,8 +20,9 @@ namespace Fdw.Web.RestEndpoints.Logging;
 /// collided with Operations' DomainDisabled, which is what the drift looked like in practice.
 /// </para>
 /// </summary>
+/// <typeparam name="T">The class that logs.</typeparam>
 [MessageLoggingTypeCode("ENDPOINT")]
-public static partial class EndpointLog
+public static partial class EndpointLog<T>
 {
     /// <summary>Logs the result of a connection test (succeeded or failed).</summary>
     [MessageLogging(
@@ -29,7 +30,7 @@ public static partial class EndpointLog
         Level = LogLevel.Information,
         Message = "Connection test for '{name}' {result}")]
     public static partial IGenericMessage ConnectionTestResult(
-        ILogger logger,
+        ILogger<T> logger,
         string name,
         string result);
 
@@ -39,7 +40,7 @@ public static partial class EndpointLog
         Level = LogLevel.Information,
         Message = "Created {resourceName} '{name}'")]
     public static partial IGenericMessage CreatedResource(
-        ILogger logger,
+        ILogger<T> logger,
         string resourceName,
         string name);
 
@@ -49,7 +50,7 @@ public static partial class EndpointLog
         Level = LogLevel.Information,
         Message = "Creating {resourceName} '{name}'")]
     public static partial IGenericMessage CreatingResource(
-        ILogger logger,
+        ILogger<T> logger,
         string resourceName,
         string name);
 
@@ -59,7 +60,7 @@ public static partial class EndpointLog
         Level = LogLevel.Information,
         Message = "Deleted {resourceName} '{name}'")]
     public static partial IGenericMessage DeletedResource(
-        ILogger logger,
+        ILogger<T> logger,
         string resourceName,
         string name);
 
@@ -69,7 +70,7 @@ public static partial class EndpointLog
         Level = LogLevel.Information,
         Message = "Deleting {resourceName} '{name}'")]
     public static partial IGenericMessage DeletingResource(
-        ILogger logger,
+        ILogger<T> logger,
         string resourceName,
         string name);
 
@@ -79,7 +80,7 @@ public static partial class EndpointLog
         Level = LogLevel.Warning,
         Message = "Domain '{domainName}' is disabled via configuration")]
     public static partial IGenericMessage DomainDisabled(
-        ILogger logger,
+        ILogger<T> logger,
         string domainName);
 
     /// <summary>Logs that a get operation is starting for a specific resource.</summary>
@@ -88,7 +89,7 @@ public static partial class EndpointLog
         Level = LogLevel.Trace,
         Message = "Getting {resourceName} '{name}'")]
     public static partial IGenericMessage GettingResource(
-        ILogger logger,
+        ILogger<T> logger,
         string resourceName,
         string name);
 
@@ -98,7 +99,7 @@ public static partial class EndpointLog
         Level = LogLevel.Information,
         Message = "Listed {count} {resourceName}")]
     public static partial IGenericMessage ListedResources(
-        ILogger logger,
+        ILogger<T> logger,
         int count,
         string resourceName);
 
@@ -108,7 +109,7 @@ public static partial class EndpointLog
         Level = LogLevel.Trace,
         Message = "Listing {resourceName}")]
     public static partial IGenericMessage ListingResources(
-        ILogger logger,
+        ILogger<T> logger,
         string resourceName);
 
     /// <summary>Logs an error when a CRUD operation fails with an exception.</summary>
@@ -117,7 +118,7 @@ public static partial class EndpointLog
         Level = LogLevel.Error,
         Message = "Failed to {operation} {resourceName} '{name}'")]
     public static partial IGenericMessage OperationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         Exception exception,
         string operation,
         string resourceName,
@@ -129,7 +130,7 @@ public static partial class EndpointLog
         Level = LogLevel.Warning,
         Message = "{resourceName} '{name}' already exists")]
     public static partial IGenericMessage ResourceAlreadyExists(
-        ILogger logger,
+        ILogger<T> logger,
         string resourceName,
         string name);
 
@@ -139,7 +140,7 @@ public static partial class EndpointLog
         Level = LogLevel.Warning,
         Message = "{resourceName} '{name}' not found")]
     public static partial IGenericMessage ResourceNotFound(
-        ILogger logger,
+        ILogger<T> logger,
         string resourceName,
         string name);
 
@@ -149,7 +150,7 @@ public static partial class EndpointLog
         Level = LogLevel.Information,
         Message = "Testing connection '{name}'")]
     public static partial IGenericMessage TestingConnection(
-        ILogger logger,
+        ILogger<T> logger,
         string name);
 
     /// <summary>Logs that a resource was successfully updated.</summary>
@@ -158,7 +159,7 @@ public static partial class EndpointLog
         Level = LogLevel.Information,
         Message = "Updated {resourceName} '{name}'")]
     public static partial IGenericMessage UpdatedResource(
-        ILogger logger,
+        ILogger<T> logger,
         string resourceName,
         string name);
 
@@ -168,7 +169,7 @@ public static partial class EndpointLog
         Level = LogLevel.Trace,
         Message = "Updating {resourceName} '{name}'")]
     public static partial IGenericMessage UpdatingResource(
-        ILogger logger,
+        ILogger<T> logger,
         string resourceName,
         string name);
 
@@ -178,7 +179,7 @@ public static partial class EndpointLog
         Level = LogLevel.Warning,
         Message = "Validation failed for {resourceName} '{name}': {reason}")]
     public static partial IGenericMessage ValidationFailed(
-        ILogger logger,
+        ILogger<T> logger,
         string resourceName,
         string name,
         string reason);
@@ -189,6 +190,6 @@ public static partial class EndpointLog
         Level = LogLevel.Error,
         Message = "Configuration writer unavailable for {resourceName}")]
     public static partial IGenericMessage WriterUnavailable(
-        ILogger logger,
+        ILogger<T> logger,
         string resourceName);
 }

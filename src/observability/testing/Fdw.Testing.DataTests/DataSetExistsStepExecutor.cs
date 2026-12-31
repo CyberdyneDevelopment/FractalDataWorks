@@ -16,15 +16,19 @@ public sealed class DataSetExistsStepExecutor : DataTestStepExecutorBase
         : base("DataSetExists", typeof(DataTestDataSetStep)) { }
 
     /// <inheritdoc />
-    public override async Task<IGenericResult> Execute(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public override async Task<Result> Execute(
         IDataTestStep step, DataTestRunContext context, CancellationToken cancellationToken = default)
     {
         var typed = (DataTestDataSetStep)step;
         var found = await context.DataSets.Get(typed.DataSet, cancellationToken).ConfigureAwait(false);
-        if (found.IsFailure) return found;
+        if (found.HasSucceeded(out var foundValue) && foundValue is not null)
+            return Result.Succeeded();
 
-        return found.Value is null
-            ? GenericResult.Failure(DataTestRunLog.DataSetNotFound(context.Logger, typed.DataSet))
-            : GenericResult.Success();
+        // A data set that is not there is a None: the step fails on it, and any other answer is passed up as it is.
+        return found.IsNone
+            ? Failure.From(DataTestRunLog<DataTestRunContext>.DataSetNotFound(context.Logger, typed.DataSet))
+            : found.WithoutValue();
     }
 }

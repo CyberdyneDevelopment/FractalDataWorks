@@ -16,7 +16,7 @@ public sealed class AuthenticationValidationFailedCode : MsSqlResultCodeBase
     /// </summary>
     public AuthenticationValidationFailedCode()
         : base(
-            51000,
+            21037,
             "AuthenticationValidationFailed",
             ResultSeverities.ByName("Error"),
             "Authentication validation failed: {ValidationErrors}",

@@ -21,8 +21,8 @@ internal sealed class UserAudienceColumnSteps
     private const string UsersTable = "UsersConfiguration";
     private const string AudienceColumn = "AudienceTenantId";
 
-    private IGenericResult<IConfigurationGateway> _store = GenericResult<IConfigurationGateway>.Success(null!);
-    private IGenericResult<IHost>? _initialized;
+    private Result<IConfigurationGateway> _store = Result<IConfigurationGateway>.NoValue();
+    private Result<IHost>? _initialized;
 
     [Given("a host whose store declares the users table without the audience column")]
     public void GivenTheTableWithoutTheColumn() => _store = Declaring(UsersTable, "Id", "Username");
@@ -35,10 +35,10 @@ internal sealed class UserAudienceColumnSteps
 
     [Given("a host whose store cannot be reached")]
     public void GivenAnUnreachableStore()
-        => _store = GenericResult<IConfigurationGateway>.Failure(new GenericMessage("the store is not declared"));
+        => _store = Failure.From(new GenericMessage("the store is not declared"));
 
     [Given("a host whose store is answered with nothing")]
-    public void GivenAnUnansweredStore() => _store = GenericResult<IConfigurationGateway>.Success(null!);
+    public void GivenAnUnansweredStore() => _store = Result<IConfigurationGateway>.NoValue();
 
     [When("the users domain is initialized")]
     public void WhenInitialized()
@@ -52,7 +52,7 @@ internal sealed class UserAudienceColumnSteps
     }
 
     [Then("the host starts")]
-    public void ThenItStarts() => _initialized.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_initialized.CurrentMessage);
+    public void ThenItStarts() => _initialized.ShouldNotBeNull().IsSuccess.ShouldBeTrue(_initialized.ShouldNotBeNull().CurrentMessage);
 
     [Then("the host does not start")]
     public void ThenItDoesNotStart() => _initialized.ShouldNotBeNull().IsFailure.ShouldBeTrue();
@@ -61,7 +61,7 @@ internal sealed class UserAudienceColumnSteps
     public void ThenItDoesNotStartWith(string code)
     {
         ThenItDoesNotStart();
-        _initialized!.Messages.Select(message => message.Code).ShouldContain(code);
+        _initialized.ShouldNotBeNull().Messages.Select(message => message.Code).ShouldContain(code);
     }
 
     [Then("the reason states the store, the users table and the audience column")]
@@ -73,7 +73,7 @@ internal sealed class UserAudienceColumnSteps
         reason.ShouldContain(AudienceColumn);
     }
 
-    private static IGenericResult<IConfigurationGateway> Declaring(string container, params string[] columns)
+    private static Result<IConfigurationGateway> Declaring(string container, params string[] columns)
     {
         var schema = new Mock<IContainerSchema>();
         schema.SetupGet(s => s.Fields).Returns([.. columns.Select(column => Mock.Of<IField>(field => field.Name == column))]);
@@ -88,6 +88,6 @@ internal sealed class UserAudienceColumnSteps
         store.SetupGet(s => s.Paths).Returns([path.Object]);
         var gateway = new Mock<IConfigurationGateway>();
         gateway.SetupGet(g => g.DataStores).Returns([store.Object]);
-        return GenericResult<IConfigurationGateway>.Success(gateway.Object);
+        return Result<IConfigurationGateway>.Succeeded(gateway.Object);
     }
 }

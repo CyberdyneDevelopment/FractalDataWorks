@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Fdw.Collections.Attributes;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Testing.DataTests.Abstractions.Logging;
 using Microsoft.Extensions.Logging;
@@ -22,12 +23,13 @@ public sealed class RowCountComparisonDataTestParameterDataType : DataTestParame
         => candidate.Length > 0 && !char.IsWhiteSpace(candidate[0]) && !char.IsWhiteSpace(candidate[candidate.Length - 1]) && candidate.IndexOf('"') < 0;
 
     /// <inheritdoc />
-    public override IGenericResult<object> ReadText(string parameter, string text, ILogger logger)
+    [ReturnsResultCodes(21009)]
+    public override Result<object> ReadText(string parameter, string text, ILogger logger)
     {
         var comparison = DataTestRowCountComparisons.All().FirstOrDefault(known => string.Equals(known.Words, text, StringComparison.OrdinalIgnoreCase));
         return comparison is not null
-            ? GenericResult<object>.Success(comparison)
-            : GenericResult<object>.Failure(DataTestGrammarLog.NotAComparison(
-                logger, parameter, text, string.Join(", ", DataTestRowCountComparisons.All().Select(known => known.Words))));
+            ? Result<object>.Succeeded(comparison)
+            : Failure.From(DataTestGrammarLog<RowCountComparisonDataTestParameterDataType>.NotAComparison(
+                logger.ForOwner<RowCountComparisonDataTestParameterDataType>(), parameter, text, string.Join(", ", DataTestRowCountComparisons.All().Select(known => known.Words))));
     }
 }

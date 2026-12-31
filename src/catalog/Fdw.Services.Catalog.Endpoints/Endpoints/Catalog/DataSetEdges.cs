@@ -15,17 +15,19 @@ internal static class DataSetEdges
     /// <param name="provider">The data set configuration provider.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The edges, or the failure of the read.</returns>
-    internal static async Task<IGenericResult<List<CatalogEdge>>> Read(IDataSetConfigurationProvider provider, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result<List<CatalogEdge>>> Read(IDataSetConfigurationProvider provider, CancellationToken cancellationToken)
     {
         // Why the children: a data set's sources are its children.
         var read = await provider.Get(ConfigurationLevels.Children, cancellationToken).ConfigureAwait(false);
-        if (read.IsFailure)
+        if (!read.HasSucceeded(out var readValue))
         {
-            return read.ToNewResult<List<CatalogEdge>>();
+            return read.PassUp<List<CatalogEdge>>();
         }
 
         var edges = new List<CatalogEdge>();
-        foreach (var dataSet in read.Value!)
+        foreach (var dataSet in readValue!)
         {
             AddDerivedFrom(edges, dataSet.Name, dataSet.SourceDataSetName);
             foreach (var source in dataSet.Sources)
@@ -38,7 +40,7 @@ internal static class DataSetEdges
             }
         }
 
-        return GenericResult<List<CatalogEdge>>.Success(Distinct(edges));
+        return Result<List<CatalogEdge>>.Succeeded(Distinct(edges));
     }
 
     private static void AddDerivedFrom(List<CatalogEdge> edges, string dataSet, string? origin)

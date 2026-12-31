@@ -19,15 +19,17 @@ public sealed partial class PostgreSqlInsertTranslator
     /// <param name="container">The container the rows go into.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>The copy plan, or the coded failure that says why the rows cannot be copied.</returns>
-    public static IGenericResult<PostgreSqlBulkCopyPlan> Plan(IDataCommand command, IStorageContainer container, ILogger logger)
+    [ReturnsResultCodes(21000, 21005, 91001, 91010)]
+    [ReturnsResultCodeRange(20000, 20001)]
+    public static Result<PostgreSqlBulkCopyPlan> Plan(IDataCommand command, IStorageContainer container, ILogger logger)
     {
         try
         {
             var source = Source(command, container, logger);
-            if (source.IsFailure)
-                return source.ToNewResult<PostgreSqlBulkCopyPlan>();
+            if (!source.HasSucceeded(out var sourceValue))
+                return source.PassUp<PostgreSqlBulkCopyPlan>();
 
-            var (dbPath, collection) = source.Value!;
+            var (dbPath, collection) = sourceValue!;
             var dialect = dbPath.Dialect;
             var insertable = InsertableFields(container);
             if (insertable.Count == 0)
@@ -44,14 +46,11 @@ public sealed partial class PostgreSqlInsertTranslator
             var columnList = string.Join(", ", fields.Select(f => dialect.QuoteIdentifier(f.Name)));
             var copySql = $"COPY {BuildQualifiedTableName(dbPath)} ({columnList}) FROM STDIN BINARY";
 
-            return GenericResult<PostgreSqlBulkCopyPlan>.Success(
-                new PostgreSqlBulkCopyPlan(copySql, [.. fields.Select(f => f.Name)], rows));
+            return Result<PostgreSqlBulkCopyPlan>.Succeeded(new PostgreSqlBulkCopyPlan(copySql, [.. fields.Select(f => f.Name)], rows));
         }
         catch (Exception ex)
         {
-            return GenericResult<PostgreSqlBulkCopyPlan>.Failure(
-                PostgreSqlDataResultCodes.ByName("InsertTranslationFailed"), logger,
-                ResultDetails.Create("ErrorMessage", ex.Message));
+            return Failure.From(PostgreSqlDataResultCodes.ByName("InsertTranslationFailed"), logger, ResultDetails.Create("ErrorMessage", ex.Message));
         }
     }
 }

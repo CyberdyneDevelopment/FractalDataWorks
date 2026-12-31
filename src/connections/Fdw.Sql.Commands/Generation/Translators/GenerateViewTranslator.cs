@@ -16,11 +16,12 @@ public sealed class GenerateViewTranslator : SqlCommandTranslatorBase<GenerateVi
 {
     public GenerateViewTranslator() : base("GenerateView", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(GenerateViewCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(GenerateViewCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<GenerateViewTranslator>.Instance;
-        GenerateViewTranslatorLog.Translating(logger, nameof(GenerateViewCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(GenerateViewTranslatorLog.NotYetImplemented(logger, nameof(GenerateViewCommand))));
+        GenerateViewTranslatorLog<GenerateViewTranslator>.Translating(logger, nameof(GenerateViewCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(GenerateViewTranslatorLog<GenerateViewTranslator>.NotYetImplemented(logger, nameof(GenerateViewCommand))));
     }
 }

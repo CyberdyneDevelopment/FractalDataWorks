@@ -52,7 +52,9 @@ public static class ScheduleEventRaise
     /// <param name="engine">The engine that fires them.</param>
     /// <param name="cancellationToken">A token to cancel the operation; a cancel stops the raise and is passed up as it came.</param>
     /// <returns>What the raise did, or the cancel.</returns>
-    public static async Task<IGenericResult<ScheduleEventAnswer>> Fire(
+    [ReturnsResultCodeRange(20000, 49999)]
+    [ReturnsResultCodeRange(60000, 99999)]
+    public static async Task<Result<ScheduleEventAnswer>> Fire(
         string eventName,
         IReadOnlyList<IScheduleImplementationConfiguration> waiting,
         IFrameworkSchedulingService engine,
@@ -69,15 +71,15 @@ public static class ScheduleEventRaise
             }
 
             // A cancel is never recorded as a schedule that could not fire.
-            if (cancellationToken.IsCancellationRequested)
+            if (fired.IsCancelled)
             {
-                return fired.ToNewResult<ScheduleEventAnswer>();
+                return fired.PassUp<ScheduleEventAnswer>();
             }
 
             var reason = fired.FailureReason();
             answer.NotFired.Add(new ScheduleNotFired { Name = schedule.Name, Code = reason.Code, Message = reason.Message });
         }
 
-        return GenericResult<ScheduleEventAnswer>.Success(answer);
+        return Result<ScheduleEventAnswer>.Succeeded(answer);
     }
 }

@@ -53,7 +53,7 @@ public sealed class InteractivePipelineTypeTests
             PipelineConfigurationRequirement.Of<IRunTimeLimitPipelineConfiguration>("MaxRunSeconds", configuration => configuration.MaxRunSeconds is not null),
         ]);
 
-        var gaps = PipelineConfigurationRequirements.Gaps(type.Object, NullLogger.Instance);
+        var gaps = PipelineConfigurationRequirements.Gaps(type.Object, NullLogger<InteractivePipelineTypeTests>.Instance);
 
         gaps.Count.ShouldBe(2);
         gaps.Select(gap => gap.Code).Distinct().ShouldHaveSingleItem().ShouldBe("PIPELINES-60839");
@@ -66,7 +66,7 @@ public sealed class InteractivePipelineTypeTests
     {
         var type = PipelineTypes.ByName("Interactive");
 
-        var missing = PipelineConfigurationRequirements.Missing(type, new GraphPipelineConfiguration { Implementation = "Interactive", MaxRunSeconds = 30 }, NullLogger.Instance);
+        var missing = PipelineConfigurationRequirements.Missing(type, new GraphPipelineConfiguration { Implementation = "Interactive", MaxRunSeconds = 30 }, NullLogger<InteractivePipelineTypeTests>.Instance);
 
         missing.Count.ShouldBe(3);
         missing.Select(message => message.Code).Distinct().ShouldHaveSingleItem().ShouldBe("PIPELINES-20840");
@@ -81,7 +81,7 @@ public sealed class InteractivePipelineTypeTests
         => PipelineConfigurationRequirements.Missing(
             PipelineTypes.ByName("Interactive"),
             new GraphPipelineConfiguration { Implementation = "Interactive", MaxRunSeconds = 30, MaxSteps = 20, HalfDoneRule = "End", ClaimKeyTemplate = "{conversation}" },
-            NullLogger.Instance).ShouldBeEmpty();
+            NullLogger<InteractivePipelineTypeTests>.Instance).ShouldBeEmpty();
 
     private sealed class PlainConfiguration;
 }

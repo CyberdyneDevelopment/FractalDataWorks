@@ -8,6 +8,7 @@ using Fdw.Commands.Data.Abstractions;
 using Fdw.Commands.Data.Abstractions.Caching;
 using Fdw.Data;
 using Fdw.Data.Abstractions;
+using Fdw.Schema;
 
 namespace Fdw.Services.Data.Caching;
 
@@ -54,6 +55,8 @@ internal static class CacheKeyText
         Joins(text, query.Joins);
         Unions(text, query.Unions);
         Flags(text, query);
+        DatumTypeNames(text, "rd", query.ReturnedDatumTypes);
+        DatumTypeNames(text, "ld", query.LeftOutDatumTypes);
         Metadata(text, query.Metadata);
         return text.ToString();
     }
@@ -197,11 +200,14 @@ internal static class CacheKeyText
     private static void Flags(StringBuilder text, IQueryCommand query)
         => text.Append(";flags=")
             .Append(query.ReadsForWrite ? 'W' : 'w')
-            .Append(query.ClaimsRows ? 'C' : 'c')
-            .Append(query.IncludeMetadata ? 'M' : 'm')
-            .Append(query.IncludeDescriptions ? 'D' : 'd')
-            .Append(query.IncludeKeys ? 'K' : 'k')
-            .Append(query.IncludePrivileged ? 'P' : 'p');
+            .Append(query.ClaimsRows ? 'C' : 'c');
+
+    // Sorted: the order a list states its datum types in means nothing.
+    private static void DatumTypeNames(StringBuilder text, string tag, IReadOnlyList<IDatumType> types)
+    {
+        foreach (var name in (types ?? []).Select(type => type.Name).OrderBy(name => name, StringComparer.Ordinal))
+            Text(text, tag, name);
+    }
 
     // A connection may read the shape of its request from Metadata (an Http GraphQL query or SOAP action), so every entry but
     // the cache's own is part of the question. Sorted, because the dictionary's order means nothing.

@@ -20,6 +20,8 @@ namespace Fdw.Services.Connections.Abstractions;
 /// Implementations use IDataCommandTranslator internally to convert IDataCommand to IConnectionCommand.
 /// </para>
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IDataConnection : IGenericConnection
 {
     /// <summary>
@@ -52,7 +54,7 @@ public interface IDataConnection : IGenericConnection
     /// reads schema, physical location, format, metadata, and keys off this one type.</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>A result containing the typed execution outcome.</returns>
-    Task<IGenericResult<T>> Execute<T>(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default);
+    Task<Result<T>> Execute<T>(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Executes a data command against the unified container.
@@ -63,7 +65,7 @@ public interface IDataConnection : IGenericConnection
     /// reads schema, physical location, format, metadata, and keys off this one type.</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>A result containing the execution outcome.</returns>
-    Task<IGenericResult> Execute(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default);
+    Task<Result> Execute(IDataCommand command, IDataContainer container, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Executes a data command and materializes the result rows as objects of <paramref name="elementType"/>.
@@ -79,5 +81,5 @@ public interface IDataConnection : IGenericConnection
     /// <param name="elementType">The element type whose generated mapper materializes each row.</param>
     /// <param name="cancellationToken">Cancellation token for the operation.</param>
     /// <returns>A result containing the materialized rows as objects.</returns>
-    Task<IGenericResult<IEnumerable<object>>> Execute(IDataCommand command, IDataContainer container, Type elementType, CancellationToken cancellationToken = default);
+    Task<Result<IEnumerable<object>>> Execute(IDataCommand command, IDataContainer container, Type elementType, CancellationToken cancellationToken = default);
 }

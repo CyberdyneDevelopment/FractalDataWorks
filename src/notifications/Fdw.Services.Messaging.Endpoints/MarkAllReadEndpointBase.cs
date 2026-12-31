@@ -16,7 +16,7 @@ namespace Fdw.Services.Messaging.Endpoints;
 public abstract class MarkAllReadEndpointBase : EndpointWithoutRequest
 {
     private readonly IMessageService _messageService;
-    private readonly ILogger _logger;
+    private readonly ILogger<MarkAllReadEndpointBase> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MarkAllReadEndpointBase"/> class.
@@ -25,7 +25,7 @@ public abstract class MarkAllReadEndpointBase : EndpointWithoutRequest
     /// <param name="logger">The logger.</param>
     protected MarkAllReadEndpointBase(
         IMessageService messageService,
-        ILogger logger)
+        ILogger<MarkAllReadEndpointBase> logger)
     {
         _messageService = messageService;
         _logger = logger;
@@ -62,12 +62,12 @@ public abstract class MarkAllReadEndpointBase : EndpointWithoutRequest
     {
                 if (!CallerClaims.TryGetUserId(HttpContext.User, out var userId))
         {
-            MessagingEndpointLog.UserClaimNotFound(_logger);
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.MarkAllReadNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<MarkAllReadEndpointBase>.UserClaimNotFound(_logger);
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<MarkAllReadEndpointBase>.MarkAllReadNotSignedIn(_logger)), HttpContext)).ConfigureAwait(false);
             return;
         }
 
-        MessagingEndpointLog.MarkingAllRead(_logger, userId.ToString());
+        MessagingEndpointLog<MarkAllReadEndpointBase>.MarkingAllRead(_logger, userId.ToString());
 
         try
         {
@@ -75,12 +75,12 @@ public abstract class MarkAllReadEndpointBase : EndpointWithoutRequest
 
             if (!result.IsSuccess)
             {
-                MessagingEndpointLog.MarkAllReadFailed(_logger, userId.ToString(), result.CurrentMessage!);
+                MessagingEndpointLog<MarkAllReadEndpointBase>.MarkAllReadFailed(_logger, userId.ToString(), result.CurrentMessage!);
                 await Send.ResultAsync(ResultHttpStatusMapper.Answer(result, HttpContext)).ConfigureAwait(false);
                 return;
             }
 
-            MessagingEndpointLog.AllMessagesMarkedRead(_logger, userId.ToString());
+            MessagingEndpointLog<MarkAllReadEndpointBase>.AllMessagesMarkedRead(_logger, userId.ToString());
             await Send.NoContentAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -89,8 +89,8 @@ public abstract class MarkAllReadEndpointBase : EndpointWithoutRequest
         }
         catch (Exception ex)
         {
-            MessagingEndpointLog.MessagingException(_logger, ex, "mark-all-read");
-            await Send.ResultAsync(ResultHttpStatusMapper.Answer(GenericResult.Failure(MessagingEndpointLog.MarkAllReadFaulted(_logger)), HttpContext)).ConfigureAwait(false);
+            MessagingEndpointLog<MarkAllReadEndpointBase>.MessagingException(_logger, ex, "mark-all-read");
+            await Send.ResultAsync(ResultHttpStatusMapper.Answer(Failure.From(MessagingEndpointLog<MarkAllReadEndpointBase>.MarkAllReadFaulted(_logger)), HttpContext)).ConfigureAwait(false);
         }
     }
 }

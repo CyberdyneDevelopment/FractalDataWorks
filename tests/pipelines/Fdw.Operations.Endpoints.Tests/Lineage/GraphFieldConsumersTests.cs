@@ -21,10 +21,10 @@ namespace Fdw.Operations.Endpoints.Tests.Lineage;
 [Trait("Category", "Etl")]
 public class GraphFieldConsumersTests
 {
-    private static Task<IGenericResult<IReadOnlyList<GraphField>>> DataSetFields(string name, CancellationToken ct) =>
-        Task.FromResult<IGenericResult<IReadOnlyList<GraphField>>>(name == "AfcPlayers"
-            ? GenericResult<IReadOnlyList<GraphField>>.Success([new GraphField("FirstName", "String"), new GraphField("LastName", "String")])
-            : GenericResult<IReadOnlyList<GraphField>>.Failure(new Fdw.Messages.GenericMessage($"no data set '{name}'")));
+    private static Task<Result<IReadOnlyList<GraphField>>> DataSetFields(string name, CancellationToken ct) =>
+        Task.FromResult<Result<IReadOnlyList<GraphField>>>(name == "AfcPlayers"
+            ? Result<IReadOnlyList<GraphField>>.Succeeded([new GraphField("FirstName", "String"), new GraphField("LastName", "String")])
+            : Failure.From(new Fdw.Messages.GenericMessage($"no data set '{name}'")));
 
     private static GraphPipelineConfiguration Pipeline(string name, string reads, params (string Target, string? Source)[] maps)
     {
@@ -58,7 +58,7 @@ public class GraphFieldConsumersTests
         var consumers = Consumers();
         var notFollowed = await GraphFieldConsumers.Add(
             "AfcPlayers", new HashSet<string>(consumers.Keys, StringComparer.OrdinalIgnoreCase), consumers, graphs, DataSetFields,
-            NullLogger.Instance, TestContext.Current.CancellationToken);
+            NullLogger<GetDataSetLineageEndpointBase>.Instance, TestContext.Current.CancellationToken);
         return (consumers, notFollowed);
     }
 

@@ -31,7 +31,8 @@ internal static class GraphFieldMapReader
     /// <param name="transformationIds">The id of each transformation the mappings name, by name.</param>
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <returns>Success, or the refusal that names the component, the setting and the mapping.</returns>
-    internal static IGenericResult Read(
+    [ReturnsResultCodes(20003)]
+    internal static Result Read(
         PipelineComponentConfiguration component, StageMember setting, JsonElement value, IReadOnlyDictionary<string, Guid> transformationIds, ILogger logger)
     {
         var name = setting.Name;
@@ -45,7 +46,7 @@ internal static class GraphFieldMapReader
             }
 
             component.SettingBindings.Add(new PipelineComponentSettingBindingConfiguration { SettingName = name, ParameterName = parameter });
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         if (value.ValueKind != JsonValueKind.Array)
@@ -94,7 +95,7 @@ internal static class GraphFieldMapReader
             component.Fields.Add(row);
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
     // A mapping names the input it is on (FDW-2013), that input is one the kind has or one the graph's links will name, and each input maps a target once.
@@ -189,6 +190,7 @@ internal static class GraphFieldMapReader
         return null;
     }
 
-    private static IGenericResult Refused(PipelineComponentConfiguration component, string setting, string reason, ILogger logger) =>
-        GraphRefusal.Of<bool>($"component '{component.Name}' setting '{setting}' {reason}", logger);
+    [ReturnsResultCodes(20003)]
+    private static Result Refused(PipelineComponentConfiguration component, string setting, string reason, ILogger logger) =>
+        GraphRefusal.Of<bool>($"component '{component.Name}' setting '{setting}' {reason}", logger).WithoutValue();
 }

@@ -52,9 +52,10 @@ internal static class RegexPatternGenerator
 
         if (c == '[')
         {
-            var close = pattern.IndexOf(']', index + 1);
-            if (close > index)
+            var found = pattern.AsSpan(index + 1).IndexOf(']');
+            if (found >= 0)
             {
+                var close = index + 1 + found;
                 var classBody = pattern[(index + 1)..close];
                 return (r => RandomFromClass(classBody, r), close - index + 1);
             }

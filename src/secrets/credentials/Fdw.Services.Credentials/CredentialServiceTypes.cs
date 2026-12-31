@@ -91,20 +91,23 @@ public partial class CredentialServiceTypes : ServiceTypeCollectionBase<
 
                 var stLogger = sp.GetService<ILoggerFactory>()?.CreateLogger<CredentialServiceTypes>()
                     ?? NullLogger<CredentialServiceTypes>.Instance;
-                ServiceTypeLog.DomainProviderConstructing(stLogger, nameof(CredentialServiceTypes), provider.GetType().Name);
+                ServiceTypeLog<CredentialServiceTypes>.DomainProviderConstructing(stLogger, nameof(CredentialServiceTypes), provider.GetType().Name);
                 try
                 {
                     if (sp.GetService<ICredentialServiceConfigurationProvider>() is { } cfgProvider)
                     {
                         var domainResult = provider.Register(cfgProvider);
-                        if (domainResult.IsSuccess)
-                            ServiceTypeLog.DomainConfigurationSourceAttached(stLogger, nameof(CredentialServiceTypes), provider.GetType().Name, cfgProvider.GetType().Name);
-                        else
-                            ServiceTypeLog.DomainConfigurationSourceRejected(stLogger, nameof(CredentialServiceTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                        if (!domainResult.IsSuccess)
+                        {
+                            ServiceTypeLog<CredentialServiceTypes>.DomainConfigurationSourceRejected(stLogger, nameof(CredentialServiceTypes), provider.GetType().Name, cfgProvider.GetType().Name, domainResult.CurrentMessage);
+                            throw new UnsuccessfulResultException(domainResult);
+                        }
+
+                        ServiceTypeLog<CredentialServiceTypes>.DomainConfigurationSourceAttached(stLogger, nameof(CredentialServiceTypes), provider.GetType().Name, cfgProvider.GetType().Name);
                     }
                     else
                     {
-                        ServiceTypeLog.DomainHasNoConfigurationSource(
+                        ServiceTypeLog<CredentialServiceTypes>.DomainHasNoConfigurationSource(
                             stLogger,
                             nameof(CredentialServiceTypes),
                             provider.GetType().Name,
@@ -113,7 +116,7 @@ public partial class CredentialServiceTypes : ServiceTypeCollectionBase<
                 }
                 catch (Exception ex)
                 {
-                    ServiceTypeLog.FactoryRegistrationException(stLogger, ex, nameof(CredentialServiceTypes));
+                    ServiceTypeLog<CredentialServiceTypes>.FactoryRegistrationException(stLogger, ex, nameof(CredentialServiceTypes));
                     throw;
                 }
 
@@ -123,22 +126,22 @@ public partial class CredentialServiceTypes : ServiceTypeCollectionBase<
             foreach (var option in Options)
             {
                 var optionRegistered = option.Register(builder, loggerFactory);
-                if (optionRegistered.IsFailure)
+                if (!optionRegistered.HasSucceeded(out _))
                     return optionRegistered;
             }
 
             var declaredOptions = Options;
             var optionNames = string.Join(", ", declaredOptions.Select(option => option.Name));
 
-            ServiceTypeLog.DomainOptionsCollected(log, nameof(CredentialServiceTypes), declaredOptions.Length, optionNames);
-            ServiceTypeLog.DomainProviderDeclared(log, nameof(CredentialServiceTypes), providerService);
+            ServiceTypeLog<CredentialServiceTypes>.DomainOptionsCollected(log, nameof(CredentialServiceTypes), declaredOptions.Length, optionNames);
+            ServiceTypeLog<CredentialServiceTypes>.DomainProviderDeclared(log, nameof(CredentialServiceTypes), providerService);
 
             if (declaredOptions.Length == 0)
-                ServiceTypeLog.DomainRegisteredWithNoOptions(log, nameof(CredentialServiceTypes), providerService);
+                ServiceTypeLog<CredentialServiceTypes>.DomainRegisteredWithNoOptions(log, nameof(CredentialServiceTypes), providerService);
             else
-                ServiceTypeLog.DomainRegistered(log, nameof(CredentialServiceTypes), declaredOptions.Length, optionNames, providerService);
+                ServiceTypeLog<CredentialServiceTypes>.DomainRegistered(log, nameof(CredentialServiceTypes), declaredOptions.Length, optionNames, providerService);
 
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         });
     }
 }

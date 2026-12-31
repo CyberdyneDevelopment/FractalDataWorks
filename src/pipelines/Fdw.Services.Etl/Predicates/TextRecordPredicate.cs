@@ -23,5 +23,6 @@ internal sealed class TextRecordPredicate(string fieldName, IRecordTextMatch mat
         return match.Matches(actual, text);
     }
 
-    public IGenericResult? Refusal(IDictionary<string, object?> record, ILogger logger) => null;
+    [ReturnsResultCodes]
+    public Result Refusal(IDictionary<string, object?> record, ILogger logger) => Result.Succeeded();
 }

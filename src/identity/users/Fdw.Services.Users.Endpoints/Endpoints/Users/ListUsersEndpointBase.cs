@@ -39,7 +39,7 @@ public abstract class ListUsersEndpointBase : CrudPageEndpointBase<UserDomainCon
     /// <param name="logger">The logger.</param>
     /// <param name="userProvider">Reads the page of users.</param>
     /// <param name="signIns">Reads when each user last signed in.</param>
-    protected ListUsersEndpointBase(ILogger logger, IUserConfigurationProvider userProvider, ISignInLog signIns) : base(logger)
+    protected ListUsersEndpointBase(ILogger<ListUsersEndpointBase> logger, IUserConfigurationProvider userProvider, ISignInLog signIns) : base(logger)
     {
         _userProvider = userProvider;
         _signIns = signIns;
@@ -60,24 +60,28 @@ public abstract class ListUsersEndpointBase : CrudPageEndpointBase<UserDomainCon
         "?id= keeps those ids; ?total=true adds how many the selections keep in all. hasMore says whether another page follows.";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<ConfigurationPage<UserDomainConfiguration>>> LoadPage(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<ConfigurationPage<UserDomainConfiguration>>> LoadPage(
         PaginatedListRequest paging, CancellationToken ct)
         => _userProvider.Get(
             new DomainQuery(Search.IdFilter(nameof(UserDomainConfiguration.Id)), null, paging.Skip, paging.Take, Search.IncludeTotal, Search.Search),
             ct);
 
     /// <inheritdoc />
-    protected override async Task<IGenericResult<UserResponse>> ToSummary(UserDomainConfiguration item, CancellationToken ct)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override async Task<Result<UserResponse>> ToSummary(UserDomainConfiguration item, CancellationToken ct)
     {
         var signedIn = await _signIns.LastSignIns([item.Id], ct).ConfigureAwait(false);
-        if (signedIn.IsFailure)
-            return signedIn.ToNewResult<UserResponse>();
+        if (!signedIn.HasSucceeded(out var signedInValue))
+            return signedIn.PassUp<UserResponse>();
 
         var response = MapToResponse(item);
 
         // Absent from the log is "never signed in": the response carries no time, which a screen reads as never.
-        response.LastLoginAt = signedIn.Value!.TryGetValue(item.Id, out var at) ? at : null;
-        return GenericResult<UserResponse>.Success(response);
+        response.LastLoginAt = signedInValue!.TryGetValue(item.Id, out var at) ? at : null;
+        return Result<UserResponse>.Succeeded(response);
     }
 
     /// <summary>Maps a user, as the users domain table holds it, to its response.</summary>

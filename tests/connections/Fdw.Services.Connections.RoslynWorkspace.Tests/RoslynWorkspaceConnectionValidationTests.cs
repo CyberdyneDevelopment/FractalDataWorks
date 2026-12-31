@@ -52,8 +52,8 @@ public class RoslynWorkspaceConnectionValidationTests
         var aliased = new RoslynWorkspaceConnectionType().EndpointBehavior.Bind(
             Json("""{ "baseUrl": "/src/app.slnx", "protocol": "ReadOnly" }"""), NullLogger.Instance);
 
-        named.IsSuccess.ShouldBeTrue();
-        aliased.IsSuccess.ShouldBeTrue();
-        aliased.Value.ShouldBeOfType<RoslynWorkspaceConnectionConfiguration>().SolutionPath.ShouldBe("/src/app.slnx");
+        named.HasSucceeded(out _).ShouldBeTrue();
+        aliased.HasSucceeded(out var aliasedValue).ShouldBeTrue();
+        aliasedValue.ShouldBeOfType<RoslynWorkspaceConnectionConfiguration>().SolutionPath.ShouldBe("/src/app.slnx");
     }
 }

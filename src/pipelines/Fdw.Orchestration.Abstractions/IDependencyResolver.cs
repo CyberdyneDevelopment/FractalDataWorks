@@ -8,6 +8,8 @@ namespace Fdw.Orchestration.Workflows.Abstractions;
 /// <summary>
 /// Resolves dependencies between workflow steps and pipelines.
 /// </summary>
+[ReturnsResultCodeRange(20000, 29999)]
+[ReturnsResultCodeRange(90000, 99999)]
 public interface IDependencyResolver
 {
     /// <summary>
@@ -16,7 +18,7 @@ public interface IDependencyResolver
     /// <param name="steps">The workflow steps.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result containing the ordered execution groups.</returns>
-    Task<IGenericResult<IReadOnlyList<IExecutionGroup>>> ResolveExecutionOrder(
+    Task<Result<IReadOnlyList<IExecutionGroup>>> ResolveExecutionOrder(
         IReadOnlyList<IWorkflowStep> steps,
         CancellationToken cancellationToken = default);
 
@@ -26,7 +28,7 @@ public interface IDependencyResolver
     /// <param name="steps">The workflow steps.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Result with validation errors if any.</returns>
-    Task<IGenericResult> ValidateDependencies(
+    Task<Result> ValidateDependencies(
         IReadOnlyList<IWorkflowStep> steps,
         CancellationToken cancellationToken = default);
 
@@ -35,7 +37,7 @@ public interface IDependencyResolver
     /// </summary>
     /// <param name="steps">The workflow steps.</param>
     /// <returns>Result containing circular dependency paths if found.</returns>
-    IGenericResult<IReadOnlyList<string>> CheckForCircularDependencies(
+    Result<IReadOnlyList<string>> CheckForCircularDependencies(
         IReadOnlyList<IWorkflowStep> steps);
 
     /// <summary>
@@ -44,7 +46,7 @@ public interface IDependencyResolver
     /// <param name="steps">The workflow steps.</param>
     /// <param name="completedStepIds">IDs of steps that have completed.</param>
     /// <returns>Result containing steps that can execute in parallel.</returns>
-    IGenericResult<IReadOnlyList<IWorkflowStep>> GetParallelExecutableSteps(
+    Result<IReadOnlyList<IWorkflowStep>> GetParallelExecutableSteps(
         IReadOnlyList<IWorkflowStep> steps,
         IReadOnlyCollection<string> completedStepIds);
 }

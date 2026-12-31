@@ -1,6 +1,6 @@
 # Fdw.Results.Abstractions
 
-The result contract — `IGenericResult`, `IGenericResult<T>`, `IResultCode`, `IResultSeverity` and `ResultCodeBase`, whose catalogue constructor fixes a code's identity as `{prefix}-{number}`.
+The contracts a result carries — `IResultCode`, `IResultSeverity` and `ResultCodeBase`, whose catalogue constructor fixes a code's identity as `{prefix}-{number}`.
 
 Implementations live in the sibling packages; this one holds the interfaces, base types and models they agree on, so a consumer can depend on the contract without taking the implementation.
 

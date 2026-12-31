@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using Fdw.Abstractions;
 
 namespace Fdw.Services.Buffering;
 
@@ -18,5 +19,6 @@ public interface IHoldingBufferedWriter
 
     /// <summary>Ends the pass: writes what the pass held, in the order of its calls.</summary>
     /// <returns>A task that completes when what the pass held is written.</returns>
+    [RunsToCompletion("The records are of steps that already ran; a stop would leave them missing.")]
     Task WriteHeld();
 }

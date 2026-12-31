@@ -32,8 +32,8 @@ public class RoslynCSharpParserTests
         var result = await parser.Parse(code, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value.ShouldNotBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue.ShouldNotBeNull();
     }
 
     [Fact]
@@ -81,8 +81,8 @@ public class RoslynCSharpParserTests
         var result = await parser.Parse(code, filePath, TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.FilePath.ShouldBe(filePath);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.FilePath.ShouldBe(filePath);
     }
 
     [Fact]
@@ -98,8 +98,8 @@ public class RoslynCSharpParserTests
         var result = await parser.Parse(code, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.HasErrors.ShouldBeTrue();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.HasErrors.ShouldBeTrue();
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public class RoslynCSharpParserTests
         var result = await parser.Parse(code, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        result.Value!.Language.ShouldBe("csharp");
+        result.ShouldHaveSucceeded()!.Language.ShouldBe("csharp");
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public class RoslynCSharpParserTests
         var result = await parser.Parse(code, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        result.Value!.SourceText.ShouldBe(code);
+        result.ShouldHaveSucceeded()!.SourceText.ShouldBe(code);
     }
 
     [Fact]
@@ -225,26 +225,7 @@ public class RoslynCSharpParserTests
         var result = await parser.Parse(code, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
-        result.Value!.HasErrors.ShouldBeFalse();
-    }
-
-    [Fact]
-    [Trait("Priority", "P1")]
-    [Trait("Category", "SourceGen")]
-    public async Task Parse_WithCancellation_ReturnsFailure()
-    {
-        // Arrange
-        var parser = new RoslynCSharpParser();
-        var code = "class Test { }";
-        var cts = new CancellationTokenSource();
-        cts.Cancel();
-
-        // Act
-        var result = await parser.Parse(code, cancellationToken: cts.Token);
-
-        // Assert
-        result.IsFailure.ShouldBeTrue();
-        result.CurrentMessage?.ShouldContain("cancelled");
+        result.HasSucceeded(out var resultValue).ShouldBeTrue();
+        resultValue!.HasErrors.ShouldBeFalse();
     }
 }

@@ -12,6 +12,8 @@ using Microsoft.Extensions.Logging;
 namespace Fdw.Operations.Abstractions.Evaluations;
 
 /// <summary>A type of evaluation (FDW-9499): an option of the EvaluationTypes collection, a service type with its own configuration, table and factory.</summary>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IEvaluationType : IServiceType
 {
     /// <summary>Gets the name the console shows for the type, as its option declares it.</summary>
@@ -42,13 +44,13 @@ public interface IEvaluationType : IServiceType
     /// <param name="configuration">The configuration object of the request; none when the request states none.</param>
     /// <param name="logger">The logger a refusal is logged through.</param>
     /// <returns>A new configuration of the type with its own members read, the domain row's members not set; or the refusal of the first member that cannot be read.</returns>
-    IGenericResult<IEvaluationConfiguration> ReadConfiguration(string evaluation, JsonElement configuration, ILogger logger);
+    Result<IEvaluationConfiguration> ReadConfiguration(string evaluation, JsonElement configuration, ILogger logger);
 
     /// <summary>Writes the type's own members of a configuration as a request states them (FDW-9546), so a read answers what a create takes.</summary>
     /// <param name="configuration">The configuration, of this type.</param>
     /// <param name="logger">The logger a refusal is logged through.</param>
     /// <returns>The members by their camel-case names; or a refusal when the configuration is not of this type.</returns>
-    IGenericResult<JsonObject> WriteConfiguration(IEvaluationConfiguration configuration, ILogger logger);
+    Result<JsonObject> WriteConfiguration(IEvaluationConfiguration configuration, ILogger logger);
 
     /// <summary>Says whether an evaluation of the type judges the subject.</summary>
     /// <param name="subject">The subject, an option of <see cref="EvaluationSubjects"/>.</param>
@@ -69,7 +71,7 @@ public interface IEvaluationType : IServiceType
     /// <param name="logger">The logger a refusal is logged through.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>Success, or the refusal of the first member that does not hold.</returns>
-    Task<IGenericResult> Check(IEvaluationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default);
+    Task<Result> Check(IEvaluationConfiguration configuration, IServiceProvider services, ILogger logger, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Checks that an evaluation of this type can be attached at a kind of subject (FDW-9501), past <see cref="CanAttachAt"/>: what the type's own configuration needs of the
@@ -79,5 +81,5 @@ public interface IEvaluationType : IServiceType
     /// <param name="kind">The kind of subject it is attached at, one <see cref="CanAttachAt"/> accepts.</param>
     /// <param name="logger">The logger a refusal is logged through.</param>
     /// <returns>Success, or the refusal.</returns>
-    IGenericResult CheckAttach(IEvaluationConfiguration configuration, IEvaluationSubjectKind kind, ILogger logger);
+    Result CheckAttach(IEvaluationConfiguration configuration, IEvaluationSubjectKind kind, ILogger logger);
 }

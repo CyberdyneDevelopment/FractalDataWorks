@@ -34,8 +34,8 @@ namespace Fdw.Commands.Data;
 ///     .CaseSensitive(false)
 ///     .MaxResults(50)
 ///     .Build();
-/// if (!buildResult.IsSuccess) return buildResult.ToNewResult&lt;...&gt;();
-/// var result = await gateway.Execute&lt;IEnumerable&lt;FindResult&lt;Customer&gt;&gt;&gt;(buildResult.Value, ct);
+/// if (!buildResult.HasSucceeded(out var call)) return buildResult.PassUp&lt;...&gt;();
+/// var result = await gateway.Execute&lt;IEnumerable&lt;FindResult&lt;Customer&gt;&gt;&gt;(call, ct);
 /// </code>
 /// </para>
 /// </remarks>
@@ -49,7 +49,7 @@ public sealed class FindCommand<T> : DataCommandBase<IEnumerable<FindResult<T>>>
     public FindCommand()
         : base("Find")
     {
-        FindCommandLog.CommandCreated(NullLogger<FindCommand<T>>.Instance, typeof(T).Name);
+        FindCommandLog<FindCommand<T>>.CommandCreated(NullLogger<FindCommand<T>>.Instance, typeof(T).Name);
     }
 
     /// <summary>

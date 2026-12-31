@@ -12,10 +12,12 @@ namespace Fdw.Operations.Execution;
 /// It changes only the tenant the trigger states. The tracker records an item only in a tenant the caller may change (<see cref="IExecutionTenantScopes"/>), so no
 /// choice gives a caller more reach than it has.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IManualTriggerTenants
 {
     /// <summary>The choice in force, read now so a change of the setting takes effect without a restart.</summary>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The choice; a failure when the setting cannot be read or states neither choice.</returns>
-    Task<IGenericResult<IRunTenantChoice>> Current(CancellationToken cancellationToken = default);
+    Task<Result<IRunTenantChoice>> Current(CancellationToken cancellationToken = default);
 }

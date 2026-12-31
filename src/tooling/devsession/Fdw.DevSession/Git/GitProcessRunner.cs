@@ -30,15 +30,15 @@ public sealed class GitProcessRunner : IGitRunner
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<GitCommandResult>> Run(
+    [ReturnsResultCodes(22012, 92011)]
+    public async Task<Result<GitCommandResult>> Run(
         string workingDirectory,
         IReadOnlyList<string> arguments,
         CancellationToken cancellationToken = default)
     {
         if (!Directory.Exists(workingDirectory))
         {
-            return GenericResult<GitCommandResult>.Failure(
-                WorktreeEngineLog.RepoPathInvalid(_logger, workingDirectory));
+            return Failure.From(WorktreeEngineLog<GitProcessRunner>.RepoPathInvalid(_logger, workingDirectory));
         }
 
         var startInfo = new ProcessStartInfo
@@ -57,7 +57,7 @@ public sealed class GitProcessRunner : IGitRunner
         }
 
         var rendered = string.Join(" ", arguments);
-        WorktreeEngineLog.GitInvoking(_logger, rendered, workingDirectory);
+        WorktreeEngineLog<GitProcessRunner>.GitInvoking(_logger, rendered, workingDirectory);
 
         using var process = new Process { StartInfo = startInfo };
         var standardOutput = new StringBuilder();
@@ -72,8 +72,7 @@ public sealed class GitProcessRunner : IGitRunner
         }
         catch (Exception ex)
         {
-            return GenericResult<GitCommandResult>.Failure(
-                WorktreeEngineLog.GitUnavailable(_logger, ex.Message));
+            return Failure.From(WorktreeEngineLog<GitProcessRunner>.GitUnavailable(_logger, ex.Message));
         }
 
         process.BeginOutputReadLine();
@@ -84,16 +83,15 @@ public sealed class GitProcessRunner : IGitRunner
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        WorktreeEngineLog.GitCompleted(_logger, rendered, process.ExitCode);
+        WorktreeEngineLog<GitProcessRunner>.GitCompleted(_logger, rendered, process.ExitCode);
 
-        return GenericResult<GitCommandResult>.Success(
-            new GitCommandResult(
+        return Result<GitCommandResult>.Succeeded(new GitCommandResult(
                 process.ExitCode,
                 standardOutput.ToString().Trim(),
                 standardError.ToString().Trim()));
     }
 
-    private static void KillQuietly(Process process, ILogger logger)
+    private static void KillQuietly(Process process, ILogger<GitProcessRunner> logger)
     {
         try
         {
@@ -104,7 +102,7 @@ public sealed class GitProcessRunner : IGitRunner
         }
         catch (InvalidOperationException ex)
         {
-            WorktreeEngineLog.GitUnavailable(logger, ex.Message);
+            WorktreeEngineLog<GitProcessRunner>.GitUnavailable(logger, ex.Message);
         }
     }
 }

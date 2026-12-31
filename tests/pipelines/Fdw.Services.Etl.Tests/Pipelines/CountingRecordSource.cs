@@ -39,16 +39,16 @@ internal sealed class CountingRecordSource : IRecordSource<DataRecord>
         new([.. names.Select((name, ordinal) => Mock.Of<IDataField>(field => field.Name == name && field.Ordinal == ordinal))]);
 
     /// <inheritdoc />
-    public IEnumerable<IGenericResult<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
+    public IEnumerable<Result<DataRecord>> Read() => Read(CancellationToken.None).ToBlockingEnumerable();
 
     /// <inheritdoc />
-    public async IAsyncEnumerable<IGenericResult<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    public async IAsyncEnumerable<Result<DataRecord>> Read([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         foreach (var row in _rows)
         {
             cancellationToken.ThrowIfCancellationRequested();
             _pulled++;
-            yield return GenericResult<DataRecord>.Success(RowListRecordSource.Record(Schema, row));
+            yield return Result<DataRecord>.Succeeded(RowListRecordSource.Record(Schema, row));
         }
 
         await Task.CompletedTask;

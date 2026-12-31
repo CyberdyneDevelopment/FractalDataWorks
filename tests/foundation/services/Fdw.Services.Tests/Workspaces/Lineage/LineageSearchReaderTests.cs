@@ -33,10 +33,10 @@ public class LineageSearchReaderTests
 
         var page = await Search(dataSets, new LineageSearchQuery("orders", KindsOf("DataSet"), 10));
 
-        page.IsSuccess.ShouldBeTrue();
+        page.HasSucceeded(out var pageValue).ShouldBeTrue();
         // Exact name first, then names that start with the text, then names that hold it.
-        page.Value!.Items.Select(node => node.Name).ShouldBe(["Orders", "Orders2", "Reorders"]);
-        page.Value.HasMore.ShouldBeFalse();
+        pageValue!.Items.Select(node => node.Name).ShouldBe(["Orders", "Orders2", "Reorders"]);
+        pageValue.HasMore.ShouldBeFalse();
         dataSets.As<IDomainRecordProvider<DomainConfiguration>>()
             .Verify(records => records.Get(It.Is<DomainQuery>(query => query.Filter != null), It.IsAny<CancellationToken>()), Times.Once());
         dataSets.VerifyNoOtherCalls();
@@ -47,11 +47,11 @@ public class LineageSearchReaderTests
     {
         var dataSets = Provider<IDataSetConfigurationProvider>(Row("a1"), Row("a2"), Row("a3"));
 
-        var page = (await Search(dataSets, new LineageSearchQuery("a", KindsOf("DataSet"), 2, 1))).Value!;
+        var page = (await Search(dataSets, new LineageSearchQuery("a", KindsOf("DataSet"), 2, 1))).ShouldHaveSucceeded()!;
 
         page.Items.Select(node => node.Name).ShouldBe(["a2", "a3"]);
         page.HasMore.ShouldBeFalse();
-        (await Search(dataSets, new LineageSearchQuery("a", KindsOf("DataSet"), 1))).Value!.HasMore.ShouldBeTrue();
+        (await Search(dataSets, new LineageSearchQuery("a", KindsOf("DataSet"), 1))).ShouldHaveSucceeded()!.HasMore.ShouldBeTrue();
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public class LineageSearchReaderTests
     {
         var dataSets = Provider<IDataSetConfigurationProvider>(Row("Orders"), Row("Reorders"));
 
-        var page = (await Search(dataSets, new LineageSearchQuery("ord", KindsOf("DataSet"), 10, StartsWith: true))).Value!;
+        var page = (await Search(dataSets, new LineageSearchQuery("ord", KindsOf("DataSet"), 10, StartsWith: true))).ShouldHaveSucceeded()!;
 
         page.Items.Select(node => node.Name).ShouldBe(["Orders"]);
     }
@@ -69,7 +69,7 @@ public class LineageSearchReaderTests
     {
         var dataSets = Provider<IDataSetConfigurationProvider>(Row("Orders"), new DomainConfiguration { Id = Guid.NewGuid(), Name = "Orders Draft", Implementation = null });
 
-        var page = (await Search(dataSets, new LineageSearchQuery("orders", KindsOf("DataSet"), 10))).Value!;
+        var page = (await Search(dataSets, new LineageSearchQuery("orders", KindsOf("DataSet"), 10))).ShouldHaveSucceeded()!;
 
         page.Items.Select(node => node.Name).ShouldBe(["Orders"]);
     }
@@ -84,10 +84,10 @@ public class LineageSearchReaderTests
         var dataSets = new Mock<IDataSetConfigurationProvider>();
         dataSets.As<IDomainRecordProvider<DomainConfiguration>>()
             .Setup(records => records.Get(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IReadOnlyList<DomainConfiguration>>.Success([inside]));
+            .ReturnsAsync(Result<IReadOnlyList<DomainConfiguration>>.Succeeded([inside]));
         var selection = new DomainOnlyMapSelection(MapScopeKinds.Workspace, "Sales", workspaceId, held);
 
-        var page = (await Search(dataSets, new LineageSearchQuery("ord", KindsOf("DataSet"), 10), selection)).Value!;
+        var page = (await Search(dataSets, new LineageSearchQuery("ord", KindsOf("DataSet"), 10), selection)).ShouldHaveSucceeded()!;
 
         page.Items.ShouldHaveSingleItem().Name.ShouldBe("Orders");
         page.Root.ShouldNotBeNull();
@@ -101,7 +101,7 @@ public class LineageSearchReaderTests
         var pipelines = new Mock<IDomainRecordProvider<DomainConfiguration>>();
         pipelines
             .Setup(records => records.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Failure(new GenericMessage("the pipeline table cannot be read")));
+            .ReturnsAsync(Failure.From(new GenericMessage("the pipeline table cannot be read")));
 
         var page = await Search(
             new Mock<IDataSetConfigurationProvider>(), new LineageSearchQuery("o", KindsOf("Pipeline", pipelinesAreNodes: true), 10), pipelines: pipelines.Object);
@@ -110,7 +110,7 @@ public class LineageSearchReaderTests
         page.CurrentMessage.ShouldBe("the pipeline table cannot be read");
     }
 
-    private static Task<IGenericResult<LineageSearchPage>> Search(
+    private static Task<Result<LineageSearchPage>> Search(
         Mock<IDataSetConfigurationProvider> dataSets, LineageSearchQuery query, MapSelection? selection = null, IDomainRecordProvider<DomainConfiguration>? pipelines = null)
         => LineageSearchReader.Search(
             selection ?? new DomainOnlyMapSelection(),
@@ -130,8 +130,7 @@ public class LineageSearchReaderTests
         var provider = new Mock<TProvider>();
         provider.As<IDomainRecordProvider<DomainConfiguration>>()
             .Setup(records => records.Get(It.IsAny<DomainQuery>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<ConfigurationPage<DomainConfiguration>>.Success(
-                new ConfigurationPage<DomainConfiguration>(0, 200, false, _ => Rows(rows))));
+            .ReturnsAsync(Result<ConfigurationPage<DomainConfiguration>>.Succeeded(new ConfigurationPage<DomainConfiguration>(0, 200, false, _ => Rows(rows))));
         return provider;
     }
 

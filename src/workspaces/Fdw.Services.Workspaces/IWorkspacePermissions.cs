@@ -14,6 +14,8 @@ namespace Fdw.Services.Workspaces;
 /// through the usual role-permission path. They exist exactly as long as the workspace does, and are
 /// named by its Id, so a permission can never outlive its workspace into another one (FDW-937).
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IWorkspacePermissions
 {
     /// <summary>Creates the workspace's permissions. Idempotent: a permission that already exists is left as it is.</summary>
@@ -21,11 +23,11 @@ public interface IWorkspacePermissions
     /// <param name="workspaceName">The workspace's name, for the permissions' display names only.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success once both exist, or the failure that stopped it.</returns>
-    Task<IGenericResult> Create(Guid workspaceId, string workspaceName, CancellationToken cancellationToken = default);
+    Task<Result> Create(Guid workspaceId, string workspaceName, CancellationToken cancellationToken = default);
 
     /// <summary>Removes the workspace's permissions and every role grant of them. Idempotent.</summary>
     /// <param name="workspaceId">The workspace's durable Id.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <returns>Success once neither the permissions nor their grants remain, or the failure that stopped it.</returns>
-    Task<IGenericResult> Remove(Guid workspaceId, CancellationToken cancellationToken = default);
+    Task<Result> Remove(Guid workspaceId, CancellationToken cancellationToken = default);
 }

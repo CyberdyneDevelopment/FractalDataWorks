@@ -32,20 +32,22 @@ public static class SessionAuthorization
     /// <param name="organizationId">The organization they act in, or null for none. The roles of the global tenant take none.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The permissions and roles, true until the earliest end of an assignment that counted; or the failure of a read.</returns>
-    public static async Task<IGenericResult<EffectiveAuthorization>> Held(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<EffectiveAuthorization>> Held(
         IUserPermissions permissions, ITenantProvider tenants, ITenantAccess access, Guid personId, Guid tenantId, Guid? organizationId, CancellationToken cancellationToken = default)
     {
         var person = personId.ToString();
         var inTenant = await permissions.Get(person, tenantId, organizationId, cancellationToken).ConfigureAwait(false);
-        if (inTenant.IsFailure || inTenant.Value is not { } held)
+        if (!inTenant.HasSucceeded(out var held) || held is null)
         {
             return inTenant;
         }
 
         var all = await tenants.Get(cancellationToken).ConfigureAwait(false);
-        if (all.IsFailure || all.Value is not { } known)
+        if (!all.HasSucceeded(out var known) || known is null)
         {
-            return all.ToNewResult<EffectiveAuthorization>();
+            return all.PassUp<EffectiveAuthorization>();
         }
 
         // In the global tenant itself the roles held there are the ones read above, and without a global tenant there is nothing to add.
@@ -56,20 +58,20 @@ public static class SessionAuthorization
 
         // A member of a tenant is a member of the global tenant only when a current membership row says so: the question token issuance and the tenant switch ask.
         var member = await access.ValidateTenantAccess(global.Id, person, cancellationToken).ConfigureAwait(false);
-        if (member.IsFailure)
+        if (!member.HasSucceeded(out var isMember))
         {
-            return member.ToNewResult<EffectiveAuthorization>();
+            return member.PassUp<EffectiveAuthorization>();
         }
 
-        if (!member.Value)
+        if (!isMember)
         {
             return inTenant;
         }
 
         var inGlobal = await permissions.Get(person, global.Id, orgId: null, cancellationToken).ConfigureAwait(false);
-        return inGlobal.IsFailure || inGlobal.Value is not { } platform
+        return !inGlobal.HasSucceeded(out var platform) || platform is null
             ? inGlobal
-            : GenericResult<EffectiveAuthorization>.Success(new EffectiveAuthorization(
+            : Result<EffectiveAuthorization>.Succeeded(new EffectiveAuthorization(
                 [.. held.Permissions.Union(platform.Permissions, StringComparer.OrdinalIgnoreCase)],
                 [.. held.RoleNames.Union(platform.RoleNames, StringComparer.OrdinalIgnoreCase)],
                 Earliest(held.ValidUntil, platform.ValidUntil)));

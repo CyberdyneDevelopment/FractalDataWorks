@@ -9,6 +9,7 @@ public static class PromotionRefusalResults
     /// <summary>Answers the refusals a judgement found; an empty list is a set that passes it.</summary>
     /// <param name="found">The refusals.</param>
     /// <returns>The judgement's answer.</returns>
-    public static IGenericResult<IReadOnlyList<IGenericResult>> Found(IReadOnlyList<IGenericResult> found) =>
-        GenericResult<IReadOnlyList<IGenericResult>>.Success(found);
+    [ReturnsResultCodes]
+    public static Result<IReadOnlyList<Result>> Found(IReadOnlyList<Result> found) =>
+        Result<IReadOnlyList<Result>>.Succeeded(found);
 }

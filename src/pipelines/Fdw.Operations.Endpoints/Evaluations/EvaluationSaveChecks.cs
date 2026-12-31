@@ -25,7 +25,9 @@ public static class EvaluationSaveChecks
     /// <param name="logger">The logger a refusal is logged through.</param>
     /// <param name="ct">Cancels the call.</param>
     /// <returns>Success; or the first refusal.</returns>
-    public static async Task<IGenericResult> Check(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result> Check(
         IEvaluationImplementationConfiguration configuration,
         IPolicies policies,
         IEvaluationServiceProvider evaluators,
@@ -36,14 +38,14 @@ public static class EvaluationSaveChecks
         var policed = await policies.CheckRules(
             EvaluationTypes.ByName(configuration.Implementation), configuration.Name, [.. configuration.Rules.OrderBy(rule => rule.Ordinal).Select(rule => rule.PolicyId)], ct)
             .ConfigureAwait(false);
-        if (policed.IsFailure)
+        if (!policed.IsSuccess)
         {
             return policed;
         }
 
         var built = await evaluators.Get(configuration, ct).ConfigureAwait(false);
-        return built.IsFailure
-            ? built
+        return !built.HasSucceeded(out _)
+            ? built.PassUp()
             : await EvaluationTypes.ByName(configuration.Implementation).Check(configuration, services, logger, ct).ConfigureAwait(false);
     }
 }

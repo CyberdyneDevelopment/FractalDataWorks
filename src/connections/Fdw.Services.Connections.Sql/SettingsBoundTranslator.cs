@@ -56,7 +56,10 @@ public sealed class SettingsBoundTranslator<TCommand> : IDataCommandTranslator<T
     public string DomainName => _inner.DomainName;
 
     /// <inheritdoc />
-    public Task<IGenericResult<TCommand>> Translate(IDataCommand command, IStorageContainer container, ILogger logger, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 39999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public Task<Result<TCommand>> Translate(IDataCommand command, IStorageContainer container, ILogger logger, CancellationToken cancellationToken = default)
         => _inner is SqlDataCommandTranslatorBase<TCommand> sql
             ? sql.Translate(command, container, _settings, logger, cancellationToken)
             : _inner.Translate(command, container, logger, cancellationToken);

@@ -79,7 +79,7 @@ public sealed class ConfigurationWriteCommandTests
         container.Setup(c => c.Name).Returns("Setting");
         container.Setup(c => c.Schema).Returns(schema.Object);
         container.Setup(c => c.Keys).Returns(keys ?? (logicalKey ? new List<IContainerKey> { Key("PK_Setting_Logical", "Logical", "Id") } : new List<IContainerKey>()));
-        container.Setup(c => c.ReferencingKeys).Returns(GenericResult<IReadOnlyList<ReferencingKeyBinding>>.Success(referencing ?? []));
+        container.Setup(c => c.ReferencingKeys).Returns(Result<IReadOnlyList<ReferencingKeyBinding>>.Succeeded(referencing ?? []));
         return container.Object;
     }
 
@@ -101,10 +101,9 @@ public sealed class ConfigurationWriteCommandTests
     private static List<(string Field, object? Value)> Conditions(IFilterExpression? filter)
         => filter!.Root.ShouldBeOfType<FilterGroup>().Nodes.Cast<FilterCondition>().Select(c => (c.PropertyName, c.Value)).ToList();
 
-    private static IReadOnlyList<ExpandedCommand> Steps(IGenericResult<IReadOnlyList<ExpandedCommand>> expansion)
+    private static IReadOnlyList<ExpandedCommand> Steps(Result<IReadOnlyList<ExpandedCommand>> expansion)
     {
-        expansion.IsSuccess.ShouldBeTrue(expansion.CurrentMessage);
-        return expansion.Value!;
+        return expansion.ShouldHaveSucceeded()!;
     }
 
     private static Dictionary<string, object?> Row(string field, object value) => new Dictionary<string, object?> { [field] = value };
@@ -445,10 +444,10 @@ public sealed class ConfigurationWriteCommandTests
     [Trait("Category", "DataIntegrity")]
     public void AnExpectedVersionThatCannotBeComparedIsRefused()
     {
-        Refusal(new Dictionary<string, object?>()).ShouldBe(ConfigurationWriteLog.NothingToMatch(NullLogger.Instance, "Setting").Code);
-        Refusal(Row("NotAField", 41)).ShouldBe(ConfigurationWriteLog.MatchFieldNotDeclared(NullLogger.Instance, "Setting", "NotAField").Code);
+        Refusal(new Dictionary<string, object?>()).ShouldBe(ConfigurationWriteLog<ConfigurationWriteCommandTests>.NothingToMatch(NullLogger<ConfigurationWriteCommandTests>.Instance, "Setting").Code);
+        Refusal(Row("NotAField", 41)).ShouldBe(ConfigurationWriteLog<ConfigurationWriteCommandTests>.MatchFieldNotDeclared(NullLogger<ConfigurationWriteCommandTests>.Instance, "Setting", "NotAField").Code);
         Refusal(new Dictionary<string, object?> { ["OwnerId"] = null })
-            .ShouldBe(ConfigurationWriteLog.MatchValueMissing(NullLogger.Instance, "ConfigurationRetire", "Setting", "OwnerId").Code);
+            .ShouldBe(ConfigurationWriteLog<ConfigurationWriteCommandTests>.MatchValueMissing(NullLogger<ConfigurationWriteCommandTests>.Instance, "ConfigurationRetire", "Setting", "OwnerId").Code);
     }
 
     private static string? Refusal(IReadOnlyDictionary<string, object?> version)
@@ -534,9 +533,9 @@ public sealed class ConfigurationWriteCommandTests
             new ExpansionAnswer(0, [Row("Id", 2)]),
         ]);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Retired.ShouldHaveSingleItem()["Id"].ShouldBe(1);
-        result.Value.Written.ShouldNotBeNull()["Id"].ShouldBe(2);
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Retired.ShouldHaveSingleItem()["Id"].ShouldBe(1);
+        resultValue.Written.ShouldNotBeNull()["Id"].ShouldBe(2);
     }
 
     [Fact]
@@ -546,8 +545,8 @@ public sealed class ConfigurationWriteCommandTests
     {
         var result = Save(replaces: false).Assemble([new ExpansionAnswer(0, [Row("Id", 2)])]);
 
-        result.Value!.Retired.ShouldBeEmpty();
-        result.Value.Written.ShouldNotBeNull()["Id"].ShouldBe(2);
+        result.ShouldHaveSucceeded()!.Retired.ShouldBeEmpty();
+        result.ShouldHaveSucceeded().Written.ShouldNotBeNull()["Id"].ShouldBe(2);
     }
 
     [Fact]
@@ -557,8 +556,8 @@ public sealed class ConfigurationWriteCommandTests
     {
         var result = Save(replaces: false).Assemble([new ExpansionAnswer(1)]);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Written.ShouldNotBeNull().ShouldBeEmpty();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Written.ShouldNotBeNull().ShouldBeEmpty();
     }
 
     [Fact]
@@ -584,9 +583,9 @@ public sealed class ConfigurationWriteCommandTests
     {
         var result = new ConfigurationRetireCommand(Row("Id", RowId), markDeleted: true).Assemble([new ExpansionAnswer(0, [Row("Id", 1), Row("Id", 3)]), new ExpansionAnswer(2)]);
 
-        result.IsSuccess.ShouldBeTrue(result.CurrentMessage);
-        result.Value!.Retired.Count.ShouldBe(2);
-        result.Value.Written.ShouldBeNull();
+        result.HasSucceeded(out var resultValue).ShouldBeTrue(result.CurrentMessage);
+        resultValue!.Retired.Count.ShouldBe(2);
+        resultValue.Written.ShouldBeNull();
     }
 
     [Fact]

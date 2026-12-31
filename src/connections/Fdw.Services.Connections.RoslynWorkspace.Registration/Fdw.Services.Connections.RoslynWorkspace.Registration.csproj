@@ -6,7 +6,7 @@
          transitive pinning materializes exactly such a reference for Microsoft.Build.Framework.
          The implementation opts out for the same reason; referencing it inherits the problem. -->
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>$(FdwTargetFrameworks)</TargetFrameworks>
     <Nullable>enable</Nullable>
     <RootNamespace>Fdw.Services.Connections.RoslynWorkspace.Registration</RootNamespace>
 
@@ -27,6 +27,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 

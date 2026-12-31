@@ -79,7 +79,7 @@ public sealed class RealMsSqlQuotedNameTests(RealMsSqlFixture fixture) : IClassF
         var translated = await Translate(Read(), container, TestContext.Current.CancellationToken);
         translated.IsSuccess.ShouldBeTrue($"translation failed: {translated.Code?.Name}");
         await using var connection = await fixture.Open();
-        var read = translated.Value.ShouldNotBeNull();
+        var read = translated.ShouldHaveSucceeded().ShouldNotBeNull();
         read.Connection = connection;
         await using var rows = await read.ExecuteReaderAsync(TestContext.Current.CancellationToken);
         var count = 0;

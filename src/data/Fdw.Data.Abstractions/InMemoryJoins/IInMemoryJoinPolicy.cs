@@ -14,6 +14,8 @@ namespace Fdw.Data.Abstractions;
 /// A connection factory takes it as an optional dependency: a host builds the connection its server configuration is read through before any
 /// service type registers the policy.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IInMemoryJoinPolicy
 {
     /// <summary>Gets whether a join in memory ignores case when it matches text.</summary>
@@ -22,5 +24,5 @@ public interface IInMemoryJoinPolicy
     /// The server's choice. A failure when the setting cannot be read, states a value that is not a boolean, or is stated by no setting row and
     /// declared by neither the option nor the host: the declared value never stands in for a read that failed.
     /// </returns>
-    Task<IGenericResult<bool>> IgnoresCase(CancellationToken cancellationToken = default);
+    Task<Result<bool>> IgnoresCase(CancellationToken cancellationToken = default);
 }

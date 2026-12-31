@@ -25,7 +25,7 @@ namespace Fdw.Services.Data.Tests.StableReads;
 /// </summary>
 public sealed class StableReadTests
 {
-    private static readonly Func<IDataCommand, CancellationToken, Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>>> NoPages =
+    private static readonly Func<IDataCommand, CancellationToken, Task<Result<IEnumerable<Dictionary<string, object?>>>>> NoPages =
         (_, _) => throw new InvalidOperationException("no page should be read");
 
     [Fact]
@@ -36,13 +36,36 @@ public sealed class StableReadTests
         var container = Container(keys: []);
 
         var opened = await StableRead.OpenContainer(
-            new QueryCommand<Dictionary<string, object?>>(), container, new Mock<IDataConnection>().Object, NoPages, "container 'Orders'", NullLogger.Instance,
+            new QueryCommand<Dictionary<string, object?>>(), container, new Mock<IDataConnection>().Object, NoPages, "container 'Orders'", NullLogger<StableReadTests>.Instance,
             TestContext.Current.CancellationToken);
 
         opened.IsFailure.ShouldBeTrue();
         var message = opened.CurrentMessage.ShouldNotBeNull();
         message.ShouldContain("'container 'Orders'' cannot be read in a stable order");
         message.ShouldContain("declares no primary key");
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
+    public async Task ACursorReadThatReturnsNoFieldGetsNoColumnOfTheCursor()
+    {
+        var container = Container(keys: ["Id"]);
+        Mock.Get(((IStorageContainer)container).Schema)
+            .Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>()))
+            .Returns(Array.Empty<IField>());
+        var cursor = new RowListRecordSource(new RecordSchema([Field("Id"), Field("Name")]), [new Dictionary<string, object?> { ["Id"] = 1, ["Name"] = "a" }]);
+        var connection = new Mock<IDataConnection>();
+        connection.As<IRecordSourceConnection>()
+            .Setup(c => c.OpenRecordSource(It.IsAny<IDataCommand>(), container, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Result<IRecordSource<DataRecord>>.Succeeded(cursor));
+
+        var opened = await StableRead.OpenContainer(
+            new QueryCommand<Dictionary<string, object?>>(), container, connection.Object, NoPages, "container 'Orders'", NullLogger<StableReadTests>.Instance,
+            TestContext.Current.CancellationToken);
+
+        opened.HasSucceeded(out var openedValue).ShouldBeTrue(opened.CurrentMessage);
+        openedValue.ShouldNotBeNull().Schema.Fields.ShouldBeEmpty();
     }
 
     [Fact]
@@ -57,17 +80,17 @@ public sealed class StableReadTests
         var connection = new Mock<IDataConnection>();
         connection.As<IRecordSourceConnection>()
             .Setup(c => c.OpenRecordSource(It.IsAny<IDataCommand>(), container, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRecordSource<DataRecord>>.Success(cursor));
+            .ReturnsAsync(Result<IRecordSource<DataRecord>>.Succeeded(cursor));
 
         var opened = await StableRead.OpenContainer(
-            new QueryCommand<Dictionary<string, object?>>(), container, connection.Object, NoPages, "container 'Orders'", NullLogger.Instance,
+            new QueryCommand<Dictionary<string, object?>>(), container, connection.Object, NoPages, "container 'Orders'", NullLogger<StableReadTests>.Instance,
             TestContext.Current.CancellationToken);
 
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
-        var source = opened.Value.ShouldNotBeNull();
+        opened.HasSucceeded(out var openedValue).ShouldBeTrue(opened.CurrentMessage);
+        var source = openedValue.ShouldNotBeNull();
         source.Schema.Fields.Select(f => f.Name).ShouldBe(["Id", "Name"]);
         var record = await source.Read(TestContext.Current.CancellationToken).SingleAsync(TestContext.Current.CancellationToken);
-        record.Value["Name"].ShouldBe("a");
+        record.ShouldHaveSucceeded()["Name"].ShouldBe("a");
     }
 
     [Fact]
@@ -77,19 +100,19 @@ public sealed class StableReadTests
     {
         var container = Container(keys: ["Region", "Id"]);
         var asked = new List<IQueryCommand>();
-        Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>> Page(IDataCommand command, CancellationToken _)
+        Task<Result<IEnumerable<Dictionary<string, object?>>>> Page(IDataCommand command, CancellationToken _)
         {
             asked.Add((IQueryCommand)command);
-            return Task.FromResult<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(
-                GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([new Dictionary<string, object?> { ["Region"] = 1, ["Id"] = 1, ["Name"] = "a" }]));
+            return Task.FromResult<Result<IEnumerable<Dictionary<string, object?>>>>(
+                Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([new Dictionary<string, object?> { ["Region"] = 1, ["Id"] = 1, ["Name"] = "a" }]));
         }
 
         var opened = await StableRead.OpenContainer(
-            new QueryCommand<Dictionary<string, object?>>(), container, new Mock<IDataConnection>().Object, Page, "container 'Orders'", NullLogger.Instance,
+            new QueryCommand<Dictionary<string, object?>>(), container, new Mock<IDataConnection>().Object, Page, "container 'Orders'", NullLogger<StableReadTests>.Instance,
             TestContext.Current.CancellationToken);
 
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
-        var source = opened.Value.ShouldBeOfType<KeysetRecordSource>();
+        opened.HasSucceeded(out var openedValue).ShouldBeTrue(opened.CurrentMessage);
+        var source = openedValue.ShouldBeOfType<KeysetRecordSource>();
         (await source.Read(TestContext.Current.CancellationToken).CountAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
         var first = asked.Single();
         first.Ordering.ShouldNotBeNull().OrderedFields.Select(f => f.PropertyName).ShouldBe(["Region", "Id"]);
@@ -106,19 +129,19 @@ public sealed class StableReadTests
         var connection = new Mock<IDataConnection>();
         connection.As<IStoreOrderedConnection>().Setup(c => c.StoreOrder).Returns("the order the remote API returns");
         var asked = new List<IQueryCommand>();
-        Task<IGenericResult<IEnumerable<Dictionary<string, object?>>>> Page(IDataCommand command, CancellationToken _)
+        Task<Result<IEnumerable<Dictionary<string, object?>>>> Page(IDataCommand command, CancellationToken _)
         {
             asked.Add((IQueryCommand)command);
-            return Task.FromResult<IGenericResult<IEnumerable<Dictionary<string, object?>>>>(
-                GenericResult<IEnumerable<Dictionary<string, object?>>>.Success([new Dictionary<string, object?> { ["Region"] = 1, ["Id"] = 1, ["Name"] = "a" }]));
+            return Task.FromResult<Result<IEnumerable<Dictionary<string, object?>>>>(
+                Result<IEnumerable<Dictionary<string, object?>>>.Succeeded([new Dictionary<string, object?> { ["Region"] = 1, ["Id"] = 1, ["Name"] = "a" }]));
         }
 
         var opened = await StableRead.OpenContainer(
-            new QueryCommand<Dictionary<string, object?>>(), container, connection.Object, Page, "container 'Orders'", NullLogger.Instance,
+            new QueryCommand<Dictionary<string, object?>>(), container, connection.Object, Page, "container 'Orders'", NullLogger<StableReadTests>.Instance,
             TestContext.Current.CancellationToken);
 
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
-        var source = opened.Value.ShouldBeOfType<StoreOrderedRecordSource>();
+        opened.HasSucceeded(out var openedValue).ShouldBeTrue(opened.CurrentMessage);
+        var source = openedValue.ShouldBeOfType<StoreOrderedRecordSource>();
         (await source.Read(TestContext.Current.CancellationToken).CountAsync(TestContext.Current.CancellationToken)).ShouldBe(1);
         var first = asked.Single();
         first.Ordering.ShouldBeNull();
@@ -138,12 +161,12 @@ public sealed class StableReadTests
         var connection = new Mock<IDataConnection>(MockBehavior.Strict);
         connection.As<IRecordSourceConnection>()
             .Setup(c => c.OpenRecordSource(query, container, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRecordSource<DataRecord>>.Success(cursor));
+            .ReturnsAsync(Result<IRecordSource<DataRecord>>.Succeeded(cursor));
 
-        var opened = await StableRead.OpenContainer(query, container, connection.Object, NoPages, "container 'Orders'", NullLogger.Instance, TestContext.Current.CancellationToken);
+        var opened = await StableRead.OpenContainer(query, container, connection.Object, NoPages, "container 'Orders'", NullLogger<StableReadTests>.Instance, TestContext.Current.CancellationToken);
 
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
-        opened.Value.ShouldBeSameAs(cursor);
+        opened.HasSucceeded(out var openedValue).ShouldBeTrue(opened.CurrentMessage);
+        openedValue.ShouldBeSameAs(cursor);
     }
 
     [Fact]
@@ -161,12 +184,12 @@ public sealed class StableReadTests
         var connection = new Mock<IDataConnection>(MockBehavior.Strict);
         connection.As<IRecordSourceConnection>()
             .Setup(c => c.OpenRecordSource(query, container, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(GenericResult<IRecordSource<DataRecord>>.Success(cursor));
+            .ReturnsAsync(Result<IRecordSource<DataRecord>>.Succeeded(cursor));
 
-        var opened = await StableRead.OpenContainer(query, container, connection.Object, NoPages, "container 'Orders'", NullLogger.Instance, TestContext.Current.CancellationToken);
+        var opened = await StableRead.OpenContainer(query, container, connection.Object, NoPages, "container 'Orders'", NullLogger<StableReadTests>.Instance, TestContext.Current.CancellationToken);
 
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
-        opened.Value.ShouldBeSameAs(cursor);
+        opened.HasSucceeded(out var openedValue).ShouldBeTrue(opened.CurrentMessage);
+        openedValue.ShouldBeSameAs(cursor);
     }
 
     [Fact]
@@ -175,7 +198,7 @@ public sealed class StableReadTests
     public async Task AQueryThatJoinsOnAConnectionThatCannotStreamIsRefusedNeverPaged()
     {
         var opened = await StableRead.OpenContainer(
-            Joined(), Container(keys: ["Id"]), new Mock<IDataConnection>(MockBehavior.Strict).Object, NoPages, "container 'Orders'", NullLogger.Instance,
+            Joined(), Container(keys: ["Id"]), new Mock<IDataConnection>(MockBehavior.Strict).Object, NoPages, "container 'Orders'", NullLogger<StableReadTests>.Instance,
             TestContext.Current.CancellationToken);
 
         opened.IsFailure.ShouldBeTrue();
@@ -190,7 +213,7 @@ public sealed class StableReadTests
         var command = new Mock<IDataCommand>().Object;
 
         var opened = await StableRead.OpenContainer(
-            command, Container(keys: ["Id"]), new Mock<IDataConnection>().Object, NoPages, "container 'Orders'", NullLogger.Instance,
+            command, Container(keys: ["Id"]), new Mock<IDataConnection>().Object, NoPages, "container 'Orders'", NullLogger<StableReadTests>.Instance,
             TestContext.Current.CancellationToken);
 
         opened.IsFailure.ShouldBeTrue();
@@ -204,7 +227,7 @@ public sealed class StableReadTests
     {
         var dataSet = new SimpleDataSetConfiguration { Name = "Teams", Implementation = "Simple", Fields = [new DataSetFieldConfiguration { Name = "Name" }] };
 
-        var opened = await StableRead.OpenDataSet(new QueryCommand<Dictionary<string, object?>>(), dataSet, NoPages, null, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var opened = await StableRead.OpenDataSet(new QueryCommand<Dictionary<string, object?>>(), dataSet, NoPages, null, NullLogger<StableReadTests>.Instance, TestContext.Current.CancellationToken);
 
         opened.IsFailure.ShouldBeTrue();
         opened.CurrentMessage.ShouldNotBeNull().ShouldContain("declares none");
@@ -223,12 +246,12 @@ public sealed class StableReadTests
         };
         var store = new ShufflingStore([.. Enumerable.Range(0, 7).Select(i => new Dictionary<string, object?> { ["Id"] = i, ["Name"] = $"t{i}" })]);
 
-        var opened = await StableRead.OpenDataSet(new QueryCommand<Dictionary<string, object?>>(), dataSet, store.Read, null, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var opened = await StableRead.OpenDataSet(new QueryCommand<Dictionary<string, object?>>(), dataSet, store.Read, null, NullLogger<StableReadTests>.Instance, TestContext.Current.CancellationToken);
 
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
-        var source = opened.Value.ShouldBeOfType<KeysetRecordSource>();
+        opened.HasSucceeded(out var openedValue).ShouldBeTrue(opened.CurrentMessage);
+        var source = openedValue.ShouldBeOfType<KeysetRecordSource>();
         source.Schema.Fields.Select(f => f.Name).ShouldBe(["Id", "Name"]);
-        (await source.Read(TestContext.Current.CancellationToken).Select(r => (int)r.Value["Id"]!).ToListAsync(TestContext.Current.CancellationToken)).ShouldBe(Enumerable.Range(0, 7));
+        (await source.Read(TestContext.Current.CancellationToken).Select(r => (int)r.ShouldHaveSucceeded()["Id"]!).ToListAsync(TestContext.Current.CancellationToken)).ShouldBe(Enumerable.Range(0, 7));
         store.Orderings.ShouldAllBe(order => order == "Id");
     }
 
@@ -239,10 +262,10 @@ public sealed class StableReadTests
     {
         var store = new ShufflingStore([.. Enumerable.Range(0, 1500).Select(i => new Dictionary<string, object?> { ["Id"] = i })], compare: false);
 
-        var opened = await StableRead.OpenDataSet(new QueryCommand<Dictionary<string, object?>>(), Federated(), store.Read, null, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var opened = await StableRead.OpenDataSet(new QueryCommand<Dictionary<string, object?>>(), Federated(), store.Read, null, NullLogger<StableReadTests>.Instance, TestContext.Current.CancellationToken);
 
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
-        (await opened.Value.ShouldNotBeNull().Read(TestContext.Current.CancellationToken).CountAsync(TestContext.Current.CancellationToken)).ShouldBe(1500);
+        opened.HasSucceeded(out var openedValue).ShouldBeTrue(opened.CurrentMessage);
+        (await openedValue.ShouldNotBeNull().Read(TestContext.Current.CancellationToken).CountAsync(TestContext.Current.CancellationToken)).ShouldBe(1500);
         store.Reads.ShouldBe(1);
         ((IQueryCommand)store.Commands.Single()).Paging.ShouldBeNull();
     }
@@ -260,10 +283,10 @@ public sealed class StableReadTests
             GraphFields = [new GraphDataSetFieldConfiguration { Name = "Id", Ordinal = 0, IsKey = true }],
         };
 
-        var opened = await StableRead.OpenDataSet(new QueryCommand<Dictionary<string, object?>>(), graph, store.Read, null, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var opened = await StableRead.OpenDataSet(new QueryCommand<Dictionary<string, object?>>(), graph, store.Read, null, NullLogger<StableReadTests>.Instance, TestContext.Current.CancellationToken);
 
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
-        (await opened.Value.ShouldNotBeNull().Read(TestContext.Current.CancellationToken).CountAsync(TestContext.Current.CancellationToken)).ShouldBe(1500);
+        opened.HasSucceeded(out var openedValue).ShouldBeTrue(opened.CurrentMessage);
+        (await openedValue.ShouldNotBeNull().Read(TestContext.Current.CancellationToken).CountAsync(TestContext.Current.CancellationToken)).ShouldBe(1500);
         store.Reads.ShouldBe(1);
         ((IQueryCommand)store.Commands.Single()).Paging.ShouldBeNull();
     }
@@ -276,7 +299,7 @@ public sealed class StableReadTests
         var cap = DataGatewayServiceTypes.UnpagedDataSetRowCap;
         var store = new ShufflingStore([.. Enumerable.Range(0, cap + 1).Select(i => new Dictionary<string, object?> { ["Id"] = i })], compare: false);
 
-        var opened = await StableRead.OpenDataSet(new QueryCommand<Dictionary<string, object?>>(), Federated(), store.Read, null, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var opened = await StableRead.OpenDataSet(new QueryCommand<Dictionary<string, object?>>(), Federated(), store.Read, null, NullLogger<StableReadTests>.Instance, TestContext.Current.CancellationToken);
 
         opened.IsFailure.ShouldBeTrue();
         opened.CurrentMessage.ShouldNotBeNull().ShouldContain($"more than the {cap}");
@@ -290,16 +313,16 @@ public sealed class StableReadTests
         var dataSet = new SimpleDataSetConfiguration { Name = "Teams", Implementation = "Simple", Fields = [new DataSetFieldConfiguration { Name = "Name" }] };
         var stream = new RowListRecordSource(new RecordSchema([Field("Name")]), [new Dictionary<string, object?> { ["Name"] = "a" }]);
         var askedBatch = 0;
-        Task<IGenericResult<IRecordSource<DataRecord>?>> Stream(int batchSize, CancellationToken _)
+        Task<Result<IRecordSource<DataRecord>?>> Stream(int batchSize, CancellationToken _)
         {
             askedBatch = batchSize;
-            return Task.FromResult<IGenericResult<IRecordSource<DataRecord>?>>(GenericResult<IRecordSource<DataRecord>?>.Success(stream));
+            return Task.FromResult<Result<IRecordSource<DataRecord>?>>(Result<IRecordSource<DataRecord>?>.Succeeded(stream));
         }
 
-        var opened = await StableRead.OpenDataSet(new QueryCommand<Dictionary<string, object?>>(), dataSet, NoPages, Stream, NullLogger.Instance, TestContext.Current.CancellationToken);
+        var opened = await StableRead.OpenDataSet(new QueryCommand<Dictionary<string, object?>>(), dataSet, NoPages, Stream, NullLogger<StableReadTests>.Instance, TestContext.Current.CancellationToken);
 
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
-        opened.Value.ShouldBeSameAs(stream);
+        opened.HasSucceeded(out var openedValue).ShouldBeTrue(opened.CurrentMessage);
+        openedValue.ShouldBeSameAs(stream);
         askedBatch.ShouldBe(DataGatewayServiceTypes.StableReadPageSize);
     }
 
@@ -311,7 +334,7 @@ public sealed class StableReadTests
         var dataSet = new SimpleDataSetConfiguration { Name = "Teams", Implementation = "Simple", Fields = [new DataSetFieldConfiguration { Name = "Name" }] };
 
         var opened = await StableRead.OpenDataSet(
-            new QueryCommand<Dictionary<string, object?>>(), dataSet, NoPages, NoStream, NullLogger.Instance, TestContext.Current.CancellationToken);
+            new QueryCommand<Dictionary<string, object?>>(), dataSet, NoPages, NoStream, NullLogger<StableReadTests>.Instance, TestContext.Current.CancellationToken);
 
         opened.IsFailure.ShouldBeTrue();
         opened.CurrentMessage.ShouldNotBeNull().ShouldContain("its connection cannot stream it");
@@ -331,10 +354,10 @@ public sealed class StableReadTests
         var store = new ShufflingStore([.. Enumerable.Range(0, 3).Select(i => new Dictionary<string, object?> { ["Id"] = i })]);
 
         var opened = await StableRead.OpenDataSet(
-            new QueryCommand<Dictionary<string, object?>>(), dataSet, store.Read, NoStream, NullLogger.Instance, TestContext.Current.CancellationToken);
+            new QueryCommand<Dictionary<string, object?>>(), dataSet, store.Read, NoStream, NullLogger<StableReadTests>.Instance, TestContext.Current.CancellationToken);
 
-        opened.IsSuccess.ShouldBeTrue(opened.CurrentMessage);
-        (await opened.Value.ShouldBeOfType<KeysetRecordSource>().Read(TestContext.Current.CancellationToken).CountAsync(TestContext.Current.CancellationToken)).ShouldBe(3);
+        opened.HasSucceeded(out var openedValue).ShouldBeTrue(opened.CurrentMessage);
+        (await openedValue.ShouldBeOfType<KeysetRecordSource>().Read(TestContext.Current.CancellationToken).CountAsync(TestContext.Current.CancellationToken)).ShouldBe(3);
     }
 
     [Fact]
@@ -348,19 +371,19 @@ public sealed class StableReadTests
             Implementation = "Simple",
             Fields = [new DataSetFieldConfiguration { Name = "Id", Ordinal = 0, IsKey = true }],
         };
-        static Task<IGenericResult<IRecordSource<DataRecord>?>> Broken(int batchSize, CancellationToken _) =>
-            Task.FromResult<IGenericResult<IRecordSource<DataRecord>?>>(
-                GenericResult<IRecordSource<DataRecord>?>.Failure(new Fdw.Messages.GenericMessage("cursor refused")));
+        static Task<Result<IRecordSource<DataRecord>?>> Broken(int batchSize, CancellationToken _) =>
+            Task.FromResult<Result<IRecordSource<DataRecord>?>>(
+                Failure.From(new Fdw.Messages.GenericMessage("cursor refused")));
 
         var opened = await StableRead.OpenDataSet(
-            new QueryCommand<Dictionary<string, object?>>(), dataSet, NoPages, Broken, NullLogger.Instance, TestContext.Current.CancellationToken);
+            new QueryCommand<Dictionary<string, object?>>(), dataSet, NoPages, Broken, NullLogger<StableReadTests>.Instance, TestContext.Current.CancellationToken);
 
         opened.IsFailure.ShouldBeTrue();
         opened.CurrentMessage.ShouldNotBeNull().ShouldContain("cursor refused");
     }
 
-    private static Task<IGenericResult<IRecordSource<DataRecord>?>> NoStream(int batchSize, CancellationToken cancellationToken) =>
-        Task.FromResult<IGenericResult<IRecordSource<DataRecord>?>>(GenericResult<IRecordSource<DataRecord>?>.Success(null));
+    private static Task<Result<IRecordSource<DataRecord>?>> NoStream(int batchSize, CancellationToken cancellationToken) =>
+        Task.FromResult<Result<IRecordSource<DataRecord>?>>(Result<IRecordSource<DataRecord>?>.NoValue());
 
     private static FederatedDataSetConfiguration Federated() => new()
     {
@@ -375,7 +398,7 @@ public sealed class StableReadTests
         var fields = new[] { SchemaField("Region"), SchemaField("Id"), SchemaField("Name") };
         var schema = new Mock<IContainerSchema>();
         schema.Setup(s => s.Fields).Returns(fields);
-        schema.Setup(s => s.GetReturnedFields(It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>())).Returns(fields);
+        schema.Setup(s => s.GetReturnedFields(It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>(), It.IsAny<System.Collections.Generic.IReadOnlyList<Fdw.Schema.IDatumType>>())).Returns(fields);
 
         var containerKeys = new List<IContainerKey>();
         if (keys.Count > 0)

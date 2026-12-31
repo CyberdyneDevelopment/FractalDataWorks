@@ -14,6 +14,8 @@ namespace Fdw.Services.Authorization.Abstractions;
 /// thing and read its scope, and decides nothing else by it. The default answer is <c>HierarchyScopeAuthority</c>: a right held at the
 /// thing's scope or at a scope above it counts.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IScopeAuthority
 {
     /// <summary>
@@ -23,5 +25,5 @@ public interface IScopeAuthority
     /// <param name="scope">Where the thing sits.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Success when the caller may; otherwise the reason, as a result that names the right and the scope it was asked at.</returns>
-    Task<IGenericResult> May(string right, ThingScope scope, CancellationToken cancellationToken = default);
+    Task<Result> May(string right, ThingScope scope, CancellationToken cancellationToken = default);
 }

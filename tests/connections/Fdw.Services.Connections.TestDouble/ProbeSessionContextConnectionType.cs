@@ -34,32 +34,32 @@ public sealed class ProbeSessionContextConnectionType
         => Fdw.Services.Connections.Abstractions.Authentication.ConnectionAuthentication<MockConnectionConfiguration>.None;
 
     /// <inheritdoc/>
-    protected override IGenericResult<Fdw.Services.Abstractions.IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> BuildImplementationProvider(
+    protected override Result<Fdw.Services.Abstractions.IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>> BuildImplementationProvider(
         IMockConnectionFactory factory, Fdw.Services.SecretManagers.Abstractions.ISecretManagerProvider secretManagers, Microsoft.Extensions.Logging.ILoggerFactory? loggerFactory)
-        => GenericResult<Fdw.Services.Abstractions.IImplementationServiceProvider<IGenericConnection, IConnectionImplementationConfiguration>>.Failure(
+        => Failure.From(
             Fdw.Services.Connections.Results.ConnectionsResultCodes.ByName("ImplementationProviderNotOffered"),
             ResultDetails.Create("connectionType", Name));
 
     /// <inheritdoc/>
-    protected override IGenericResult<bool> DecideHostIdentity(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
-        => GenericResult<bool>.Success(false);
+    protected override Result<bool> DecideHostIdentity(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Result<bool>.Succeeded(false);
 
     /// <inheritdoc/>
-    protected override IGenericResult<System.Collections.Generic.IReadOnlyList<System.Uri>> DecideAddressesCalled(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
-        => GenericResult<System.Collections.Generic.IReadOnlyList<System.Uri>>.Success([]);
+    protected override Result<System.Collections.Generic.IReadOnlyList<System.Uri>> DecideAddressesCalled(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Result<System.Collections.Generic.IReadOnlyList<System.Uri>>.Succeeded([]);
 
     /// <inheritdoc/>
-    protected override IGenericResult<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots> DescribeCredentials(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
-        => GenericResult<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots>.Success(Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots.None);
+    protected override Result<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots> DescribeCredentials(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Result<Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots>.Succeeded(Fdw.Services.Connections.Abstractions.Authentication.ConnectionCredentialSlots.None);
 
     /// <inheritdoc/>
-    protected override IGenericResult<bool> DecideReadsStoredSecret(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
-        => GenericResult<bool>.Success(false);
+    protected override Result<bool> DecideReadsStoredSecret(MockConnectionConfiguration configuration, Microsoft.Extensions.Logging.ILogger logger)
+        => Result<bool>.Succeeded(false);
 
     /// <inheritdoc/>
-    protected override IGenericResult BindCredentialReferences(
+    protected override Result BindCredentialReferences(
         MockConnectionConfiguration configuration,
         string secretManagerName,
         System.Collections.Generic.IReadOnlyDictionary<string, string> secretKeyByField, Microsoft.Extensions.Logging.ILogger logger)
-        => GenericResult.Success();
+        => Result.Succeeded();
 }

@@ -34,7 +34,9 @@ public static class DataSetVariationChain
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The ancestors, or <c>DataSetVariationInvalid</c>.</returns>
-    public static async Task<IGenericResult<IReadOnlyList<IDataSetVariationImplementationConfiguration>>> Ancestors(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<IDataSetVariationImplementationConfiguration>>> Ancestors(
         IDataSetVariationConfigurationProvider variations, Guid? parentId, string viewName, ILogger logger, CancellationToken ct)
     {
         var chain = new List<IDataSetVariationImplementationConfiguration>();
@@ -45,15 +47,15 @@ public static class DataSetVariationChain
                 return Invalid<IReadOnlyList<IDataSetVariationImplementationConfiguration>>(logger, viewName, $"it has more than {MaxDepth - 1} views above it");
 
             var parent = await variations.Get(id, ct).ConfigureAwait(false);
-            if (parent.IsFailure) return parent.ToNewResult<IReadOnlyList<IDataSetVariationImplementationConfiguration>>();
-            if (parent.Value is not { } link)
+            if (!parent.HasSucceeded(out var parentValue)) return parent.PassUp<IReadOnlyList<IDataSetVariationImplementationConfiguration>>();
+            if (parentValue is not { } link)
                 return Invalid<IReadOnlyList<IDataSetVariationImplementationConfiguration>>(logger, viewName, "its parent view no longer exists");
 
             chain.Insert(0, link);
             next = link.ParentVariationId;
         }
 
-        return GenericResult<IReadOnlyList<IDataSetVariationImplementationConfiguration>>.Success(chain);
+        return Result<IReadOnlyList<IDataSetVariationImplementationConfiguration>>.Succeeded(chain);
     }
 
     /// <summary>The stored filter of every view in a view's chain, parent first, the view's own last.</summary>
@@ -65,7 +67,9 @@ public static class DataSetVariationChain
     /// The stored filter texts of the views that have one; empty when none does, which is true of the chain and not a
     /// missing value. <c>DataSetVariationInvalid</c> when the chain is broken or too long.
     /// </returns>
-    public static Task<IGenericResult<IReadOnlyList<string>>> StoredFilters(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Task<Result<IReadOnlyList<string>>> StoredFilters(
         IDataSetVariationConfigurationProvider variations, DataSetVariationDomainConfiguration view, ILogger logger, CancellationToken ct)
         => StoredFilters(variations, view.ParentVariationId, view.VariationName, view.StoredFilters, logger, ct);
 
@@ -77,14 +81,15 @@ public static class DataSetVariationChain
     /// <param name="logger">The logger a refusal is written to.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>As the overload that takes the view's list record.</returns>
-    public static async Task<IGenericResult<IReadOnlyList<string>>> StoredFilters(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static async Task<Result<IReadOnlyList<string>>> StoredFilters(
         IDataSetVariationConfigurationProvider variations, Guid? parentId, string viewName, string? ownFilter, ILogger logger, CancellationToken ct)
     {
         var ancestors = await Ancestors(variations, parentId, viewName, logger, ct).ConfigureAwait(false);
-        if (ancestors.IsFailure) return ancestors.ToNewResult<IReadOnlyList<string>>();
+        if (!ancestors.HasSucceeded(out var ancestorsValue)) return ancestors.PassUp<IReadOnlyList<string>>();
 
-        return GenericResult<IReadOnlyList<string>>.Success(
-            ancestors.Value!.Select(a => a.StoredFilters).Append(ownFilter)
+        return Result<IReadOnlyList<string>>.Succeeded(ancestorsValue!.Select(a => a.StoredFilters).Append(ownFilter)
                 .Where(text => !string.IsNullOrWhiteSpace(text))
                 .Select(text => text!)
                 .ToList());
@@ -96,8 +101,7 @@ public static class DataSetVariationChain
     /// <param name="reason">Why it cannot be used.</param>
     /// <typeparam name="T">The result's value type.</typeparam>
     /// <returns>A <c>DataSetVariationInvalid</c> failure.</returns>
-    public static IGenericResult<T> Invalid<T>(ILogger logger, string viewName, string reason)
-        => GenericResult<T>.Failure(
-            WorkspacesResultCodes.ByName("DataSetVariationInvalid"), logger,
-            ResultDetails.Create("name", viewName, "reason", reason));
+    [ReturnsResultCodes(20005)]
+    public static Result<T> Invalid<T>(ILogger logger, string viewName, string reason)
+        => Failure.From(WorkspacesResultCodes.ByName("DataSetVariationInvalid"), logger, ResultDetails.Create("name", viewName, "reason", reason));
 }

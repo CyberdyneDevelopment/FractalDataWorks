@@ -25,46 +25,51 @@ public static class SqlProjection
     /// <param name="outer">The scope it runs in; an enclosing query's row, for a subquery.</param>
     /// <param name="steps">Which steps run here rather than in the store.</param>
     /// <returns>The result, or the refusal.</returns>
-    public static IGenericResult<SqlSelectOutput> Project(QuerySpecification query, SqlRowSet source, SqlScope outer, ProjectionSteps steps)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public static Result<SqlSelectOutput> Project(QuerySpecification query, SqlRowSet source, SqlScope outer, ProjectionSteps steps)
     {
         if (query.GroupByClause is not null || query.HavingClause is not null)
             return SqlRefusal.Refuse<SqlSelectOutput>(SqlServerErrors.NotSupported("GROUP BY", query.StartLine), outer.Context.Logger);
 
         var scope = outer.Enclose(source.Columns);
         var kept = Kept(query, source, scope, steps);
-        if (kept.IsFailure)
-            return kept.ToNewResult<SqlSelectOutput>();
+        if (!kept.HasSucceeded(out var keptValue))
+            return kept.PassUp<SqlSelectOutput>();
 
         var assignments = query.SelectElements.OfType<SelectSetVariable>().ToList();
         if (assignments.Count > 0)
-            return Assign(query, assignments, kept.Value!, scope);
+            return Assign(query, assignments, keptValue!, scope);
 
-        return Select(query, source, kept.Value!, scope, steps);
+        return Select(query, source, keptValue!, scope, steps);
     }
 
-    private static IGenericResult<SqlSelectOutput> Select(QuerySpecification query, SqlRowSet source, IReadOnlyList<SqlScope> kept, SqlScope scope, ProjectionSteps steps)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<SqlSelectOutput> Select(QuerySpecification query, SqlRowSet source, IReadOnlyList<SqlScope> kept, SqlScope scope, ProjectionSteps steps)
     {
         var items = SelectListPlan.Build(query.SelectElements, source.Columns, scope);
-        if (items.IsFailure)
-            return items.ToNewResult<SqlSelectOutput>();
+        if (!items.HasSucceeded(out var itemsValue))
+            return items.PassUp<SqlSelectOutput>();
 
         var aggregates = query.SelectElements.SelectMany(FragmentSearch.Aggregates).ToList();
         var rows = aggregates.Count > 0
-            ? Aggregated(query, aggregates, items.Value!, kept, scope)
-            : Evaluated(items.Value!, kept);
-        if (rows.IsFailure)
-            return rows.ToNewResult<SqlSelectOutput>();
+            ? Aggregated(query, aggregates, itemsValue!, kept, scope)
+            : Evaluated(itemsValue!, kept);
+        if (!rows.HasSucceeded(out var rowsValue))
+            return rows.PassUp<SqlSelectOutput>();
 
-        var finished = Finish(query, rows.Value!, items.Value!, scope, steps);
-        if (finished.IsFailure)
-            return finished.ToNewResult<SqlSelectOutput>();
+        var finished = Finish(query, rowsValue!, itemsValue!, scope, steps);
+        if (!finished.HasSucceeded(out var finishedValue))
+            return finished.PassUp<SqlSelectOutput>();
 
-        return GenericResult<SqlSelectOutput>.Success(
-            new SqlSelectOutput(items.Value!.Select(i => i.Column).ToList(), finished.Value!, assignedOnly: false));
+        return Result<SqlSelectOutput>.Succeeded(new SqlSelectOutput(itemsValue!.Select(i => i.Column).ToList(), finishedValue!, assignedOnly: false));
     }
 
     // The rows WHERE keeps, each as the scope its values are read in.
-    private static IGenericResult<IReadOnlyList<SqlScope>> Kept(QuerySpecification query, SqlRowSet source, SqlScope scope, ProjectionSteps steps)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IReadOnlyList<SqlScope>> Kept(QuerySpecification query, SqlRowSet source, SqlScope scope, ProjectionSteps steps)
     {
         var kept = new List<SqlScope>(source.Rows.Count);
         foreach (var row in source.Rows)
@@ -73,35 +78,39 @@ public static class SqlProjection
             if (steps.Filter && query.WhereClause?.SearchCondition is { } condition)
             {
                 var holds = SqlPredicates.Evaluate(condition, rowScope);
-                if (holds.IsFailure)
-                    return holds.ToNewResult<IReadOnlyList<SqlScope>>();
+                if (!holds.HasSucceeded(out var holdsValue))
+                    return holds.PassUp<IReadOnlyList<SqlScope>>();
 
-                if (holds.Value != true)
+                if (holdsValue != true)
                     continue;
             }
 
             kept.Add(rowScope);
         }
 
-        return GenericResult<IReadOnlyList<SqlScope>>.Success(kept);
+        return Result<IReadOnlyList<SqlScope>>.Succeeded(kept);
     }
 
-    private static IGenericResult<List<(SqlScope Source, object?[] Values)>> Evaluated(IReadOnlyList<OutputItem> items, IReadOnlyList<SqlScope> kept)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<List<(SqlScope Source, object?[] Values)>> Evaluated(IReadOnlyList<OutputItem> items, IReadOnlyList<SqlScope> kept)
     {
         var rows = new List<(SqlScope, object?[])>(kept.Count);
         foreach (var rowScope in kept)
         {
             var values = Values(items, rowScope);
-            if (values.IsFailure)
-                return values.ToNewResult<List<(SqlScope, object?[])>>();
+            if (!values.HasSucceeded(out var valuesValue))
+                return values.PassUp<List<(SqlScope, object?[])>>();
 
-            rows.Add((rowScope, values.Value!));
+            rows.Add((rowScope, valuesValue!));
         }
 
-        return GenericResult<List<(SqlScope, object?[])>>.Success(rows);
+        return Result<List<(SqlScope, object?[])>>.Succeeded(rows);
     }
 
-    private static IGenericResult<List<(SqlScope Source, object?[] Values)>> Aggregated(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<List<(SqlScope Source, object?[] Values)>> Aggregated(
         QuerySpecification query, IReadOnlyList<FunctionCall> aggregates, IReadOnlyList<OutputItem> items, IReadOnlyList<SqlScope> kept, SqlScope scope)
     {
         var finder = new UngroupedColumnFinder();
@@ -119,45 +128,49 @@ public static class SqlProjection
         foreach (var call in aggregates)
         {
             var value = SqlAggregates.Compute(call, kept, scope);
-            if (value.IsFailure)
-                return value.ToNewResult<List<(SqlScope, object?[])>>();
+            if (!value.HasSucceeded(out var valueValue))
+                return value.PassUp<List<(SqlScope, object?[])>>();
 
-            computed[call] = value.Value;
+            computed[call] = valueValue;
         }
 
         var aggregateScope = scope.WithAggregates(computed);
         var values = Values(items, aggregateScope);
-        return values.IsFailure
-            ? values.ToNewResult<List<(SqlScope, object?[])>>()
-            : GenericResult<List<(SqlScope, object?[])>>.Success([(aggregateScope, values.Value!)]);
+        return !values.HasSucceeded(out var valuesValue)
+            ? values.PassUp<List<(SqlScope, object?[])>>()
+            : Result<List<(SqlScope, object?[])>>.Succeeded([(aggregateScope, valuesValue!)]);
     }
 
-    private static IGenericResult<object?[]> Values(IReadOnlyList<OutputItem> items, SqlScope rowScope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<object?[]> Values(IReadOnlyList<OutputItem> items, SqlScope rowScope)
     {
         var values = new object?[items.Count];
         for (var i = 0; i < items.Count; i++)
         {
             var value = items[i].Read(rowScope);
-            if (value.IsFailure)
-                return value.ToNewResult<object?[]>();
+            if (!value.HasSucceeded(out var valueValue))
+                return value.PassUp<object?[]>();
 
-            values[i] = value.Value;
+            values[i] = valueValue;
         }
 
-        return GenericResult<object?[]>.Success(values);
+        return Result<object?[]>.Succeeded(values);
     }
 
     // ORDER BY, DISTINCT, then OFFSET/TOP/ROWCOUNT, in SQL Server's order.
-    private static IGenericResult<IReadOnlyList<object?[]>> Finish(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<IReadOnlyList<object?[]>> Finish(
         QuerySpecification query, List<(SqlScope Source, object?[] Values)> rows, IReadOnlyList<OutputItem> items, SqlScope scope, ProjectionSteps steps)
     {
         if (steps.Order && query.OrderByClause is { } order)
         {
             var sorted = RowOrdering.Sort(order, rows, items, scope);
-            if (sorted.IsFailure)
-                return sorted.ToNewResult<IReadOnlyList<object?[]>>();
+            if (!sorted.HasSucceeded(out var sortedValue))
+                return sorted.PassUp<IReadOnlyList<object?[]>>();
 
-            rows = sorted.Value!;
+            rows = sortedValue!;
         }
 
         var values = rows.Select(r => r.Values);
@@ -165,12 +178,12 @@ public static class SqlProjection
             values = Distinct(values);
 
         if (!steps.Page)
-            return GenericResult<IReadOnlyList<object?[]>>.Success(values.ToList());
+            return Result<IReadOnlyList<object?[]>>.Succeeded(values.ToList());
 
         var paging = RowPaging.Of(query, scope);
-        return paging.IsFailure
-            ? paging.ToNewResult<IReadOnlyList<object?[]>>()
-            : GenericResult<IReadOnlyList<object?[]>>.Success(paging.Value.Apply(values).ToList());
+        return !paging.HasSucceeded(out var pagingValue)
+            ? paging.PassUp<IReadOnlyList<object?[]>>()
+            : Result<IReadOnlyList<object?[]>>.Succeeded(pagingValue.Apply(values).ToList());
     }
 
     private static List<object?[]> Distinct(IEnumerable<object?[]> rows)
@@ -200,7 +213,9 @@ public static class SqlProjection
     }
 
     // SELECT @v = expr: every row assigns in turn, so the last row's value is kept; no result set.
-    private static IGenericResult<SqlSelectOutput> Assign(QuerySpecification query, List<SelectSetVariable> assignments, IReadOnlyList<SqlScope> kept, SqlScope scope)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    private static Result<SqlSelectOutput> Assign(QuerySpecification query, List<SelectSetVariable> assignments, IReadOnlyList<SqlScope> kept, SqlScope scope)
     {
         if (assignments.Count != query.SelectElements.Count)
         {
@@ -216,11 +231,11 @@ public static class SqlProjection
             foreach (var assignment in assignments)
             {
                 var assigned = SqlAssignment.Assign(assignment.Variable, assignment.Expression, rowScope);
-                if (assigned.IsFailure)
-                    return assigned.ToNewResult<SqlSelectOutput>();
+                if (!assigned.IsSuccess)
+                    return assigned.PassUp<SqlSelectOutput>();
             }
         }
 
-        return GenericResult<SqlSelectOutput>.Success(new SqlSelectOutput([], [], assignedOnly: true));
+        return Result<SqlSelectOutput>.Succeeded(new SqlSelectOutput([], [], assignedOnly: true));
     }
 }

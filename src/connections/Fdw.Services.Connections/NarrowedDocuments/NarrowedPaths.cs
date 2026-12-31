@@ -9,60 +9,68 @@ namespace Fdw.Services.Connections.NarrowedDocuments;
 /// <summary>Places the paths of a command under a folder, and makes the paths of a result relative to it again.</summary>
 internal static class NarrowedPaths
 {
-    internal static IGenericResult<IDocumentCommand> Below(DocumentScope folder, DocumentPath path, Func<DocumentPath, IDocumentCommand> build)
+    [ReturnsResultCodes(20450, 91010)]
+    internal static Result<IDocumentCommand> Below(DocumentScope folder, DocumentPath path, Func<DocumentPath, IDocumentCommand> build)
     {
         var resolved = folder.Resolve(path);
-        return resolved.IsFailure ? resolved.ToNewResult<IDocumentCommand>() : GenericResult<IDocumentCommand>.Success(build(resolved.Value));
+        return !resolved.HasSucceeded(out var resolvedValue) ? resolved.PassUp<IDocumentCommand>() : Result<IDocumentCommand>.Succeeded(build(resolvedValue));
     }
 
-    internal static IGenericResult<IDocumentCommand> BelowBoth(
+    [ReturnsResultCodes(20450, 91010)]
+    internal static Result<IDocumentCommand> BelowBoth(
         DocumentScope folder, DocumentPath first, DocumentPath second, Func<DocumentPath, DocumentPath, IDocumentCommand> build)
     {
         var one = folder.Resolve(first);
         var other = folder.Resolve(second);
-        if (one.IsFailure)
+        if (!one.HasSucceeded(out var oneValue))
         {
-            return one.ToNewResult<IDocumentCommand>();
+            return one.PassUp<IDocumentCommand>();
         }
 
-        return other.IsFailure ? other.ToNewResult<IDocumentCommand>() : GenericResult<IDocumentCommand>.Success(build(one.Value, other.Value));
+        return !other.HasSucceeded(out var otherValue) ? other.PassUp<IDocumentCommand>() : Result<IDocumentCommand>.Succeeded(build(oneValue, otherValue));
     }
 
-    internal static IGenericResult<DocumentInfo> RelativeInfo(DocumentScope folder, DocumentInfo info)
+    [ReturnsResultCodeRange(20450, 20451)]
+    [ReturnsResultCodes(91010)]
+    internal static Result<DocumentInfo> RelativeInfo(DocumentScope folder, DocumentInfo info)
     {
         var relative = folder.Relative(info.Path);
-        return relative.IsFailure
-            ? relative.ToNewResult<DocumentInfo>()
-            : GenericResult<DocumentInfo>.Success(new DocumentInfo(
-                relative.Value, info.Length, info.ContentType, info.LastModified, info.ContentHash, info.Version, info.Metadata));
+        return !relative.HasSucceeded(out var relativeValue)
+            ? relative.PassUp<DocumentInfo>()
+            : Result<DocumentInfo>.Succeeded(new DocumentInfo(
+                relativeValue, info.Length, info.ContentType, info.LastModified, info.ContentHash, info.Version, info.Metadata));
     }
 
-    internal static IGenericResult<DocumentPage> RelativePage(DocumentScope folder, DocumentPage page)
+    [ReturnsResultCodeRange(20450, 20451)]
+    [ReturnsResultCodes(91010)]
+    internal static Result<DocumentPage> RelativePage(DocumentScope folder, DocumentPage page)
     {
         var items = new List<DocumentInfo>(page.Items.Count);
         foreach (var item in page.Items)
         {
             var relative = RelativeInfo(folder, item);
-            if (relative.IsFailure || relative.Value is null)
+            if (!relative.HasSucceeded(out var relativeValue) || relativeValue is null)
             {
-                return relative.ToNewResult<DocumentPage>();
+                return relative.PassUp<DocumentPage>();
             }
 
-            items.Add(relative.Value);
+            items.Add(relativeValue);
         }
 
-        return GenericResult<DocumentPage>.Success(new DocumentPage(items, page.Continuation));
+        return Result<DocumentPage>.Succeeded(new DocumentPage(items, page.Continuation));
     }
 
-    internal static IGenericResult<DocumentContent> RelativeContent(DocumentScope folder, DocumentContent content)
+    [ReturnsResultCodeRange(20450, 20451)]
+    [ReturnsResultCodes(91010)]
+    internal static Result<DocumentContent> RelativeContent(DocumentScope folder, DocumentContent content)
     {
         var relative = RelativeInfo(folder, content.Info);
-        if (relative.IsFailure || relative.Value is null)
+        if (!relative.HasSucceeded(out var relativeValue) || relativeValue is null)
         {
             content.Dispose();
-            return relative.ToNewResult<DocumentContent>();
+            return relative.PassUp<DocumentContent>();
         }
 
-        return GenericResult<DocumentContent>.Success(new DocumentContent(relative.Value, content.Content));
+        return Result<DocumentContent>.Succeeded(new DocumentContent(relativeValue, content.Content));
     }
 }

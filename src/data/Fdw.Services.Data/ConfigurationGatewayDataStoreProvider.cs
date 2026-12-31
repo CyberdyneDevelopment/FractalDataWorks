@@ -53,13 +53,14 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
     /// <param name="loggerFactory">The host's logger factory, when one is available.</param>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
-    public static IGenericResult<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+    [ReturnsResultCodes]
+    public static Result<IHostApplicationBuilder> Configure(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
         // Why: defer is the host claiming this phase to run at a position it chooses.
         // Stateless, so there is no flag to set - returning is the whole of it.
         if (defer)
         {
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
 
 
@@ -70,10 +71,10 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
         builder.Services.Configure<List<DataContainerFieldConfiguration>>(
             builder.Configuration.GetSection("DataStores:DataContainerField"));
 
-        var logger = loggerFactory?.CreateLogger(typeof(ConfigurationGatewayDataStoreProvider)) ?? NullLogger.Instance;
-        DataStoreTypesLog.ConfiguredOptionsBindings(logger);
+        var logger = loggerFactory?.CreateLogger(typeof(ConfigurationGatewayDataStoreProvider)).ForOwner<ConfigurationGatewayDataStoreProvider>() ?? NullLogger<ConfigurationGatewayDataStoreProvider>.Instance;
+        DataStoreTypesLog<ConfigurationGatewayDataStoreProvider>.ConfiguredOptionsBindings(logger);
 
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     /// <summary>
@@ -84,13 +85,14 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
     /// <param name="loggerFactory">The host's logger factory, when one is available.</param>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
-    public static IGenericResult<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+    [ReturnsResultCodes]
+    public static Result<IHostApplicationBuilder> Register(IHostApplicationBuilder builder, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
         // Why: defer is the host claiming this phase to run at a position it chooses.
         // Stateless, so there is no flag to set - returning is the whole of it.
         if (defer)
         {
-            return GenericResult<IHostApplicationBuilder>.Success(builder);
+            return Result<IHostApplicationBuilder>.Succeeded(builder);
         }
 
         var services = builder.Services;
@@ -133,10 +135,10 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
 
         // Register runs pre-Build, so there is no container to resolve a logger from — the factory the
         // host hands in is the only source available in this phase.
-        var logger = loggerFactory?.CreateLogger(typeof(ConfigurationGatewayDataStoreProvider)) ?? NullLogger.Instance;
-        DataStoreTypesLog.RegisteredInfrastructureServices(logger);
+        var logger = loggerFactory?.CreateLogger(typeof(ConfigurationGatewayDataStoreProvider)).ForOwner<ConfigurationGatewayDataStoreProvider>() ?? NullLogger<ConfigurationGatewayDataStoreProvider>.Instance;
+        DataStoreTypesLog<ConfigurationGatewayDataStoreProvider>.RegisteredInfrastructureServices(logger);
 
-        return GenericResult<IHostApplicationBuilder>.Success(builder);
+        return Result<IHostApplicationBuilder>.Succeeded(builder);
     }
 
     /// <summary>
@@ -152,13 +154,15 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
     /// <param name="loggerFactory">The host's logger factory, when one is available.</param>
     /// <param name="force">Run regardless of the skip flag and whether the phase has already run.</param>
     /// <param name="defer">Claim the phase without running it: the collect skips it and the next explicit call runs it.</param>
-    public static IGenericResult<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public static Result<IHost> Initialize(IHost host, ILoggerFactory? loggerFactory = null, bool force = false, bool defer = false)
     {
         // Why: defer is the host claiming this phase to run at a position it chooses.
         // Stateless, so there is no flag to set - returning is the whole of it.
         if (defer)
         {
-            return GenericResult<IHost>.Success(host);
+            return Result<IHost>.Succeeded(host);
         }
 
         using var scope = host.Services.CreateScope();
@@ -170,9 +174,9 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
         // DataStoreService domain attaches them in its own Initialize, but "DataStore" sorts before "DataStoreService" in the generated category order, so that had not run yet when the
         // stores were loaded and every store failed to compose. The attach is idempotent, so the later one is harmless.
         var attached = DataDomainRegistrations.AttachDataStoreKinds(scope.ServiceProvider);
-        if (attached.IsFailure)
+        if (!attached.IsSuccess)
         {
-            return attached.ToNewResult<IHost>();
+            return attached.PassUp<IHost>();
         }
 
         // The elevation is opened and closed around this read, by the domain that needs it: a
@@ -183,108 +187,111 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
             scope.ServiceProvider.GetRequiredService<IAuthenticationContextAccessor>()))
         {
 #pragma warning disable VSTHRD002
-            var loaded = LoadStores(scope.ServiceProvider, logger).GetAwaiter().GetResult();
+            var loaded = LoadStores(scope.ServiceProvider, logger, CancellationToken.None).GetAwaiter().GetResult();
 #pragma warning restore VSTHRD002
-            if (loaded.IsFailure)
+            if (!loaded.IsSuccess)
             {
-                return loaded.ToNewResult<IHost>();
+                return loaded.PassUp<IHost>();
             }
         }
 
-        return GenericResult<IHost>.Success(host);
+        return Result<IHost>.Succeeded(host);
     }
 
     [ConventionOverride(MaxCyclomaticComplexity = 25)]
-    internal static async Task<IGenericResult> LoadStores(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    internal static async Task<Result> LoadStores(
         IServiceProvider services,
-        ILogger<ConfigurationGatewayDataStoreProvider> logger)
+        ILogger<ConfigurationGatewayDataStoreProvider> logger,
+        CancellationToken cancellationToken)
     {
         var configProvider = services.GetRequiredService<DataStoreConfigurationProvider>();
         // The structure without the descriptions (FDW-10803): nothing here shows one, and a broken text or an unset language must not stop the host.
-        var configResult = await configProvider.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers).ConfigureAwait(false);
-        if (!configResult.IsSuccess)
+        var configResult = await configProvider.Get(ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+        if (!configResult.HasSucceeded(out var config))
         {
-            DataStoreTypesLog.OptionsBindingSummary(logger, 0, 0, 0, 0);
-            return GenericResult.Failure(DataStoreProviderLog.ContainerCreationFailed(logger, "all", "Initialize", configResult.FailureReason().Message));
+            DataStoreTypesLog<ConfigurationGatewayDataStoreProvider>.OptionsBindingSummary(logger, 0, 0, 0, 0);
+            return configResult.Caused(DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.ContainerCreationFailed(logger, "all", "Initialize", configResult.IsFailure ? configResult.FailureReason().Message : configResult.CurrentMessage ?? string.Empty)).WithoutValue();
         }
 
         // A data store that cannot be composed from its rows fails the load: the header row alone has no paths or containers, so keeping it would list a store that nothing can use.
         var dataStores = new List<Fdw.Services.Connections.IDataStoreImplementationConfiguration>();
-        foreach (var shallow in configResult.Value!)
+        foreach (var shallow in config!)
         {
             if (string.IsNullOrWhiteSpace(shallow.Name)) continue;
             // By Id: this read sees every tenant's stores, and two tenants may use one name (FDW-10875).
-            var composed = await configProvider.Get(shallow.Id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers).ConfigureAwait(false);
-            if (composed.IsFailure)
+            var composed = await configProvider.Get(shallow.Id, ConfigurationLevels.WholeAggregate, ConfigurationReadOptions.WithoutFilledMembers, cancellationToken).ConfigureAwait(false);
+            if (!composed.HasSucceeded(out var composedValue))
             {
-                return GenericResult.Failure(DataStoreProviderLog.ContainerCreationFailed(logger, shallow.Name, "Initialize", composed.FailureReason().Message));
+                return composed.Caused(DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.ContainerCreationFailed(logger, shallow.Name, "Initialize", (composed.IsFailure ? composed.FailureReason().Message : composed.CurrentMessage ?? string.Empty))).WithoutValue();
             }
 
-            if (composed.Value is null)
+            if (composedValue is null)
             {
-                return GenericResult.Failure(DataStoreProviderLog.DataStoreComposedNothing(logger, shallow.Name));
+                return Failure.From(DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.DataStoreComposedNothing(logger, shallow.Name));
             }
 
-            dataStores.Add(composed.Value);
+            dataStores.Add(composedValue);
         }
 
         var dataPaths = dataStores.SelectMany(ds => ds.Paths ?? []).ToList();
         var dataContainers = dataPaths.SelectMany(p => p.Containers ?? []).ToList();
         var dataContainerFields = dataContainers.SelectMany(c => c.Fields ?? []).ToList();
 
-        DataStoreTypesLog.OptionsBindingSummary(logger, dataStores.Count, dataPaths.Count, dataContainers.Count, dataContainerFields.Count);
+        DataStoreTypesLog<ConfigurationGatewayDataStoreProvider>.OptionsBindingSummary(logger, dataStores.Count, dataPaths.Count, dataContainers.Count, dataContainerFields.Count);
 
         var storeNames = dataStores.Where(d => !string.IsNullOrWhiteSpace(d.Name)).Select(d => d.Name);
-        DataStoreTypesLog.AvailableDataStoreNames(logger, string.Join(", ", storeNames));
+        DataStoreTypesLog<ConfigurationGatewayDataStoreProvider>.AvailableDataStoreNames(logger, string.Join(", ", storeNames));
 
         var containerNames = dataContainers.Where(c => !string.IsNullOrWhiteSpace(c.Name)).Select(c => c.Name);
-        DataStoreTypesLog.AvailableContainerNames(logger, string.Join(", ", containerNames));
+        DataStoreTypesLog<ConfigurationGatewayDataStoreProvider>.AvailableContainerNames(logger, string.Join(", ", containerNames));
 
         foreach (var ds in dataStores.Where(d => !string.IsNullOrWhiteSpace(d.Name)))
         {
             if (string.IsNullOrEmpty(ds.Implementation))
             {
-                DataStoreTypesLog.DataStoreMissingImplementation(logger, ds.Name);
+                DataStoreTypesLog<ConfigurationGatewayDataStoreProvider>.DataStoreMissingImplementation(logger, ds.Name);
                 continue;
             }
 
-            DataStoreTypesLog.DataStoreLoaded(logger, ds.Id, ds.Name, ds.Implementation);
+            DataStoreTypesLog<ConfigurationGatewayDataStoreProvider>.DataStoreLoaded(logger, ds.Id, ds.Name, ds.Implementation);
         }
 
         foreach (var path in dataPaths.Where(p => !string.IsNullOrWhiteSpace(p.Name)))
         {
-            DataStoreTypesLog.DataPathLoaded(logger, path.Id, path.Name);
+            DataStoreTypesLog<ConfigurationGatewayDataStoreProvider>.DataPathLoaded(logger, path.Id, path.Name);
         }
 
         foreach (var container in dataContainers.Where(c => !string.IsNullOrWhiteSpace(c.Name)))
         {
-            DataStoreTypesLog.DataContainerLoaded(logger, container.Id, container.Name);
+            DataStoreTypesLog<ConfigurationGatewayDataStoreProvider>.DataContainerLoaded(logger, container.Id, container.Name);
         }
 
         foreach (var field in dataContainerFields.Where(f => !string.IsNullOrWhiteSpace(f.Name)))
         {
-            DataStoreTypesLog.FieldLoaded(logger, field.Id, field.Name, field.DataType ?? string.Empty);
+            DataStoreTypesLog<ConfigurationGatewayDataStoreProvider>.FieldLoaded(logger, field.Id, field.Name, field.DataType ?? string.Empty);
         }
 
         foreach (var ds in dataStores.Where(d => !string.IsNullOrWhiteSpace(d.Name)))
         {
             var pathNameList = string.Join(", ", (ds.Paths ?? []).Select(sp => sp.Name));
-            DataStoreTypesLog.DataStoreHierarchy(logger, ds.Name, ds.Id, pathNameList);
+            DataStoreTypesLog<ConfigurationGatewayDataStoreProvider>.DataStoreHierarchy(logger, ds.Name, ds.Id, pathNameList);
 
             foreach (var path in (ds.Paths ?? []))
             {
                 var containerNameList = string.Join(", ", (path.Containers ?? []).Select(pc => pc.Name));
-                DataStoreTypesLog.PathHierarchy(logger, path.Name, path.Id, containerNameList);
+                DataStoreTypesLog<ConfigurationGatewayDataStoreProvider>.PathHierarchy(logger, path.Name, path.Id, containerNameList);
 
                 foreach (var container in (path.Containers ?? []))
                 {
-                    DataStoreTypesLog.ContainerQualifiedName(logger, ds.Name, path.Name, container.Name);
+                    DataStoreTypesLog<ConfigurationGatewayDataStoreProvider>.ContainerQualifiedName(logger, ds.Name, path.Name, container.Name);
                 }
             }
         }
 
-        DataStoreTypesLog.DataStoreTypesInitialized(logger, DataStoreTypes.All().Count, dataStores.Count(c => !string.IsNullOrWhiteSpace(c.Name)));
-        return GenericResult.Success();
+        DataStoreTypesLog<ConfigurationGatewayDataStoreProvider>.DataStoreTypesInitialized(logger, DataStoreTypes.All().Count, dataStores.Count(c => !string.IsNullOrWhiteSpace(c.Name)));
+        return Result.Succeeded();
     }
 
     // ============================================================
@@ -341,45 +348,51 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
     /// A store the host declared is answered from the gateway's own stores, as <see cref="Get(string, CancellationToken)"/> does. Any other is its
     /// row, read as the caller, so one the caller cannot see is not found (FDW-4253): the tree is not built to say so.
     /// </remarks>
-    public async Task<IGenericResult<DataStoreReference>> GetReference(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<DataStoreReference>> GetReference(string name, CancellationToken cancellationToken = default)
     {
-        DataStoreProviderLog.TraceGetDataStoreEntry(_logger, name);
+        DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.TraceGetDataStoreEntry(_logger, name);
 
         if (_gatewayProvider is not null)
         {
             var gw = _gatewayProvider.Get(ConfigurationConnectionName);
-            var gwStore = gw.IsSuccess
-                ? gw.Value!.DataStores.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))
-                : null;
+            if (!gw.HasSucceeded(out var gwValue) || gwValue is null)
+                return gw.PassUp<DataStoreReference>();
+
+            var gwStore = gwValue.DataStores.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
             if (gwStore is not null)
-                return GenericResult<DataStoreReference>.Success(new DataStoreReference(gwStore.Name, gwStore.ConnectionId, gwStore.DeclaredByHost));
+                return Result<DataStoreReference>.Succeeded(new DataStoreReference(gwStore.Name, gwStore.ConnectionId, gwStore.DeclaredByHost));
         }
 
         return await _coreProvider.GetReference(name, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IDataStore>> Get(string name, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataStore>> Get(string name, CancellationToken cancellationToken = default)
     {
-        DataStoreProviderLog.TraceGetDataStoreEntry(_logger, name);
+        DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.TraceGetDataStoreEntry(_logger, name);
 
         if (_gatewayProvider is not null)
         {
             var gw = _gatewayProvider.Get(ConfigurationConnectionName);
-            var gwStore = gw.IsSuccess
-                ? gw.Value!.DataStores.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))
-                : null;
+            if (!gw.HasSucceeded(out var gwValue) || gwValue is null)
+                return gw.PassUp<IDataStore>();
+
+            var gwStore = gwValue.DataStores.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
             if (gwStore is not null)
             {
-                DataStoreProviderLog.DataStoreRetrieved(_logger, name);
-                return GenericResult<IDataStore>.Success(gwStore);
+                DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.DataStoreRetrieved(_logger, name);
+                return Result<IDataStore>.Succeeded(gwStore);
             }
 
             // Built once for the caller's partition and kept until a container the build read is written, not on
             // every command (FDW-992). The build composes the store from reads through this same gateway, which
             // is how it knows what to drop the store on. A host whose gateway offers no such cache, or that has
             // no gateway at all, builds as it always did.
-            if (gw.IsSuccess && gw.Value is IDerivedConfigurationCache derived)
+            if (gwValue is IDerivedConfigurationCache derived)
             {
                 return await derived.Derive(
                     name, () => _coreProvider.Get(name, cancellationToken), HasContainers, cancellationToken)
@@ -395,54 +408,59 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
     private static bool HasContainers(IDataStore store) => store.Paths.Any(path => path.Containers.Count > 0);
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IReadOnlyList<IDataStore>>> Get(CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<IDataStore>>> Get(CancellationToken cancellationToken = default)
     {
-        DataStoreProviderLog.TraceGetAllDataStoresEntry(_logger);
+        DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.TraceGetAllDataStoresEntry(_logger);
         var stores = await Load(cancellationToken).ConfigureAwait(false);
-        if (stores.IsFailure)
+        if (!stores.HasSucceeded(out var storesValue))
             return stores;
 
         // Load answers a success only with the list it built (a new List of the stores, possibly empty), never with no value, so there is no absence to pass on here.
-        DataStoreProviderLog.AllDataStoresRetrieved(_logger, stores.Value!.Count);
+        DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.AllDataStoresRetrieved(_logger, storesValue!.Count);
         return stores;
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IDataStore>> Get(Guid id, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataStore>> Get(Guid id, CancellationToken cancellationToken = default)
     {
-        DataStoreProviderLog.TraceGetDataStoreByIdEntry(_logger, id);
+        DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.TraceGetDataStoreByIdEntry(_logger, id);
         var name = await ConfiguredDataStoreProvider.NameOf(_dataStoreConfigProvider, id, _logger, cancellationToken).ConfigureAwait(false);
 
         // Only a row that is not there is "not found" here; a failed read and a row without a name keep their own failure (FDW-5875).
         if (name.IsFailure && FailureCategory.IsMissing(name))
         {
-            return GenericResult<IDataStore>.Failure(
-                DataServiceResultCodes.ByName("DataStoreNotFound"),
-                _logger,
-                ResultDetails.Create().With("DataStoreId", id));
+            return name.Chain(DataServiceResultCodes.ByName("DataStoreNotFound"), _logger, ResultDetails.Create().With("DataStoreId", id)).PassUp<IDataStore>();
         }
 
-        if (name.IsFailure || name.Value is not { } storeName)
-            return name.ToNewResult<IDataStore>();
+        if (!name.HasSucceeded(out var nameValue) || nameValue is not { } storeName)
+            return name.PassUp<IDataStore>();
 
         return await Get(storeName, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
-    public async Task<IGenericResult<IDataNodePath>> Get(string dataStoreName, string pathName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataNodePath>> Get(string dataStoreName, string pathName, CancellationToken cancellationToken = default)
     {
         var storeResult = await Get(dataStoreName, cancellationToken).ConfigureAwait(false);
-        if (!storeResult.IsSuccess || storeResult.Value is null) return storeResult.ToNewResult<IDataNodePath>();
+        if (!storeResult.HasSucceeded(out var store) || store is null) return storeResult.PassUp<IDataNodePath>();
 
-        var pathResult = storeResult.Value.Path(pathName);
-        if (!pathResult.IsSuccess)
-            DataStoreLoaderLog.PathNotFoundAddressed(_logger, pathName, dataStoreName);
+        var pathResult = store.Path(pathName);
+        if (!pathResult.HasSucceeded(out _))
+            DataStoreLoaderLog<ConfigurationGatewayDataStoreProvider>.PathNotFoundAddressed(_logger, pathName, dataStoreName);
 
         return pathResult;
     }
 
     /// <inheritdoc/>
-    public Task<IGenericResult<IDataContainer>> Get(string dataStoreName, string pathName, string containerName, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public Task<Result<IDataContainer>> Get(string dataStoreName, string pathName, string containerName, CancellationToken cancellationToken = default)
         => Get(dataStoreName, pathName, containerName, [], cancellationToken);
 
     /// <inheritdoc/>
@@ -451,21 +469,24 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
     /// caller until a table it read is written, under a key of its own: the result is a container and is never kept as the store, whose tree is the
     /// complete child set.
     /// </remarks>
-    public async Task<IGenericResult<IDataContainer>> Get(
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IDataContainer>> Get(
         string dataStoreName, string pathName, string containerName, IReadOnlyCollection<string> joinedContainers, CancellationToken cancellationToken = default)
     {
-        DataStoreProviderLog.TraceGetDataStoreEntry(_logger, dataStoreName);
+        DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.TraceGetDataStoreEntry(_logger, dataStoreName);
 
         if (_gatewayProvider is not null)
         {
             var gw = _gatewayProvider.Get(ConfigurationConnectionName);
-            var gwStore = gw.IsSuccess
-                ? gw.Value!.DataStores.FirstOrDefault(s => string.Equals(s.Name, dataStoreName, StringComparison.OrdinalIgnoreCase))
-                : null;
+            if (!gw.HasSucceeded(out var gwValue) || gwValue is null)
+                return gw.PassUp<IDataContainer>();
+
+            var gwStore = gwValue.DataStores.FirstOrDefault(s => string.Equals(s.Name, dataStoreName, StringComparison.OrdinalIgnoreCase));
             if (gwStore is not null)
                 return Located(gwStore.Path(pathName), pathName, containerName, dataStoreName);
 
-            if (gw.IsSuccess && gw.Value is IDerivedConfigurationCache derived)
+            if (gwValue is IDerivedConfigurationCache derived)
             {
                 var names = new[] { containerName }.Concat(joinedContainers).Distinct(StringComparer.Ordinal).OrderBy(n => n, StringComparer.Ordinal);
                 var kept = string.Join("|", dataStoreName, pathName, string.Join(",", names));
@@ -484,10 +505,13 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
 
     // A container the recorded read did not find is looked up for the pipeline run whose work is running here, and held for that run only (FDW-7988). Outside a
     // run, for a store the host declared (answered above), for a read that broke and for a provider built without the lookup, the recorded answer stands.
-    private async Task<IGenericResult<IDataContainer>> OrUnrecorded(
-        string dataStoreName, string pathName, string containerName, IGenericResult<IDataContainer> recorded, CancellationToken cancellationToken)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    [ReturnsCodesOfArgument(nameof(recorded))]
+    private async Task<Result<IDataContainer>> OrUnrecorded(
+        string dataStoreName, string pathName, string containerName, Result<IDataContainer> recorded, CancellationToken cancellationToken)
     {
-        if (recorded.IsSuccess || !FailureCategory.IsMissing(recorded) || RunContainers.Current is not { } run || _unrecorded?.Value is not { } lookup)
+        if (recorded.HasSucceeded(out _) || !FailureCategory.IsMissing(recorded) || RunContainers.Current is not { } run || _unrecorded?.Value is not { } lookup)
             return recorded;
 
         return await run.Hold(
@@ -497,17 +521,20 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
     }
 
     // The container a store holds in a path, with the failure logged as it is when the whole store is walked.
-    private IGenericResult<IDataContainer> Located(IGenericResult<IDataNodePath> pathResult, string pathName, string containerName, string dataStoreName)
+    [ReturnsResultCodeRange(30000, 39999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    [ReturnsCodesOfArgument(nameof(pathResult))]
+    private Result<IDataContainer> Located(Result<IDataNodePath> pathResult, string pathName, string containerName, string dataStoreName)
     {
-        if (!pathResult.IsSuccess || pathResult.Value is null)
+        if (!pathResult.HasSucceeded(out var path) || path is null)
         {
-            DataStoreLoaderLog.PathNotFoundAddressed(_logger, pathName, dataStoreName);
-            return pathResult.ToNewResult<IDataContainer>();
+            DataStoreLoaderLog<ConfigurationGatewayDataStoreProvider>.PathNotFoundAddressed(_logger, pathName, dataStoreName);
+            return pathResult.PassUp<IDataContainer>();
         }
 
-        var containerResult = pathResult.Value.Container(containerName);
-        if (!containerResult.IsSuccess)
-            DataStoreLoaderLog.ContainerNotFoundInPathAddressed(_logger, containerName, pathName, dataStoreName);
+        var containerResult = path.Container(containerName);
+        if (!containerResult.HasSucceeded(out _))
+            DataStoreLoaderLog<ConfigurationGatewayDataStoreProvider>.ContainerNotFoundInPathAddressed(_logger, containerName, pathName, dataStoreName);
 
         return containerResult;
     }
@@ -523,65 +550,65 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The assembled IDataStore tree, or the failure of the read that could not be made (FDW-3630): an empty tree says there are no stores, not that they could not be read.</returns>
-    public async Task<IGenericResult<IReadOnlyList<Fdw.Data.Abstractions.IDataStore>>> Load(CancellationToken ct = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<IReadOnlyList<Fdw.Data.Abstractions.IDataStore>>> Load(CancellationToken ct = default)
     {
-        DataStoreProviderLog.LoadStarted(_logger);
+        DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.LoadStarted(_logger);
 
         var coreResult = await CoreStores(ct).ConfigureAwait(false);
-        if (!coreResult.IsSuccess)
+        if (!coreResult.HasSucceeded(out var core) || core is null)
         {
-            return GenericResult<IReadOnlyList<Fdw.Data.Abstractions.IDataStore>>.Failure(
-                new[]
-                {
-                    DataStoreProviderLog.LoadFailed(
-                        _logger,
-                        new InvalidOperationException(coreResult.FailureReason().Message),
-                        coreResult.FailureReason().Message)
-                }.Concat(coreResult.Messages));
+            var reason = coreResult.IsFailure ? coreResult.FailureReason().Message : coreResult.CurrentMessage ?? string.Empty;
+            return coreResult.Caused(DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.LoadFailed(_logger, new InvalidOperationException(reason), reason)).WithoutValue().PassUp<IReadOnlyList<Fdw.Data.Abstractions.IDataStore>>();
         }
 
-        var composedStores = coreResult.Value ?? [];
+        var composedStores = core;
         var totalPaths = composedStores.Sum(s => s.Paths.Count);
         var totalContainers = composedStores.Sum(s => s.Paths.Sum(p => p.Containers.Count));
 
         var result = new List<Fdw.Data.Abstractions.IDataStore>(composedStores);
         var merged = MergeConfigurationGatewayDataStores(result);
-        if (merged.IsFailure)
-            return merged.ToNewResult<IReadOnlyList<Fdw.Data.Abstractions.IDataStore>>();
+        if (!merged.IsSuccess)
+            return merged.PassUp<IReadOnlyList<Fdw.Data.Abstractions.IDataStore>>();
 
-        DataStoreProviderLog.LoadCompleted(_logger, result.Count, totalPaths, totalContainers);
-        return GenericResult<IReadOnlyList<Fdw.Data.Abstractions.IDataStore>>.Success(result);
+        DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.LoadCompleted(_logger, result.Count, totalPaths, totalContainers);
+        return Result<IReadOnlyList<IDataStore>>.Succeeded(result);
     }
 
     // Every configured store, built once for the caller's partition and kept until a table the load read is written, as one store is (FDW-10477).
     // The key carries no store name, and its value type differs from a store's, so it is no store's entry. A load that shows no container is not kept.
-    private Task<IGenericResult<IReadOnlyList<Fdw.Data.Abstractions.IDataStore>>> CoreStores(CancellationToken ct)
-    {
-        var gateway = _gatewayProvider?.Get(ConfigurationConnectionName);
-        return gateway is { IsSuccess: true, Value: IDerivedConfigurationCache derived }
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Task<Result<IReadOnlyList<Fdw.Data.Abstractions.IDataStore>>> CoreStores(CancellationToken ct)
+        => _gatewayProvider is not null && _gatewayProvider.Get(ConfigurationConnectionName).HasSucceeded(out var gateway) && gateway is IDerivedConfigurationCache derived
             ? derived.Derive(AllStores, () => _coreProvider.Get(ct), stores => stores.Any(HasContainers), ct)
             : _coreProvider.Get(ct);
-    }
 
-    private IGenericResult MergeConfigurationGatewayDataStores(List<Fdw.Data.Abstractions.IDataStore> result)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    private Result MergeConfigurationGatewayDataStores(List<Fdw.Data.Abstractions.IDataStore> result)
     {
-        if (_gatewayProvider is null) return GenericResult.Success();
+        if (_gatewayProvider is null) return Result.Succeeded();
 
         IReadOnlyList<Fdw.Data.Abstractions.IDataStore> configDbStores;
         try
         {
             var gw = _gatewayProvider.Get(ConfigurationConnectionName);
-            if (gw.IsFailure)
-                return GenericResult.Failure(new[] { DataStoreProviderLog.LoadFailed(_logger, new InvalidOperationException(gw.FailureReason().Message), gw.FailureReason().Message) }.Concat(gw.Messages));
+            if (!gw.HasSucceeded(out var gwValue))
+            {
+                var reason = gw.IsFailure ? gw.FailureReason().Message : gw.CurrentMessage ?? string.Empty;
+                return gw.Caused(DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.LoadFailed(_logger, new InvalidOperationException(reason), reason)).WithoutValue();
+            }
 
-            configDbStores = gw.Value!.DataStores ?? [];
+            configDbStores = gwValue!.DataStores ?? [];
         }
         catch (Exception ex)
         {
-            return GenericResult.Failure(DataStoreProviderLog.LoadFailed(_logger, ex, "ConfigurationDb DataStores read failed"));
+            return Failure.From(DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.LoadFailed(_logger, ex, "ConfigurationDb DataStores read failed"));
         }
 
-        if (configDbStores.Count == 0) return GenericResult.Success();
+        if (configDbStores.Count == 0) return Result.Succeeded();
 
         var existingNames = new HashSet<string>(
             result.Where(s => !string.IsNullOrWhiteSpace(s.Name)).Select(s => s.Name),
@@ -591,10 +618,10 @@ public sealed class ConfigurationGatewayDataStoreProvider : IDataStoreProvider
             if (string.IsNullOrWhiteSpace(store.Name)) continue;
             if (existingNames.Contains(store.Name)) continue;
             result.Add(store);
-            DataStoreProviderLog.DataStoreRegistered(_logger, store.Name, "configuration-gateway");
+            DataStoreProviderLog<ConfigurationGatewayDataStoreProvider>.DataStoreRegistered(_logger, store.Name, "configuration-gateway");
         }
 
-        return GenericResult.Success();
+        return Result.Succeeded();
     }
 
 }

@@ -21,20 +21,30 @@ public abstract class ApiKeyKindBase : TypeOptionBase<ApiKeyKindBase>, IApiKeyKi
     public abstract string Credential { get; }
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<bool>> Recognises(IServiceProvider services, string rawKey, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<bool>> Recognises(IServiceProvider services, string rawKey, CancellationToken cancellationToken = default);
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<ApiKeyValidation>> Validate(IServiceProvider services, string rawKey, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<ApiKeyValidation>> Validate(IServiceProvider services, string rawKey, CancellationToken cancellationToken = default);
 
     /// <inheritdoc />
     public abstract string? RequiredPermission(IApiKeyAuthenticationConfiguration configuration);
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<ApiKeyMinted>> Mint(IServiceProvider services, ApiKeyMint mint, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<ApiKeyMinted>> Mint(IServiceProvider services, ApiKeyMint mint, CancellationToken cancellationToken = default);
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<IReadOnlyList<ApiKeyHeld>>> List(IServiceProvider services, Guid userId, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result<IReadOnlyList<ApiKeyHeld>>> List(IServiceProvider services, Guid userId, CancellationToken cancellationToken = default);
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult> Revoke(IServiceProvider services, Guid userId, Guid keyId, CancellationToken cancellationToken = default);
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public abstract Task<Result> Revoke(IServiceProvider services, Guid userId, Guid keyId, CancellationToken cancellationToken = default);
 }

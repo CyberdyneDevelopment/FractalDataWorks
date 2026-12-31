@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Fdw.Collections;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Testing.DataTests.Abstractions.Logging;
 using Microsoft.Extensions.Logging;
@@ -52,14 +53,16 @@ public abstract class DataTestKeywordBase : TypeOptionBase<DataTestKeywordBase>,
         => [.. Words.Where(word => string.Equals(word.Language, language, StringComparison.Ordinal)).Select(word => word.Word), .. WordsInEveryLanguage];
 
     /// <inheritdoc />
-    public virtual IGenericResult<IDataTestStep> Parse(DataTestStepText text, ILogger logger)
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public virtual Result<IDataTestStep> Parse(DataTestStepText text, ILogger logger)
     {
         foreach (var phrase in Phrases)
         {
-            if (phrase.TryMatch(text.Text, out var captures)) return phrase.Read(Name, captures, text, logger);
+            if (phrase.TryMatch(text.Text, out var captures)) return phrase.Read(Name, captures, text, logger.ForOwner<DataTestPhrase>());
         }
 
-        return GenericResult<IDataTestStep>.Failure(DataTestGrammarLog.NoPhraseReads(
-            logger, Name, text.Text, string.Join("; ", Phrases.Select(phrase => phrase.Pattern))));
+        return Failure.From(DataTestGrammarLog<DataTestKeywordBase>.NoPhraseReads(
+            logger.ForOwner<DataTestKeywordBase>(), Name, text.Text, string.Join("; ", Phrases.Select(phrase => phrase.Pattern))));
     }
 }

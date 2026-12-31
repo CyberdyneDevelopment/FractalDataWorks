@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Fdw.Results.Testing;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Etl.Graphs;
@@ -43,10 +44,10 @@ public sealed class PipelineRunClaimsTests
     {
         var pipelineId = Guid.NewGuid();
 
-        var claim = PipelineRunClaims.For(Request(pipelineId, testRows: 10), Graph(3, "Refuse"), Limits, NullLogger.Instance);
+        var claim = PipelineRunClaims.For(Request(pipelineId, testRows: 10), Graph(3, "Refuse"), Limits, NullLogger<PipelineRunClaimsTests>.Instance);
 
-        claim.IsSuccess.ShouldBeTrue(claim.CurrentMessage);
-        claim.Value!.Cap.ShouldBe(new PipelineRunCap($"pipeline/{pipelineId}", 3, true));
+        claim.HasSucceeded(out var claimValue).ShouldBeTrue(claim.CurrentMessage);
+        claimValue!.Cap.ShouldBe(new PipelineRunCap($"pipeline/{pipelineId}", 3, true));
     }
 
     [Fact]
@@ -54,10 +55,10 @@ public sealed class PipelineRunClaimsTests
     [Trait("Category", "Etl")]
     public void APipelineThatCannotBeReadAsAGraphHasNoCap()
     {
-        var claim = PipelineRunClaims.For(Request(Guid.NewGuid()), Mock.Of<IPipelineImplementationConfiguration>(), Limits, NullLogger.Instance);
+        var claim = PipelineRunClaims.For(Request(Guid.NewGuid()), Mock.Of<IPipelineImplementationConfiguration>(), Limits, NullLogger<PipelineRunClaimsTests>.Instance);
 
-        claim.IsSuccess.ShouldBeTrue(claim.CurrentMessage);
-        claim.Value!.Cap.ShouldBeNull();
+        claim.HasSucceeded(out var claimValue).ShouldBeTrue(claim.CurrentMessage);
+        claimValue!.Cap.ShouldBeNull();
     }
 
     [Fact]
@@ -69,10 +70,10 @@ public sealed class PipelineRunClaimsTests
         var graph = Graph(3, "Queue");
         graph.Components.Add(new PipelineComponentConfiguration { Name = "rebuild", ComponentType = "ExecuteSql", DataStoreName = "Warehouse", ScriptText = "UPDATE dbo.Totals SET Done = 1" });
 
-        var claim = PipelineRunClaims.For(Request(Guid.NewGuid()), graph, Limits, NullLogger.Instance);
+        var claim = PipelineRunClaims.For(Request(Guid.NewGuid()), graph, Limits, NullLogger<PipelineRunClaimsTests>.Instance);
 
-        claim.IsSuccess.ShouldBeTrue(claim.CurrentMessage);
-        claim.Value!.ServerLimit.ShouldBe(8);
+        claim.HasSucceeded(out var claimValue).ShouldBeTrue(claim.CurrentMessage);
+        claimValue!.ServerLimit.ShouldBe(8);
     }
 
     [Fact]
@@ -86,9 +87,9 @@ public sealed class PipelineRunClaimsTests
         {
             var graph = Graph(3, "Queue");
             graph.Components.Add(new PipelineComponentConfiguration { Name = name, ComponentType = "ExecuteSql", DataStoreName = "Warehouse", ScriptText = "UPDATE dbo.Totals SET Done = 1" });
-            var claim = PipelineRunClaims.For(Request(Guid.NewGuid()), graph, Limits, NullLogger.Instance);
-            claim.IsSuccess.ShouldBeTrue(claim.CurrentMessage);
-            claims.Add(claim.Value!);
+            var claim = PipelineRunClaims.For(Request(Guid.NewGuid()), graph, Limits, NullLogger<PipelineRunClaimsTests>.Instance);
+            claim.HasSucceeded(out var claimValue).ShouldBeTrue(claim.CurrentMessage);
+            claims.Add(claimValue!);
         }
 
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
@@ -109,10 +110,10 @@ public sealed class PipelineRunClaimsTests
         graph.Variables.Add(new PipelineVariableConfiguration { Name = "Count", DataType = "Int32", ValueText = "seven" });
         graph.Components.Add(new PipelineComponentConfiguration { Name = "src", ComponentType = "DataSetSource", DataSetName = "{{Count}}", BatchSize = 2 });
 
-        var claim = PipelineRunClaims.For(Request(Guid.NewGuid()), graph, Limits, NullLogger.Instance);
+        var claim = PipelineRunClaims.For(Request(Guid.NewGuid()), graph, Limits, NullLogger<PipelineRunClaimsTests>.Instance);
 
-        claim.IsSuccess.ShouldBeTrue(claim.CurrentMessage);
-        claim.Value.ShouldNotBeNull().Cap.ShouldNotBeNull().Limit.ShouldBe(3);
+        claim.HasSucceeded(out var claimValue).ShouldBeTrue(claim.CurrentMessage);
+        claimValue.ShouldNotBeNull().Cap.ShouldNotBeNull().Limit.ShouldBe(3);
     }
 
     [Fact]
@@ -124,10 +125,10 @@ public sealed class PipelineRunClaimsTests
         var graph = Graph(3, "Queue");
         graph.Components.Add(new PipelineComponentConfiguration { Name = "orders", ComponentType = "ContainerDestination", DataStoreName = "Warehouse", PathName = "dbo", ContainerName = "Orders" });
 
-        var claim = PipelineRunClaims.For(Request(Guid.NewGuid()), graph, Limits, NullLogger.Instance);
+        var claim = PipelineRunClaims.For(Request(Guid.NewGuid()), graph, Limits, NullLogger<PipelineRunClaimsTests>.Instance);
 
-        claim.IsSuccess.ShouldBeTrue(claim.CurrentMessage);
-        claim.Value.ShouldNotBeNull().Cap.ShouldNotBeNull().Limit.ShouldBe(3);
+        claim.HasSucceeded(out var claimValue).ShouldBeTrue(claim.CurrentMessage);
+        claimValue.ShouldNotBeNull().Cap.ShouldNotBeNull().Limit.ShouldBe(3);
     }
 
     [Fact]
@@ -141,9 +142,9 @@ public sealed class PipelineRunClaimsTests
         {
             var graph = Graph(3, "Queue");
             graph.Components.Add(new PipelineComponentConfiguration { Name = name, ComponentType = "ContainerDestination", DataStoreName = "Warehouse", PathName = "dbo", ContainerName = "Orders" });
-            var claim = PipelineRunClaims.For(Request(Guid.NewGuid()), graph, Limits, NullLogger.Instance);
-            claim.IsSuccess.ShouldBeTrue(claim.CurrentMessage);
-            claims.Add(claim.Value!);
+            var claim = PipelineRunClaims.For(Request(Guid.NewGuid()), graph, Limits, NullLogger<PipelineRunClaimsTests>.Instance);
+            claim.HasSucceeded(out var claimValue).ShouldBeTrue(claim.CurrentMessage);
+            claims.Add(claimValue!);
         }
 
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
@@ -161,9 +162,9 @@ public sealed class PipelineRunClaimsTests
     {
         var pipelineId = Guid.NewGuid();
 
-        var claim = PipelineRunClaims.For(Request(pipelineId, testRows: 1), Graph(1, "Queue"), Limits, NullLogger.Instance);
+        var claim = PipelineRunClaims.For(Request(pipelineId, testRows: 1), Graph(1, "Queue"), Limits, NullLogger<PipelineRunClaimsTests>.Instance);
 
-        claim.Value!.Cap.ShouldBe(new PipelineRunCap($"pipeline/{pipelineId}", 1, false));
+        claim.ShouldHaveSucceeded().Cap.ShouldBe(new PipelineRunCap($"pipeline/{pipelineId}", 1, false));
     }
 
     [Fact]
@@ -173,9 +174,9 @@ public sealed class PipelineRunClaimsTests
     {
         var pipeline = new GraphPipelineConfiguration { Name = "Monthly", MaxParallelRuns = 1, OverflowBehavior = "Queue", ClaimKeyTemplate = "chat:{{conversation}}" };
 
-        var claim = PipelineRunClaims.For(Request(Guid.NewGuid(), testRows: 1, new Dictionary<string, object?> { ["conversation"] = "c-9" }), pipeline, Limits, NullLogger.Instance);
+        var claim = PipelineRunClaims.For(Request(Guid.NewGuid(), testRows: 1, new Dictionary<string, object?> { ["conversation"] = "c-9" }), pipeline, Limits, NullLogger<PipelineRunClaimsTests>.Instance);
 
-        claim.Value.ShouldNotBeNull().StatedKey.ShouldBe("chat:c-9");
+        claim.ShouldHaveSucceeded().ShouldNotBeNull().StatedKey.ShouldBe("chat:c-9");
     }
 
     [Theory]
@@ -187,10 +188,10 @@ public sealed class PipelineRunClaimsTests
     {
         var pipeline = new GraphPipelineConfiguration { Name = "Monthly", MaxParallelRuns = 1, OverflowBehavior = "Queue", ClaimKeyTemplate = template };
 
-        var claim = PipelineRunClaims.For(Request(Guid.NewGuid(), testRows: 1), pipeline, Limits, NullLogger.Instance);
+        var claim = PipelineRunClaims.For(Request(Guid.NewGuid(), testRows: 1), pipeline, Limits, NullLogger<PipelineRunClaimsTests>.Instance);
 
-        claim.IsSuccess.ShouldBeTrue(claim.CurrentMessage);
-        claim.Value.ShouldNotBeNull().StatedKey.ShouldBeNull();
+        claim.HasSucceeded(out var claimValue).ShouldBeTrue(claim.CurrentMessage);
+        claimValue.ShouldNotBeNull().StatedKey.ShouldBeNull();
     }
 
     [Theory]
@@ -202,7 +203,7 @@ public sealed class PipelineRunClaimsTests
     [InlineData(1, "Delay", "overflowBehavior")]
     public void AGraphThatDoesNotStateItsParallelRunsFailsTheRunNamingTheValue(int maxParallelRuns, string overflowBehavior, string value)
     {
-        var claim = PipelineRunClaims.For(Request(Guid.NewGuid(), testRows: 1), Graph(maxParallelRuns, overflowBehavior), Limits, NullLogger.Instance);
+        var claim = PipelineRunClaims.For(Request(Guid.NewGuid(), testRows: 1), Graph(maxParallelRuns, overflowBehavior), Limits, NullLogger<PipelineRunClaimsTests>.Instance);
 
         claim.IsFailure.ShouldBeTrue();
         var message = claim.CurrentMessage.ShouldNotBeNull();
@@ -218,14 +219,14 @@ public sealed class PipelineRunClaimsTests
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
         var monthly = Guid.NewGuid();
         var first = await scheduler.Enter(
-            PipelineRunClaims.For(Request(monthly, 1), Graph(1, "Queue"), Limits, NullLogger.Instance).Value!,
+            PipelineRunClaims.For(Request(monthly, 1), Graph(1, "Queue"), Limits, NullLogger<PipelineRunClaimsTests>.Instance).ShouldHaveSucceeded(),
             TestContext.Current.CancellationToken);
 
         var again = scheduler.Enter(
-            PipelineRunClaims.For(Request(monthly, 1), Graph(1, "Queue"), Limits, NullLogger.Instance).Value!,
+            PipelineRunClaims.For(Request(monthly, 1), Graph(1, "Queue"), Limits, NullLogger<PipelineRunClaimsTests>.Instance).ShouldHaveSucceeded(),
             TestContext.Current.CancellationToken);
         var other = scheduler.Enter(
-            PipelineRunClaims.For(Request(Guid.NewGuid(), 1), Graph(1, "Queue"), Limits, NullLogger.Instance).Value!,
+            PipelineRunClaims.For(Request(Guid.NewGuid(), 1), Graph(1, "Queue"), Limits, NullLogger<PipelineRunClaimsTests>.Instance).ShouldHaveSucceeded(),
             TestContext.Current.CancellationToken);
 
         // A run that must start is waited for up to a guard only a broken scheduler reaches (the wait ends at once when it starts); a run that
@@ -243,7 +244,7 @@ public sealed class PipelineRunClaimsTests
     {
         var scheduler = new PipelineRunScheduler(TimeProvider.System);
         var monthly = Guid.NewGuid();
-        var claim = PipelineRunClaims.For(Request(monthly, 1), Graph(2, "Refuse"), Limits, NullLogger.Instance).Value!;
+        var claim = PipelineRunClaims.For(Request(monthly, 1), Graph(2, "Refuse"), Limits, NullLogger<PipelineRunClaimsTests>.Instance).ShouldHaveSucceeded();
         await scheduler.Enter(claim, TestContext.Current.CancellationToken);
         await scheduler.Enter(claim, TestContext.Current.CancellationToken);
 

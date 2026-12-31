@@ -33,34 +33,36 @@ public sealed class PlaceNames : IPlaceNames
     }
 
     /// <inheritdoc />
-    public async Task<IGenericResult<string>> Get(string placeKind, Guid placeId, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    public async Task<Result<string>> Get(string placeKind, Guid placeId, CancellationToken cancellationToken = default)
     {
         if (string.Equals(placeKind, PlaceKinds.Organization, StringComparison.Ordinal))
         {
             var organization = await _organizations.Get(placeId, cancellationToken).ConfigureAwait(false);
-            if (organization.IsFailure)
+            if (!organization.HasSucceeded(out var organizationValue))
             {
-                return organization.ToNewResult<string>();
+                return organization.PassUp<string>();
             }
 
-            return organization.Value is { } found
-                ? GenericResult<string>.Success(found.Name)
-                : GenericResult<string>.Failure(PlaceAncestryLog.OrganizationNotFound(_logger, placeId.ToString("D")));
+            return organizationValue is { } found
+                ? Result<string>.Succeeded(found.Name)
+                : Failure.From(PlaceAncestryLog<PlaceNames>.OrganizationNotFound(_logger, placeId.ToString("D")));
         }
 
         if (string.Equals(placeKind, PlaceKinds.Workspace, StringComparison.Ordinal))
         {
             var workspace = await _workspaces.Get(placeId, ConfigurationLevels.RecordOnly, cancellationToken).ConfigureAwait(false);
-            if (workspace.IsFailure)
+            if (!workspace.HasSucceeded(out var workspaceValue))
             {
-                return workspace.ToNewResult<string>();
+                return workspace.PassUp<string>();
             }
 
-            return workspace.Value is { IsDeleted: false } found
-                ? GenericResult<string>.Success(found.Name)
-                : GenericResult<string>.Failure(PlaceAncestryLog.WorkspaceNotFound(_logger, placeId.ToString("D")));
+            return workspaceValue is { IsDeleted: false } found
+                ? Result<string>.Succeeded(found.Name)
+                : Failure.From(PlaceAncestryLog<PlaceNames>.WorkspaceNotFound(_logger, placeId.ToString("D")));
         }
 
-        return GenericResult<string>.Failure(PlaceAncestryLog.NoScopeName(_logger, placeKind));
+        return Failure.From(PlaceAncestryLog<PlaceNames>.NoScopeName(_logger, placeKind));
     }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Fdw.MessageLogging;
 using Fdw.Results;
 using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Data.Configuration;
@@ -32,9 +33,9 @@ public sealed class SlotRole : ISlotRole
     public const string SlotKey = "slot";
 
     private readonly string? _roleFile;
-    private readonly ILogger _logger;
+    private readonly ILogger<SlotRole> _logger;
 
-    private SlotRole(string? roleFile, string? slotName, ILogger logger)
+    private SlotRole(string? roleFile, string? slotName, ILogger<SlotRole> logger)
     {
         _roleFile = roleFile;
         SlotName = slotName;
@@ -45,32 +46,36 @@ public sealed class SlotRole : ISlotRole
     public string? SlotName { get; }
 
     /// <summary>Builds the gate for the host this process is.</summary>
+    /// <typeparam name="TOwner">The class whose logger is passed.</typeparam>
     /// <param name="logger">The logger.</param>
     /// <returns>The gate, or why a host that is on a slot cannot have one.</returns>
-    public static IGenericResult<ISlotRole> Create(ILogger logger)
+    [ReturnsResultCodes(61116, 91010)]
+    [ReturnsResultCodeRange(61110, 61112)]
+    public static Result<ISlotRole> Create<TOwner>(ILogger<TOwner> logger)
     {
         if (SlotFile.DeclaredPath() is not { } declared)
         {
-            SlotRoleLog.GateNotOnSlot(logger);
-            return GenericResult<ISlotRole>.Success(new SlotRole(null, null, logger));
+            SlotRoleLog<TOwner>.GateNotOnSlot(logger);
+            return Result<ISlotRole>.Succeeded(new SlotRole(null, null, logger.ForOwner<SlotRole>()));
         }
 
         var read = SlotFile.Read(declared, logger);
-        if (read.IsFailure || read.Value is not { } file)
-            return read.ToNewResult<ISlotRole>();
+        if (!read.HasSucceeded(out var readValue) || readValue is not { } file)
+            return read.PassUp<ISlotRole>();
 
         if (!file.Values.TryGetValue(RoleFileKey, out var roleFile))
-            return GenericResult<ISlotRole>.Failure(SlotRoleLog.RoleFileNotStated(logger, file.FilePath));
+            return Failure.From(SlotRoleLog<TOwner>.RoleFileNotStated(logger, file.FilePath));
 
-        SlotRoleLog.GateOnSlot(logger, roleFile);
-        return GenericResult<ISlotRole>.Success(new SlotRole(roleFile, file.Values.TryGetValue(SlotKey, out var slot) ? slot : null, logger));
+        SlotRoleLog<TOwner>.GateOnSlot(logger, roleFile);
+        return Result<ISlotRole>.Succeeded(new SlotRole(roleFile, file.Values.TryGetValue(SlotKey, out var slot) ? slot : null, logger.ForOwner<SlotRole>()));
     }
 
     /// <inheritdoc />
-    public IGenericResult<bool> BackgroundWorkMayRun()
+    [ReturnsResultCodeRange(61117, 61118)]
+    public Result<bool> BackgroundWorkMayRun()
     {
         if (_roleFile is null)
-            return GenericResult<bool>.Success(true);
+            return Result<bool>.Succeeded(true);
 
         string content;
         try
@@ -79,16 +84,16 @@ public sealed class SlotRole : ISlotRole
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            return GenericResult<bool>.Failure(SlotRoleLog.RoleFileUnreadable(_logger, _roleFile, ex.Message));
+            return Failure.From(SlotRoleLog<SlotRole>.RoleFileUnreadable(_logger, _roleFile, ex.Message));
         }
 
-        SlotRoleLog.RoleRead(_logger, _roleFile, content);
+        SlotRoleLog<SlotRole>.RoleRead(_logger, _roleFile, content);
 
         if (string.Equals(content, Live, StringComparison.Ordinal))
-            return GenericResult<bool>.Success(true);
+            return Result<bool>.Succeeded(true);
 
         return string.Equals(content, Standby, StringComparison.Ordinal)
-            ? GenericResult<bool>.Success(false)
-            : GenericResult<bool>.Failure(SlotRoleLog.RoleFileSaysUnknown(_logger, _roleFile, content));
+            ? Result<bool>.Succeeded(false)
+            : Failure.From(SlotRoleLog<SlotRole>.RoleFileSaysUnknown(_logger, _roleFile, content));
     }
 }

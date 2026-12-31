@@ -21,11 +21,12 @@ public static class ScheduleTimeZone
     /// <param name="timeZoneId">The zone the caller stated, or <see langword="null"/> when the request does not state one.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success when no zone is stated or the stated zone resolves; otherwise a 400-class refusal naming the value.</returns>
-    public static IGenericResult Check(string? timeZoneId, ILogger logger)
+    [ReturnsResultCodes(21006)]
+    public static Result Check(string? timeZoneId, ILogger logger)
     {
         if (timeZoneId is null)
         {
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
 
         if (string.IsNullOrWhiteSpace(timeZoneId))
@@ -36,7 +37,7 @@ public static class ScheduleTimeZone
         try
         {
             TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-            return GenericResult.Success();
+            return Result.Succeeded();
         }
         catch (TimeZoneNotFoundException ex)
         {
@@ -52,12 +53,13 @@ public static class ScheduleTimeZone
     /// <param name="timeZoneId">The stated zone; <see langword="null"/> when the request left it out.</param>
     /// <param name="logger">The logger the refusal is written to.</param>
     /// <returns>Success, or the coded refusal that names the value (an empty value when none was stated).</returns>
-    public static IGenericResult Require(string? timeZoneId, ILogger logger) =>
+    [ReturnsResultCodes(21006)]
+    public static Result Require(string? timeZoneId, ILogger logger) =>
         timeZoneId is null
             ? Refuse(logger, string.Empty, "the schedule does not state its time zone")
             : Check(timeZoneId, logger);
 
-    private static IGenericResult Refuse(ILogger logger, string timeZoneId, string reason) =>
-        GenericResult.Failure(SchedulingResultCodes.ByName("ScheduleTimeZoneInvalid"), logger,
-            ResultDetails.Create("TimeZoneId", timeZoneId, "Reason", reason));
+    [ReturnsResultCodes(21006)]
+    private static Result Refuse(ILogger logger, string timeZoneId, string reason) =>
+        Failure.From(SchedulingResultCodes.ByName("ScheduleTimeZoneInvalid"), logger, ResultDetails.Create("TimeZoneId", timeZoneId, "Reason", reason));
 }

@@ -105,7 +105,7 @@ public sealed class FlowExecutePipelineTargetTests
         var graph = new GraphPipelineConfiguration { Name = "Sample" };
         graph.Variables.Add(new PipelineVariableConfiguration { Name = "Chosen", DataType = "String", ValueText = "Cleanup" });
         graph.Components.Add(component);
-        return [.. GraphComponentValidator.Problems(graph, [], NullLogger.Instance).Select(problem => problem.Reason)];
+        return [.. GraphComponentValidator.Problems(graph, [], NullLogger<FlowExecutePipelineTargetTests>.Instance).Select(problem => problem.Reason)];
     }
 
     [Fact]

@@ -16,7 +16,7 @@ public sealed class StepMethodsTests
     {
         var methods = await StepMethods.Of(new TwoAuthorityStep(), TwoAuthorityStep.Settings("corp"), TestContext.Current.CancellationToken);
 
-        methods.Value.ShouldBe(["mfa"]);
+        methods.ShouldHaveSucceeded().ShouldBe(["mfa"]);
     }
 
     [Fact]
@@ -24,7 +24,7 @@ public sealed class StepMethodsTests
     {
         var methods = await StepMethods.Of(new TwoAuthorityStep(), TwoAuthorityStep.Settings("partner"), TestContext.Current.CancellationToken);
 
-        methods.Value.ShouldBe(["otp"]);
+        methods.ShouldHaveSucceeded().ShouldBe(["otp"]);
     }
 
     [Fact]
@@ -43,6 +43,6 @@ public sealed class StepMethodsTests
 
         var methods = await StepMethods.Of(step, TwoAuthorityStep.Settings("corp"), TestContext.Current.CancellationToken);
 
-        methods.Value.ShouldBe(["pwd"]);
+        methods.ShouldHaveSucceeded().ShouldBe(["pwd"]);
     }
 }

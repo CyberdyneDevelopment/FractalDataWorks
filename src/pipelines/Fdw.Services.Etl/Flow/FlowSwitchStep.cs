@@ -20,7 +20,7 @@ public sealed class FlowSwitchStep : IFlowDecision
     private readonly string _variable;
     private readonly IReadOnlyList<string> _outcomes;
     private readonly bool _hasOtherwise;
-    private readonly ILogger _logger;
+    private readonly ILogger<Graphs.Building.FlowBuildContext> _logger;
 
     /// <summary>Initializes a new instance of the <see cref="FlowSwitchStep"/> class.</summary>
     /// <param name="name">The step's name.</param>
@@ -28,7 +28,7 @@ public sealed class FlowSwitchStep : IFlowDecision
     /// <param name="outcomes">The outcomes; each is an output.</param>
     /// <param name="hasOtherwise">Whether a value no outcome names fires the output <c>otherwise</c>.</param>
     /// <param name="logger">The logger.</param>
-    public FlowSwitchStep(string name, string variable, IReadOnlyList<string> outcomes, bool hasOtherwise, ILogger? logger = null)
+    public FlowSwitchStep(string name, string variable, IReadOnlyList<string> outcomes, bool hasOtherwise, ILogger<Graphs.Building.FlowBuildContext>? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(variable);
@@ -36,7 +36,7 @@ public sealed class FlowSwitchStep : IFlowDecision
         _variable = variable;
         _outcomes = outcomes;
         _hasOtherwise = hasOtherwise;
-        _logger = logger ?? NullLogger.Instance;
+        _logger = logger ?? NullLogger<Graphs.Building.FlowBuildContext>.Instance;
         Outputs = hasOtherwise ? [.. outcomes, SwitchComponentType.Otherwise] : outcomes;
     }
 
@@ -47,17 +47,18 @@ public sealed class FlowSwitchStep : IFlowDecision
     public IReadOnlyList<string> Outputs { get; }
 
     /// <inheritdoc />
-    public Task<IGenericResult> Run(FlowStepContext context, CancellationToken cancellationToken = default)
+    [ReturnsResultCodeRange(21037, 21038)]
+    public Task<Result> Run(FlowStepContext context, CancellationToken cancellationToken = default)
     {
         if (!context.Variables.TryGet(_variable, out var read) || read is null)
         {
-            return Task.FromResult<IGenericResult>(GenericResult.Failure(FlowLog.SwitchVariableMissing(_logger, Name, _variable)));
+            return Task.FromResult<Result>(Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.SwitchVariableMissing(_logger, Name, _variable)));
         }
 
         var value = Convert.ToString(read, CultureInfo.InvariantCulture) ?? string.Empty;
         if (Judge(value) is not { } fired)
         {
-            return Task.FromResult<IGenericResult>(GenericResult.Failure(FlowLog.SwitchOutcomeUnmatched(_logger, Name, value)));
+            return Task.FromResult<Result>(Failure.From(FlowLog<Graphs.Building.FlowBuildContext>.SwitchOutcomeUnmatched(_logger, Name, value)));
         }
 
         foreach (var output in Outputs)
@@ -65,7 +66,7 @@ public sealed class FlowSwitchStep : IFlowDecision
             FlowFired.Set(context.Variables, Name, output, string.Equals(output, fired, StringComparison.Ordinal));
         }
 
-        return Task.FromResult(GenericResult.Success());
+        return Task.FromResult(Result.Succeeded());
     }
 
     // The switch's own rule: the case that equals the value fires; none equals it, and the step states an otherwise, so that fires; none and no otherwise, nothing fires and the step fails.

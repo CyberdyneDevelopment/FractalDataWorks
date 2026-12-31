@@ -20,10 +20,10 @@ public sealed class PipelineRunClaimKeyTemplateTests
     [Trait("Category", "DataIntegrity")]
     public void ATemplateTakesEachNamedParametersValueAsText()
     {
-        var expanded = PipelineRunClaimKeyTemplate.Expand("chat:{{conversation}}:{{round}}", Values(("conversation", "c-9"), ("round", 3)), NullLogger.Instance);
+        var expanded = PipelineRunClaimKeyTemplate.Expand("chat:{{conversation}}:{{round}}", Values(("conversation", "c-9"), ("round", 3)), NullLogger<PipelineRunClaimKeyTemplateTests>.Instance);
 
-        expanded.IsSuccess.ShouldBeTrue(expanded.CurrentMessage);
-        expanded.Value.ShouldBe("chat:c-9:3");
+        expanded.HasSucceeded(out var expandedValue).ShouldBeTrue(expanded.CurrentMessage);
+        expandedValue.ShouldBe("chat:c-9:3");
     }
 
     [Fact]
@@ -31,7 +31,7 @@ public sealed class PipelineRunClaimKeyTemplateTests
     [Trait("Category", "DataIntegrity")]
     public void AParameterNameIsReadWithoutRegardToCase()
     {
-        PipelineRunClaimKeyTemplate.Expand("{{Conversation}}", Values(("conversation", "c-9")), NullLogger.Instance).Value.ShouldBe("c-9");
+        PipelineRunClaimKeyTemplate.Expand("{{Conversation}}", Values(("conversation", "c-9")), NullLogger<PipelineRunClaimKeyTemplateTests>.Instance).ShouldHaveSucceeded().ShouldBe("c-9");
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed class PipelineRunClaimKeyTemplateTests
     [Trait("Category", "DataIntegrity")]
     public void ATemplateWithNoPlaceholderIsTheKeyItself()
     {
-        PipelineRunClaimKeyTemplate.Expand("nightly-load", Values(), NullLogger.Instance).Value.ShouldBe("nightly-load");
+        PipelineRunClaimKeyTemplate.Expand("nightly-load", Values(), NullLogger<PipelineRunClaimKeyTemplateTests>.Instance).ShouldHaveSucceeded().ShouldBe("nightly-load");
     }
 
     [Theory]
@@ -50,7 +50,7 @@ public sealed class PipelineRunClaimKeyTemplateTests
     [InlineData("   ")]
     public void AParameterThatHasNoValueRefusesTheKeyNamingIt(string? value)
     {
-        var expanded = PipelineRunClaimKeyTemplate.Expand("chat:{{conversation}}", Values(("conversation", value)), NullLogger.Instance);
+        var expanded = PipelineRunClaimKeyTemplate.Expand("chat:{{conversation}}", Values(("conversation", value)), NullLogger<PipelineRunClaimKeyTemplateTests>.Instance);
 
         expanded.IsFailure.ShouldBeTrue();
         expanded.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60872");
@@ -62,7 +62,7 @@ public sealed class PipelineRunClaimKeyTemplateTests
     [Trait("Category", "DataIntegrity")]
     public void AParameterTheRunDidNotStateRefusesTheKeyNamingIt()
     {
-        var expanded = PipelineRunClaimKeyTemplate.Expand("chat:{{conversation}}", Values(("round", 1)), NullLogger.Instance);
+        var expanded = PipelineRunClaimKeyTemplate.Expand("chat:{{conversation}}", Values(("round", 1)), NullLogger<PipelineRunClaimKeyTemplateTests>.Instance);
 
         expanded.IsFailure.ShouldBeTrue();
         expanded.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60872");
@@ -77,7 +77,7 @@ public sealed class PipelineRunClaimKeyTemplateTests
     [InlineData("chat:{{ }}")]
     public void ATemplateWithAnUnclosedOrNamelessPlaceholderIsRefusedWithItsCode(string template)
     {
-        var expanded = PipelineRunClaimKeyTemplate.Expand(template, Values(("conversation", "c-9")), NullLogger.Instance);
+        var expanded = PipelineRunClaimKeyTemplate.Expand(template, Values(("conversation", "c-9")), NullLogger<PipelineRunClaimKeyTemplateTests>.Instance);
 
         expanded.IsFailure.ShouldBeTrue();
         expanded.Messages.Select(message => message.Code).ShouldContain("PIPELINERUNCLAIM-60873");

@@ -30,10 +30,12 @@ public static class GraphDataSetCycles
     /// <param name="readSources">Answers, for a batch of data set names, the names each reads. A name left out of the answer is a data set that does not exist or reads nothing.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The cycle or the depth found, or the failure of a read.</returns>
-    public static async Task<IGenericResult<GraphDataSetCycleResult>> Find(
+    [ReturnsResultCodes(91010)]
+    [ReturnsCodesOfArgument(nameof(readSources))]
+    public static async Task<Result<GraphDataSetCycleResult>> Find(
         string start,
         IReadOnlyList<string> startReads,
-        Func<IReadOnlyCollection<string>, CancellationToken, Task<IGenericResult<IReadOnlyDictionary<string, IReadOnlyList<string>>>>> readSources,
+        Func<IReadOnlyCollection<string>, CancellationToken, Task<Result<IReadOnlyDictionary<string, IReadOnlyList<string>>>>> readSources,
         CancellationToken cancellationToken = default)
     {
         var edges = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase)
@@ -44,20 +46,20 @@ public static class GraphDataSetCycles
         while (frontier.Count > 0)
         {
             var read = await readSources(frontier, cancellationToken).ConfigureAwait(false);
-            if (read.IsFailure || read.Value is null)
+            if (!read.HasSucceeded(out var readValue) || readValue is null)
             {
-                return read.ToNewResult<GraphDataSetCycleResult>();
+                return read.PassUp<GraphDataSetCycleResult>();
             }
 
             foreach (var name in frontier)
             {
-                edges[name] = read.Value.TryGetValue(name, out var reads) ? [.. reads.Distinct(StringComparer.OrdinalIgnoreCase)] : [];
+                edges[name] = readValue.TryGetValue(name, out var reads) ? [.. reads.Distinct(StringComparer.OrdinalIgnoreCase)] : [];
             }
 
             frontier = [.. frontier.SelectMany(name => Unseen(edges[name], edges)).Distinct(StringComparer.OrdinalIgnoreCase)];
         }
 
-        return GenericResult<GraphDataSetCycleResult>.Success(Walk(start, edges));
+        return Result<GraphDataSetCycleResult>.Succeeded(Walk(start, edges));
     }
 
     private static List<string> Unseen(IReadOnlyList<string> names, Dictionary<string, IReadOnlyList<string>> edges) =>

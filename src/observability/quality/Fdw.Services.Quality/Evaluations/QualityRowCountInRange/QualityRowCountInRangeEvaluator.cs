@@ -14,7 +14,7 @@ public sealed class QualityRowCountInRangeEvaluator : QualityEvaluatorBase<Quali
     /// <summary>Initializes a new instance of the <see cref="QualityRowCountInRangeEvaluator"/> class.</summary>
     /// <param name="configuration">The evaluation's configuration.</param>
     /// <param name="logger">The logger.</param>
-    public QualityRowCountInRangeEvaluator(QualityRowCountInRangeEvaluationConfiguration configuration, ILogger logger)
+    public QualityRowCountInRangeEvaluator(QualityRowCountInRangeEvaluationConfiguration configuration, ILogger<QualityRowCountInRangeEvaluator> logger)
         : base(configuration, logger)
     {
     }

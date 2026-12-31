@@ -36,7 +36,8 @@ public sealed class InListValidationRuleType : ValidationRuleTypeBase
 
     /// <inheritdoc/>
     [ConventionOverride(MaxCyclomaticComplexity = 20)]  // Validation logic — parameter parsing, type conversions, field validation
-    public override Task<IGenericResult<ValidationRuleResult>> Validate(
+    [ReturnsResultCodes(21001)]
+    public override Task<Result<ValidationRuleResult>> Validate(
         IReadOnlyDictionary<string, object?> record,
         IReadOnlyList<string> fields,
         IReadOnlyDictionary<string, object?> parameters,
@@ -47,8 +48,8 @@ public sealed class InListValidationRuleType : ValidationRuleTypeBase
 
         if (!parameters.TryGetValue("AllowedValues", out var allowedObj))
         {
-            return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-                GenericResult<ValidationRuleResult>.Failure(PipelineResultCodes.ByName("AllowedValuesRequired"), logger));
+            return Task.FromResult<Result<ValidationRuleResult>>(
+                Failure.From(PipelineResultCodes.ByName("AllowedValuesRequired"), logger));
         }
 
         var allowedValues = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -82,12 +83,11 @@ public sealed class InListValidationRuleType : ValidationRuleTypeBase
 
         if (errors.Count > 0)
         {
-            return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-                GenericResult<ValidationRuleResult>.Success(
-                    ValidationRuleResult.Failure("InList validation failed", errors)));
+            return Task.FromResult<Result<ValidationRuleResult>>(
+                Result<ValidationRuleResult>.Succeeded(ValidationRuleResult.Failure("InList validation failed", errors)));
         }
 
-        return Task.FromResult<IGenericResult<ValidationRuleResult>>(
-            GenericResult<ValidationRuleResult>.Success(ValidationRuleResult.Success()));
+        return Task.FromResult<Result<ValidationRuleResult>>(
+            Result<ValidationRuleResult>.Succeeded(ValidationRuleResult.Success()));
     }
 }

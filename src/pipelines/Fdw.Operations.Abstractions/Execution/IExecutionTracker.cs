@@ -18,6 +18,8 @@ namespace Fdw.Operations.Abstractions.Execution;
 /// in a tenant reaches that tenant's items only, and a caller with no tenant reaches none. An item the
 /// caller may not reach answers exactly as an item that does not exist.
 /// </remarks>
+[ReturnsResultCodeRange(20000, 139999)]
+[ReturnsResultCodeRange(150000, 159999)]
 public interface IExecutionTracker
 {
     /// <summary>
@@ -43,7 +45,7 @@ public interface IExecutionTracker
     /// <param name="parameters">The execution parameters.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The created execution item.</returns>
-    Task<IGenericResult<IExecutionItem>> CreateItem(
+    Task<Result<IExecutionItem>> CreateItem(
         IExecutionItemType itemType,
         string name,
         Guid? tenantId,
@@ -64,7 +66,7 @@ public interface IExecutionTracker
     /// <param name="actor">The user or system causing the transition.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or failure with reason.</returns>
-    Task<IGenericResult> TransitionState(
+    Task<Result> TransitionState(
         Guid executionItemId,
         IExecutionStateType newState,
         string? message = null,
@@ -81,7 +83,7 @@ public interface IExecutionTracker
     /// <param name="actor">The user or system causing the event.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult<IExecutionEvent>> RecordEvent(
+    Task<Result<IExecutionEvent>> RecordEvent(
         Guid executionItemId,
         string eventType,
         string? message = null,
@@ -98,7 +100,7 @@ public interface IExecutionTracker
     /// <param name="resultMessage">The result message.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult> Complete(
+    Task<Result> Complete(
         Guid executionItemId,
         bool success,
         string? resultCode = null,
@@ -107,8 +109,8 @@ public interface IExecutionTracker
 
     /// <summary>
     /// Ends an execution item in a terminal state (FDW-3787): the state a host's stop or loss gives it (Interrupted), the one a person's cancel gives it
-    /// (Cancelled), or the state a process state closes its item with (FDW-9505, <c>IProcessState.ClosesWith</c>). The state says whether the end was a
-    /// success. <see cref="Complete"/> is the shorthand for Completed or Failed.
+    /// (Cancelled), the one an outcome names (FDW-6065: Completed, Failed or Cancelled), or the state a process state closes its item with (FDW-9505,
+    /// <c>IProcessState.ClosesWith</c>). The state says whether the end was a success. <see cref="Complete"/> is the shorthand for Completed or Failed.
     /// </summary>
     /// <param name="executionItemId">The execution item ID.</param>
     /// <param name="finalState">The terminal state the item ends in; a state that is not terminal is refused.</param>
@@ -116,7 +118,7 @@ public interface IExecutionTracker
     /// <param name="resultMessage">The result message.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A result indicating success or failure.</returns>
-    Task<IGenericResult> Close(
+    Task<Result> Close(
         Guid executionItemId,
         IExecutionStateType finalState,
         string? resultCode = null,
@@ -130,7 +132,7 @@ public interface IExecutionTracker
     /// <param name="executionItemId">The execution item ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The held item; a failure when it is not one the caller may change, answered as not found, or when it could not be read.</returns>
-    Task<IGenericResult<HeldExecutionItem>> Hold(
+    Task<Result<HeldExecutionItem>> Hold(
         Guid executionItemId,
         CancellationToken cancellationToken = default);
 
@@ -147,7 +149,7 @@ public interface IExecutionTracker
     /// <param name="parent">The held parent, or null for a root item.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The held item, with the number its next event takes.</returns>
-    Task<IGenericResult<HeldExecutionItem>> CreateItem(
+    Task<Result<HeldExecutionItem>> CreateItem(
         ExecutionItemStart start,
         HeldExecutionItem? parent,
         CancellationToken cancellationToken = default);
@@ -162,7 +164,7 @@ public interface IExecutionTracker
     /// <param name="actor">The user or system causing the transition.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The held item in its new state.</returns>
-    Task<IGenericResult<HeldExecutionItem>> TransitionState(
+    Task<Result<HeldExecutionItem>> TransitionState(
         HeldExecutionItem item,
         IExecutionStateType newState,
         string? message = null,
@@ -185,7 +187,7 @@ public interface IExecutionTracker
     /// <param name="resultMessage">The result message.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The held item in its final state.</returns>
-    Task<IGenericResult<HeldExecutionItem>> Close(
+    Task<Result<HeldExecutionItem>> Close(
         HeldExecutionItem item,
         IExecutionStateType finalState,
         DateTimeOffset completedAt,
@@ -194,8 +196,8 @@ public interface IExecutionTracker
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Records a batch of events on a held item in one insert (FDW-9639), numbered in their order from the held item's next number, or from one read of its
-    /// newest number when the held item does not know it. An empty batch writes nothing.
+    /// Records a batch of events on a held item in one transaction (FDW-9639), an insert for each 100 of them. They are numbered in their
+    /// order from the held item's next number, or from one read of its newest number when the held item does not know it. An empty batch writes nothing.
     /// </summary>
     /// <remarks>
     /// When another writer took one of the numbers first, the newest number is read again and the batch is written after it, up to the number of attempts the
@@ -205,14 +207,14 @@ public interface IExecutionTracker
     /// <param name="events">The events, in the order they are numbered.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The held item, with the number its next event takes.</returns>
-    Task<IGenericResult<HeldExecutionItem>> RecordEvents(
+    Task<Result<HeldExecutionItem>> RecordEvents(
         HeldExecutionItem item,
         IReadOnlyList<ExecutionEventEntry> events,
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Writes the starts, events and ends of several held items in one transaction: the new items in one insert, parents first; one update for each item
-    /// the batch ends that it did not start, made only while the item is still in the state the caller holds; and every event in one insert. It writes what
+    /// Writes the starts, events and ends of several held items in one transaction: the new items, parents first; one update for each item the batch ends
+    /// that it did not start, made only while the item is still in the state the caller holds; and every event. An insert takes up to 100 rows. It writes what
     /// <see cref="CreateItem(ExecutionItemStart, HeldExecutionItem?, CancellationToken)"/>, <see cref="RecordEvents"/> and
     /// <see cref="Close(HeldExecutionItem, IExecutionStateType, DateTimeOffset, string?, string?, CancellationToken)"/> would write, in the order of the batch,
     /// and refuses what they would refuse.
@@ -225,7 +227,7 @@ public interface IExecutionTracker
     /// <param name="writes">The writes, one for each item, in order; an item a write starts under another the batch starts comes after it.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The held items as the batch wrote them, in the order of the writes.</returns>
-    Task<IGenericResult<IReadOnlyList<HeldExecutionItem>>> Write(
+    Task<Result<IReadOnlyList<HeldExecutionItem>>> Write(
         IReadOnlyList<ExecutionItemWrite> writes,
         CancellationToken cancellationToken = default);
 
@@ -235,7 +237,7 @@ public interface IExecutionTracker
     /// <param name="executionItemId">The execution item ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The execution item, or a failure result if not found.</returns>
-    Task<IGenericResult<IExecutionItem>> GetItem(
+    Task<Result<IExecutionItem>> GetItem(
         Guid executionItemId,
         CancellationToken cancellationToken = default);
 
@@ -245,7 +247,7 @@ public interface IExecutionTracker
     /// <param name="executionItemId">The execution item ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The list of events.</returns>
-    Task<IGenericResult<IReadOnlyList<IExecutionEvent>>> GetEvents(
+    Task<Result<IReadOnlyList<IExecutionEvent>>> GetEvents(
         Guid executionItemId,
         CancellationToken cancellationToken = default);
 
@@ -255,7 +257,7 @@ public interface IExecutionTracker
     /// <param name="parentId">The parent execution item ID.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The list of child execution items.</returns>
-    Task<IGenericResult<IReadOnlyList<IExecutionItem>>> GetChildren(
+    Task<Result<IReadOnlyList<IExecutionItem>>> GetChildren(
         Guid parentId,
         CancellationToken cancellationToken = default);
 
@@ -265,7 +267,7 @@ public interface IExecutionTracker
     /// <param name="correlationId">The correlation ID to search for.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>List of execution items with matching correlation ID.</returns>
-    Task<IGenericResult<IReadOnlyList<IExecutionItem>>> GetItems(
+    Task<Result<IReadOnlyList<IExecutionItem>>> GetItems(
         string correlationId,
         CancellationToken cancellationToken = default);
 
@@ -280,7 +282,7 @@ public interface IExecutionTracker
     /// <param name="rootId">Optional filter by root execution: the run itself and everything under it (FDW-1690).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Paged result of execution items.</returns>
-    Task<IGenericResult<IPagedResponse<IExecutionItem>>> ListExecutions(
+    Task<Result<IPagedResponse<IExecutionItem>>> ListExecutions(
         int page = 1,
         int pageSize = 50,
         IExecutionItemType? itemType = null,
@@ -304,7 +306,7 @@ public interface IExecutionTracker
     /// The latest run of each pipeline that has one the caller may see, by pipeline name. A pipeline that has no run, or none the caller may see, is
     /// absent from the answer: that is "none", not a failure.
     /// </returns>
-    Task<IGenericResult<IReadOnlyDictionary<string, IExecutionItem>>> GetLatestRuns(
+    Task<Result<IReadOnlyDictionary<string, IExecutionItem>>> GetLatestRuns(
         IReadOnlyCollection<string> pipelineNames,
         CancellationToken cancellationToken = default);
 
@@ -315,7 +317,7 @@ public interface IExecutionTracker
     /// <param name="subjectId">The configuration the items execute, or null for the items of every subject.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The items the caller reaches; none is an empty list.</returns>
-    Task<IGenericResult<IReadOnlyList<IExecutionItem>>> Running(
+    Task<Result<IReadOnlyList<IExecutionItem>>> Running(
         IExecutionItemType itemType,
         Guid? subjectId,
         CancellationToken cancellationToken = default);
@@ -328,7 +330,7 @@ public interface IExecutionTracker
     /// <param name="count">How many to read; a count below 1 is refused (OPERATIONS-20034).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>At most <paramref name="count"/> items the caller reaches, in order; fewer when the subject has fewer.</returns>
-    Task<IGenericResult<IReadOnlyList<IExecutionItem>>> NewestEnded(
+    Task<Result<IReadOnlyList<IExecutionItem>>> NewestEnded(
         IExecutionItemType itemType,
         Guid subjectId,
         int count,
@@ -341,7 +343,7 @@ public interface IExecutionTracker
     /// <param name="subjectId">The configuration the item executes.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>What was found: its <see cref="ExecutionItemFound.Found"/> is empty when the subject has no item the caller reaches, never null.</returns>
-    Task<IGenericResult<ExecutionItemFound>> Last(
+    Task<Result<ExecutionItemFound>> Last(
         IExecutionItemType itemType,
         Guid subjectId,
         CancellationToken cancellationToken = default);
@@ -356,7 +358,7 @@ public interface IExecutionTracker
     /// <param name="to">The end of the window, excluded; a window whose start is not before its end is refused (OPERATIONS-20031).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The items the caller reaches; none is an empty list.</returns>
-    Task<IGenericResult<IReadOnlyList<IExecutionItem>>> EndedBetween(
+    Task<Result<IReadOnlyList<IExecutionItem>>> EndedBetween(
         IExecutionItemType itemType,
         Guid? subjectId,
         DateTimeOffset from,

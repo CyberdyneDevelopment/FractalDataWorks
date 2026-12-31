@@ -22,7 +22,7 @@ public abstract class ListDataOptionPermissionsEndpointBase : DataOptionRuleServ
     /// <summary>Initializes a new instance of the <see cref="ListDataOptionPermissionsEndpointBase"/> class.</summary>
     /// <param name="logger">The logger of the concrete endpoint.</param>
     /// <param name="authContext">Who the caller is and the permissions they hold.</param>
-    protected ListDataOptionPermissionsEndpointBase(ILogger? logger, IAuthenticationContextAccessor authContext)
+    protected ListDataOptionPermissionsEndpointBase(ILogger<ListDataOptionPermissionsEndpointBase>? logger, IAuthenticationContextAccessor authContext)
         : base(logger)
     {
         _authContext = authContext;
@@ -32,10 +32,12 @@ public abstract class ListDataOptionPermissionsEndpointBase : DataOptionRuleServ
     protected override string RouteName => "ListDataOptionPermissions";
 
     /// <inheritdoc />
-    protected override Task<IGenericResult<List<string>>> Run(EmptyRequest request, CancellationToken cancellationToken)
-        => Task.FromResult<IGenericResult<List<string>>>(_authContext.Current is { IsAuthenticated: true } context
-            ? GenericResult<List<string>>.Success([.. context.Permissions.OrderBy(permission => permission, StringComparer.Ordinal)])
-            : GenericResult<List<string>>.Failure(DataOptionRulesLog.CallerNotIdentified(EndpointLogger, "permissions")));
+    [ReturnsResultCodeRange(20000, 139999)]
+    [ReturnsResultCodeRange(150000, 159999)]
+    protected override Task<Result<List<string>>> Run(EmptyRequest request, CancellationToken cancellationToken)
+        => Task.FromResult<Result<List<string>>>(_authContext.Current is { IsAuthenticated: true } context
+            ? Result<List<string>>.Succeeded([.. context.Permissions.OrderBy(permission => permission, StringComparer.Ordinal)])
+            : Failure.From(DataOptionRulesLog<DataOptionRuleContractEndpointBase<EmptyRequest, List<string>>>.CallerNotIdentified(EndpointLogger, "permissions")));
 
     /// <inheritdoc />
     public override void Configure()

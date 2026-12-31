@@ -16,11 +16,12 @@ public sealed class FindUsagesTranslator : SqlCommandTranslatorBase<FindUsagesCo
 {
     public FindUsagesTranslator() : base("FindUsages", "Stub. Full implementation pending.") { }
 
-    public override Task<IGenericResult<QueryResult<string>>> Translate(FindUsagesCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
+    [ReturnsResultCodes(90005)]
+    public override Task<Result<QueryResult<string>>> Translate(FindUsagesCommand command, ISqlWorkspace workspace, CancellationToken cancellationToken = default)
     {
         var logger = NullLogger<FindUsagesTranslator>.Instance;
-        FindUsagesTranslatorLog.Translating(logger, nameof(FindUsagesCommand));
-        return Task.FromResult<IGenericResult<QueryResult<string>>>(
-            GenericResult<QueryResult<string>>.Failure(FindUsagesTranslatorLog.NotYetImplemented(logger, nameof(FindUsagesCommand))));
+        FindUsagesTranslatorLog<FindUsagesTranslator>.Translating(logger, nameof(FindUsagesCommand));
+        return Task.FromResult<Result<QueryResult<string>>>(
+            Failure.From(FindUsagesTranslatorLog<FindUsagesTranslator>.NotYetImplemented(logger, nameof(FindUsagesCommand))));
     }
 }

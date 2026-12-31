@@ -24,7 +24,7 @@ public abstract class SchedulingCommandTranslatorBase<TNative> : ISchedulingComm
     {
         if (string.IsNullOrEmpty(name))
         {
-            SchedulingLog.TranslatorNameMissing(NullLogger<SchedulingCommandTranslatorBase<TNative>>.Instance);
+            SchedulingLog<SchedulingCommandTranslatorBase<TNative>>.TranslatorNameMissing(NullLogger<SchedulingCommandTranslatorBase<TNative>>.Instance);
             throw new ArgumentNullException(nameof(name));
         }
 
@@ -32,7 +32,7 @@ public abstract class SchedulingCommandTranslatorBase<TNative> : ISchedulingComm
         Name = name;
         DomainName = domainName;
 
-        SchedulingLog.TranslatorInitializing(
+        SchedulingLog<SchedulingCommandTranslatorBase<TNative>>.TranslatorInitializing(
             NullLogger<SchedulingCommandTranslatorBase<TNative>>.Instance, name, domainName);
     }
 
@@ -49,7 +49,10 @@ public abstract class SchedulingCommandTranslatorBase<TNative> : ISchedulingComm
     public string DomainName { get; }
 
     /// <inheritdoc />
-    public abstract Task<IGenericResult<TNative>> Translate(
+    [ReturnsResultCodeRange(20000, 29999)]
+    [ReturnsResultCodeRange(60000, 69999)]
+    [ReturnsResultCodeRange(90000, 99999)]
+    public abstract Task<Result<TNative>> Translate(
         ISchedulingCommand command,
         CancellationToken cancellationToken = default);
 }
