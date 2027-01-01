@@ -99,6 +99,10 @@ public partial class PipelineTypes : ServiceTypeCollectionBase<
             // (IDomainRecordProvider<DomainConfiguration>), which the netstandard2.0 interface cannot declare (FDW-4638).
             builder.Services.TryAddSingleton<PipelineServiceConfigurationProvider>(
                 sp => (PipelineServiceConfigurationProvider)sp.GetRequiredService<IPipelineConfigurationProvider>());
+            // What a workspace resource or note about a pipeline calls its subject (FDW-11242).
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSubjectLabelSource, PipelineSubjectLabelSource>(
+                sp => new PipelineSubjectLabelSource(() => sp.GetRequiredService<PipelineServiceConfigurationProvider>(), sp.GetService<ILogger<PipelineSubjectLabelSource>>())));
+            PipelineTypesLog<PipelineSubjectLabelSource>.SubjectLabelRegistered(loggerFactory?.CreateLogger<PipelineSubjectLabelSource>() ?? NullLogger<PipelineSubjectLabelSource>.Instance);
             builder.Services.TryAddSingleton<IScopableConfigurationProvider<IPipelineImplementationConfiguration>>(
                 sp => sp.GetRequiredService<PipelineServiceConfigurationProvider>());
             builder.Services.TryAddSingleton<IDomainConfigurationProvider<IPipelineImplementationConfiguration>>(

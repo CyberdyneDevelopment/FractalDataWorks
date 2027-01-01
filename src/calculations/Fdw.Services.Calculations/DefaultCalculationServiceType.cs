@@ -16,6 +16,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Fdw.Services.Workspaces;
 using Microsoft.Extensions.Options;
 using Fdw.Results;
 using Fdw.Services.Calculations.Logging;
@@ -76,6 +78,12 @@ public sealed class DefaultCalculationServiceType : CalculationServiceTypeBase
             builder.Services.AddDistributedMemoryCache();
 
             builder.Services.AddSingleton<ICalculationConfigurationProvider, CalculationConfigurationProvider>(sp => new CalculationConfigurationProvider(sp.GetRequiredService<ILogger<CalculationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), CalculationServiceTypes.ConfigurationConnection, "calc", "CalculationEntity", ConfigurationPlacementSource.From(sp), sp.GetRequiredService<IDescriptionWriter>(), sp.GetRequiredService<IDescriptionReader>(), sp.GetRequiredService<IDescriptionQueries>()));
+
+            // What a workspace resource or note about a calculation calls its subject (FDW-11242).
+            builder.Services.TryAddEnumerable(ServiceDescriptor.Scoped<IWorkspaceSubjectLabelSource, CalculationSubjectLabelSource>(
+                sp => new CalculationSubjectLabelSource(() => sp.GetRequiredService<ICalculationConfigurationProvider>(), sp.GetService<ILogger<CalculationSubjectLabelSource>>())));
+            CalculationRegistrationLog<CalculationSubjectLabelSource>.SubjectLabelRegistered(
+                loggerFactory?.CreateLogger<CalculationSubjectLabelSource>() ?? NullLogger<CalculationSubjectLabelSource>.Instance);
 
             builder.Services.AddSingleton<ICalculationVersionImplementationConfigurationProvider, CalculationVersionImplementationConfigurationProvider>(sp => new CalculationVersionImplementationConfigurationProvider(sp.GetRequiredService<ILogger<CalculationVersionImplementationConfigurationProvider>>(), sp.GetRequiredService<IConfigurationGatewayProvider>(), CalculationServiceTypes.ConfigurationConnection, "calc", "CalculationVersionConfiguration"));
             builder.Services.TryAddSingleton<CalculationVersionConfigurationProvider>(sp =>

@@ -617,6 +617,26 @@ public sealed class GraphPayloadMappingTests
     [Fact]
     [Trait("Priority", "P0")]
     [Trait("Category", "DataIntegrity")]
+    public async System.Threading.Tasks.Task AComputeThatStatesItsTransformationByNameIsLookedUp()
+    {
+        var id = System.Guid.NewGuid();
+        var provider = new Moq.Mock<Fdw.Data.Transformations.Configuration.ITransformationConfigurationProvider>();
+        provider.Setup(p => p.Get("Margin", Moq.It.IsAny<System.Threading.CancellationToken>()))
+            .ReturnsAsync(Fdw.Results.Result<Fdw.Data.Transformations.Configuration.ITransformationImplementationConfiguration>.Succeeded(
+                new Fdw.Data.Transformations.Configuration.BuiltTransformationConfiguration { Id = id, Name = "Margin" }));
+        var payload = Sample();
+        var compute = new GraphComponentPayload { Name = "calc", Kind = "Compute" };
+        compute.Settings["compute"] = Json("{\"transformation\":\"Margin\"}");
+        payload.Components.Add(compute);
+
+        var found = await GraphChainLookup.Resolve(new StageChainLookup(provider.Object, NullLogger<StageChainLookup>.Instance), payload, TestContext.Current.CancellationToken);
+
+        found["Margin"].ShouldBe(id);
+    }
+
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "DataIntegrity")]
     public void ASettingThatTakesItsValueFromAParameterIsStoredAsABindingAndWrittenBackAsOne()
     {
         var source = new GraphComponentPayload { Name = "src", Kind = "DataSetSource" };

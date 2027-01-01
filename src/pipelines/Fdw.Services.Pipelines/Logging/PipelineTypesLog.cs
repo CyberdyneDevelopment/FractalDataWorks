@@ -89,4 +89,10 @@ public static partial class PipelineTypesLog<T>
         Message = "The host registered the pipeline domain but no IHostPipelineRuns: the Host domain (Fdw.Services.Hosts, HostTypes) reads the host's PipelineRuns row and registers it, and it did not run; the host does not start",
         ClientMessage = "The host's pipeline runs were not read from its PipelineRuns row")]
     public static partial IGenericMessage HostPipelineRunsNotRegistered(ILogger<T> logger);
+
+    /// <summary>Logs that the pipeline's label source was registered with the workspace labels (FDW-11242).</summary>
+    /// <param name="logger">The logger that records the event.</param>
+    /// <returns>The structured <see cref="IGenericMessage"/> for the event.</returns>
+    [MessageLogging(EventId = 11774, Level = LogLevel.Trace, Message = "The label source of a workspace resource or note about a pipeline was registered")]
+    public static partial IGenericMessage SubjectLabelRegistered(ILogger<T> logger);
 }

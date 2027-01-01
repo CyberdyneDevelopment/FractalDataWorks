@@ -102,6 +102,22 @@ public sealed class StageComputeCheck
         }
     }
 
+    // The id of a Built transformation stated by name. One that is not found, not Built or not read stays out, and the reader refuses it.
+    internal async Task Find(string name, Dictionary<string, Guid> ids, CancellationToken cancellationToken)
+    {
+        var found = await _transformations.Get(name, cancellationToken).ConfigureAwait(false);
+        if (!found.HasSucceeded(out var foundValue))
+        {
+            found.LogAndEnd(reason => ComputeStageLog<StageChainLookup>.TransformationNotRead(_logger, reason.Message));
+            return;
+        }
+
+        if (foundValue is BuiltTransformationConfiguration built)
+        {
+            ids[name] = built.Id;
+        }
+    }
+
     // A transformation that writes tables is checked for its table bindings, output routes and single values; one that reads a record at
     // a time for its field inputs, and none of the table members may be stated.
     private List<(string Field, string Reason)> ModeProblems(PipelineCompute compute, BuiltTransformationConfiguration built)

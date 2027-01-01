@@ -33,7 +33,8 @@ that restrict assets and do not flow (PrivateAssets=all with an ExcludeAssets), 
 Directory.Build.props groups that apply to it; a consumer that has the package already keeps its own.
 
 Each member also carries the tree id it was built from at fdw/tree.txt inside the package, supplied from outside the
-project (CustomAfterMicrosoftCommonTargets), so no project file is edited for it.
+project (CustomAfterMicrosoftCommonTargets, and CustomAfterMicrosoftCommonCrossTargetingTargets for the outer build of a
+multi-targeted project), so no project file is edited for it.
 
 It edits the checkout it is pointed at, so it refuses one with uncommitted changes, and it refuses before writing
 anything when a version, a tree id or a member is missing. Nothing is guessed.
@@ -380,7 +381,8 @@ def commands(repo, members, release, tests, projects, run_tests=True):
     arguments, to run from the folder that holds src/ and tests/ (public/ in the repository, the root on the mirror)."""
     work = os.path.join(repo, BUILD_DIR)
     extra = ([f"-p:Version={release}"] if release else []) + [f"-p:CustomAfterMicrosoftCommonTargets={os.path.join(work, TARGETS)}",
-                                                               f"-p:FdwBuildSetDir={work}{os.sep}"]
+                                                              f"-p:CustomAfterMicrosoftCommonCrossTargetingTargets={os.path.join(work, TARGETS)}",
+                                                              f"-p:FdwBuildSetDir={work}{os.sep}"]
     # Each member is built, then packed with no build. A project that sets GeneratePackageOnBuild (every source generator does) is not built
     # by `dotnet pack` at all, so a pack alone finds no dll to put in the package (NU5019); the build is what makes the dll, and the pack
     # that follows takes it as it is. The same properties go to both, or the pack would rebuild.

@@ -58,6 +58,22 @@ public sealed class DataSetKeysTests
     private static Fdw.Results.Result Validate(IDataSetImplementationConfiguration dataSet) =>
         DataSetKeys.Validate(dataSet, NullLogger<DataSetKeysTests>.Instance);
 
+    // FDW-11214: a request can state "keyFields": null.
+    [Fact]
+    public void ANullListOfKeysIsNoKeys()
+    {
+        var unmarked = Simple();
+        unmarked.Fields = [new DataSetFieldConfiguration { Name = "Name", Ordinal = 0 }];
+        unmarked.KeyFields = null!;
+        var marked = Simple();
+        marked.KeyFields = null!;
+
+        Validate(unmarked).IsSuccess.ShouldBeTrue();
+        Validate(marked).Code!.Code.ShouldBe("DATASETKEY-20003");
+        DataSetKeys.OrderByFields(marked);
+        marked.KeyFields.ShouldBeEmpty();
+    }
+
     private static DataSetKeyFieldConfiguration Key(string name, int ordinal) => new() { KeyName = name, KeyType = "Surrogate", Ordinal = ordinal };
 
     private static SimpleDataSetConfiguration Simple(params DataSetKeyFieldConfiguration[] keys) => new()

@@ -10,8 +10,8 @@ using Fdw.Services.Pipelines.Clients.Abstractions;
 namespace Fdw.Services.Pipelines.Endpoints;
 
 /// <summary>
-/// Looks up the transformations the mappings of a graph's components name (FDW-1661, FDW-2000), the way a pipeline save looks up the ones its
-/// stages name.
+/// Looks up the transformations a graph's components name, in the mappings of their inputs (FDW-1661, FDW-2000) and in their Compute settings,
+/// the way a pipeline save looks up the ones its stages name.
 /// </summary>
 /// <remarks>
 /// Why one lookup: <see cref="StageChainLookup"/> resolves a chain's names to ids and says what is wrong with a chain. A component input states its
@@ -22,7 +22,9 @@ public static class GraphChainLookup
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    /// <summary>Finds the id of each transformation named by a mapping of a component of the graph.</summary>
+    private const string ComputeKind = "ComputeSpec";
+
+    /// <summary>Finds the id of each transformation named by a component of the graph.</summary>
     /// <param name="lookup">The chain lookup.</param>
     /// <param name="payload">The graph as the API states it.</param>
     /// <param name="cancellationToken">Cancels the lookup.</param>
@@ -30,13 +32,41 @@ public static class GraphChainLookup
     public static async Task<IReadOnlyDictionary<string, Guid>> Resolve(StageChainLookup lookup, GraphPayload payload, CancellationToken cancellationToken = default)
     {
         var maps = payload.Components.SelectMany(Maps).ToList();
-        if (maps.Count == 0)
+        var computeNames = payload.Components.SelectMany(ComputeNames).ToList();
+        if (maps.Count == 0 && computeNames.Count == 0)
         {
             return StageChains.None.Ids;
         }
 
-        var chains = await lookup.Resolve(payload.Name, null, maps, cancellationToken).ConfigureAwait(false);
+        var chains = await lookup.Resolve(payload.Name, null, maps, computeNames, cancellationToken).ConfigureAwait(false);
         return chains.Ids;
+    }
+
+    // The transformation names the component's Compute settings state.
+    private static IEnumerable<string> ComputeNames(GraphComponentPayload component)
+    {
+        var kind = ComponentTypes.ByName(component.Kind);
+        if (ReferenceEquals(kind, ComponentTypes.NotFound))
+        {
+            yield break;
+        }
+
+        foreach (var member in kind.Settings.Where(member => string.Equals(member.Kind, ComputeKind, StringComparison.Ordinal)))
+        {
+            if (Stated(component, member.Name) is { ValueKind: JsonValueKind.Object } element
+                && Text(element, "transformation") is { Length: > 0 } name)
+            {
+                yield return name;
+            }
+        }
+    }
+
+    private static JsonElement? Stated(GraphComponentPayload component, string setting)
+    {
+        var stated = component.Settings.FirstOrDefault(candidate => string.Equals(candidate.Key, setting, StringComparison.OrdinalIgnoreCase));
+        return stated.Value is null
+            ? null
+            : stated.Value is JsonElement json ? json : JsonSerializer.SerializeToElement(stated.Value, JsonOptions);
     }
 
     // The chains the component's mappings state, from every setting its kind marks as taking conversions. It reads only what the lookup needs; a
@@ -52,14 +82,7 @@ public static class GraphChainLookup
 
         foreach (var name in kind.Settings.Where(member => member.TakesConversions).Select(member => member.Name))
         {
-            var stated = component.Settings.FirstOrDefault(setting => string.Equals(setting.Key, name, StringComparison.OrdinalIgnoreCase));
-            if (stated.Value is null)
-            {
-                continue;
-            }
-
-            var element = stated.Value is JsonElement json ? json : JsonSerializer.SerializeToElement(stated.Value, JsonOptions);
-            if (element.ValueKind != JsonValueKind.Array)
+            if (Stated(component, name) is not { ValueKind: JsonValueKind.Array } element)
             {
                 continue;
             }

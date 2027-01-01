@@ -22,7 +22,7 @@ public static class DataSetKeys
     public static void OrderByFields(IDataSetImplementationConfiguration dataSet)
     {
         var fields = Live(dataSet).OrderBy(field => field.Ordinal).Select(field => field.Name).ToList();
-        dataSet.KeyFields = [.. dataSet.KeyFields.OrderBy(key => fields.IndexOf(key.KeyName))];
+        dataSet.KeyFields = [.. (dataSet.KeyFields ?? []).OrderBy(key => fields.IndexOf(key.KeyName))];
         for (var ordinal = 0; ordinal < dataSet.KeyFields.Count; ordinal++)
         {
             dataSet.KeyFields[ordinal].Ordinal = ordinal;
@@ -41,7 +41,8 @@ public static class DataSetKeys
 
         var marked = Marked(dataSet);
         var keyed = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var key in dataSet.KeyFields)
+        // A request can state the list as null, which is no keys.
+        foreach (var key in dataSet.KeyFields ?? [])
         {
             if (!marked.Contains(key.KeyName, StringComparer.Ordinal))
                 return Failure.From(DataSetKeyResultCodes.KeyForUnmarkedField, logger, ResultDetails.Create("name", dataSet.Name, "field", key.KeyName));

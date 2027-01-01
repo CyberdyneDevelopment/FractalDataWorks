@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Pipelines.Abstractions.Rights;
 
 namespace Fdw.Services.Scheduling;
@@ -34,7 +35,8 @@ public sealed class ScheduleRunRightsHolders : IRunRightsHolders
     [ReturnsResultCodeRange(150000, 159999)]
     public async Task<Result<IReadOnlyList<RunRightsHolder>>> Holders(CancellationToken cancellationToken = default)
     {
-        // Read as the system: a holder of another tenant counts too.
+        // Read as the system: a holder of another tenant counts too. Read from the store: one that another host just made counts too.
+        using (UncachedConfigurationReads.Begin())
         using (new SystemAuthenticationContextScope(_authentication))
         {
             // Without filled members: no description is used, and a system context has no language of its own to read one in.

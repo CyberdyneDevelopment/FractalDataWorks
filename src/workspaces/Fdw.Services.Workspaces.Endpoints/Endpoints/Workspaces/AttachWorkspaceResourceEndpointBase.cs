@@ -139,8 +139,8 @@ public abstract class AttachWorkspaceResourceEndpointBase
 
     /// <summary>Resolves a human label for the attached resource, from the package that owns its kind.</summary>
     /// <remarks>
-    /// The label is the one the owner of the kind states through <see cref="IWorkspaceSubjectLabelSource"/> (FDW-8978), read through <see cref="IWorkspaceSubjectLabels"/>: a data set, a data view, a connection and a
-    /// data store have one. A registered kind whose owner states none (Pipeline and Calculation, today) refuses with <c>WorkspaceItemTypeNotAttachable</c>, which says so, rather than falling back
+    /// The label is the one the owner of the kind states through <see cref="IWorkspaceSubjectLabelSource"/> (FDW-8978), read through <see cref="IWorkspaceSubjectLabels"/>: a data set, a data view, a connection, a
+    /// data store, a pipeline and a calculation have one. A registered kind whose owner states none, or whose package the host does not register, refuses with <c>WorkspaceItemTypeNotAttachable</c>, which says so, rather than falling back
     /// to the raw resource id as a label: inventing a name would read as a real label rather than as the gap it is. A resource that is not there, or was retired, refuses with
     /// <c>WorkspaceChildNotFound</c>.
     /// </remarks>

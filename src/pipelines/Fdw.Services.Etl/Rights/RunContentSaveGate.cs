@@ -10,6 +10,7 @@ using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Authorization.Abstractions;
 using Fdw.Services.Configuration;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Etl.Abstractions.Execution;
 using Fdw.Services.Etl.Execution;
 using Fdw.Services.Pipelines;
@@ -70,6 +71,8 @@ public sealed class RunContentSaveGate : IRunContentSaveGate
 
         // Read before any scope of the system replaces the caller.
         var caller = _authentication.Current;
+        // Everything the judgment reads comes from the store: a holder, a step or a grant another host just wrote counts.
+        using var uncached = UncachedConfigurationReads.Begin();
         var found = await Blocking(scope.ServiceProvider, change, subject.Name, CalledBy(change, renamed && pipeline), caller, cancellationToken).ConfigureAwait(false);
         if (!found.HasSucceeded(out var blocking) || blocking is null) return found.PassUp();
 

@@ -193,7 +193,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
         var cacheCeiling = TimeSpan.MaxValue;
         var keepsEmpty = false;
         // A claim (FDW-9487) holds the rows it reads for its unit of work, so it is read every time and never answered from the cache.
-        if (CacheEnabled && command is IQueryCommand { ClaimsRows: false } query)
+        if (ReadsCache && command is IQueryCommand { ClaimsRows: false } query)
         {
             // Everything the read reads is a tag its entry is dropped by: its own container and each container it
             // joins (FDW-4782). A join to a container the schema does not declare fails, as the rows read does.
@@ -349,7 +349,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     {
         // With the cache off nothing is kept, as for every read this gateway makes. A build's answer passes through no connection, so a list it
         // found nothing for is answered as an empty list here and in BuildAndKeep (ask feefdc1b).
-        if (!CacheEnabled)
+        if (!ReadsCache)
             return (await build().ConfigureAwait(false)).EmptyWhenNone();
 
         var prepared = await PrepareCaller(cancellationToken).ConfigureAwait(false);
@@ -470,6 +470,9 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
     }
 
     private bool CacheEnabled => _cache is not null && _options is not null && _options.EnableCache;
+
+    // Whether a read of this flow may be answered from the cache. A write is acted on by CacheEnabled alone, so an uncached flow still drops what it changes.
+    private bool ReadsCache => CacheEnabled && !UncachedConfigurationReads.IsActive;
 
     // The one place a change to configuration this gateway reaches is acted on: published to the other processes
     // (whether or not this one keeps a cache, since theirs may), and dropped from this process's cache (FDW-4782).
@@ -690,7 +693,7 @@ public sealed partial class ConfigurationGateway : IConfigurationGateway, IDeriv
             return written;
         }
 
-        if (!CacheEnabled || _cache is not { } cache)
+        if (!ReadsCache || _cache is not { } cache)
             return await ReadRows(command, target, rowType, cancellationToken).ConfigureAwait(false);
 
         // The typed-list child read a configuration aggregate makes once per owner row: cached like every other

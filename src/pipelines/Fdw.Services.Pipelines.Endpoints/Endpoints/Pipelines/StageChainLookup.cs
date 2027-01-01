@@ -47,13 +47,27 @@ public sealed class StageChainLookup
     /// <param name="maps">The chains the mappings on the request's component inputs state; null when it states none.</param>
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>The ids of the Transformations the request names, and the problems found.</returns>
-    public async Task<StageChains> Resolve(
+    public Task<StageChains> Resolve(
         string pipelineName,
         IList<CreatePipelineTransformRequest>? stages,
         IReadOnlyList<MapChain>? maps,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        Resolve(pipelineName, stages, maps, [], cancellationToken);
+
+    // As the public lookup, and also the Built transformations that are stated by name outside a stage: a graph states its Compute tools so.
+    internal async Task<StageChains> Resolve(
+        string pipelineName,
+        IList<CreatePipelineTransformRequest>? stages,
+        IReadOnlyList<MapChain>? maps,
+        IReadOnlyList<string> computeNames,
+        CancellationToken cancellationToken)
     {
         var found = new Found();
+        foreach (var name in computeNames)
+        {
+            await _compute.Find(name, found.Ids, cancellationToken).ConfigureAwait(false);
+        }
+
         await LookIn(stages, [], "Transforms", found, cancellationToken).ConfigureAwait(false);
         foreach (var map in maps ?? [])
         {

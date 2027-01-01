@@ -133,6 +133,30 @@ public sealed class ConfigurationGatewayEmptyReadTests
         store.Reads.ShouldBe(2);
     }
 
+    // FDW-11244: another host's write reaches this gateway's cache late, so a read that must see it goes to the store.
+    [Fact]
+    [Trait("Priority", "P0")]
+    [Trait("Category", "Security")]
+    public async Task AnUncachedReadSeesARowAnotherHostWroteAndKeepsNothing()
+    {
+        var store = new CountingStore();
+        var gateway = store.Gateway(MockConnectionType.OptionName, caller: null);
+        (await Read(gateway)).ShouldBeEmpty();
+        store.Rows.Add(new Dictionary<string, object?>(StringComparer.Ordinal) { ["Name"] = "written elsewhere" });
+
+        using (UncachedConfigurationReads.Begin())
+        {
+            (await Read(gateway)).ShouldHaveSingleItem();
+            (await gateway.Execute(
+                new QueryCommand<Dictionary<string, object?>>(), TenantSettings, typeof(Dictionary<string, object?>), TestContext.Current.CancellationToken))
+                .ShouldHaveSucceeded().ShouldHaveSingleItem();
+        }
+
+        store.Reads.ShouldBe(3);
+        (await Read(gateway)).ShouldBeEmpty();
+        store.Reads.ShouldBe(3);
+    }
+
     // ask feefdc1b: a build passes through no connection, so the gateway itself answers its list None as an empty list, cache on or off.
     [Theory]
     [InlineData(true)]

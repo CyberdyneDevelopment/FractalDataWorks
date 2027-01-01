@@ -15,6 +15,9 @@ namespace Fdw.Services.Pipelines;
 [TypeOption(typeof(WorkspaceItemTypes), "Pipeline")]
 public sealed class PipelineItemType : WorkspaceItemTypeBase
 {
+    /// <summary>The kind's name.</summary>
+    public const string KindName = "Pipeline";
+
     /// <summary>Initializes a new instance of the <see cref="PipelineItemType"/> class.</summary>
     /// <remarks>
     /// Why <c>canBeOwned: true</c>: a pipeline is a component of the project that built it, in the
@@ -22,7 +25,7 @@ public sealed class PipelineItemType : WorkspaceItemTypeBase
     /// once the project is archived.
     /// </remarks>
     public PipelineItemType()
-        : base("Pipeline", canBeOwned: true, releasedOnArchive: false, releaseIsDecided: false, canBePromoted: false, WorkspaceItemListing.Linked)
+        : base(KindName, canBeOwned: true, releasedOnArchive: false, releaseIsDecided: false, canBePromoted: false, WorkspaceItemListing.Linked)
     {
     }
 }

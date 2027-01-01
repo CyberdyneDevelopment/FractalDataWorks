@@ -10,6 +10,7 @@ using Fdw.Results;
 using Fdw.Services.Abstractions;
 using Fdw.Services.Authentication.Abstractions.Security;
 using Fdw.Services.Configuration;
+using Fdw.Services.Data.Abstractions;
 using Fdw.Services.Descriptions;
 using Fdw.Services.Pipelines.Abstractions.Rights;
 using Fdw.Services.Scheduling.Abstractions.Configuration;
@@ -35,6 +36,7 @@ public sealed class ScheduleRunRightsHoldersTests
     private static readonly Guid Pipeline = Guid.Parse("11040000-0000-0000-0000-0000000000b1");
 
     private readonly List<ScheduleImplementationConfiguration> _saved = [];
+    private readonly List<bool> _readsUncached = [];
     private bool _switchedOff;
 
     [Fact]
@@ -59,6 +61,19 @@ public sealed class ScheduleRunRightsHoldersTests
         held.ShouldAllBe(holder => string.Equals(holder.Kind, RunRightsHolderKinds.Schedule, StringComparison.Ordinal) && holder.PipelineId == Pipeline);
         held.Single(holder => holder.Id == Granted).RunGrantId.ShouldBe(Grant);
         held.Single(holder => holder.Id == Roled).RunRoles.ShouldBe(["Loader"]);
+    }
+
+    // FDW-11244: a schedule another host just made is not in this host's cache yet.
+    [Fact]
+    [Trait("Priority", "P0")]
+    public async Task TheHoldersAreReadFromTheStoreAndNotFromTheCache()
+    {
+        var holders = await Holders().Holders(TestContext.Current.CancellationToken);
+
+        holders.IsSuccess.ShouldBeTrue(holders.CurrentMessage);
+        _readsUncached.ShouldNotBeEmpty();
+        _readsUncached.ShouldAllBe(uncached => uncached);
+        UncachedConfigurationReads.IsActive.ShouldBeFalse();
     }
 
     [Fact]
@@ -109,7 +124,8 @@ public sealed class ScheduleRunRightsHoldersTests
         implementation.Setup(p => p.GetSet(It.IsAny<IEnumerable<Guid>>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Guid> ids, int _, CancellationToken _) =>
                 Result<IReadOnlyDictionary<Guid, IScheduleImplementationConfiguration>>.Succeeded(
-                    ids.ToDictionary(id => id, id => (IScheduleImplementationConfiguration)Stored(id))));
+                    ids.ToDictionary(id => id, id => (IScheduleImplementationConfiguration)Stored(id))))
+            .Callback(() => _readsUncached.Add(UncachedConfigurationReads.IsActive));
         implementation.Setup(p => p.Save(
                 It.IsAny<IScheduleImplementationConfiguration>(), It.IsAny<IDataContainer>(), It.IsAny<IReadOnlyDictionary<string, object?>>(),
                 It.IsAny<ConfigurationWriteScope>(), It.IsAny<CancellationToken>()))

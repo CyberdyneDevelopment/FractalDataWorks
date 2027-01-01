@@ -15,13 +15,16 @@ namespace Fdw.Services.Calculations;
 [TypeOption(typeof(WorkspaceItemTypes), "Calculation")]
 public sealed class CalculationItemType : WorkspaceItemTypeBase
 {
+    /// <summary>The kind's name.</summary>
+    public const string KindName = "Calculation";
+
     /// <summary>Initializes a new instance of the <see cref="CalculationItemType"/> class.</summary>
     /// <remarks>
     /// Why <c>canBeOwned: true</c>: a calculation is an expression authored against the project's
     /// own data, not a shared facility other projects read through.
     /// </remarks>
     public CalculationItemType()
-        : base("Calculation", canBeOwned: true, releasedOnArchive: false, releaseIsDecided: false, canBePromoted: false, WorkspaceItemListing.Linked)
+        : base(KindName, canBeOwned: true, releasedOnArchive: false, releaseIsDecided: false, canBePromoted: false, WorkspaceItemListing.Linked)
     {
     }
 }

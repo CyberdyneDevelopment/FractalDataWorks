@@ -586,8 +586,9 @@ internal static class DataSetQueryHelper
     {
         var stored = existing.GroupBy(key => key.KeyName, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
-        var mapped = new List<DataSetKeyFieldConfiguration>(keys.Count);
-        foreach (var key in keys)
+        // A request can state the list as null, which is no keys.
+        var mapped = new List<DataSetKeyFieldConfiguration>();
+        foreach (var key in keys ?? [])
         {
             var kept = stored.GetValueOrDefault(key.KeyName);
             var type = kept is not null && key.KeyType is null
